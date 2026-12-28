@@ -2,7 +2,8 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { AttentionItemRepository } from '../../repositories/attention-item.repository'
 
@@ -112,7 +113,11 @@ function handle(
             .handle(eventInput)
             .pipe(
                 Effect.provideService(AttentionItemRepository, repository),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
             )
     )
 }

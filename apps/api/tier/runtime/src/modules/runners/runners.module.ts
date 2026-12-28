@@ -8,19 +8,30 @@
 
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
-    GlobalDatabaseService,
-    type GlobalDatabaseServiceShape,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
+    DatabasePort,
+    PlatformDatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 import { WorkloadEgressEnforcementRepository } from '@deployer/shared/core/modules/egress/workload-egress-enforcement.repository'
+import {
+    PlatformControlStore,
+    type PlatformControlStoreShape,
+} from '@deployer/shared/core/modules/platform-control/platform-control.store'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
-import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
-import { RuntimeDatabaseModule } from '../../core/database/database.module'
-import { RuntimeDb } from '../../core/database/runtime-db'
 import { DeploymentRepositoryPort } from '../deployment/ports/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 import { DockerContainersModule } from '../docker/domains/containers/docker-containers.module'
@@ -53,7 +64,6 @@ export class RunnersDomainModule extends createModuleContext({
     // `app.graph.spec.ts`, which compiles this module graph).
     imports: [
         CoreDockerModule,
-        TraefikCoreModule,
         ConfigurationCoreModule,
         SwarmCoreModule,
         EnvModule,
@@ -61,8 +71,7 @@ export class RunnersDomainModule extends createModuleContext({
         // runners resolve this node's agent link through the holder so the egress executor can
         // be asked to install/verify a workload chain.
         DockerContainersModule,
-        // `RegistryCredentials` yields the runtime's Db handle when a method runs.
-        RuntimeDatabaseModule,
+        // Supplies the shared database port every repository yields when a method runs.
         DatabaseModule,
     ],
     controllers: [KubernetesClustersController],
@@ -75,9 +84,29 @@ export class RunnersDomainModule extends createModuleContext({
         // the route source can split traffic while both versions are healthy.
         {
             provide: DeploymentRepository,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
-                new DeploymentRepository(database),
-            inject: [GlobalDatabaseService],
+            useFactory: (
+                database: DatabaseShape,
+                platformDatabase: DatabaseShape,
+                platform?: PlatformControlStoreShape,
+                services?: ServiceClientRegistry,
+                secrets?: PlatformSecretShape
+            ) =>
+                new DeploymentRepository(
+                    database,
+                    undefined,
+                    platform,
+                    platformDatabase,
+                    services !== undefined && secrets !== undefined
+                        ? new PeerReads(services, secrets, 'svc-runtime')
+                        : undefined
+                ),
+            inject: [
+                DatabasePort,
+                PlatformDatabasePort,
+                { token: PlatformControlStore, optional: true },
+                ServiceClients,
+                PlatformSecret,
+            ],
         },
         {
             provide: DeploymentRepositoryPort,
@@ -92,12 +121,22 @@ export class RunnersDomainModule extends createModuleContext({
         },
         {
             provide: WorkloadEgressEnforcementRepository,
-            inject: [GlobalDatabaseService],
-            useFactory: (database: GlobalDatabaseServiceShape) =>
+            inject: [DatabasePort],
+            useFactory: (database: DatabaseShape) =>
                 new WorkloadEgressEnforcementRepository.live(database),
         },
         { provide: WorkloadEgress, useClass: WorkloadEgress.live },
-        { provide: DockerRuntimeRunner, useClass: DockerRuntimeRunner.live },
+        {
+            provide: DockerRuntimeRunner,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new DockerRuntimeRunner.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
+        },
         { provide: SwarmRuntimeRunner, useClass: SwarmRuntimeRunner.live },
         // The cluster-API runners publish a URL route target; they never create a
         // Docker container, and they require their own cluster configuration.
@@ -106,7 +145,7 @@ export class RunnersDomainModule extends createModuleContext({
             useClass: KubernetesRuntimeRunner.live,
         },
         // The multi-cluster registry is a runtime-owned table: the repository yields
-        // `RuntimeDb` when a method runs, and the service resolves/probes a row for
+        // `DatabasePort` when a method runs, and the service resolves/probes a row for
         // the Kubernetes runner and (later) the cluster CRUD contract.
         {
             provide: KubernetesClusterRepository,
@@ -125,16 +164,40 @@ export class RunnersDomainModule extends createModuleContext({
             provide: RuntimeRunnerRegistry,
             useClass: RuntimeRunnerRegistry.live,
         },
-        // The Effect view of the global database, yielded by the credential service when it runs.
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         // Build/pull auth (CLUSTER-050): the runners and the artifact builder yield
         // this tag, so the module that declares them must provide it.
-        { provide: RegistryCredentials, useClass: RegistryCredentials.live },
+        {
+            provide: RegistryCredentials,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new RegistryCredentials.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
+        },
     ],
     exports: [
         RuntimeRunnerRegistry,
         RegistryCredentials,
         // The contract module for cluster CRUD/probe composes this tag (B05 notes).
         KubernetesClusterRegistry,
+        // `RuntimeRunnerRegistry.execute` yields the runner implementations and
+        // every service they read; modules that execute a deployment (the
+        // deployment workflow) must be able to resolve all of them from context.
+        RunnerEnvPort,
+        DeploymentRepositoryPort,
+        DockerRuntimeRunner,
+        SwarmRuntimeRunner,
+        ComposeRuntimeRunner,
+        SwarmComposeRealizer,
+        KubernetesRuntimeRunner,
+        KubernetesClusterRepository,
+        NomadRuntimeRunner,
+        WorkloadEgress,
+        NodeAgentLink,
+        WorkloadEgressEnforcementRepository,
+        SwarmCoreModule,
     ],
-}) {}
+}, DatabasePort, PlatformDatabasePort) {}

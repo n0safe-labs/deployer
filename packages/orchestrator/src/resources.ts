@@ -22,6 +22,8 @@ export const RESOURCES = [
     'project',
     'fleet',
     'runtime',
+    'jobs',
+    'agent',
     'bff',
     'web',
 ] as const
@@ -42,6 +44,8 @@ export const SERVICES: readonly Resource[] = [
     'project',
     'fleet',
     'runtime',
+    'jobs',
+    'agent',
 ]
 
 /** The public surface, started after every service it calls. */

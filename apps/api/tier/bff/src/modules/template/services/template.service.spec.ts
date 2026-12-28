@@ -145,13 +145,13 @@ function fakeClient(overrides: Record<string, ReturnType<typeof vi.fn>> = {}) {
 }
 
 function harness(client = fakeClient()) {
-    const effectFor = vi.fn(() => client as never)
-    const port = { effectFor } as never
+    const bindEffect = vi.fn(() => client as never)
+    const port = { bindEffect } as never
     const run = <A, E>(effect: Effect.Effect<A, E, TemplateClientsPort>) =>
         Effect.runPromise(
             effect.pipe(Effect.provideService(TemplateClientsPort, port))
         )
-    return { client, effectFor, run }
+    return { client, bindEffect, run }
 }
 
 describe('BFF template screens', () => {

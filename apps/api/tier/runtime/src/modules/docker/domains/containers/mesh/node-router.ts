@@ -49,69 +49,69 @@ export function buildNodeRouter(
                 const [page, daemonId] = yield* Effect.all([
                     local.listContainers(input),
                     local.getLocalDockerDaemonId(),
-                ] as const)
+                ] as const).pipe(Effect.orDie)
                 return { data: page.data, meta: page.meta, daemonId }
             }),
             inspect: node.containers.inspect.effect(function* ({ input }) {
                 return {
-                    detail: yield* local.inspectContainer(input.containerId),
+                    detail: yield* local.inspectContainer(input.containerId).pipe(Effect.orDie),
                 }
             }),
             catalog: node.containers.catalog.effect(function* () {
                 return {
-                    catalog: yield* local.getRuntimeCatalogSnapshot(),
+                    catalog: yield* local.getRuntimeCatalogSnapshot().pipe(Effect.orDie),
                 }
             }),
         },
         runtime: {
             logs: node.runtime.logs.effect(function* ({ input }) {
-                return yield* local.logsSnapshot(input)
+                return yield* local.logsSnapshot(input).pipe(Effect.orDie)
             }),
             processes: node.runtime.processes.effect(function* ({ input }) {
-                return yield* local.processes(input)
+                return yield* local.processes(input).pipe(Effect.orDie)
             }),
             processLogs: node.runtime.processLogs.effect(function* ({ input }) {
-                return yield* local.processLogsSnapshot(input)
+                return yield* local.processLogsSnapshot(input).pipe(Effect.orDie)
             }),
             files: node.runtime.files.effect(function* ({ input }) {
-                return yield* local.listFiles(input)
+                return yield* local.listFiles(input).pipe(Effect.orDie)
             }),
             readFile: node.runtime.readFile.effect(function* ({ input }) {
-                return yield* local.readFile(input)
+                return yield* local.readFile(input).pipe(Effect.orDie)
             }),
             writeFile: node.runtime.writeFile.effect(function* ({ input }) {
-                return yield* local.writeFile(input)
+                return yield* local.writeFile(input).pipe(Effect.orDie)
             }),
             deletePath: node.runtime.deletePath.effect(function* ({ input }) {
-                return yield* local.deletePath(input)
+                return yield* local.deletePath(input).pipe(Effect.orDie)
             }),
             renamePath: node.runtime.renamePath.effect(function* ({ input }) {
-                return yield* local.renamePath(input)
+                return yield* local.renamePath(input).pipe(Effect.orDie)
             }),
             createDirectory: node.runtime.createDirectory.effect(function* ({
                 input,
             }) {
-                return yield* local.createDirectory(input)
+                return yield* local.createDirectory(input).pipe(Effect.orDie)
             }),
             terminalOpen: node.runtime.terminalOpen.effect(function* ({
                 input,
             }) {
-                return yield* local.openTerminal(input)
+                return yield* local.openTerminal(input).pipe(Effect.orDie)
             }),
             terminalEvents: node.runtime.terminalEvents.effect(function* ({
                 input,
             }) {
-                return yield* local.terminalEvents(input)
+                return yield* local.terminalEvents(input).pipe(Effect.orDie)
             }),
             terminalInput: node.runtime.terminalInput.effect(function* ({
                 input,
             }) {
-                return yield* local.sendTerminalInput(input)
+                return yield* local.sendTerminalInput(input).pipe(Effect.orDie)
             }),
             terminalClose: node.runtime.terminalClose.effect(function* ({
                 input,
             }) {
-                return yield* local.closeTerminal(input)
+                return yield* local.closeTerminal(input).pipe(Effect.orDie)
             }),
         },
         events: {
@@ -127,7 +127,7 @@ export function buildNodeRouter(
         images: {
             inspect: node.images.inspect.effect(function* ({ input }) {
                 return {
-                    detail: yield* local.inspectImage(input.imageId),
+                    detail: yield* local.inspectImage(input.imageId).pipe(Effect.orDie),
                 }
             }),
         },

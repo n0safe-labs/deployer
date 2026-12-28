@@ -4,10 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DockerContainer } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 
-import {
-    RuntimeDb,
-    RuntimeDatabasePort,
-} from '../../../../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { DockerContainerLinks } from '../../../../repositories/containers/links/docker-container-links/docker-container-links'
 import { DockerContainerLinksLookup } from '../../../../repositories/containers/links/docker-container-links-lookup.repository'
 
@@ -129,8 +126,7 @@ describe('DockerContainers.listLinked', () => {
                 Effect.provideService(ContainersMeshPort, {} as never),
                 Effect.provideService(ContainersLocalPort, {} as never),
                 Effect.provideService(DockerContainerLinksLookup, {} as never),
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never)
+                Effect.provideService(DatabasePort, {} as never)
             )
 
         const result = await Effect.runPromise(effect)

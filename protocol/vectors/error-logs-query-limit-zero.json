@@ -1,0 +1,32 @@
+{
+  "name": "error-logs-query-limit-zero",
+  "description": "logs.query rejects limit=0 below the minimum of 1 with 400 BAD_REQUEST.",
+  "procedure": "logs.query",
+  "category": "error",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/logs",
+    "query": {
+      "limit": 0
+    },
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 400,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "BAD_REQUEST"
+    }
+  }
+}

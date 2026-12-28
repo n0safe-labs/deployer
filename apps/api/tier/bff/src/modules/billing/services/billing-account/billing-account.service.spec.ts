@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { BillingDependencyMissingError } from '../../billing.errors'
 import { BillingClientsPort } from '../../billing.clients.port'
@@ -111,8 +112,7 @@ function makeService(
                 } as never),
                 Effect.provideService(InvoiceRepository, fakeInvoices()),
                 Effect.provideService(BillingClientsPort, {} as never),
-                Effect.provideService(StripeProvider, stripe),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(StripeProvider, stripe)
             ) as Effect.Effect<A, E>
         )
     return {
@@ -447,7 +447,11 @@ describe('BillingAccountService.handleStripeEvent', () => {
                     Effect.provideService(InvoiceRepository, fakeInvoices()),
                     Effect.provideService(BillingClientsPort, {} as never),
                     Effect.provideService(StripeProvider, fakeStripe()),
-                    Effect.provideService(DatabasePort, {} as never)
+                    Effect.provideService(ServiceClients, {} as never),
+                    Effect.provideService(PlatformSecret, {
+                        get: () => Effect.succeed('platform-secret'),
+                        accepted: () => Effect.succeed([]),
+                    } as never)
                 )
         )
 

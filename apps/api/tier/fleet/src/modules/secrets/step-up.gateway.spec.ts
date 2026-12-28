@@ -19,18 +19,18 @@ const SECRET = 'a-secret-that-is-long-enough-for-tests'
 function gateway(options: {
     actor?: Actor
     secret?: string | null
-    identity?: () => Promise<unknown>
+    identity?: () => Effect.Effect<unknown, unknown>
 }) {
     const assertCritical = vi.fn(
-        options.identity ?? (() => Promise.resolve({ critical: true }))
+        options.identity ?? (() => Effect.succeed({ critical: true }))
     )
-    const systemActorClientFor = vi.fn(() => ({ assertCritical }))
+    const systemActorEffectFor = vi.fn(() => ({ assertCritical }))
     const service = provideTo(
         new StepUpGateway.live(),
         (effect) =>
             effect.pipe(
                 Effect.provideService(SystemActorClients, {
-                    systemActorClientFor,
+                    systemActorEffectFor,
                 } as never),
                 Effect.provideService(PlatformSecret, {
                     get: () =>
@@ -49,7 +49,7 @@ function gateway(options: {
     )
     return {
         run: () => Effect.runPromiseExit(service.assertCritical()),
-        systemActorClientFor,
+        systemActorEffectFor,
         assertCritical,
     }
 }
@@ -64,7 +64,7 @@ describe('StepUpGateway', () => {
         const exit = await world.run()
 
         expect(Exit.isSuccess(exit)).toBe(true)
-        const [service, , token] = world.systemActorClientFor.mock
+        const [service, , token] = world.systemActorEffectFor.mock
             .calls[0] as unknown as [string, unknown, string]
         expect(service).toBe('identity')
         expect(verifySystemActorClaim(token, SECRET, 'identity')).toMatchObject(
@@ -78,7 +78,7 @@ describe('StepUpGateway', () => {
     it("refuses with identity's own sentence when the session has not stepped up", async () => {
         const world = gateway({
             identity: () =>
-                Promise.reject(
+                Effect.fail(
                     Object.assign(
                         new Error(
                             'step-up required: verify with a passkey and retry'
@@ -98,7 +98,7 @@ describe('StepUpGateway', () => {
 
     it('fails closed when identity does not answer', async () => {
         const world = gateway({
-            identity: () => Promise.reject(new Error('connection refused')),
+            identity: () => Effect.fail(new Error('connection refused')),
         })
 
         expect(failure(await world.run())).toBeInstanceOf(StepUpUnavailable)

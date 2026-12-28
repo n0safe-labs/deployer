@@ -26,17 +26,16 @@ afterEach(() => {
 })
 
 describe('SecretsProvidersModule wiring', () => {
-    it('provides every store/probe/index with its live class', () => {
-        for (const tag of [
-            SecretsProviderStore,
-            SecretsProviderProbe,
-            SecretsProviderReferenceIndex,
-        ]) {
+    it('provides every store/probe/index with its live class or peer factory', () => {
+        for (const tag of [SecretsProviderStore, SecretsProviderProbe]) {
             expect(providerFor(tag)).toEqual({
                 provide: tag,
                 useClass: tag.live,
             })
         }
+        const index = providerFor(SecretsProviderReferenceIndex)
+        expect(index?.useFactory).toEqual(expect.any(Function))
+        expect(index?.inject).toBeDefined()
     })
 
     it('builds the console service with the database the resolver needs', () => {

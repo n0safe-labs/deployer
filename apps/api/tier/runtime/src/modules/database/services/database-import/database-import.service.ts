@@ -234,7 +234,7 @@ export class DatabaseImportServiceImpl {
      * stops after the terminal row instead of polling forever.
      */
     streamExecution(databaseId: string, executionId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const ledger = yield* DatabaseImportStore
             const read = ledger.read(executionId).pipe(
                 Effect.flatMap((execution) =>
@@ -272,7 +272,7 @@ export class DatabaseImportServiceImpl {
 
     /** One ledger row; the durable answer after a reload, beside the live stream. */
     getExecution(databaseId: string, executionId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const ledger = yield* DatabaseImportStore
             const execution = yield* ledger.read(executionId)
             if (execution?.databaseId !== databaseId) {

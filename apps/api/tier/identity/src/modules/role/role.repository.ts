@@ -13,6 +13,7 @@ import {
     or,
     sql,
 } from 'drizzle-orm'
+import type { EffectDrizzleQueryError } from 'drizzle-orm/effect-core'
 import { Context, Effect } from 'effect'
 
 import {
@@ -37,6 +38,9 @@ import {
 
 import {
     DatabasePort,
+    StorageFailure,
+    databaseTransaction,
+    storage,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
 
@@ -203,86 +207,90 @@ export type AssignmentInput = {
 export type RoleRepositoryShape = {
     readonly list: (
         scope?: ScopeKind
-    ) => Effect.Effect<RoleRow[], never, DatabasePort>
+    ) => Effect.Effect<RoleRow[], StorageFailure, DatabasePort>
     /** Whether `name` is a platform role this deployment knows (built-in or custom). */
     readonly isKnownPlatformRole: (
         name: string
-    ) => Effect.Effect<boolean, never, DatabasePort>
+    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
     /** Upsert on `(scope, name)`: re-seeding refreshes the built-in roles and never duplicates one. */
     readonly seed: (
         rows: readonly RoleSeedRow[]
-    ) => Effect.Effect<void, never, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
     readonly findById: (
         id: string
-    ) => Effect.Effect<RoleRow | null, never, DatabasePort>
+    ) => Effect.Effect<RoleRow | null, StorageFailure, DatabasePort>
     /** The platform role a `user.role` string names, built-in or custom, with its permissions. */
     readonly findPlatformByName: (
         name: string
-    ) => Effect.Effect<RoleRow | null, never, DatabasePort>
+    ) => Effect.Effect<RoleRow | null, StorageFailure, DatabasePort>
     readonly findByName: (
         name: string
-    ) => Effect.Effect<RoleRow | null, never, DatabasePort>
+    ) => Effect.Effect<RoleRow | null, StorageFailure, DatabasePort>
     readonly create: (
         row: RoleSeedRow
-    ) => Effect.Effect<RoleRow, never, DatabasePort>
+    ) => Effect.Effect<RoleRow, StorageFailure, DatabasePort>
     readonly update: (
         id: string,
         patch: RolePatch
-    ) => Effect.Effect<RoleRow | null, never, DatabasePort>
+    ) => Effect.Effect<RoleRow | null, StorageFailure, DatabasePort>
     /**
      * `deleted` when the row went, `held` when an account or a live assignment still uses it,
      * `missing` when there was no such role.
      */
     readonly delete: (
         id: string
-    ) => Effect.Effect<'deleted' | 'held' | 'missing', never, DatabasePort>
+    ) => Effect.Effect<
+        'deleted' | 'held' | 'missing',
+        StorageFailure,
+        DatabasePort
+    >
     readonly countLiveAssignments: (
         roleId: string
-    ) => Effect.Effect<number, never, DatabasePort>
+    ) => Effect.Effect<number, StorageFailure, DatabasePort>
     readonly countUsersWithRole: (
         name: string
-    ) => Effect.Effect<number, never, DatabasePort>
+    ) => Effect.Effect<number, StorageFailure, DatabasePort>
     /** Every live assignment, optionally narrowed. */
     readonly listAssignments: (
         filter?: AssignmentFilter
-    ) => Effect.Effect<RoleAssignmentRow[], never, DatabasePort>
+    ) => Effect.Effect<RoleAssignmentRow[], StorageFailure, DatabasePort>
     readonly findAssignmentById: (
         id: string
-    ) => Effect.Effect<RoleAssignmentRow | null, never, DatabasePort>
+    ) => Effect.Effect<RoleAssignmentRow | null, StorageFailure, DatabasePort>
     /** Idempotent replace: the subject's existing live grant of the same role is revoked. */
     readonly assign: (
         input: AssignmentInput
-    ) => Effect.Effect<RoleAssignmentRow | null, never, DatabasePort>
+    ) => Effect.Effect<RoleAssignmentRow | null, StorageFailure, DatabasePort>
     readonly unassign: (
         id: string
-    ) => Effect.Effect<'revoked' | 'missing', never, DatabasePort>
+    ) => Effect.Effect<'revoked' | 'missing', StorageFailure, DatabasePort>
     /** Role templates, optionally narrowed to one stored scope. */
     readonly listTemplates: (
         scope?: ScopeKind
-    ) => Effect.Effect<RoleTemplateRow[], never, DatabasePort>
+    ) => Effect.Effect<RoleTemplateRow[], StorageFailure, DatabasePort>
     readonly findTemplateBySlug: (
         slug: string
-    ) => Effect.Effect<RoleTemplateRow | null, never, DatabasePort>
+    ) => Effect.Effect<RoleTemplateRow | null, StorageFailure, DatabasePort>
     /** Upsert on `slug`; a template edit does not change a decision, so no epoch bump. */
     readonly seedTemplates: (
         rows: readonly RoleTemplateSeedRow[]
-    ) => Effect.Effect<void, never, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
     /** Every live grant of a subject, role-backed or direct, with condition and expiry. */
     readonly listSubjectGrants: (
         subjectId: string
-    ) => Effect.Effect<SubjectGrantRow[], never, DatabasePort>
+    ) => Effect.Effect<SubjectGrantRow[], StorageFailure, DatabasePort>
     /** Append decisions and prune the oldest beyond `DECISION_LOG_LIMIT`, in one transaction. */
     readonly appendDecisions: (
         entries: readonly NewDecisionRow[]
-    ) => Effect.Effect<void, never, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
     /** Newest decisions first, bounded by `limit`. */
     readonly recentDecisions: (
         limit: number
-    ) => Effect.Effect<RoleDecisionRow[], never, DatabasePort>
+    ) => Effect.Effect<RoleDecisionRow[], StorageFailure, DatabasePort>
     /** The account's stored platform role, or null when it does not exist. */
     readonly userRole: (
         userId: string
-    ) => Effect.Effect<string | null, never, DatabasePort>
+    ) => Effect.Effect<string | null, StorageFailure, DatabasePort>
     /** Every platform role with its permissions, for the authorization snapshot (`SEC-055`). */
     readonly loadCatalogue: () => Effect.Effect<
         {
@@ -290,7 +298,7 @@ export type RoleRepositoryShape = {
             roles: CatalogueRole[]
             assignments: CatalogueAssignment[]
         },
-        never,
+        StorageFailure,
         DatabasePort
     >
 }
@@ -302,36 +310,38 @@ export type RoleRepositoryShape = {
  * running process keeps the permissions it loaded at boot and a deployment that adds a permission to a role
  * takes effect only after a restart (the cache would outlive the edit that invalidated it).
  */
-export async function upsertRoles(
-    db: DatabaseShape['db'],
+export function upsertRoles(
+    database: DatabaseShape,
     rows: readonly RoleSeedRow[]
-): Promise<void> {
-    if (rows.length === 0) return
-    await db.transaction(async (tx) => {
-        await tx
-            .insert(roles)
-            .values(
-                rows.map(({ resourceId: _resourceId, ...row }) => ({
-                    ...row,
-                    permissions: [...row.permissions],
-                }))
-            )
-            .onConflictDoUpdate({
-                target: [roles.scope, roles.name],
-                // `excluded` is the row that WOULD have been inserted. Referencing `roles.rank` here would set the column to
-                // itself and silently freeze every built-in role at its first-seeded permissions.
-                set: {
-                    rank: sql`excluded.rank`,
-                    label: sql`excluded.label`,
-                    description: sql`excluded.description`,
-                    color: sql`excluded.color`,
-                    isSystem: sql`excluded.is_system`,
-                    permissions: sql`excluded.permissions`,
-                    updatedAt: new Date(),
-                },
-            })
-        await bumpAuthzEpoch(tx)
-    })
+): Effect.Effect<void, StorageFailure> {
+    if (rows.length === 0) return Effect.void
+    return databaseTransaction(database, (tx) =>
+        Effect.gen(function* () {
+            yield* tx
+                .insert(roles)
+                .values(
+                    rows.map(({ resourceId: _resourceId, ...row }) => ({
+                        ...row,
+                        permissions: [...row.permissions],
+                    }))
+                )
+                .onConflictDoUpdate({
+                    target: [roles.scope, roles.name],
+                    // `excluded` is the row that WOULD have been inserted. Referencing `roles.rank` here would set the column to
+                    // itself and silently freeze every built-in role at its first-seeded permissions.
+                    set: {
+                        rank: sql`excluded.rank`,
+                        label: sql`excluded.label`,
+                        description: sql`excluded.description`,
+                        color: sql`excluded.color`,
+                        isSystem: sql`excluded.is_system`,
+                        permissions: sql`excluded.permissions`,
+                        updatedAt: new Date(),
+                    },
+                })
+            yield* bumpAuthzEpoch(tx)
+        })
+    )
 }
 
 /**
@@ -342,16 +352,17 @@ export async function upsertRoles(
  * epoch: the change is stored but no reader ever reloads, and the cache outlives the edit it was
  * built for. The bump is monotonic in SQL (`value + 1`), so two concurrent bumps both land.
  */
-export async function bumpAuthzEpoch(
+export function bumpAuthzEpoch(
     db: Pick<DatabaseShape['db'], 'insert'>
-): Promise<void> {
-    await db
+): Effect.Effect<void, EffectDrizzleQueryError> {
+    return db
         .insert(authzEpoch)
         .values({ id: 'global', value: 1 })
         .onConflictDoUpdate({
             target: authzEpoch.id,
             set: { value: sql`${authzEpoch.value} + 1`, updatedAt: new Date() },
         })
+        .pipe(Effect.asVoid)
 }
 
 /**
@@ -597,40 +608,44 @@ function templateRow(
  * Templates describe a picker; they do not grant anything, so this deliberately does
  * not bump `authz_epoch`. `version` is not touched: a restart is not an edit.
  */
-export async function upsertRoleTemplates(
-    db: DatabaseShape['db'],
+export function upsertRoleTemplates(
+    database: DatabaseShape,
     rows: readonly RoleTemplateSeedRow[]
-): Promise<void> {
-    if (rows.length === 0) return
-    await db
-        .insert(authzRoleTemplates)
-        .values(
-            rows.map((row) => ({
-                slug: row.slug,
-                name: row.name,
-                label: row.label,
-                description: row.description,
-                scopeKind: row.scope,
-                baseRoleSlug: row.baseRoleSlug,
-                rank: row.rank,
-                permissions: [...row.permissions],
-                kind: row.kind,
-            }))
-        )
-        .onConflictDoUpdate({
-            target: authzRoleTemplates.slug,
-            set: {
-                name: sql`excluded.name`,
-                label: sql`excluded.label`,
-                description: sql`excluded.description`,
-                scopeKind: sql`excluded.scope_kind`,
-                baseRoleSlug: sql`excluded.base_role_slug`,
-                rank: sql`excluded.rank`,
-                permissions: sql`excluded.permissions`,
-                kind: sql`excluded.kind`,
-                updatedAt: new Date(),
-            },
+): Effect.Effect<void, StorageFailure> {
+    if (rows.length === 0) return Effect.void
+    return storage(database, (db) =>
+        Effect.gen(function* () {
+            yield* db
+                .insert(authzRoleTemplates)
+                .values(
+                    rows.map((row) => ({
+                        slug: row.slug,
+                        name: row.name,
+                        label: row.label,
+                        description: row.description,
+                        scopeKind: row.scope,
+                        baseRoleSlug: row.baseRoleSlug,
+                        rank: row.rank,
+                        permissions: [...row.permissions],
+                        kind: row.kind,
+                    }))
+                )
+                .onConflictDoUpdate({
+                    target: authzRoleTemplates.slug,
+                    set: {
+                        name: sql`excluded.name`,
+                        label: sql`excluded.label`,
+                        description: sql`excluded.description`,
+                        scopeKind: sql`excluded.scope_kind`,
+                        baseRoleSlug: sql`excluded.base_role_slug`,
+                        rank: sql`excluded.rank`,
+                        permissions: sql`excluded.permissions`,
+                        kind: sql`excluded.kind`,
+                        updatedAt: new Date(),
+                    },
+                })
         })
+    )
 }
 
 /**
@@ -639,20 +654,24 @@ export async function upsertRoleTemplates(
  * `user.role` is the projection the authz snapshot reads; a banned owner does not count because they cannot sign in to
  * recover anything. Kept beside `upsertRoles` so the seed and the check read the same table without a service hop.
  */
-export async function countActiveUsersWithRole(
-    db: DatabaseShape['db'],
+export function countActiveUsersWithRole(
+    database: DatabaseShape,
     role: string
-): Promise<number> {
-    const [row] = await db
-        .select({ value: count() })
-        .from(user)
-        .where(
-            and(
-                eq(user.role, role),
-                or(eq(user.banned, false), isNull(user.banned))
-            )
-        )
-    return row?.value ?? 0
+): Effect.Effect<number, StorageFailure> {
+    return storage(database, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .select({ value: count() })
+                .from(user)
+                .where(
+                    and(
+                        eq(user.role, role),
+                        or(eq(user.banned, false), isNull(user.banned))
+                    )
+                )
+            return row?.value ?? 0
+        })
+    )
 }
 
 /**
@@ -671,104 +690,111 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['isKnownPlatformRole']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [builtIn] = await database.db
-                        .select({ id: roles.id })
-                        .from(roles)
-                        .where(
-                            and(
-                                eq(roles.scope, 'platform'),
-                                eq(roles.name, name)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [builtIn] = yield* db
+                            .select({ id: roles.id })
+                            .from(roles)
+                            .where(
+                                and(
+                                    eq(roles.scope, 'platform'),
+                                    eq(roles.name, name)
+                                )
                             )
-                        )
-                        .limit(1)
-                    if (builtIn !== undefined) return true
-                    const [custom] = await database.db
-                        .select({ id: authzRoles.id })
-                        .from(authzRoles)
-                        .where(
-                            and(
-                                eq(authzRoles.scopeKind, 'platform'),
-                                eq(authzRoles.name, name)
+                            .limit(1)
+                        if (builtIn !== undefined) return true
+                        const [custom] = yield* db
+                            .select({ id: authzRoles.id })
+                            .from(authzRoles)
+                            .where(
+                                and(
+                                    eq(authzRoles.scopeKind, 'platform'),
+                                    eq(authzRoles.name, name)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return custom !== undefined
-                })
+                            .limit(1)
+                        return custom !== undefined
+                    })
+                )
             })
         }
 
         list(scope?: ScopeKind): ReturnType<RoleRepositoryShape['list']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [
-                        builtInRows,
-                        customRows,
-                        assignmentCounts,
-                        userCounts,
-                    ] = await Promise.all([
-                        database.db.select().from(roles),
-                        database.db.select().from(authzRoles),
-                        database.db
-                            .select({
-                                roleId: authzGrants.roleId,
-                                value: count(),
-                            })
-                            .from(authzGrants)
-                            .where(isNull(authzGrants.revokedAt))
-                            .groupBy(authzGrants.roleId),
-                        database.db
-                            .select({
-                                role: user.role,
-                                value: count(),
-                            })
-                            .from(user)
-                            .groupBy(user.role),
-                    ])
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [
+                            builtInRows,
+                            customRows,
+                            assignmentCounts,
+                            userCounts,
+                        ] = yield* Effect.all([
+                            db.select().from(roles),
+                            db.select().from(authzRoles),
+                            db
+                                .select({
+                                    roleId: authzGrants.roleId,
+                                    value: count(),
+                                })
+                                .from(authzGrants)
+                                .where(isNull(authzGrants.revokedAt))
+                                .groupBy(authzGrants.roleId),
+                            db
+                                .select({
+                                    role: user.role,
+                                    value: count(),
+                                })
+                                .from(user)
+                                .groupBy(user.role),
+                        ])
 
-                    const byAssignment = new Map(
-                        assignmentCounts.flatMap((row) =>
-                            row.roleId === null
-                                ? []
-                                : [[row.roleId, row.value] as const]
+                        const byAssignment = new Map(
+                            assignmentCounts.flatMap((row) =>
+                                row.roleId === null
+                                    ? []
+                                    : [[row.roleId, row.value] as const]
+                            )
                         )
-                    )
-                    const byUser = new Map(
-                        userCounts.map((row) => [row.role, row.value] as const)
-                    )
+                        const byUser = new Map(
+                            userCounts.map(
+                                (row) => [row.role, row.value] as const
+                            )
+                        )
 
-                    const builtIn = builtInRows.map((row) =>
-                        toBuiltInRow(row, byUser.get(row.name) ?? 0)
-                    )
-                    const names = new Set(builtIn.map((row) => row.name))
-                    const custom = customRows.flatMap((row) => {
-                        // A custom row can never shadow a code-owned role.
-                        if (
-                            row.name in SYSTEM_ROLES_TABLE ||
-                            names.has(row.name)
+                        const builtIn = builtInRows.map((row) =>
+                            toBuiltInRow(row, byUser.get(row.name) ?? 0)
                         )
-                            return []
-                        return [
-                            toCustomRow(
-                                row,
-                                (byAssignment.get(row.id) ?? 0) +
-                                    (byUser.get(row.name) ?? 0)
-                            ),
-                        ]
+                        const names = new Set(builtIn.map((row) => row.name))
+                        const custom = customRows.flatMap((row) => {
+                            // A custom row can never shadow a code-owned role.
+                            if (
+                                row.name in SYSTEM_ROLES_TABLE ||
+                                names.has(row.name)
+                            )
+                                return []
+                            return [
+                                toCustomRow(
+                                    row,
+                                    (byAssignment.get(row.id) ?? 0) +
+                                        (byUser.get(row.name) ?? 0)
+                                ),
+                            ]
+                        })
+
+                        return [...builtIn, ...custom]
+                            .filter(
+                                (row) =>
+                                    scope === undefined || row.scope === scope
+                            )
+                            .sort(
+                                (left, right) =>
+                                    left.scope.localeCompare(right.scope) ||
+                                    right.rank - left.rank ||
+                                    left.name.localeCompare(right.name)
+                            )
                     })
-
-                    return [...builtIn, ...custom]
-                        .filter(
-                            (row) => scope === undefined || row.scope === scope
-                        )
-                        .sort(
-                            (left, right) =>
-                                left.scope.localeCompare(right.scope) ||
-                                right.rank - left.rank ||
-                                left.name.localeCompare(right.name)
-                        )
-                })
+                )
             })
         }
 
@@ -777,29 +803,31 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['seed']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    upsertRoles(database.db, rows)
-                )
+                yield* upsertRoles(database, rows)
             })
         }
 
         findById(id: string): ReturnType<RoleRepositoryShape['findById']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [builtIn] = await database.db
-                        .select()
-                        .from(roles)
-                        .where(eq(roles.id, id))
-                        .limit(1)
-                    if (builtIn !== undefined) return toBuiltInRow(builtIn)
-                    const [custom] = await database.db
-                        .select()
-                        .from(authzRoles)
-                        .where(eq(authzRoles.id, id))
-                        .limit(1)
-                    return custom === undefined ? null : toCustomRow(custom)
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [builtIn] = yield* db
+                            .select()
+                            .from(roles)
+                            .where(eq(roles.id, id))
+                            .limit(1)
+                        if (builtIn !== undefined) return toBuiltInRow(builtIn)
+                        const [custom] = yield* db
+                            .select()
+                            .from(authzRoles)
+                            .where(eq(authzRoles.id, id))
+                            .limit(1)
+                        return custom === undefined
+                            ? null
+                            : toCustomRow(custom)
+                    })
+                )
             })
         }
 
@@ -808,30 +836,34 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['findPlatformByName']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [builtIn] = await database.db
-                        .select()
-                        .from(roles)
-                        .where(
-                            and(
-                                eq(roles.scope, 'platform'),
-                                eq(roles.name, name)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [builtIn] = yield* db
+                            .select()
+                            .from(roles)
+                            .where(
+                                and(
+                                    eq(roles.scope, 'platform'),
+                                    eq(roles.name, name)
+                                )
                             )
-                        )
-                        .limit(1)
-                    if (builtIn !== undefined) return toBuiltInRow(builtIn)
-                    const [custom] = await database.db
-                        .select()
-                        .from(authzRoles)
-                        .where(
-                            and(
-                                eq(authzRoles.scopeKind, 'platform'),
-                                eq(authzRoles.name, name)
+                            .limit(1)
+                        if (builtIn !== undefined) return toBuiltInRow(builtIn)
+                        const [custom] = yield* db
+                            .select()
+                            .from(authzRoles)
+                            .where(
+                                and(
+                                    eq(authzRoles.scopeKind, 'platform'),
+                                    eq(authzRoles.name, name)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return custom === undefined ? null : toCustomRow(custom)
-                })
+                            .limit(1)
+                        return custom === undefined
+                            ? null
+                            : toCustomRow(custom)
+                    })
+                )
             })
         }
 
@@ -840,29 +872,33 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['findByName']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [builtIn] = await database.db
-                        .select()
-                        .from(roles)
-                        .where(eq(roles.name, name))
-                        .limit(1)
-                    if (builtIn !== undefined) return toBuiltInRow(builtIn)
-                    const [custom] = await database.db
-                        .select()
-                        .from(authzRoles)
-                        .where(eq(authzRoles.name, name))
-                        .limit(1)
-                    return custom === undefined ? null : toCustomRow(custom)
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [builtIn] = yield* db
+                            .select()
+                            .from(roles)
+                            .where(eq(roles.name, name))
+                            .limit(1)
+                        if (builtIn !== undefined) return toBuiltInRow(builtIn)
+                        const [custom] = yield* db
+                            .select()
+                            .from(authzRoles)
+                            .where(eq(authzRoles.name, name))
+                            .limit(1)
+                        return custom === undefined
+                            ? null
+                            : toCustomRow(custom)
+                    })
+                )
             })
         }
 
         create(row: RoleSeedRow): ReturnType<RoleRepositoryShape['create']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    database.db.transaction(async (tx) => {
-                        const [created] = await tx
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* tx
                             .insert(authzRoles)
                             .values({
                                 name: row.name,
@@ -882,9 +918,13 @@ export class RoleRepository extends Context.Service<
                             })
                             .returning()
                         if (created === undefined)
-                            throw new Error('role insert returned no row')
+                            return yield* new StorageFailure({
+                                cause: new Error(
+                                    'role insert returned no row'
+                                ),
+                            })
                         // The row and its epoch bump are one commit (see `bumpAuthzEpoch`).
-                        await bumpAuthzEpoch(tx)
+                        yield* bumpAuthzEpoch(tx)
                         return toCustomRow(created)
                     })
                 )
@@ -897,9 +937,9 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['update']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    database.db.transaction(async (tx) => {
-                        const [custom] = await tx
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const [custom] = yield* tx
                             .select()
                             .from(authzRoles)
                             .where(eq(authzRoles.id, id))
@@ -913,7 +953,7 @@ export class RoleRepository extends Context.Service<
                                         ? [...custom.permissions]
                                         : [...patch.permissions],
                             }
-                            const [updated] = await tx
+                            const [updated] = yield* tx
                                 .update(authzRoles)
                                 .set({
                                     ...(patch.scope === undefined
@@ -947,17 +987,17 @@ export class RoleRepository extends Context.Service<
                                 .where(eq(authzRoles.id, id))
                                 .returning()
                             if (updated === undefined) return null
-                            await bumpAuthzEpoch(tx)
+                            yield* bumpAuthzEpoch(tx)
                             return toCustomRow(updated)
                         }
 
-                        const [builtIn] = await tx
+                        const [builtIn] = yield* tx
                             .select()
                             .from(roles)
                             .where(eq(roles.id, id))
                             .limit(1)
                         if (builtIn === undefined) return null
-                        const [updated] = await tx
+                        const [updated] = yield* tx
                             .update(roles)
                             .set({
                                 ...(patch.rank === undefined
@@ -982,7 +1022,7 @@ export class RoleRepository extends Context.Service<
                             .where(eq(roles.id, id))
                             .returning()
                         if (updated === undefined) return null
-                        await bumpAuthzEpoch(tx)
+                        yield* bumpAuthzEpoch(tx)
                         return toBuiltInRow(updated)
                     })
                 )
@@ -1001,9 +1041,9 @@ export class RoleRepository extends Context.Service<
         delete(id: string): ReturnType<RoleRepositoryShape['delete']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    database.db.transaction(async (tx) => {
-                        const deletedCustom = await tx
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const deletedCustom = yield* tx
                             .delete(authzRoles)
                             .where(
                                 and(
@@ -1036,17 +1076,17 @@ export class RoleRepository extends Context.Service<
                             )
                             .returning({ id: authzRoles.id })
                         if (deletedCustom.length > 0) {
-                            await bumpAuthzEpoch(tx)
+                            yield* bumpAuthzEpoch(tx)
                             return 'deleted' as const
                         }
-                        const [custom] = await tx
+                        const [custom] = yield* tx
                             .select({ id: authzRoles.id })
                             .from(authzRoles)
                             .where(eq(authzRoles.id, id))
                             .limit(1)
                         if (custom !== undefined) return 'held' as const
 
-                        const deletedBuiltIn = await tx
+                        const deletedBuiltIn = yield* tx
                             .delete(roles)
                             .where(
                                 and(
@@ -1061,10 +1101,10 @@ export class RoleRepository extends Context.Service<
                             )
                             .returning({ id: roles.id })
                         if (deletedBuiltIn.length > 0) {
-                            await bumpAuthzEpoch(tx)
+                            yield* bumpAuthzEpoch(tx)
                             return 'deleted' as const
                         }
-                        const [builtIn] = await tx
+                        const [builtIn] = yield* tx
                             .select({ id: roles.id })
                             .from(roles)
                             .where(eq(roles.id, id))
@@ -1082,18 +1122,20 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['countLiveAssignments']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [row] = await database.db
-                        .select({ value: count() })
-                        .from(authzGrants)
-                        .where(
-                            and(
-                                eq(authzGrants.roleId, roleId),
-                                isNull(authzGrants.revokedAt)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({ value: count() })
+                            .from(authzGrants)
+                            .where(
+                                and(
+                                    eq(authzGrants.roleId, roleId),
+                                    isNull(authzGrants.revokedAt)
+                                )
                             )
-                        )
-                    return row?.value ?? 0
-                })
+                        return row?.value ?? 0
+                    })
+                )
             })
         }
 
@@ -1102,13 +1144,15 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['countUsersWithRole']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [row] = await database.db
-                        .select({ value: count() })
-                        .from(user)
-                        .where(eq(user.role, name))
-                    return row?.value ?? 0
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({ value: count() })
+                            .from(user)
+                            .where(eq(user.role, name))
+                        return row?.value ?? 0
+                    })
+                )
             })
         }
 
@@ -1117,84 +1161,90 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['listAssignments']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const conditions = [
-                        isNull(authzGrants.revokedAt),
-                        ne(authzGrants.scopeType, 'node_selector'),
-                        inArray(authzGrants.subjectType, [
-                            'user',
-                            'organization',
-                        ]),
-                    ]
-                    if (filter.subjectId !== undefined)
-                        conditions.push(
-                            eq(authzGrants.subjectId, filter.subjectId)
-                        )
-                    if (filter.roleId !== undefined)
-                        conditions.push(eq(authzGrants.roleId, filter.roleId))
-                    if (filter.scope !== undefined)
-                        conditions.push(
-                            eq(
-                                authzGrants.scopeType,
-                                filter.scope === 'global'
-                                    ? 'platform'
-                                    : filter.scope
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const conditions = [
+                            isNull(authzGrants.revokedAt),
+                            ne(authzGrants.scopeType, 'node_selector'),
+                            inArray(authzGrants.subjectType, [
+                                'user',
+                                'organization',
+                            ]),
+                        ]
+                        if (filter.subjectId !== undefined)
+                            conditions.push(
+                                eq(authzGrants.subjectId, filter.subjectId)
                             )
-                        )
-                    if (filter.scopeId !== undefined)
-                        conditions.push(eq(authzGrants.scopeId, filter.scopeId))
+                        if (filter.roleId !== undefined)
+                            conditions.push(
+                                eq(authzGrants.roleId, filter.roleId)
+                            )
+                        if (filter.scope !== undefined)
+                            conditions.push(
+                                eq(
+                                    authzGrants.scopeType,
+                                    filter.scope === 'global'
+                                        ? 'platform'
+                                        : filter.scope
+                                )
+                            )
+                        if (filter.scopeId !== undefined)
+                            conditions.push(
+                                eq(authzGrants.scopeId, filter.scopeId)
+                            )
 
-                    const rows = await database.db
-                        .select({
-                            id: authzGrants.id,
-                            subjectType: authzGrants.subjectType,
-                            subjectId: authzGrants.subjectId,
-                            roleId: authzGrants.roleId,
-                            scopeType: authzGrants.scopeType,
-                            scopeId: authzGrants.scopeId,
-                            effect: authzGrants.effect,
-                            expiresAt: authzGrants.expiresAt,
-                            notBefore: authzGrants.notBefore,
-                            conditionJson: authzGrants.condition,
-                            conditionKind: authzGrantConditions.kind,
-                            conditionParams: authzGrantConditions.params,
-                            conditionReason: authzGrantConditions.reason,
-                            createdAt: authzGrants.createdAt,
-                            roleName: authzRoles.name,
-                            roleLabel: authzRoles.label,
-                            roleScope: authzRoles.scopeKind,
-                            resourceId: authzRoles.resourceId,
-                            rolePermissions: authzRoles.permissions,
-                        })
-                        .from(authzGrants)
-                        .innerJoin(
-                            authzRoles,
-                            eq(authzRoles.id, authzGrants.roleId)
-                        )
-                        .leftJoin(
-                            authzGrantConditions,
-                            eq(authzGrantConditions.grantId, authzGrants.id)
-                        )
-                        .where(and(...conditions))
-                        .orderBy(desc(authzGrants.createdAt))
+                        const rows = yield* db
+                            .select({
+                                id: authzGrants.id,
+                                subjectType: authzGrants.subjectType,
+                                subjectId: authzGrants.subjectId,
+                                roleId: authzGrants.roleId,
+                                scopeType: authzGrants.scopeType,
+                                scopeId: authzGrants.scopeId,
+                                effect: authzGrants.effect,
+                                expiresAt: authzGrants.expiresAt,
+                                notBefore: authzGrants.notBefore,
+                                conditionJson: authzGrants.condition,
+                                conditionKind: authzGrantConditions.kind,
+                                conditionParams: authzGrantConditions.params,
+                                conditionReason: authzGrantConditions.reason,
+                                createdAt: authzGrants.createdAt,
+                                roleName: authzRoles.name,
+                                roleLabel: authzRoles.label,
+                                roleScope: authzRoles.scopeKind,
+                                resourceId: authzRoles.resourceId,
+                                rolePermissions: authzRoles.permissions,
+                            })
+                            .from(authzGrants)
+                            .innerJoin(
+                                authzRoles,
+                                eq(authzRoles.id, authzGrants.roleId)
+                            )
+                            .leftJoin(
+                                authzGrantConditions,
+                                eq(authzGrantConditions.grantId, authzGrants.id)
+                            )
+                            .where(and(...conditions))
+                            .orderBy(desc(authzGrants.createdAt))
 
-                    return rows.flatMap((row) =>
-                        row.roleId === null
-                            ? []
-                            : [
-                                  assignmentRow(
-                                      { ...row, roleId: row.roleId },
-                                      {
-                                          name: row.roleName,
-                                          label: row.roleLabel,
-                                          scopeKind: row.roleScope,
-                                          resourceId: row.resourceId,
-                                          permissions: row.rolePermissions,
-                                      }
-                                  ),
-                              ]
-                    )
-                })
+                        return rows.flatMap((row) =>
+                            row.roleId === null
+                                ? []
+                                : [
+                                      assignmentRow(
+                                          { ...row, roleId: row.roleId },
+                                          {
+                                              name: row.roleName,
+                                              label: row.roleLabel,
+                                              scopeKind: row.roleScope,
+                                              resourceId: row.resourceId,
+                                              permissions: row.rolePermissions,
+                                          }
+                                      ),
+                                  ]
+                        )
+                    })
+                )
             })
         }
 
@@ -1203,61 +1253,63 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['findAssignmentById']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [row] = await database.db
-                        .select({
-                            id: authzGrants.id,
-                            subjectType: authzGrants.subjectType,
-                            subjectId: authzGrants.subjectId,
-                            roleId: authzGrants.roleId,
-                            scopeType: authzGrants.scopeType,
-                            scopeId: authzGrants.scopeId,
-                            effect: authzGrants.effect,
-                            expiresAt: authzGrants.expiresAt,
-                            notBefore: authzGrants.notBefore,
-                            conditionJson: authzGrants.condition,
-                            conditionKind: authzGrantConditions.kind,
-                            conditionParams: authzGrantConditions.params,
-                            conditionReason: authzGrantConditions.reason,
-                            createdAt: authzGrants.createdAt,
-                            roleName: authzRoles.name,
-                            roleLabel: authzRoles.label,
-                            roleScope: authzRoles.scopeKind,
-                            resourceId: authzRoles.resourceId,
-                            rolePermissions: authzRoles.permissions,
-                        })
-                        .from(authzGrants)
-                        .innerJoin(
-                            authzRoles,
-                            eq(authzRoles.id, authzGrants.roleId)
-                        )
-                        .leftJoin(
-                            authzGrantConditions,
-                            eq(authzGrantConditions.grantId, authzGrants.id)
-                        )
-                        .where(
-                            and(
-                                eq(authzGrants.id, id),
-                                isNull(authzGrants.revokedAt),
-                                inArray(authzGrants.subjectType, [
-                                    'user',
-                                    'organization',
-                                ])
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({
+                                id: authzGrants.id,
+                                subjectType: authzGrants.subjectType,
+                                subjectId: authzGrants.subjectId,
+                                roleId: authzGrants.roleId,
+                                scopeType: authzGrants.scopeType,
+                                scopeId: authzGrants.scopeId,
+                                effect: authzGrants.effect,
+                                expiresAt: authzGrants.expiresAt,
+                                notBefore: authzGrants.notBefore,
+                                conditionJson: authzGrants.condition,
+                                conditionKind: authzGrantConditions.kind,
+                                conditionParams: authzGrantConditions.params,
+                                conditionReason: authzGrantConditions.reason,
+                                createdAt: authzGrants.createdAt,
+                                roleName: authzRoles.name,
+                                roleLabel: authzRoles.label,
+                                roleScope: authzRoles.scopeKind,
+                                resourceId: authzRoles.resourceId,
+                                rolePermissions: authzRoles.permissions,
+                            })
+                            .from(authzGrants)
+                            .innerJoin(
+                                authzRoles,
+                                eq(authzRoles.id, authzGrants.roleId)
                             )
+                            .leftJoin(
+                                authzGrantConditions,
+                                eq(authzGrantConditions.grantId, authzGrants.id)
+                            )
+                            .where(
+                                and(
+                                    eq(authzGrants.id, id),
+                                    isNull(authzGrants.revokedAt),
+                                    inArray(authzGrants.subjectType, [
+                                        'user',
+                                        'organization',
+                                    ])
+                                )
+                            )
+                            .limit(1)
+                        if (row?.roleId == null) return null
+                        return assignmentRow(
+                            { ...row, roleId: row.roleId },
+                            {
+                                name: row.roleName,
+                                label: row.roleLabel,
+                                scopeKind: row.roleScope,
+                                resourceId: row.resourceId,
+                                permissions: row.rolePermissions,
+                            }
                         )
-                        .limit(1)
-                    if (row?.roleId == null) return null
-                    return assignmentRow(
-                        { ...row, roleId: row.roleId },
-                        {
-                            name: row.roleName,
-                            label: row.roleLabel,
-                            scopeKind: row.roleScope,
-                            resourceId: row.resourceId,
-                            permissions: row.rolePermissions,
-                        }
-                    )
-                })
+                    })
+                )
             })
         }
 
@@ -1266,9 +1318,9 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['assign']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    database.db.transaction(async (tx) => {
-                        const [role] = await tx
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const [role] = yield* tx
                             .select()
                             .from(authzRoles)
                             .where(eq(authzRoles.id, input.roleId))
@@ -1285,7 +1337,7 @@ export class RoleRepository extends Context.Service<
                         )
 
                         // Reassignment is a replace: one live grant per (subject, role).
-                        await tx
+                        yield* tx
                             .update(authzGrants)
                             .set({ revokedAt: new Date() })
                             .where(
@@ -1299,7 +1351,7 @@ export class RoleRepository extends Context.Service<
                                     isNull(authzGrants.revokedAt)
                                 )
                             )
-                        const [created] = await tx
+                        const [created] = yield* tx
                             .insert(authzGrants)
                             .values({
                                 subjectType: input.subjectType,
@@ -1316,13 +1368,17 @@ export class RoleRepository extends Context.Service<
                             })
                             .returning()
                         if (created === undefined)
-                            throw new Error('grant insert returned no row')
+                            return yield* new StorageFailure({
+                                cause: new Error(
+                                    'grant insert returned no row'
+                                ),
+                            })
 
                         // The typed sibling row only exists when a predicate was supplied.
                         // A deny WITHOUT one still carries `{ reason }` on the grant, which
                         // is what the existing `authz_grants` CHECK requires.
                         if (typedCondition !== null) {
-                            await tx.insert(authzGrantConditions).values({
+                            yield* tx.insert(authzGrantConditions).values({
                                 grantId: created.id,
                                 kind: typedCondition.kind,
                                 params: { ...typedCondition.params },
@@ -1330,7 +1386,7 @@ export class RoleRepository extends Context.Service<
                             })
                         }
 
-                        await bumpAuthzEpoch(tx)
+                        yield* bumpAuthzEpoch(tx)
                         return assignmentRow(
                             {
                                 ...created,
@@ -1356,9 +1412,9 @@ export class RoleRepository extends Context.Service<
         unassign(id: string): ReturnType<RoleRepositoryShape['unassign']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    database.db.transaction(async (tx) => {
-                        const revoked = await tx
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const revoked = yield* tx
                             .update(authzGrants)
                             .set({ revokedAt: new Date() })
                             .where(
@@ -1369,7 +1425,7 @@ export class RoleRepository extends Context.Service<
                             )
                             .returning({ id: authzGrants.id })
                         if (revoked.length === 0) return 'missing' as const
-                        await bumpAuthzEpoch(tx)
+                        yield* bumpAuthzEpoch(tx)
                         return 'revoked' as const
                     })
                 )
@@ -1381,17 +1437,19 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['listTemplates']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const rows = await database.db
-                        .select()
-                        .from(authzRoleTemplates)
-                        .where(
-                            scope === undefined
-                                ? undefined
-                                : eq(authzRoleTemplates.scopeKind, scope)
-                        )
-                    return rows.map(templateRow)
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(authzRoleTemplates)
+                            .where(
+                                scope === undefined
+                                    ? undefined
+                                    : eq(authzRoleTemplates.scopeKind, scope)
+                            )
+                        return rows.map(templateRow)
+                    })
+                )
             })
         }
 
@@ -1400,14 +1458,16 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['findTemplateBySlug']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [row] = await database.db
-                        .select()
-                        .from(authzRoleTemplates)
-                        .where(eq(authzRoleTemplates.slug, slug))
-                        .limit(1)
-                    return row === undefined ? null : templateRow(row)
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(authzRoleTemplates)
+                            .where(eq(authzRoleTemplates.slug, slug))
+                            .limit(1)
+                        return row === undefined ? null : templateRow(row)
+                    })
+                )
             })
         }
 
@@ -1416,9 +1476,7 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['seedTemplates']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    upsertRoleTemplates(database.db, rows)
-                )
+                yield* upsertRoleTemplates(database, rows)
             })
         }
 
@@ -1427,66 +1485,69 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['listSubjectGrants']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const rows = await database.db
-                        .select({
-                            id: authzGrants.id,
-                            roleId: authzGrants.roleId,
-                            roleName: authzRoles.name,
-                            roleScope: authzRoles.scopeKind,
-                            rolePermissions: authzRoles.permissions,
-                            permissions: authzGrants.permissions,
-                            scopeType: authzGrants.scopeType,
-                            scopeId: authzGrants.scopeId,
-                            effect: authzGrants.effect,
-                            expiresAt: authzGrants.expiresAt,
-                            notBefore: authzGrants.notBefore,
-                            conditionJson: authzGrants.condition,
-                            conditionKind: authzGrantConditions.kind,
-                            conditionParams: authzGrantConditions.params,
-                            conditionReason: authzGrantConditions.reason,
-                            createdAt: authzGrants.createdAt,
-                        })
-                        .from(authzGrants)
-                        .leftJoin(
-                            authzRoles,
-                            eq(authzRoles.id, authzGrants.roleId)
-                        )
-                        .leftJoin(
-                            authzGrantConditions,
-                            eq(authzGrantConditions.grantId, authzGrants.id)
-                        )
-                        .where(
-                            and(
-                                eq(authzGrants.subjectType, 'user'),
-                                eq(authzGrants.subjectId, subjectId),
-                                isNull(authzGrants.revokedAt)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                id: authzGrants.id,
+                                roleId: authzGrants.roleId,
+                                roleName: authzRoles.name,
+                                roleScope: authzRoles.scopeKind,
+                                rolePermissions: authzRoles.permissions,
+                                permissions: authzGrants.permissions,
+                                scopeType: authzGrants.scopeType,
+                                scopeId: authzGrants.scopeId,
+                                effect: authzGrants.effect,
+                                expiresAt: authzGrants.expiresAt,
+                                notBefore: authzGrants.notBefore,
+                                conditionJson: authzGrants.condition,
+                                conditionKind: authzGrantConditions.kind,
+                                conditionParams: authzGrantConditions.params,
+                                conditionReason: authzGrantConditions.reason,
+                                createdAt: authzGrants.createdAt,
+                            })
+                            .from(authzGrants)
+                            .leftJoin(
+                                authzRoles,
+                                eq(authzRoles.id, authzGrants.roleId)
                             )
-                        )
-                        .orderBy(desc(authzGrants.createdAt))
+                            .leftJoin(
+                                authzGrantConditions,
+                                eq(authzGrantConditions.grantId, authzGrants.id)
+                            )
+                            .where(
+                                and(
+                                    eq(authzGrants.subjectType, 'user'),
+                                    eq(authzGrants.subjectId, subjectId),
+                                    isNull(authzGrants.revokedAt)
+                                )
+                            )
+                            .orderBy(desc(authzGrants.createdAt))
 
-                    return rows.map((row): SubjectGrantRow => {
-                        const typed = typedConditionOf(row)
-                        return {
-                            id: row.id,
-                            roleId: row.roleId,
-                            roleName: row.roleName,
-                            roleScope: row.roleScope,
-                            permissions: [
-                                ...(row.rolePermissions ??
-                                    row.permissions ??
-                                    []),
-                            ],
-                            scope: row.scopeType as ScopeKind,
-                            scopeId: row.scopeId,
-                            effect: row.effect === 'deny' ? 'deny' : 'allow',
-                            expiresAt: row.expiresAt,
-                            notBefore: row.notBefore,
-                            condition: typed,
-                            createdAt: row.createdAt,
-                        }
+                        return rows.map((row): SubjectGrantRow => {
+                            const typed = typedConditionOf(row)
+                            return {
+                                id: row.id,
+                                roleId: row.roleId,
+                                roleName: row.roleName,
+                                roleScope: row.roleScope,
+                                permissions: [
+                                    ...(row.rolePermissions ??
+                                        row.permissions ??
+                                        []),
+                                ],
+                                scope: row.scopeType as ScopeKind,
+                                scopeId: row.scopeId,
+                                effect:
+                                    row.effect === 'deny' ? 'deny' : 'allow',
+                                expiresAt: row.expiresAt,
+                                notBefore: row.notBefore,
+                                condition: typed,
+                                createdAt: row.createdAt,
+                            }
+                        })
                     })
-                })
+                )
             })
         }
 
@@ -1495,10 +1556,10 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['appendDecisions']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    database.db.transaction(async (tx) => {
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
                         if (entries.length > 0) {
-                            await tx.insert(authzDecisions).values(
+                            yield* tx.insert(authzDecisions).values(
                                 entries.map((entry) => ({
                                     ...entry,
                                 }))
@@ -1507,12 +1568,12 @@ export class RoleRepository extends Context.Service<
                         // Retention and the append commit together: a reader never sees an
                         // over-window table, and a failed prune cannot leave the append alone
                         // (the transaction rolls both back).
-                        const [row] = await tx
+                        const [row] = yield* tx
                             .select({ value: max(authzDecisions.id) })
                             .from(authzDecisions)
                         const cutoff = retentionCutoff(row?.value ?? 0)
                         if (cutoff !== null) {
-                            await tx
+                            yield* tx
                                 .delete(authzDecisions)
                                 .where(lte(authzDecisions.id, cutoff))
                         }
@@ -1526,49 +1587,53 @@ export class RoleRepository extends Context.Service<
         ): ReturnType<RoleRepositoryShape['recentDecisions']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const rows = await database.db
-                        .select()
-                        .from(authzDecisions)
-                        .orderBy(
-                            desc(authzDecisions.at),
-                            desc(authzDecisions.id)
-                        )
-                        .limit(limit)
-                    return rows.map((row): RoleDecisionRow => ({
-                        id: row.id,
-                        at: row.at,
-                        actorKind: row.actorKind,
-                        actorId: row.actorId,
-                        actorRole: row.actorRole,
-                        permission: row.permission,
-                        resource: row.resource,
-                        action: row.action,
-                        scopeKind: row.scopeKind,
-                        scopeId: row.scopeId,
-                        decision: row.decision,
-                        mode: row.mode,
-                        enforced: row.enforced,
-                        wouldStatus: row.wouldStatus,
-                        reason: row.reason,
-                        undeclared: row.undeclared,
-                        correlationId: row.correlationId,
-                    }))
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(authzDecisions)
+                            .orderBy(
+                                desc(authzDecisions.at),
+                                desc(authzDecisions.id)
+                            )
+                            .limit(limit)
+                        return rows.map((row): RoleDecisionRow => ({
+                            id: row.id,
+                            at: row.at,
+                            actorKind: row.actorKind,
+                            actorId: row.actorId,
+                            actorRole: row.actorRole,
+                            permission: row.permission,
+                            resource: row.resource,
+                            action: row.action,
+                            scopeKind: row.scopeKind,
+                            scopeId: row.scopeId,
+                            decision: row.decision,
+                            mode: row.mode,
+                            enforced: row.enforced,
+                            wouldStatus: row.wouldStatus,
+                            reason: row.reason,
+                            undeclared: row.undeclared,
+                            correlationId: row.correlationId,
+                        }))
+                    })
+                )
             })
         }
 
         userRole(userId: string): ReturnType<RoleRepositoryShape['userRole']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [row] = await database.db
-                        .select({ role: user.role })
-                        .from(user)
-                        .where(eq(user.id, userId))
-                        .limit(1)
-                    return row?.role ?? null
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({ role: user.role })
+                            .from(user)
+                            .where(eq(user.id, userId))
+                            .limit(1)
+                        return row?.role ?? null
+                    })
+                )
             })
         }
 
@@ -1583,107 +1648,117 @@ export class RoleRepository extends Context.Service<
         loadCatalogue(): ReturnType<RoleRepositoryShape['loadCatalogue']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [epochRow] = await database.db
-                        .select()
-                        .from(authzEpoch)
-                        .where(eq(authzEpoch.id, 'global'))
-                        .limit(1)
-                    const [builtIn, custom, grants] = await Promise.all([
-                        database.db
-                            .select({
-                                name: roles.name,
-                                permissions: roles.permissions,
-                            })
-                            .from(roles)
-                            .where(eq(roles.scope, 'platform')),
-                        database.db.select().from(authzRoles),
-                        database.db
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [epochRow] = yield* db
                             .select()
-                            .from(authzGrants)
-                            .where(
-                                and(
-                                    isNull(authzGrants.revokedAt),
-                                    isNull(authzGrants.condition),
-                                    isNull(authzGrants.scopeSelector),
-                                    or(
-                                        isNull(authzGrants.expiresAt),
-                                        gt(authzGrants.expiresAt, new Date())
-                                    ),
-                                    or(
-                                        isNull(authzGrants.notBefore),
-                                        lte(authzGrants.notBefore, new Date())
+                            .from(authzEpoch)
+                            .where(eq(authzEpoch.id, 'global'))
+                            .limit(1)
+                        const [builtIn, custom, grants] = yield* Effect.all([
+                            db
+                                .select({
+                                    name: roles.name,
+                                    permissions: roles.permissions,
+                                })
+                                .from(roles)
+                                .where(eq(roles.scope, 'platform')),
+                            db.select().from(authzRoles),
+                            db
+                                .select()
+                                .from(authzGrants)
+                                .where(
+                                    and(
+                                        isNull(authzGrants.revokedAt),
+                                        isNull(authzGrants.condition),
+                                        isNull(authzGrants.scopeSelector),
+                                        or(
+                                            isNull(authzGrants.expiresAt),
+                                            gt(
+                                                authzGrants.expiresAt,
+                                                new Date()
+                                            )
+                                        ),
+                                        or(
+                                            isNull(authzGrants.notBefore),
+                                            lte(
+                                                authzGrants.notBefore,
+                                                new Date()
+                                            )
+                                        )
                                     )
-                                )
-                            ),
-                    ])
-                    const builtInNames = new Set(builtIn.map((row) => row.name))
-                    const customByName = new Map(
-                        custom.flatMap((row) =>
-                            row.name in SYSTEM_ROLES_TABLE ||
-                            builtInNames.has(row.name)
-                                ? []
-                                : [[row.name, row] as const]
-                        )
-                    )
-                    const nameById = new Map(
-                        [...customByName.entries()].map(([name, row]) => [
-                            row.id,
-                            name,
+                                ),
                         ])
-                    )
-                    const assignments = grants.flatMap(
-                        (row): CatalogueAssignment[] => {
-                            if (
-                                row.roleId === null ||
-                                (row.subjectType !== 'user' &&
-                                    row.subjectType !== 'organization') ||
-                                row.scopeType === 'node_selector' ||
-                                row.scopeSelector !== null
-                            ) {
-                                return []
-                            }
-                            const name = nameById.get(row.roleId)
-                            if (name === undefined) return []
-                            return [
-                                {
-                                    id: row.id,
-                                    subjectType: row.subjectType,
-                                    subjectId: row.subjectId,
-                                    role: name,
-                                    scope: {
-                                        kind: row.scopeType,
-                                        ...(row.scopeId === null
-                                            ? {}
-                                            : { id: row.scopeId }),
+                        const builtInNames = new Set(
+                            builtIn.map((row) => row.name)
+                        )
+                        const customByName = new Map(
+                            custom.flatMap((row) =>
+                                row.name in SYSTEM_ROLES_TABLE ||
+                                builtInNames.has(row.name)
+                                    ? []
+                                    : [[row.name, row] as const]
+                            )
+                        )
+                        const nameById = new Map(
+                            [...customByName.entries()].map(([name, row]) => [
+                                row.id,
+                                name,
+                            ])
+                        )
+                        const assignments = grants.flatMap(
+                            (row): CatalogueAssignment[] => {
+                                if (
+                                    row.roleId === null ||
+                                    (row.subjectType !== 'user' &&
+                                        row.subjectType !== 'organization') ||
+                                    row.scopeType === 'node_selector' ||
+                                    row.scopeSelector !== null
+                                ) {
+                                    return []
+                                }
+                                const name = nameById.get(row.roleId)
+                                if (name === undefined) return []
+                                return [
+                                    {
+                                        id: row.id,
+                                        subjectType: row.subjectType,
+                                        subjectId: row.subjectId,
+                                        role: name,
+                                        scope: {
+                                            kind: row.scopeType,
+                                            ...(row.scopeId === null
+                                                ? {}
+                                                : { id: row.scopeId }),
+                                        },
+                                        effect:
+                                            row.effect === 'deny'
+                                                ? 'deny'
+                                                : 'allow',
                                     },
-                                    effect:
-                                        row.effect === 'deny'
-                                            ? 'deny'
-                                            : 'allow',
-                                },
-                            ]
+                                ]
+                            }
+                        )
+                        return {
+                            epoch: epochRow?.value ?? 1,
+                            roles: [
+                                ...builtIn.map((row) => ({
+                                    name: row.name,
+                                    permissions: [...row.permissions],
+                                    scope: 'platform' as const,
+                                    resourceId: null,
+                                })),
+                                ...[...customByName.values()].map((row) => ({
+                                    name: row.name,
+                                    permissions: [...row.permissions],
+                                    scope: row.scopeKind,
+                                    resourceId: row.resourceId,
+                                })),
+                            ],
+                            assignments,
                         }
-                    )
-                    return {
-                        epoch: epochRow?.value ?? 1,
-                        roles: [
-                            ...builtIn.map((row) => ({
-                                name: row.name,
-                                permissions: [...row.permissions],
-                                scope: 'platform' as const,
-                                resourceId: null,
-                            })),
-                            ...[...customByName.values()].map((row) => ({
-                                name: row.name,
-                                permissions: [...row.permissions],
-                                scope: row.scopeKind,
-                                resourceId: row.resourceId,
-                            })),
-                        ],
-                        assignments,
-                    }
-                })
+                    })
+                )
             })
         }
     }

@@ -1,8 +1,13 @@
 import { oc } from '@orpc/contract'
 
 import {
+    runtimeConfigContract,
     runtimeDiscoveryContract,
+    runtimeFlagsContract,
+    runtimeJobsContract,
+    runtimeLogsContract,
     runtimeMetaContract,
+    runtimeMetricsContract,
 } from '@deployer/runtime-app-contracts'
 
 import type { ContractRouterClient } from '@orpc/contract'
@@ -20,6 +25,11 @@ import type { ContractRouterClient } from '@orpc/contract'
 export const runtimeAppContract = oc.router({
     meta: runtimeMetaContract,
     discovery: runtimeDiscoveryContract,
+    config: runtimeConfigContract,
+    flags: runtimeFlagsContract,
+    jobs: runtimeJobsContract,
+    logs: runtimeLogsContract,
+    metrics: runtimeMetricsContract,
 })
 
 export type RuntimeAppContract = typeof runtimeAppContract

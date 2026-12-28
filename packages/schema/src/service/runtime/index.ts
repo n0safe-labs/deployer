@@ -2,24 +2,29 @@
  * The runtime service's own Postgres schema.
  *
  * This barrel names, by table, exactly what runtime owns: the tables whose
- * `TABLE_OWNERSHIP` entry is `runtime`, plus the ones it WRITES in `SHARED_TABLES`
- * (a writer is an owner; readers get no table here). The tables are re-exported from
- * wherever they are declared under `global/`, because the schema package is still one
- * package.
+ * `TABLE_OWNERSHIP` entry is `runtime` (a writer is an owner; readers get no table
+ * here). The tables are re-exported from wherever they are declared under `global/`,
+ * because the schema package is still one package.
  *
- * It exists so a future per-service `drizzle-kit generate` can take ONE folder as input
- * and emit the baseline for that service's database — one folder per database. Nothing
- * consumes it yet: runtime has no baseline, and no service is split. The exports are
+ * It exists so a per-service `drizzle-kit generate` can take ONE folder as input
+ * and emit the baseline for that service's database — one folder per database. The
+ * database split is mandatory: runtime has a committed baseline in
+ * `migrations/services/runtime` covering exactly these tables. The exports are
  * read-only: named table symbols only, so no types or schemas leak in.
  *
  * Infrastructure tables (`INFRASTRUCTURE_TABLES`) are excluded: any service may write
  * them in its own transaction, so they carry no domain ownership and would make this
  * database's boundary a lie. `local_event_outbox` is the one registry entry affected.
  */
+export { appJobs } from '../../global/runtime/app-job'
 export {
     storageBucketUsageSamples,
     storageBuckets,
 } from '../../global/platform/storage-bucket'
+export {
+    featureFlagEvents,
+    featureFlags,
+} from '../../global/platform/feature-flag'
 export {
     bucketCredentials,
     bucketPolicies,
@@ -40,12 +45,8 @@ export {
     deploymentRunResources,
     deploymentRuns,
 } from '../../global/runtime/deployment-run'
-export {
-    deploymentScheduleStates,
-} from '../../global/runtime/deployment-schedule-state'
-export {
-    deploymentTriggerEvents,
-} from '../../global/runtime/deployment-trigger-event'
+export { deploymentScheduleStates } from '../../global/runtime/deployment-schedule-state'
+export { deploymentTriggerEvents } from '../../global/runtime/deployment-trigger-event'
 export {
     deploymentApprovalVotes,
     deploymentApprovals,
@@ -56,9 +57,7 @@ export {
     deployments,
     environmentPromotions,
 } from '../../global/runtime/deployment'
-export {
-    dockerRuntimeActivities,
-} from '../../global/runtime/docker-runtime-activity'
+export { dockerRuntimeActivities } from '../../global/runtime/docker-runtime-activity'
 export {
     dockerImageSboms,
     dockerImageSecurityLifecycle,
@@ -70,13 +69,9 @@ export {
     edgeFunctionVersions,
     edgeFunctions,
 } from '../../global/runtime/edge-function'
-export {
-    workloadEgressEnforcements,
-} from '../../global/runtime/egress-enforcement'
+export { workloadEgressEnforcements } from '../../global/runtime/egress-enforcement'
 export { deploymentCache } from '../../global/runtime/github-provider'
-export {
-    imageProjectMembership,
-} from '../../global/runtime/image-project-membership'
+export { imageProjectMembership } from '../../global/runtime/image-project-membership'
 export { kubernetesClusters } from '../../global/runtime/kubernetes-cluster'
 export { logDrainDeliveries, logDrains } from '../../global/runtime/log-drain'
 export { requestCaptures, runtimeLogs } from '../../global/runtime/logs'
@@ -93,9 +88,7 @@ export {
     managedDatabases,
 } from '../../global/runtime/managed-database'
 export { meteringRollups, meteringSamples } from '../../global/runtime/metering'
-export {
-    projectRegistryCredentials,
-} from '../../global/runtime/project-registry-credential'
+export { projectRegistryCredentials } from '../../global/runtime/project-registry-credential'
 export { requestEvents } from '../../global/runtime/request-events'
 export {
     runbookActionRuns,

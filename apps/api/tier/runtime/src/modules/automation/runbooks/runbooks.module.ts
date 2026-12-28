@@ -4,11 +4,21 @@ import {
     effectHostProvider,
     type EffectHostShape,
 } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import { RuntimeProjectAccessModule } from '../../../core/project-access/runtime-project-access.module'
+import {
+    isWorkerProcess,
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
 import { DeploymentDomainModule } from '../../deployment/deployment.module'
 import { DeploymentService } from '../../deployment/services/deployment/deployment.service'
 
@@ -41,7 +51,7 @@ export class RunbooksModule extends createModuleContext({
     imports: [
         DatabaseModule,
         // The service/project access rule every management procedure delegates to.
-        ProjectCoreModule,
+        RuntimeProjectAccessModule,
         CoreDockerModule,
         // `triggerDeploymentAsSystem` and `rollbackDeployment` are the real
         // deployment paths, not a second queue.
@@ -50,10 +60,16 @@ export class RunbooksModule extends createModuleContext({
     controllers: [RunbookController],
     providers: [
         effectHostProvider(),
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         {
             provide: RunbookRepository,
-            useClass: RunbookRepository.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new RunbookRepository.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: RunbookDeploymentPort,
@@ -72,10 +88,15 @@ export class RunbooksModule extends createModuleContext({
             inject: [EffectHost, RunbookExecutor],
         },
         { provide: RunbookScheduler, useClass: RunbookScheduler.live },
-        {
-            provide: RUNBOOK_SCHEDULE_LOOP,
-            useFactory: startRunbookScheduler,
-            inject: [EffectHost],
-        },
+        // Runbook scheduling runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [
+                  {
+                      provide: RUNBOOK_SCHEDULE_LOOP,
+                      useFactory: startRunbookScheduler,
+                      inject: [EffectHost],
+                  },
+              ]
+            : []),
     ],
-}) {}
+}, DatabasePort) {}

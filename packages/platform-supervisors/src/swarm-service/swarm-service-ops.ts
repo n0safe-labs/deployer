@@ -110,15 +110,20 @@ export class SwarmServiceOpsLive implements SwarmServiceOps {
 
     private countRunning(
         name: string
-    ): Effect.Effect<{ readonly running: number; readonly total: number }> {
+    ): Effect.Effect<
+        { readonly running: number; readonly total: number },
+        DockerError
+    > {
         return this.swarmServices.listTasks(name).pipe(
             Effect.map((tasks) => ({
                 running: tasks.filter((task) => task.Status.State === 'running')
                     .length,
                 total: tasks.length,
             })),
-            // Task counts are a convenience: an engine that cannot list them reports none.
-            Effect.orElseSucceed(() => ({ running: 0, total: 0 }))
+            // A missing service genuinely has no tasks; an unreachable engine must not read as 0 tasks.
+            Effect.catchTag('DockerNotFound', () =>
+                Effect.succeed({ running: 0, total: 0 })
+            )
         )
     }
 

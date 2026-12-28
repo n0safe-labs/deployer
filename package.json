@@ -10,14 +10,15 @@
             "vendor/**",
             "!**/dist",
             "!**/dist/**",
-            "!**/node_modules/**"
+            "!**/node_modules/**",
+            "!**/.next/**"
         ],
         "catalogs": {
             "build": {
                 "typescript": "^7.0.2",
                 "rimraf": "^6.1.4",
                 "@types/node": "^26.6.11",
-                "@types/bun": "^1.4.5",
+                "@types/bun": "^1.5.0",
                 "vite": "^8.4.2",
                 "chokidar": "^6.0.0",
                 "@parcel/watcher": "^2.6.0"
@@ -128,7 +129,6 @@
                 "@n0safe/envcli": "^1.0.2",
                 "@octokit/webhooks-types": "^7.6.1",
                 "@types/circular-json": "^0.4.0",
-                "@types/diff": "^8.0.0",
                 "@types/dockerode": "^4.0.2",
                 "@types/fs-extra": "^11.0.4",
                 "@types/lodash.snakecase": "^4.1.9",
@@ -137,7 +137,6 @@
                 "commander": "^15.1.0",
                 "date-fns": "^4.4.0",
                 "date-fns-tz": "^3.2.0",
-                "diff": "^9.0.0",
                 "dockerode": "^5.0.1",
                 "exceljs": "^4.4.0",
                 "execa": "^10.2.1",
@@ -158,7 +157,7 @@
                 "zustand": "^5.1.0"
             },
             "database": {
-                "drizzle-orm": "1.0.0-rc.5-ab785fc",
+                "drizzle-orm": "1.0.0-rc.6",
                 "drizzle-kit": "^0.31.11",
                 "drizzle-zod": "^0.8.3",
                 "@effect/sql-pg": "4.2.1",
@@ -174,17 +173,18 @@
             },
             "orpc": {
                 "@orpc/openapi-client": "1.17.3",
-                "@orpc/client": "2.0.0-beta.46",
-                "@orpc/contract": "2.0.0-beta.46",
-                "@orpc/tanstack-query": "2.0.0-beta.46",
-                "@orpc/nest": "2.0.0-beta.46",
-                "@orpc/node": "2.0.0-beta.46",
-                "@orpc/openapi": "2.0.0-beta.46",
-                "@orpc/server": "2.0.0-beta.46",
-                "@orpc/shared": "2.0.0-beta.46",
-                "@orpc/zod": "2.0.0-beta.46",
-                "@orpc/json-schema": "2.0.0-beta.46",
-                "@orpc/effect": "2.0.0-beta.46"
+                "@orpc/client": "2.0.0-beta.55",
+                "@orpc/contract": "2.0.0-beta.55",
+                "@orpc/tanstack-query": "2.0.0-beta.55",
+                "@orpc/nest": "2.0.0-beta.55",
+                "@orpc/node": "2.0.0-beta.55",
+                "@orpc/openapi": "2.0.0-beta.55",
+                "@orpc/server": "2.0.0-beta.55",
+                "@orpc/shared": "2.0.0-beta.55",
+                "@orpc/zod": "2.0.0-beta.55",
+                "@orpc/json-schema": "2.0.0-beta.55",
+                "@orpc/effect": "2.0.0-beta.55",
+                "@orpc/mcp": "2.0.0-beta.55"
             },
             "api:nest": {
                 "@nestjs/cli": "^12.0.15",
@@ -262,6 +262,7 @@
         "release:resolve": "bun --bun scripts/resolve-release.ts",
         "release:publish": "bun --bun scripts/publish-release.ts",
         "check:swarm:cli-lock": "bash scripts/check-swarm-cli-lock.sh",
+        "check:tier-mounts": "bash scripts/__tests__/compose-start-order.test.sh",
         "check:quality-ratchet": "bun --bun scripts/check-quality-ratchet.ts",
         "check:quality-ratchet:write": "bun --bun scripts/check-quality-ratchet.ts --write",
         "start": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml down && dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml up --build",
@@ -277,6 +278,9 @@
         "lint:fix+": "turbo lint:fix+",
         "format": "turbo format --filter='!@n0safe-labs/*'",
         "format:check": "turbo format:check --filter='!@n0safe-labs/*'",
+        "format:staged": "bun fmt --staged",
+        "format:check:staged": "bun fmt --check --staged",
+        "lint:staged": "files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.mts' '*.cts'); [ -z \"$files\" ] || printf '%s\\n' \"$files\" | tr '\\n' '\\0' | xargs -0 bun lint --no-script --type-aware",
         "clean": "turbo clean && rimraf --glob './**/.turbo'",
         "clear:cache": "rimraf --glob '**/.turbo' '.turbo'",
         "init": "bun --bun scripts/init.ts",
@@ -300,7 +304,7 @@
         "prod:down": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml down",
         "prod:down:volumes": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml down --volumes",
         "prod:api": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml logs -f setup-prod",
-        "prod:api:build": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml build build-svc-bff build-svc-health build-svc-identity build-svc-project build-svc-fleet build-svc-runtime",
+        "prod:api:build": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml build build-svc-bff build-svc-health build-svc-identity build-svc-project build-svc-fleet build-svc-runtime build-svc-jobs build-svc-agent build-svc-worker-execution build-svc-worker-delivery build-svc-worker-maintenance build-svc-worker-reconciliation",
         "prod:api:new": "dotenv -e .env -- compose-run --file docker-compose.prod.yml up --build --force-recreate setup-prod",
         "prod:api:down": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml stop setup-prod",
         "prod:api:down:volumes": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml rm -f -v setup-prod",
@@ -319,6 +323,8 @@
         "rm:node_modules": "bun --bun x rimraf --glob ./**/node_modules",
         "check": "bun x turbo run compile lint test type-check --continue",
         "check:e2e": "bun --bun vitest_E2E=1 bun x turbo run test:e2e --continue",
+        "e2e:runtime": "bun --bun --cwd apps/e2e-runtime run test:e2e",
+        "e2e:runtime:docker": "bun --bun --cwd apps/e2e-runtime run test:e2e:docker",
         "knip": "knip",
         "knip:fix": "knip --fix",
         "knip:production": "knip --production",
@@ -329,6 +335,9 @@
         "check:module-claims": "bun --bun scripts/check-module-claims.ts",
         "check:di-graph": "bun --bun scripts/check-di-graph.ts",
         "check:di-imports": "bun --bun scripts/check-di-imports.ts",
+        "check:service-client-imports": "bun --bun scripts/check-service-client-imports.ts",
+        "check:bff-db-boundary": "bun --bun scripts/check-bff-db-boundary.ts",
+        "check:build-standard": "bun --bun scripts/check-build-standard.ts",
         "check:effect-runtime": "bun --bun scripts/check-effect-runtime.ts",
         "check:abort-signal": "bun --bun scripts/check-abort-signal.ts",
         "check:dashboard-polling": "bun --bun scripts/check-dashboard-polling.ts",
@@ -347,7 +356,14 @@
         "check:self-contained": "check-product",
         "check:test-ratchet": "bun --bun scripts/check-test-ratchet.ts",
         "check:test-ratchet:write": "bun --bun scripts/check-test-ratchet.ts --write",
-        "docs:api:check": "bun run --cwd packages/sdk docs:api:check"
+        "check:bun-1-5": "bun --bun scripts/check-bun-1-5.ts",
+        "test:bun-1-5": "bun test --isolate=modules scripts/__tests__/bun-1-5-vitest.test.ts scripts/__tests__/bun-1-5-jsdom.test.ts",
+        "docs:api:check": "bun run --cwd packages/sdk docs:api:check",
+        "protocol:generate": "bun --bun scripts/runtime-protocol.ts",
+        "check:protocol": "bun --bun scripts/runtime-protocol.ts --check && bun --bun scripts/runtime-conformance.ts",
+        "protocol:check": "bun --bun scripts/runtime-protocol.ts --check && bun --bun scripts/runtime-conformance.ts",
+        "protocol:conformance": "bun --bun scripts/runtime-conformance.ts",
+        "protocol:test": "bun --bun vitest run --config scripts/vitest.config.mts scripts/__tests__/runtime-protocol.spec.ts"
     },
     "devDependencies": {
         "@deployer/env": "*",
@@ -366,6 +382,7 @@
         "cross-env": "^10.1.0",
         "dotenv-cli": "catalog:dev",
         "eslint": "^10.16.0",
+        "jsdom": "catalog:testing",
         "knip": "^6.52.0",
         "nyc": "^18.0.0",
         "rimraf": "catalog:build",
@@ -374,9 +391,9 @@
         "vitest": "catalog:testing"
     },
     "engines": {
-        "bun": ">=1.4.3"
+        "bun": ">=1.5.0"
     },
-    "packageManager": "bun@1.4.3",
+    "packageManager": "bun@1.5.0",
     "peerDependencies": {},
     "dependencies": {
         "detect-libc": "^2.1.2",

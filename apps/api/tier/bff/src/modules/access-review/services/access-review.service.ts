@@ -15,13 +15,12 @@ import type {
     AccessReviewPage,
 } from '@deployer/bff-contracts'
 import type {
-    AccessReviewCampaignRow,
-    AccessReviewItemRow,
-} from '@deployer/schema/global/identity/access-review'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+    IdentityAccessReviewCampaignRow as AccessReviewCampaignRow,
+    IdentityAccessReviewItemRow as AccessReviewItemRow,
+} from '@deployer/identity-contracts'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
@@ -143,7 +142,7 @@ export type AccessReviewServiceShape = {
     ) => Effect.Effect<
         AccessReviewPage,
         StorageFailure | AccessReviewIdentityUnavailableError,
-        AccessReviewRepository | IdentityReadsPort | DatabasePort
+        AccessReviewRepository | IdentityReadsPort | ServiceClients | PlatformSecret
     >
 
     readonly get: (
@@ -153,7 +152,7 @@ export type AccessReviewServiceShape = {
         | StorageFailure
         | AccessReviewNotFoundError
         | AccessReviewIdentityUnavailableError,
-        AccessReviewRepository | IdentityReadsPort | DatabasePort
+        AccessReviewRepository | IdentityReadsPort | ServiceClients | PlatformSecret
     >
 
     readonly create: (
@@ -164,7 +163,7 @@ export type AccessReviewServiceShape = {
         | StorageFailure
         | AccessReviewIdentityUnavailableError
         | AccessReviewNoOrganizationError,
-        AccessReviewRepository | IdentityReadsPort | DatabasePort
+        AccessReviewRepository | IdentityReadsPort | ServiceClients | PlatformSecret
     >
 
     readonly start: (
@@ -176,7 +175,7 @@ export type AccessReviewServiceShape = {
         | AccessReviewNotFoundError
         | AccessReviewStateError
         | AccessReviewIdentityUnavailableError,
-        AccessReviewRepository | IdentityReadsPort | DatabasePort
+        AccessReviewRepository | IdentityReadsPort | ServiceClients | PlatformSecret
     >
 
     readonly decide: (
@@ -194,7 +193,7 @@ export type AccessReviewServiceShape = {
         | AccessReviewSelfRevokeError
         | AccessReviewLastOwnerError
         | AccessReviewIdentityUnavailableError,
-        AccessReviewRepository | IdentityReadsPort | DatabasePort
+        AccessReviewRepository | IdentityReadsPort | ServiceClients | PlatformSecret
     >
 
     readonly complete: (
@@ -211,7 +210,7 @@ export type AccessReviewServiceShape = {
         | IdentityReadsPort
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
     >
 
     readonly retry: (
@@ -228,7 +227,7 @@ export type AccessReviewServiceShape = {
         | IdentityReadsPort
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
     >
 
     readonly cancel: (
@@ -240,7 +239,7 @@ export type AccessReviewServiceShape = {
         | AccessReviewNotFoundError
         | AccessReviewStateError
         | AccessReviewIdentityUnavailableError,
-        AccessReviewRepository | IdentityReadsPort | DatabasePort
+        AccessReviewRepository | IdentityReadsPort | ServiceClients | PlatformSecret
     >
 
     readonly export: (
@@ -251,7 +250,7 @@ export type AccessReviewServiceShape = {
         | StorageFailure
         | AccessReviewNotFoundError
         | AccessReviewIdentityUnavailableError,
-        AccessReviewRepository | IdentityReadsPort | DatabasePort
+        AccessReviewRepository | IdentityReadsPort | ServiceClients | PlatformSecret
     >
 }
 
@@ -537,7 +536,7 @@ function applyRevokes(
     | IdentityReadsPort
     | PlatformAuditService
     | PlatformAuditRepository
-    | DatabasePort
+    | ServiceClients | PlatformSecret
 > {
     return Effect.gen(function* () {
         const repository = yield* AccessReviewRepository

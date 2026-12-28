@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { SetupStreamEvent } from '@deployer/contracts-entities'
 
-import { applyInstallLine, InstallTimeline } from './install-job.timeline'
+import { InstallTimeline } from './install-job.timeline'
 
 function make(): { timeline: InstallTimeline; events: SetupStreamEvent[] } {
     const events: SetupStreamEvent[] = []
@@ -12,8 +12,6 @@ function make(): { timeline: InstallTimeline; events: SetupStreamEvent[] } {
     )
     return { timeline, events }
 }
-
-const identity = (text: string): string => text
 
 function lastSnapshot(events: SetupStreamEvent[]) {
     const snapshot = [...events].reverse().find((e) => e.type === 'snapshot')
@@ -42,72 +40,7 @@ describe('InstallTimeline', () => {
         ).toBe(true)
     })
 
-    it('puts the detail in the log before the status that carries it', () => {
-        const { timeline, events } = make()
-        applyInstallLine(
-            timeline,
-            {
-                type: 'step',
-                id: 'run_migrations',
-                status: 'in_progress',
-                detail: 'applying',
-            },
-            identity
-        )
-        expect(events.map((e) => e.type)).toEqual(['log', 'snapshot'])
-        const step = lastSnapshot(events).steps.find(
-            (s) => s.id === 'run_migrations'
-        )
-        expect(step).toMatchObject({
-            status: 'in_progress',
-            logs: ['applying'],
-        })
-    })
-
-    it('maps a failed step to the step error and a log line to a log event', () => {
-        const { timeline, events } = make()
-        applyInstallLine(
-            timeline,
-            { type: 'log', stepId: 'ensure_empty', line: 'checking' },
-            identity
-        )
-        applyInstallLine(
-            timeline,
-            {
-                type: 'step',
-                id: 'ensure_empty',
-                status: 'failed',
-                detail: 'not empty',
-            },
-            identity
-        )
-        expect(events[0]).toMatchObject({ type: 'log', line: 'checking' })
-        expect(
-            lastSnapshot(events).steps.find((s) => s.id === 'ensure_empty')
-        ).toMatchObject({ status: 'failed', error: 'not empty' })
-    })
-
-    it('redacts everything that reaches the stream', () => {
-        const { timeline, events } = make()
-        const redact = (text: string): string => text.replace('hunter22', '***')
-        applyInstallLine(
-            timeline,
-            { type: 'log', stepId: 'seed_initial_data', line: 'pw hunter22' },
-            redact
-        )
-        applyInstallLine(
-            timeline,
-            {
-                type: 'failed',
-                stepId: 'seed_initial_data',
-                reason: 'bad hunter22',
-            },
-            redact
-        )
-        expect(JSON.stringify(events)).not.toContain('hunter22')
-    })
-
-    it('fails the running step when the job died without naming one', () => {
+    it('fails the running step when provisioning died without naming one', () => {
         const { timeline, events } = make()
         timeline.setStatus('run_migrations', 'in_progress')
         timeline.failFallback('crashed')

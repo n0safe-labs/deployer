@@ -1,0 +1,38 @@
+{
+  "name": "auth-wrong-scope-logs",
+  "description": "A valid token without logs.read gets the typed oRPC 403 FORBIDDEN body. Real mode skips this vector unless --token-no-logs is supplied.",
+  "procedure": "logs.query",
+  "category": "auth",
+  "requiresTokenVariant": "tokenNoLogs",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/logs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{tokenNoLogs}}"
+    }
+  },
+  "expect": {
+    "status": 403,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "defined": true,
+      "code": "FORBIDDEN",
+      "message": "Workload token lacks required scope: logs.read",
+      "data": {
+        "statusCode": 403,
+        "code": "FORBIDDEN",
+        "message": "Workload token lacks required scope: logs.read",
+        "orpcCode": "FORBIDDEN"
+      }
+    }
+  }
+}

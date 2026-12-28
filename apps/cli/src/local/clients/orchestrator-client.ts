@@ -33,7 +33,11 @@ export type OrchestratorUpgradePlan = {
     readonly currentVersion: string | null
     readonly targetVersion: string
     readonly imageSource: 'registry' | 'local-build'
-    readonly images: readonly { key: string; ref: string }[]
+    readonly images: readonly {
+        key: string
+        ref: string
+        version?: string
+    }[]
 }
 
 export type OrchestratorClientShape = {
@@ -53,6 +57,7 @@ export type OrchestratorClientShape = {
         readonly images?: readonly {
             readonly key: string
             readonly ref: string
+            readonly version?: string
         }[]
         readonly currentVersion?: string | null
     }) => Effect.Effect<OrchestratorUpgradePlan, CliError>
@@ -163,6 +168,7 @@ class OrchestratorClientImpl implements OrchestratorClientShape {
         readonly images?: readonly {
             readonly key: string
             readonly ref: string
+            readonly version?: string
         }[]
         readonly currentVersion?: string | null
     }): ReturnType<OrchestratorClientShape['upgradePlan']> {
@@ -177,6 +183,9 @@ class OrchestratorClientImpl implements OrchestratorClientShape {
                           images: images.map((image) => ({
                               key: image.key,
                               ref: image.ref,
+                              ...(image.version === undefined
+                                  ? {}
+                                  : { version: image.version }),
                           })),
                       }),
             })

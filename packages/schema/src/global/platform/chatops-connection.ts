@@ -26,9 +26,10 @@ import { user } from '../identity/auth'
  * second lifecycle (orphan credentials, a credential with no connection) for
  * a 1:1 fact. Both secrets are `encryptedText`: the codec seals them on the
  * way to the driver, so a backup, a shell `SELECT` or a log line sees
- * ciphertext, and no contract ever returns them. Discord's Ed25519
- * `public_key` is deliberately plain text — it is a public verification key,
- * not a secret — and `app_id` is a public identifier.
+ * ciphertext, and only identity's peer-only internal contract returns them to
+ * the BFF for signature verification; no public contract returns them.
+ * Discord's Ed25519 `public_key` is deliberately plain text — it is a public
+ * verification key, not a secret — and `app_id` is a public identifier.
  *
  * ── WHY `scope` + A SOFT `project_id` ───────────────────────────────────────
  * A connection is either platform-wide or bound to one project. The project

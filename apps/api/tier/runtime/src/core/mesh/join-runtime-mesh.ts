@@ -8,7 +8,11 @@ import {
 } from '@deployer/mesh-service'
 import { EffectHost } from '@deployer/nest-effect'
 import type { EffectHostShape } from '@deployer/nest-effect'
-import { runtimeContract } from '@deployer/runtime-contracts'
+import {
+    runtimeContract,
+    runtimeInternalContract,
+    runtimeInternalReadsContract,
+} from '@deployer/runtime-contracts'
 
 import { DockerRuntimeMeshRelayService } from '../../modules/docker/common/mesh/docker-runtime-mesh-relay.service'
 import {
@@ -31,6 +35,31 @@ import {
 import type { Server } from 'node:http'
 
 const logger = new Logger('RuntimeMesh')
+
+const MAX_CAUSE_LENGTH = 300
+
+/** One bounded, readable line with DSN userinfo and credential assignments stripped. */
+function sanitizeCause(error: unknown): string {
+    const raw = error instanceof Error ? error.message : String(error)
+    const text = raw
+        .replace(/\s+/g, ' ')
+        .replace(
+            /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s/@]+(?::[^\s/@]*)?@)/g,
+            '$1***@'
+        )
+        .replace(
+            /\b(authorization)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+(?:\s+[^\s,;]+)?)/gi,
+            '$1=***'
+        )
+        .replace(
+            /\b([a-zA-Z0-9_.-]*(?:password|passwd|token|secret|api[_-]?key))\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi,
+            '$1=***'
+        )
+        .trim()
+    return text.length <= MAX_CAUSE_LENGTH
+        ? text
+        : `${text.slice(0, MAX_CAUSE_LENGTH - 3)}...`
+}
 
 /**
  * Takes the runtime onto the mesh of its node, if the node has an agent.
@@ -61,7 +90,11 @@ export function joinRuntimeMesh(
         service: 'runtime',
         port: apiServicePort('runtime'),
         server: app.getHttpServer() as Server,
-        contracts: [runtimeContract as never],
+        contracts: [
+            runtimeContract,
+            runtimeInternalContract,
+            runtimeInternalReadsContract,
+        ] as never,
         extraRouter: {
             mesh: {
                 node: buildNodeRouter(local, {
@@ -103,7 +136,11 @@ export function joinRuntimeMesh(
                     view as { self: { nodeId: string } }
                 ).self.nodeId
             })
-            .catch(() => undefined)
+            .catch((error: unknown) => {
+                logger.warn(
+                    `Could not read the mesh roster to learn this node's id: ${sanitizeCause(error)}`
+                )
+            })
     }
     return membership
 }

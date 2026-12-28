@@ -1,9 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const calls = vi.hoisted(() => ({ error: [] as unknown[][] }))
+const calls = vi.hoisted(() => ({
+    error: [] as unknown[][],
+    failNext: false,
+}))
 
 vi.mock('@/lib/system/logger', () => ({
-    logger: { error: (...a: unknown[]) => calls.error.push(a) },
+    logger: {
+        error: (...a: unknown[]) => {
+            if (calls.failNext) {
+                calls.failNext = false
+                throw new Error('logger failed')
+            }
+            calls.error.push(a)
+        },
+    },
 }))
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -36,6 +47,7 @@ function tracer(
 describe('stackMiddlewares', () => {
     beforeEach(() => {
         calls.error.length = 0
+        calls.failNext = false
     })
 
     it('runs outer→inner in registration order and unwinds back out', async () => {
@@ -143,6 +155,7 @@ describe('stackMiddlewares', () => {
                 headers: {
                     cookie: `session=${cookieSecret}`,
                     authorization: `Bearer ${authSecret}`,
+                    'x-request-id': '  layer-corr  ',
                 },
             }
         )
@@ -154,10 +167,63 @@ describe('stackMiddlewares', () => {
         expect(JSON.stringify(calls.error).includes(cookieSecret)).toBe(false)
         expect(JSON.stringify(calls.error).includes(authSecret)).toBe(false)
         expect(JSON.stringify(calls.error).includes(querySecret)).toBe(false)
-        expect(calls.error[0]).toEqual([
-            'middleware layer failed',
-            { layer: 0, errorName: 'Error', errorMessage: 'boom-layer' },
-        ])
+        const [message, data] = calls.error[0] as [
+            string,
+            Record<string, unknown>,
+        ]
+        expect(message).toBe('middleware layer failed')
+        expect(data).toMatchObject({
+            layer: 0,
+            pathname: '/settings',
+            method: 'GET',
+            status: 500,
+            correlationId: 'layer-corr',
+            decision: 'error',
+            errorName: 'Error',
+            errorMessage: 'boom-layer',
+        })
+        expect(data).not.toHaveProperty('stack')
+        expect(data).not.toHaveProperty('err')
+    })
+
+    it('logs outer stack failures with request fields and correlation id', async () => {
+        const cookieSecret = 'cookie-secret-should-not-leak'
+        const querySecret = 'query-secret-should-not-leak'
+        const boom: MiddlewareFactory = () => () =>
+            Promise.reject(new Error('layer kaboom'))
+        const handler = stackMiddlewares([boom])
+        calls.failNext = true
+        const request = new NextRequest(
+            `http://localhost/settings?token=${querySecret}`,
+            {
+                method: 'POST',
+                headers: {
+                    cookie: `session=${cookieSecret}`,
+                    'x-request-id': 'outer-corr',
+                },
+            }
+        )
+
+        const res = await handler(request)
+
+        expect(res.status).toBe(500)
+        expect(calls.error).toHaveLength(1)
+        const [message, data] = calls.error[0] as [
+            string,
+            Record<string, unknown>,
+        ]
+        expect(message).toBe('middleware stack failed')
+        expect(data).toMatchObject({
+            pathname: '/settings',
+            method: 'POST',
+            status: 500,
+            correlationId: 'outer-corr',
+            errorName: 'Error',
+            errorMessage: 'logger failed',
+        })
+        const serialized = JSON.stringify(calls.error)
+        expect(serialized.includes(cookieSecret)).toBe(false)
+        expect(serialized.includes(querySecret)).toBe(false)
     })
 
     it('empty stack resolves to NextResponse.next()', async () => {

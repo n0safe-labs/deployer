@@ -137,6 +137,7 @@ export async function bootAgent(
         'NODE_AGENT_SECRET',
         'MESH_SEEDS',
         'NODE_AGENT_SOCKET',
+        'NODE_AGENT_SECRETS_DIR',
         'MESH_GOSSIP_FANOUT',
         'MESH_GOSSIP_INTERVAL_MS',
         'MESH_DOORS_INTERVAL_MS',
@@ -151,6 +152,8 @@ export async function bootAgent(
         process.env,
         {
             NODE_AGENT_DATA_DIR: dataDir,
+            // Boot specs must never write the deployment projection volume.
+            NODE_AGENT_SECRETS_DIR: join(dataDir, 'node-secrets'),
             MESH_ADVERTISE_URL: ws,
             MESH_GOSSIP_INTERVAL_MS: '100',
             MESH_DOORS_INTERVAL_MS: '100',

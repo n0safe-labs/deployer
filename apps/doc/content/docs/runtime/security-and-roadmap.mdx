@@ -1,0 +1,190 @@
+---
+title: Security and roadmap
+description: 'Runtime socket boundary, workload tokens and scopes, honest P0 status, and which protocol features are shipped versus planned.'
+order: 5
+---
+
+The Runtime API is a local-node read surface for deployed workloads, with its
+own Unix socket, its own volume and a per-deployment token. This page states
+the current security boundary and separates shipped behavior from roadmap
+items, so you can tell what to rely on today.
+
+## Socket boundary
+
+- **Off by default.** The node agent binds the runtime socket only when
+  `NODE_AGENT_RUNTIME_ENABLED` is exactly `true` or `1`. Otherwise
+  `DisabledRuntimeTransport` binds nothing and the lifecycle hooks are no-ops.
+  Enabling the door is an explicit deployment decision.
+- **Own volume and directory.** The socket defaults to
+  `/run/deployer-runtime/runtime.sock` and lives in its own volume/directory
+  (`/run/deployer-runtime`), never beside the node agent's `agent.sock` in
+  `/run/deployer-node`. `NODE_AGENT_RUNTIME_SOCKET` overrides the agent path;
+  the workload receives it as `DEPLOYER_RUNTIME_SOCKET`.
+- **Filesystem checks.** The socket path must be absolute, contain no NUL byte,
+  not end with `/`, and be at most **100 UTF-8 bytes**. The parent directory is
+  created with mode `0755` when missing (existing directory modes are not
+  changed). The socket mode is **0660**; default owner is uid:gid **0:0** via
+  `NODE_AGENT_SOCKET_UID`/`NODE_AGENT_SOCKET_GID`. `chown` happens before
+  `chmod`, and an ownership or mode failure fails the bind rather than serving
+  a socket the agent cannot vouch for.
+- **Stale sockets and ready file.** Bind probes an existing entry with a
+  1000 ms timeout: only `ECONNREFUSED` proves it stale and permits removal; a
+  live socket is never unlinked and a non-socket file is refused. The ready
+  marker `${socketPath}.ready` has JSON `{pid, startedAt, socket}` and mode
+  `0644`, is written after permissions and listening, and is removed on close
+  together with the socket.
+- **Unix sockets only.** Windows named pipes are not implemented or advertised.
+  Bind refuses to start on `win32`.
+- **Drain.** Close stops accepting, closes idle connections, waits up to
+  10 seconds for in-flight requests, then force-closes connections and removes
+  files. `NODE_AGENT_DRAIN_TIMEOUT_MS` is not wired to this door. There is no
+  503 drain response yet.
+- **No broad surface.** runtime.v1 is read-only and exposes only identity,
+  discovery, logs and metrics. It has no procedure for process exec, file
+  access, Docker control, mutations, jobs, config/flags or operator data. The
+  platform injects `DEPLOYER_*` values and overwrites spoofed values.
+
+## Workload credentials
+
+The platform injects `DEPLOYER_RUNTIME_TOKEN`, `DEPLOYER_RUNTIME_SOCKET`,
+`DEPLOYER_RUNTIME_PROTOCOL=1`, `DEPLOYER_PLATFORM=deployer`,
+`DEPLOYER_SERVICE_ID`, `DEPLOYER_PROJECT_ID` and `DEPLOYER_ENVIRONMENT` into
+the deployed workload.
+
+The TypeScript SDK reads the token with precedence explicit `token` option,
+then `DEPLOYER_RUNTIME_TOKEN`, then a token file read per request (default
+`/run/deployer-runtime/token`). The token file is currently an **SDK fallback
+only**: the platform does not mint or mount it yet. Environment injection is
+the v1 MVP; token-file issuance is planned for v1.1. A raw client does not get
+token-file handling for free.
+
+### Token format and verification
+
+`mintWorkloadToken` produces a compact HS256 JWT-like token:
+
+- Header `{"alg":"HS256","typ":"DEPLOYER-WORKLOAD"}` (exact values required).
+- Payload: `aud: "deployer-runtime"`, `sub` service id, `deployment`
+  deployment id, `project` project id or `null`, `environment`, `scopes`
+  string array, `iat` and `exp` numeric epoch seconds. Minted TTL is
+  **604800 seconds** (7 days).
+- Signature: HMAC-SHA256 over `header.payload` using the node platform secret's
+  raw UTF-8 bytes, base64url.
+- The node verifies timing-safely against the accepted secret ring: current
+  `platformSecret` first, then previous generations still listed in
+  `platformSecretPrevious[]`. Rotation therefore keeps live tokens valid while
+  their generation remains accepted; a retired/unknown secret gets the same
+  generic 401. Previous secrets are not accepted if the current secret is
+  missing/empty.
+- Verification enforces the exact header, audience, required claim types,
+  signature, and expiry (`exp * 1000 <= now` is rejected). It does **not**
+  check `iat`, `nbf` or `iss`, does **not** verify that the deployment exists
+  anymore, and maintains **no revocation list** beyond secret-ring rotation and
+  expiry. A redeploy mints a new token bound to the new deployment; old tokens
+  are not individually revoked while their signing secret remains accepted and
+  they are unexpired.
+
+The derived `workloadId` is `${sub}:${deployment}`; logs and metrics always
+read the deployment named by the token, never one supplied in the request. `meta.whoami` returns a copy of `scopes`, `projectId: ""` when the
+token's `project` is null/absent, and never returns the token or a secret.
+
+### Bearer and failure responses
+
+`Authorization` must match `/^Bearer +(\S+)$/i` after trimming: `Bearer`, one or
+more spaces, one run of non-space characters, no trailing text. Responses
+always carry `x-request-id` and `x-deployer-runtime-version: 1`; no
+`WWW-Authenticate` header is sent.
+
+| HTTP | Code                                | Message                                                                             | When                                                                                                  |
+| ---- | ----------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 401  | `UNAUTHENTICATED`                   | `Missing or malformed bearer token`                                                 | Missing header, wrong scheme, empty token, trailing junk                                              |
+| 401  | `UNAUTHENTICATED`                   | `A valid workload token is required.`                                               | Any token parse/header/audience/claim/signature/expiry/retired-secret failure; deliberately no detail |
+| 500  | `WORKLOAD_TOKEN_SECRET_UNAVAILABLE` | `The workload runtime door cannot verify tokens: this node has no platform secret.` | Node state unavailable or no usable current platform secret                                           |
+| 403  | `FORBIDDEN` (contract error)        | `Workload token lacks required scope: <scope>`                                      | Missing required scope on discovery/logs/metrics                                                      |
+
+The first three are transport bodies (`{code, message, requestId}`,
+`content-type: application/json; charset=utf-8`). Scope failures are contract
+errors (`{defined: true, code, message, data}`, `content-type: application/json`)
+with `data.statusCode: 403`, `data.code: "FORBIDDEN"`, `data.orpcCode:
+"FORBIDDEN"`.
+
+### Scopes
+
+| Procedure                             | Required scope            |
+| ------------------------------------- | ------------------------- |
+| `meta.info`, `meta.whoami`            | None beyond a valid token |
+| `discovery.resolve`, `discovery.list` | `discovery`               |
+| `logs.query`, `logs.stream`           | `logs.read`               |
+| `metrics.snapshot`                    | `metrics.read`            |
+
+The minter currently emits `identity`, `discovery`, `logs.read`,
+`metrics.read`. The `identity` scope is not checked as a separate gate for meta
+calls; a valid token suffices. `meta.whoami` is the only endpoint that exposes
+scopes.
+
+### Redaction caveat
+
+The server currently has **no redaction plugin** for contract error messages.
+In particular, `BAD_GATEWAY` 502 messages include the raw Docker error message:
+`Could not read logs for deployment '<id>': <error.message>`, its stream
+`Could not follow logs ...` variant, and the metrics equivalent. Treat those
+messages as sensitive operational detail.
+
+The TypeScript SDK is the client-side safety net: it recursively redacts the
+token, `Bearer`/`Basic` spellings, and `authorization`/`x-api-key` values from
+error messages and decoded bodies, and does not retain an upstream error as
+`cause`. Normalized error classes are `RuntimeHttpError`, `RuntimeNetworkError`,
+`RuntimeTimeoutError`, `RuntimeAbortError`, `RuntimeProtocolError` and
+`PlatformAbsentError`. Other SDKs and raw clients must implement equivalent
+redaction.
+
+## P0 status
+
+The app door is built on the bounded P0 remediations recorded in
+`docs/audit-2026-12-13/runtime-sdk/IMPLEMENTATION.md` and
+`06-security-and-tenancy.md`. That status is:
+
+| P0 item                                                            | Status                                                                                                                                                                                              | Relevance to the Runtime API                                                                                                                |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0-1 — node state/settings exposure on the service door            | Bounded fix in (2026-12-14): `node.state`/`node.settings`/`roster.setting` removed from the service-door allowlist; redacted `node.statePublic` added; full-state consumers moved to the admin door | The runtime contract exposes none of these procedures; the runtime socket is a separate door/volume                                         |
+| P0-2 — `relay.call`/self-registration escalation                   | Bounded fix in: door identity in context and relay denied to `roster`/`node` groups                                                                                                                 | The runtime contract has no `relay.call`/directory-registration procedure                                                                   |
+| P0-3 — platform secret in shared local `node_config` DB/projection | **Open**: agent projection writer/reader phases 0–2 shipped; phases 3–4 and full live e2e/rotation remain open                                                                                      | The runtime door stays disabled by default until the security posture is accepted; token verification reads node state with the secret ring |
+| P0-4 — arbitrary manifest bind sources                             | Fixed at contract validation and Docker/Swarm runners                                                                                                                                               | Runtime socket sits in its own volume; manifest bind policy is enforced before runners                                                      |
+| P0-5 — `accessRequired` never denied                               | Bounded fix in: strict boot access audit in node agent; orchestrator runs in documented `report` mode                                                                                               | Runtime handlers enforce scopes directly before any directory/Docker call                                                                   |
+
+P0-3 is the main open item. Do not read this page as saying the platform is
+fully hardened or that the runtime door is safe to enable broadly without the
+remaining security work; the door remains off unless explicitly enabled.
+
+## Shipped versus planned
+
+Shipped in the current runtime.v1 slice:
+
+- Contracts for `meta.info`, `meta.whoami`, `discovery.resolve`,
+  `discovery.list`, `logs.query`, `logs.stream` and `metrics.snapshot`.
+- Unix transport, auth verifier, scope checks, workload-token minting,
+  node-agent binding (disabled by default), and the TypeScript SDK
+  `@deployer/runtime-sdk`.
+- Checked-in protocol artifacts (`protocol/openapi/runtime-v1.json` OpenAPI
+  3.1.0, `protocol/schema/`, `protocol/vectors/`) and this docs set. The live
+  server's `/openapi.json` generator currently defaults to OpenAPI 3.2.0 while
+  the checked-in canonical document is 3.1.0.
+- Documentation for raw protocol, logs/metrics, troubleshooting and this page.
+
+Not implemented / planned (roadmap, not current behavior):
+
+| Area                                                                                                                                                                  | Status                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server enforcement of `X-Deployer-Runtime-Version`; 426 Upgrade Required or `FAILED_PRECONDITION`; SDK automatic `meta.info`/response-header negotiation              | **Planned, not implemented.** Server ignores the request header today; SDK checks only local `DEPLOYER_RUNTIME_PROTOCOL` before I/O. Clients should check `meta.info` themselves and fail loudly on mismatch.                                                                                                                                                                                                                               |
+| SSE `id:`/`retry:` fields, cursor/`after` parameter, `Last-Event-ID` resume, `event: heartbeat`, bounded slow-consumer buffer/close, 45-second client silence timeout | **Planned, not implemented.** Current keep-alive is a comment frame every 15 s; resume only by reconnecting with `since` and deduplicating line `id`. The multiplexer queue is unbounded.                                                                                                                                                                                                                                                   |
+| Idempotency keys, rate limits/quotas, 429/`Retry-After`, deadline/`X-Deployer-Timeout-Ms` headers, `DEADLINE_EXCEEDED`, error-body `retryable` field                  | **Not implemented.** Current API is read-only; retry advice is client-side only.                                                                                                                                                                                                                                                                                                                                                            |
+| 503 drain response, 405 Method Not Allowed                                                                                                                            | **Not implemented.** Drain stops accepting and force-closes after 10 s; wrong methods return transport 404.                                                                                                                                                                                                                                                                                                                                 |
+| Server-side redaction plugin                                                                                                                                          | **Not implemented.** SDK client redacts; server `BAD_GATEWAY` includes raw Docker error message.                                                                                                                                                                                                                                                                                                                                            |
+| Token file issuance (`/run/deployer-runtime/token`)                                                                                                                   | **Planned v1.1.** SDK reads the file as fallback; platform currently injects `DEPLOYER_RUNTIME_TOKEN` only.                                                                                                                                                                                                                                                                                                                                 |
+| Second-language SDKs                                                                                                                                                  | **None shipped.** Python (`deployer-runtime`, PyPI) and Go (`github.com/deployer/runtime-go`) are P1 after the conformance gate; then Java/Kotlin, .NET, Rust, PHP and Ruby per the roadmap. Do not claim Windows/browser support.                                                                                                                                                                                                          |
+| Real-agent nightly conformance; published protocol package                                                                                                            | **Not wired/published.** `protocol/` artifacts are checked into this repository; no `@deployer/runtime-protocol` package is published.                                                                                                                                                                                                                                                                                                      |
+| Publishing `@deployer/runtime-sdk`                                                                                                                                    | **Blocked.** It is `private` `0.0.0` with private workspace dependencies (`@deployer/runtime-app-contracts` raw TS/private, `@deployer/orpc-utils` private, `@n0safe-labs/type-guards` GitHub Packages), missing `repository`/`license`/`author`/`LICENSE`, no `publishConfig`, and no runtime-sdk publish workflow. See `docs/protocol/publishing.md` in the repository for the full preparation notes; that file is not a docs-site page. |
+
+The normative protocol specification is `docs/protocol/runtime-v1.md` in the
+repository. Return to [Runtime API](/docs/runtime), [Without an SDK](/docs/runtime/without-an-sdk),
+[Logs and metrics](/docs/runtime/logs-and-metrics), or
+[Troubleshooting](/docs/runtime/troubleshooting).

@@ -1,16 +1,17 @@
-import { Effect, Ref } from 'effect'
+import { sql } from 'drizzle-orm'
+import { Cause, Effect, Ref } from 'effect'
 
 import { DatabaseNotInitialized, DatabaseUnhealthy } from './errors'
 
 import type { SQLiteBunDatabase } from 'drizzle-orm/bun-sqlite'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import type { EffectPgDatabase } from 'drizzle-orm/effect-postgres'
 
 /**
  * Any Drizzle database this handle can hold. Generic over the app's schema, so a subclass narrows
  * `db` to its own tables while the handle itself knows nothing about them: it only stores the
  * connection and runs `SELECT 1`.
  */
-export type AnyDrizzleDatabase = NodePgDatabase | SQLiteBunDatabase
+export type AnyDrizzleDatabase = EffectPgDatabase<any> | SQLiteBunDatabase
 
 export type DatabaseHandleShape<DB extends AnyDrizzleDatabase> = {
     /** Sets (or replaces) the connection. */
@@ -37,19 +38,38 @@ export type DatabaseHandleShape<DB extends AnyDrizzleDatabase> = {
 const describeFailure = (cause: unknown): string =>
     cause instanceof Error ? cause.message : String(cause)
 
-/** Runs `SELECT 1` on whichever driver `db` is, awaiting a driver that answers asynchronously. */
-const selectOne = (db: AnyDrizzleDatabase): Promise<unknown> => {
-    // Duck-typed so neither driver is imported at runtime: bun:sqlite exposes `run`, Postgres `execute`.
-    if ('run' in db)
-        return Promise.resolve(
-            (db as { run: (sql: string) => unknown }).run('SELECT 1')
-        )
-    if ('execute' in db)
-        return Promise.resolve(
-            (db as { execute: (sql: string) => unknown }).execute('SELECT 1')
-        )
-    return Promise.reject(new Error('Unsupported database type'))
-}
+/** Runs `SELECT 1` on whichever driver `db` is, as an Effect. */
+const selectOne = (db: AnyDrizzleDatabase): Effect.Effect<unknown, unknown> =>
+    Effect.suspend(() => {
+        // Duck-typed so neither driver is imported at runtime: bun:sqlite exposes `run`, Postgres `execute`.
+        if ('run' in db)
+            return Effect.try({
+                try: () =>
+                    (db as { run: (sql: string) => unknown }).run(
+                        'SELECT 1'
+                    ),
+                catch: (cause) => cause,
+            })
+        if ('execute' in db) {
+            const result = (
+                db as { execute: (query: unknown) => unknown }
+            ).execute(sql`SELECT 1`)
+            if (Effect.isEffect(result))
+                return result as Effect.Effect<unknown, unknown>
+            if (
+                typeof result === 'object' &&
+                result !== null &&
+                'then' in result &&
+                typeof (result as { then?: unknown }).then === 'function'
+            )
+                return Effect.tryPromise({
+                    try: () => Promise.resolve(result),
+                    catch: (cause) => cause,
+                })
+            return Effect.succeed(result)
+        }
+        return Effect.fail(new Error('Unsupported database type'))
+    })
 
 /** A holder for one database connection. `owner` names it in errors. */
 export class DatabaseHandle<
@@ -78,15 +98,17 @@ export class DatabaseHandle<
     > {
         return this.db.pipe(
             Effect.flatMap((connection) =>
-                Effect.tryPromise({
-                    try: () => selectOne(connection),
-                    catch: (cause) =>
-                        new DatabaseUnhealthy({
-                            reason: `Health check failed: ${describeFailure(cause)}`,
-                        }),
-                })
-            ),
-            Effect.asVoid
+                selectOne(connection).pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.fail(
+                            new DatabaseUnhealthy({
+                                reason: `Health check failed: ${describeFailure(Cause.squash(cause))}`,
+                            })
+                        )
+                    ),
+                    Effect.asVoid
+                )
+            )
         )
     }
 

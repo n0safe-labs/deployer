@@ -5,7 +5,10 @@ import type {
     DockerContainerLinkPath,
     DockerContainerWithLinks,
 } from '@deployer/contracts-entities'
-import type { DbError } from '@deployer/effect-infra'
+import type {
+    DatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import {
     assembleContainerLinks,
@@ -13,11 +16,6 @@ import {
     withoutLinks,
 } from '../container-link-assembly/container-link-assembly'
 import { DockerContainerLinksLookup } from '../docker-container-links-lookup.repository'
-
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../../core/database/runtime-db'
 
 export type DockerContainerLinksShape = {
     /**
@@ -30,8 +28,8 @@ export type DockerContainerLinksShape = {
         platformRole: string | null
     ) => Effect.Effect<
         DockerContainerWithLinks[],
-        DbError,
-        RuntimeDb | RuntimeDatabasePort | DockerContainerLinksLookup
+        StorageFailure,
+        DatabasePort | DockerContainerLinksLookup
     >
 }
 

@@ -7,6 +7,10 @@
  * its own copy of the answer, so one slow session check cannot hold the console hostage.
  */
 
+import { createLogger } from '@/lib/system/logger'
+
+const log = createLogger('session-fetch')
+
 /** The part of `fetch` the wrapper needs; matches Better Auth's `customFetchImpl`. */
 export type FetchLike = (
     input: string | URL | Request,
@@ -72,21 +76,57 @@ export function createSessionFetch(options: SessionFetchOptions): FetchLike {
         input: string | URL | Request,
         init: RequestInit | undefined
     ): Promise<Response> {
+        const pathname = sessionPathOf(input)
         let attempt = 0
         for (;;) {
             attempt += 1
             try {
                 const response = await fetchOnce(input, init)
-                if (attempt === 1 && RETRYABLE_STATUSES.has(response.status)) {
-                    await discard(response)
-                    await delay(retryDelayMs)
-                    continue
+                if (RETRYABLE_STATUSES.has(response.status)) {
+                    if (attempt === 1) {
+                        log.info('session fetch retry', {
+                            pathname,
+                            attempt,
+                            retryDelayMs,
+                            status: response.status,
+                        })
+                        await discard(response, pathname)
+                        await delay(retryDelayMs)
+                        continue
+                    }
+                    log.warn('session fetch failed', {
+                        pathname,
+                        attempts: attempt,
+                        status: response.status,
+                    })
                 }
                 return response
             } catch (error) {
-                if (attempt > 1 || init?.signal?.aborted === true) throw error
+                const errorName = errorNameOf(error)
+                if (init?.signal?.aborted === true) {
+                    log.debug('session fetch aborted', {
+                        pathname,
+                        attempt,
+                        errorName,
+                    })
+                    throw error
+                }
+                if (attempt > 1) {
+                    log.warn('session fetch failed', {
+                        pathname,
+                        attempts: attempt,
+                        errorName,
+                    })
+                    throw error
+                }
                 // A dropped connection or a timeout deserves one more try; a caller
                 // that walked away does not.
+                log.info('session fetch retry', {
+                    pathname,
+                    attempt,
+                    retryDelayMs,
+                    errorName,
+                })
                 await delay(retryDelayMs)
             }
         }
@@ -151,17 +191,34 @@ function requestUrl(input: string | URL | Request): string {
     return input.url
 }
 
+/** Only the endpoint pathname is safe to log; query strings and headers never are. */
+function sessionPathOf(input: string | URL | Request): string {
+    try {
+        return new URL(requestUrl(input), 'http://localhost').pathname
+    } catch {
+        return SESSION_PATH_SUFFIX
+    }
+}
+
+function errorNameOf(error: unknown): string {
+    return error instanceof Error ? error.name : typeof error
+}
+
 function isRequest(input: string | URL | Request): input is Request {
     return typeof input !== 'string' && !(input instanceof URL)
 }
 
 /** Release the body of an answer that is about to be replaced by a retry. */
-async function discard(response: Response): Promise<void> {
+async function discard(response: Response, pathname: string): Promise<void> {
     if (response.body === null) return
     try {
         await response.body.cancel()
-    } catch {
+    } catch (error) {
         // The body was already consumed or locked; there is nothing left to release.
+        log.debug('session fetch discard failed', {
+            pathname,
+            errorName: errorNameOf(error),
+        })
     }
 }
 

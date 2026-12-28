@@ -18,22 +18,20 @@ import {
     MANAGED_POSTGRES_VOLUME_NAME,
     managedPostgresServiceName,
 } from '@deployer/docker'
-import type { DbError } from '@deployer/effect-infra'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
 
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import {
     MANAGED_DATABASE_OVERLAY,
     managedDatabaseServiceName,
 } from '../../../../database/managed-database/managed-database.rules'
 
 import type { CleanupProtectedResources } from './docker-cleanup.policy'
-
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 const TERMINAL_DEPLOYMENT_STATUSES = ['success', 'failed', 'cancelled'] as const
 
@@ -52,8 +50,8 @@ function manifestArtifactImage(
 export type DockerCleanupProtectedResourcesShape = {
     readonly collect: () => Effect.Effect<
         CleanupProtectedResources,
-        DbError,
-        DbRequirements
+        StorageFailure,
+        DatabasePort
     >
 }
 
@@ -64,106 +62,121 @@ export class DockerCleanupProtectedResources extends Context.Service<
     static readonly live = class DockerCleanupProtectedResourcesImpl implements DockerCleanupProtectedResourcesShape {
         collect(): ReturnType<DockerCleanupProtectedResourcesShape['collect']> {
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [latestSuccessful, active, databases] =
-                        await Promise.all([
-                            db
-                                .selectDistinctOn(
-                                    [
-                                        deployments.serviceId,
-                                        deployments.environment,
-                                    ],
-                                    {
-                                        id: deployments.id,
-                                        containerName:
-                                            deployments.containerName,
-                                        containerImage:
-                                            deployments.containerImage,
-                                        imageDigest: deployments.imageDigest,
-                                        releaseManifest:
-                                            deployments.releaseManifest,
-                                    }
-                                )
-                                .from(deployments)
-                                .where(eq(deployments.status, 'success'))
-                                .orderBy(
-                                    deployments.serviceId,
-                                    deployments.environment,
-                                    desc(deployments.createdAt)
-                                ),
-                            db
-                                .select({
-                                    id: deployments.id,
-                                    containerName: deployments.containerName,
-                                    containerImage: deployments.containerImage,
-                                    imageDigest: deployments.imageDigest,
-                                    releaseManifest:
-                                        deployments.releaseManifest,
-                                })
-                                .from(deployments)
-                                .where(
-                                    notInArray(deployments.status, [
-                                        ...TERMINAL_DEPLOYMENT_STATUSES,
-                                    ])
-                                ),
-                            db
-                                .select({
-                                    projectId: managedDatabases.projectId,
-                                    name: managedDatabases.name,
-                                    image: managedDatabases.image,
-                                    volumeName: managedDatabases.volumeName,
-                                })
-                                .from(managedDatabases),
-                        ])
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [latestSuccessful, active, databases] =
+                            yield* Effect.all(
+                                [
+                                    db
+                                        .selectDistinctOn(
+                                            [
+                                                deployments.serviceId,
+                                                deployments.environment,
+                                            ],
+                                            {
+                                                id: deployments.id,
+                                                containerName:
+                                                    deployments.containerName,
+                                                containerImage:
+                                                    deployments.containerImage,
+                                                imageDigest:
+                                                    deployments.imageDigest,
+                                                releaseManifest:
+                                                    deployments.releaseManifest,
+                                            }
+                                        )
+                                        .from(deployments)
+                                        .where(
+                                            eq(deployments.status, 'success')
+                                        )
+                                        .orderBy(
+                                            deployments.serviceId,
+                                            deployments.environment,
+                                            desc(deployments.createdAt)
+                                        ),
+                                    db
+                                        .select({
+                                            id: deployments.id,
+                                            containerName:
+                                                deployments.containerName,
+                                            containerImage:
+                                                deployments.containerImage,
+                                            imageDigest:
+                                                deployments.imageDigest,
+                                            releaseManifest:
+                                                deployments.releaseManifest,
+                                        })
+                                        .from(deployments)
+                                        .where(
+                                            notInArray(deployments.status, [
+                                                ...TERMINAL_DEPLOYMENT_STATUSES,
+                                            ])
+                                        ),
+                                    db
+                                        .select({
+                                            projectId:
+                                                managedDatabases.projectId,
+                                            name: managedDatabases.name,
+                                            image: managedDatabases.image,
+                                            volumeName:
+                                                managedDatabases.volumeName,
+                                        })
+                                        .from(managedDatabases),
+                                ],
+                                { concurrency: 1 }
+                            )
 
-                    const imageReferences = new Set<string>()
-                    const deploymentIds = new Set<string>()
-                    const containerNames = new Set<string>()
-                    const containerNamePrefixes = new Set<string>()
-                    const volumeNames = new Set<string>()
-                    const networkNames = new Set<string>()
+                        const imageReferences = new Set<string>()
+                        const deploymentIds = new Set<string>()
+                        const containerNames = new Set<string>()
+                        const containerNamePrefixes = new Set<string>()
+                        const volumeNames = new Set<string>()
+                        const networkNames = new Set<string>()
 
-                    const addImage = (value: string | null): void => {
-                        const trimmed = value?.trim() ?? ''
-                        if (trimmed.length > 0) imageReferences.add(trimmed)
-                    }
+                        const addImage = (value: string | null): void => {
+                            const trimmed = value?.trim() ?? ''
+                            if (trimmed.length > 0) imageReferences.add(trimmed)
+                        }
 
-                    for (const row of [...latestSuccessful, ...active]) {
-                        addImage(row.containerImage)
-                        addImage(row.imageDigest)
-                        addImage(
-                            manifestArtifactImage(row.releaseManifest ?? null)
-                        )
-                        deploymentIds.add(row.id)
-                        const name = row.containerName?.trim() ?? ''
-                        if (name.length > 0) containerNames.add(name)
-                    }
+                        for (const row of [...latestSuccessful, ...active]) {
+                            addImage(row.containerImage)
+                            addImage(row.imageDigest)
+                            addImage(
+                                manifestArtifactImage(row.releaseManifest ?? null)
+                            )
+                            deploymentIds.add(row.id)
+                            const name = row.containerName?.trim() ?? ''
+                            if (name.length > 0) containerNames.add(name)
+                        }
 
-                    for (const row of databases) {
-                        addImage(row.image)
-                        volumeNames.add(row.volumeName)
-                        containerNamePrefixes.add(
-                            managedDatabaseServiceName(row.projectId, row.name)
-                        )
-                    }
+                        for (const row of databases) {
+                            addImage(row.image)
+                            volumeNames.add(row.volumeName)
+                            containerNamePrefixes.add(
+                                managedDatabaseServiceName(row.projectId, row.name)
+                            )
+                        }
 
-                    // The platform's own Postgres is provisioned from code, not a
-                    // `managed_databases` row. Pin its image, volume and service name.
-                    addImage(MANAGED_POSTGRES_IMAGE)
-                    volumeNames.add(MANAGED_POSTGRES_VOLUME_NAME)
-                    containerNamePrefixes.add(managedPostgresServiceName())
-                    networkNames.add(MANAGED_DATABASE_OVERLAY)
+                        // The platform's own Postgres is provisioned from code, not a
+                        // `managed_databases` row. Pin its image, volume and service name.
+                        addImage(MANAGED_POSTGRES_IMAGE)
+                        volumeNames.add(MANAGED_POSTGRES_VOLUME_NAME)
+                        containerNamePrefixes.add(managedPostgresServiceName())
+                        networkNames.add(MANAGED_DATABASE_OVERLAY)
 
-                    return {
-                        imageReferences: [...imageReferences],
-                        deploymentIds: [...deploymentIds],
-                        containerNames: [...containerNames],
-                        containerNamePrefixes: [...containerNamePrefixes],
-                        volumeNames: [...volumeNames],
-                        networkNames: [...networkNames],
-                    }
-                })
+                        return {
+                            imageReferences: [...imageReferences],
+                            deploymentIds: [...deploymentIds],
+                            containerNames: [...containerNames],
+                            containerNamePrefixes: [
+                                ...containerNamePrefixes,
+                            ],
+                            volumeNames: [...volumeNames],
+                            networkNames: [...networkNames],
+                        }
+                    })
+                )
             })
         }
     }

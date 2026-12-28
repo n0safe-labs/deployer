@@ -1,7 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
 import { AttentionClientsPort } from '../attention/attention.clients.port'
 import { AttentionStateService } from '../attention/services/attention-state/attention-state.service'
@@ -43,5 +42,6 @@ export class BoardModule extends createModuleContext(
             { provide: BoardService, useClass: BoardService.live },
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

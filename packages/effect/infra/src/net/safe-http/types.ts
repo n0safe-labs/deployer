@@ -32,4 +32,14 @@ export type SafeHttpOptions = {
     readonly resolve?: (host: string) => Promise<readonly ResolvedAddress[]>
     /** Extra CA certificate(s) (PEM) trusted for https, e.g. an internal platform CA. */
     readonly ca?: string | readonly string[]
+    /**
+     * Connection reuse for the layer's `Bun.FetchSession`. `false` closes each
+     * connection after its response; `idleTimeout` is in seconds (Bun default 300).
+     */
+    readonly keepAlive?:
+        | boolean
+        | {
+              readonly idleTimeout?: number
+              readonly maxIdleSockets?: number
+          }
 }

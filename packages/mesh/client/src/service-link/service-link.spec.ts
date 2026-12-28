@@ -10,6 +10,16 @@ import { serviceLink } from './service-link'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 
+const directCall = vi.hoisted(() => vi.fn())
+
+vi.mock('../websocket-link', () => ({
+    openWebSocketConnection: () => ({
+        link: { call: directCall },
+        close: () => Promise.resolve(),
+        healthy: () => true,
+    }),
+}))
+
 type Link = ClientLink<ClientContext>
 
 async function* events(
@@ -103,7 +113,9 @@ describe('serviceLink', () => {
         )
     })
 
-    it('follows a grant by going straight to the replica, which it asks for the same prefixed path', async () => {
+    it('follows a grant by going straight to the replica, which it asks for the same prefixed path and the caller credentials', async () => {
+        directCall.mockReset()
+        directCall.mockResolvedValue({ id: 7 })
         const agent: Link = {
             call: vi.fn().mockRejectedValue(
                 grantDirect({
@@ -118,12 +130,30 @@ describe('serviceLink', () => {
             agent,
             service: 'project',
             contract,
+            headers: () => ({ authorization: 'Bearer workload-token' }),
             // The spec's replica answers on loopback; production replicas answer in the swarm's overlay.
             swarmCidr: '127.0.0.0/8',
         })
-        await expect(
-            link.call(['crud', 'findById'], {}, { context: {} })
-        ).rejects.toBeDefined()
+
+        const answer = await link.call(
+            ['crud', 'findById'],
+            { params: { id: 7 } },
+            { context: { headers: { 'x-existing': 'one' } } }
+        )
+
+        expect(answer).toEqual({ id: 7 })
         expect(agent.call).toHaveBeenCalled()
+        expect(directCall).toHaveBeenCalledWith(
+            [contractId(contract), 'crud', 'findById'],
+            { params: { id: 7 } },
+            {
+                context: {
+                    headers: {
+                        'x-existing': 'one',
+                        authorization: 'Bearer workload-token',
+                    },
+                },
+            }
+        )
     })
 })

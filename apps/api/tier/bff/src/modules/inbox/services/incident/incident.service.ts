@@ -10,7 +10,8 @@ import type {
 import type { Deployment } from '@deployer/contracts-entities'
 import { deploymentContract } from '@deployer/runtime-contracts/modules/deployment'
 import { dockerContract } from '@deployer/runtime-contracts/modules/docker'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { AttentionClientsPort } from '../../../attention/attention.clients.port'
 import {
@@ -85,8 +86,22 @@ export type IncidentFilter = {
     readonly offset: number
 }
 
-type Reads = IncidentRepository | AttentionClientsPort | DatabasePort
-type Writes = IncidentRepository | DatabasePort
+type Reads =
+    | IncidentRepository
+    | AttentionClientsPort
+    | ServiceClients
+    | PlatformSecret
+/** The BFF's own stores, used by every incident read and the escalation writes. */
+type Store =
+    | IncidentRepository
+    | ServiceClients
+    | PlatformSecret
+/**
+ * Incident writes plus identity's peer contract writes (audit rows, incident rows
+ * and escalation state). An identity failure surfaces as StorageFailure and fails
+ * the request; there is no local fallback write.
+ */
+type Writes = Store | ServiceClients | PlatformSecret
 
 export type IncidentServiceShape = {
     readonly list: (
@@ -97,7 +112,7 @@ export type IncidentServiceShape = {
     ) => Effect.Effect<
         { incidentId: string; resourceKey: string; title: string },
         unknown,
-        IncidentRepository | DatabasePort
+        Store
     >
     readonly get: (
         incidentId: string
@@ -211,7 +226,7 @@ function listServiceDeployments(
     return Effect.gen(function* () {
         const clients = yield* AttentionClientsPort
         const page = (yield* clients
-            .effectFor('runtime', deploymentContract)
+            .bindEffect('runtime', deploymentContract)
             .list({
                 query: {
                     limit: WINDOW_DEPLOYMENT_LIMIT,
@@ -249,7 +264,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
      */
     private load(
         incidentId: string
-    ): Effect.Effect<IncidentGeneration, unknown, Writes> {
+    ): Effect.Effect<IncidentGeneration, unknown, Store> {
         return Effect.gen({ self: this }, function* () {
             const parsed = parseIncidentId(incidentId)
             if (parsed === null) {
@@ -280,7 +295,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
             if (resource.type === 'deployment' && resource.id !== null) {
                 const clients = yield* AttentionClientsPort
                 const deployment = yield* clients
-                    .effectFor('runtime', deploymentContract)
+                    .bindEffect('runtime', deploymentContract)
                     .findById({ params: { id: resource.id } })
                 return {
                     serviceId: deployment?.serviceId ?? null,
@@ -311,7 +326,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
         return Effect.gen(function* () {
             if (deploymentIds.length === 0) return []
             const clients = yield* AttentionClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const pages = yield* Effect.all(
                 deploymentIds
                     .slice(0, ROLLBACK_READ_LIMIT)
@@ -354,7 +369,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
             const page = yield* clients
                 // From the `/docker` root, not `dockerContainersContract` alone: a nested router carries only its own
                 // `/containers` prefix, so the call would go to `GET /containers` instead of `/docker/containers`.
-                .effectFor('runtime', dockerContract)
+                .bindEffect('runtime', dockerContract)
                 .containers.list({
                     query: {
                         limit: 500,
@@ -432,7 +447,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
                 const page = (yield* optional(
                     sections,
                     'deployments',
-                    clients.effectFor('runtime', deploymentContract).list({
+                    clients.bindEffect('runtime', deploymentContract).list({
                         query: {
                             limit: WINDOW_DEPLOYMENT_LIMIT,
                             offset: 0,
@@ -742,6 +757,8 @@ class IncidentServiceImpl implements IncidentServiceShape {
                 generation.resourceKey,
                 new Date(closedAt)
             )
+            // Ordering preserved: rows/escalations resolve first; an identity audit
+            // failure still surfaces after those mutations instead of being swallowed.
             yield* repository.recordAuditEntry({
                 action: INCIDENT_CLOSE_ACTION,
                 actorId: userId,
@@ -814,7 +831,7 @@ class IncidentServiceImpl implements IncidentServiceShape {
                           sections,
                           'probe',
                           clients
-                              .effectFor('runtime', deploymentContract)
+                              .bindEffect('runtime', deploymentContract)
                               .probeHealth({ params: { id: target.id } })
                       ),
             ] as const)

@@ -357,10 +357,8 @@ describe('ReleaseResolver fail-closed behavior', () => {
     })
 
     it('allows a tag-only override only when the production toggle is set', async () => {
-        const path = await writeJson(
-            'signed-toggle.json',
-            signedRegistryManifest()
-        )
+        const manifest = signedRegistryManifest()
+        const path = await writeJson('signed-toggle.json', manifest)
         const result = await run(
             resolveWith(
                 {
@@ -376,6 +374,42 @@ describe('ReleaseResolver fail-closed behavior', () => {
             )
         )
         expect(result.images.bff.ref).toBe('deployer-svc-bff:latest')
+        expect(result.images.bff.version).toBe(manifest.images.bff.version)
+        expect(result.compose.env.DEPLOYER_BFF_VERSION).toBe(
+            manifest.images.bff.version
+        )
+    })
+
+    it('keeps an absent image version absent on override', async () => {
+        const raw = registryManifestObject()
+        const images = { ...raw.images } as Record<string, unknown>
+        delete (images.bff as Record<string, unknown>).version
+        const unsigned = { ...raw, images }
+        const manifest = {
+            ...unsigned,
+            signature: signManifestSignature(
+                unsigned,
+                privatePem,
+                'release-2026'
+            ),
+        }
+        const path = await writeJson('signed-toggle-legacy.json', manifest)
+        const result = await run(
+            resolveWith(
+                {
+                    environment: 'production',
+                    publicKey: publicPem,
+                    allowTagDeploy: true,
+                },
+                {
+                    imageSource: 'registry',
+                    manifestUrl: path,
+                    overrides: { bff: 'deployer-svc-bff:latest' },
+                }
+            )
+        )
+        expect(result.images.bff.ref).toBe('deployer-svc-bff:latest')
+        expect(result.images.bff.version).toBeUndefined()
     })
 
     it('requires a configured manifest in registry mode', async () => {

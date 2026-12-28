@@ -72,11 +72,7 @@ import { EdgeDnsService, type LaneDnsResult } from '../edge-dns/edge-dns.service
 import { isPubliclyResolvable, planLaneDnsRecords } from '../lane-dns-plan'
 import { deriveMeshLink } from '../mesh-link/mesh-link'
 
-/** Converge DNS on this cadence too: mesh addresses and public addresses change. */
-export const DNS_RECONCILE_INTERVAL_MS = 10 * 60_000
-
-/**
- * The last public-edge operation that failed, kept in the cluster store.
+/** The last public-edge operation that failed, kept in the cluster store.
  *
  * A toast disappears and a page reload loses it, so the reason a serve/teardown
  * did not happen (Cloudflare refusing a tunnel delete, a provider outage) would
@@ -236,7 +232,7 @@ export class IngressEdgeService extends Context.Service<
 >()('fleet/IngressEdgeService') {
     /**
      * Collaborators are yielded per call, so this is a class the module provides with `useClass`.
-     * The periodic DNS reconcile is `startIngressDnsReconciler`'s job: an instance has no lifetime of its own.
+     * The worker task calls `reconcileDns()` once per run: an instance has no lifetime of its own.
      */
     static readonly live = class IngressEdgeServiceImpl implements IngressEdgeServiceShape {
         mesh(): ReturnType<IngressEdgeServiceShape['mesh']> {

@@ -167,7 +167,7 @@ describe('Enrollment', () => {
         expect(register).not.toHaveBeenCalled()
     })
 
-    it('refuses to enroll before it has a database to hand over, and registers nothing', async () => {
+    it('refuses to enroll before it has a global ops database to hand over, and registers nothing', async () => {
         const { service, register } = enrollmentOver({
             config: {
                 databaseUrl: () => Effect.succeed(null),
@@ -178,7 +178,9 @@ describe('Enrollment', () => {
         const error = await failureOf(service.enroll(enrollInput))
 
         expect(error).toBeInstanceOf(FleetNotSetUp)
-        expect((error as FleetNotSetUp).publicMessage()).toContain('database')
+        expect((error as FleetNotSetUp).publicMessage()).toContain(
+            'global ops database'
+        )
         expect(register).not.toHaveBeenCalled()
     })
 

@@ -94,15 +94,13 @@ export const projectDomains = pgTable(
             .default({}),
     },
     (table) => [
-        {
-            uniqueProjectDomain: unique().on(table.projectId, table.domain),
-            projectIdIdx: index('project_domains_project_id_idx').on(
-                table.projectId
-            ),
-            verificationStatusIdx: index(
-                'project_domains_verification_status_idx'
-            ).on(table.verificationStatus),
-        },
+        unique().on(table.projectId, table.domain),
+        index('project_domains_project_id_idx').on(
+            table.projectId
+        ),
+        index(
+            'project_domains_verification_status_idx'
+        ).on(table.verificationStatus),
     ]
 )
 
@@ -188,20 +186,18 @@ export const serviceDomainMappings = pgTable(
             .default({}),
     },
     (table) => [
-        {
-            // Prevent exact URL duplicates (same domain + subdomain + path)
-            uniqueUrl: unique().on(
-                table.projectDomainId,
-                table.subdomain,
-                table.basePath
-            ),
-            serviceIdIdx: index('service_domain_mappings_service_id_idx').on(
-                table.serviceId
-            ),
-            projectDomainIdIdx: index(
-                'service_domain_mappings_project_domain_id_idx'
-            ).on(table.projectDomainId),
-        },
+        // Prevent exact URL duplicates (same domain + subdomain + path)
+        unique().on(
+            table.projectDomainId,
+            table.subdomain,
+            table.basePath
+        ),
+        index('service_domain_mappings_service_id_idx').on(
+            table.serviceId
+        ),
+        index(
+            'service_domain_mappings_project_domain_id_idx'
+        ).on(table.projectDomainId),
     ]
 )
 

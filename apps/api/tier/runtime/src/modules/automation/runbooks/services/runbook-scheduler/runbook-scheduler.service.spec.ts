@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     RunbookRepository,
@@ -124,7 +125,8 @@ function harness(input: {
                 .pipe(
                     Effect.provideService(RunbookRepository, repository),
                     Effect.provideService(RunbookService, service),
-                    Effect.provideService(ControlPlaneLeaderService, leader)
+                    Effect.provideService(ControlPlaneLeaderService, leader),
+                    Effect.provideService(DatabasePort, {} as never)
                 ) as Effect.Effect<Date | null>,
     }
 }

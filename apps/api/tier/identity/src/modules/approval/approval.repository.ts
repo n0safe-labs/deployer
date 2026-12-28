@@ -1,4 +1,5 @@
 import { and, count, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm'
+import type { EffectDrizzleQueryError } from 'drizzle-orm/effect-core'
 import { Context, Data, Effect } from 'effect'
 
 import {
@@ -9,6 +10,9 @@ import {
 
 import {
     DatabasePort,
+    StorageFailure,
+    databaseTransaction,
+    storage,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
 
@@ -148,13 +152,31 @@ const rowSelection = {
         ),
 } as const
 
+function toRepositoryFailure(cause: unknown): ApprovalRepositoryFailure {
+    return cause instanceof ApprovalRepositoryFailure
+        ? cause
+        : new ApprovalRepositoryFailure({
+              cause: cause instanceof StorageFailure ? cause.cause : cause,
+          })
+}
+
+/** One Effect query boundary; driver errors become the typed failure. */
+function attempt<A, E, R>(
+    database: DatabaseShape,
+    operation: (db: DatabaseShape['db']) => Effect.Effect<A, E, R>
+): Effect.Effect<A, ApprovalRepositoryFailure, R> {
+    return storage(database, operation).pipe(
+        Effect.mapError(toRepositoryFailure)
+    )
+}
+
 /** One row by id, with its approvals — the shape every write returns. */
 const readById = (
-    db: DatabaseShape['db'],
+    db: Pick<DatabaseShape['db'], 'select'>,
     id: string
-): Promise<AccessRequestRow | null> =>
-    attempt(async () => {
-        const [row] = await db
+): Effect.Effect<AccessRequestRow | null, EffectDrizzleQueryError> =>
+    Effect.gen(function* () {
+        const [row] = yield* db
             .select(rowSelection)
             .from(accessRequests)
             .leftJoin(
@@ -165,12 +187,6 @@ const readById = (
             .where(eq(accessRequests.id, id))
             .groupBy(accessRequests.id)
         return (row as AccessRequestRow | undefined) ?? null
-    }).pipe(Effect.runPromise)
-
-const attempt = <T>(operation: () => Promise<T>) =>
-    Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new ApprovalRepositoryFailure({ cause }),
     })
 
 /**
@@ -187,99 +203,123 @@ export class ApprovalRepository extends Context.Service<
         create(
             request: NewAccessRequest
         ): ReturnType<ApprovalRepositoryShape['create']> {
-            return Effect.gen({ self: this }, function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [created] = await db
-                        .insert(accessRequests)
-                        .values(request)
-                        .returning({ id: accessRequests.id })
-                    if (created === undefined)
-                        throw new Error('access request insert returned no row')
-                    const row = await readById(db, created.id)
-                    if (row === null)
-                        throw new Error('access request vanished after insert')
-                    return row
-                })
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(accessRequests)
+                            .values(request)
+                            .returning({ id: accessRequests.id })
+                        if (created === undefined)
+                            return yield* Effect.fail(
+                                new Error(
+                                    'access request insert returned no row'
+                                )
+                            )
+                        const row = yield* readById(db, created.id)
+                        if (row === null)
+                            return yield* Effect.fail(
+                                new Error(
+                                    'access request vanished after insert'
+                                )
+                            )
+                        return row
+                    })
+                )
             })
         }
 
         expireStale(
             now: Date
         ): ReturnType<ApprovalRepositoryShape['expireStale']> {
-            return Effect.gen({ self: this }, function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    await db
-                        .update(accessRequests)
-                        .set({ status: 'expired' })
-                        .where(
-                            and(
-                                eq(accessRequests.status, 'pending'),
-                                lt(accessRequests.expiresAt, now)
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        yield* db
+                            .update(accessRequests)
+                            .set({ status: 'expired' })
+                            .where(
+                                and(
+                                    eq(accessRequests.status, 'pending'),
+                                    lt(accessRequests.expiresAt, now)
+                                )
                             )
-                        )
-                })
+                    })
+                )
             })
         }
 
         countApprovers(
             roleNames: readonly string[]
         ): ReturnType<ApprovalRepositoryShape['countApprovers']> {
-            return Effect.gen({ self: this }, function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    if (roleNames.length === 0) return 0
-                    const [row] = await db
-                        .select({ value: count() })
-                        .from(user)
-                        .where(inArray(user.role, [...roleNames]))
-                    return row?.value ?? 0
-                })
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                if (roleNames.length === 0) return 0
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({ value: count() })
+                            .from(user)
+                            .where(inArray(user.role, [...roleNames]))
+                        return row?.value ?? 0
+                    })
+                )
             })
         }
 
         roleOf(userId: string): ReturnType<ApprovalRepositoryShape['roleOf']> {
-            return Effect.gen({ self: this }, function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [row] = await db
-                        .select({ role: user.role })
-                        .from(user)
-                        .where(eq(user.id, userId))
-                        .limit(1)
-                    return row?.role ?? null
-                })
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({ role: user.role })
+                            .from(user)
+                            .where(eq(user.id, userId))
+                            .limit(1)
+                        return row?.role ?? null
+                    })
+                )
             })
         }
 
         findById(id: string): ReturnType<ApprovalRepositoryShape['findById']> {
-            return Effect.gen({ self: this }, function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(() => readById(db, id))
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) => readById(db, id))
             })
         }
 
         list(
             filter: AccessRequestFilter
         ): ReturnType<ApprovalRepositoryShape['list']> {
-            return Effect.gen({ self: this }, function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select(rowSelection)
-                        .from(accessRequests)
-                        .leftJoin(
-                            accessRequestVotes,
-                            eq(accessRequestVotes.requestId, accessRequests.id)
-                        )
-                        .leftJoin(user, eq(user.id, accessRequests.requesterId))
-                        .where(eq(accessRequests.status, filter.status))
-                        .groupBy(accessRequests.id)
-                        .orderBy(desc(accessRequests.createdAt))
-                        .limit(filter.limit)
-                    return rows as AccessRequestRow[]
-                })
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select(rowSelection)
+                            .from(accessRequests)
+                            .leftJoin(
+                                accessRequestVotes,
+                                eq(
+                                    accessRequestVotes.requestId,
+                                    accessRequests.id
+                                )
+                            )
+                            .leftJoin(
+                                user,
+                                eq(user.id, accessRequests.requesterId)
+                            )
+                            .where(eq(accessRequests.status, filter.status))
+                            .groupBy(accessRequests.id)
+                            .orderBy(desc(accessRequests.createdAt))
+                            .limit(filter.limit)
+                        return rows as AccessRequestRow[]
+                    })
+                )
             })
         }
 
@@ -289,11 +329,11 @@ export class ApprovalRepository extends Context.Service<
             decision: AccessRequestVote,
             proofHash: string | null
         ): ReturnType<ApprovalRepositoryShape['vote']> {
-            return Effect.gen({ self: this }, function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(() =>
-                    db.transaction(async (tx) => {
-                        await tx
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        yield* tx
                             .insert(accessRequestVotes)
                             .values({
                                 requestId: id,
@@ -310,7 +350,7 @@ export class ApprovalRepository extends Context.Service<
                             })
 
                         if (decision === 'deny') {
-                            await tx
+                            yield* tx
                                 .update(accessRequests)
                                 .set({ status: 'denied' })
                                 .where(
@@ -320,13 +360,13 @@ export class ApprovalRepository extends Context.Service<
                                     )
                                 )
                         } else {
-                            const [row] = await tx
+                            const [row] = yield* tx
                                 .select({
                                     required: accessRequests.requiredApprovals,
                                 })
                                 .from(accessRequests)
                                 .where(eq(accessRequests.id, id))
-                            const [{ value: yes } = { value: 0 }] = await tx
+                            const [{ value: yes } = { value: 0 }] = yield* tx
                                 .select({ value: count() })
                                 .from(accessRequestVotes)
                                 .where(
@@ -340,21 +380,24 @@ export class ApprovalRepository extends Context.Service<
                                 )
 
                             if (row !== undefined && yes >= row.required) {
-                                await tx
+                                yield* tx
                                     .update(accessRequests)
                                     .set({ status: 'approved' })
                                     .where(
                                         and(
                                             eq(accessRequests.id, id),
-                                            eq(accessRequests.status, 'pending')
+                                            eq(
+                                                accessRequests.status,
+                                                'pending'
+                                            )
                                         )
                                     )
                             }
                         }
 
-                        return readById(db, id)
+                        return yield* readById(tx, id)
                     })
-                )
+                ).pipe(Effect.mapError(toRepositoryFailure))
             })
         }
 
@@ -363,23 +406,28 @@ export class ApprovalRepository extends Context.Service<
             actionHash: string,
             now: Date
         ): ReturnType<ApprovalRepositoryShape['consume']> {
-            return Effect.gen({ self: this }, function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const spent = await db
-                        .update(accessRequests)
-                        .set({ status: 'consumed', consumedAt: now })
-                        .where(
-                            and(
-                                eq(accessRequests.requesterId, requesterId),
-                                eq(accessRequests.actionHash, actionHash),
-                                eq(accessRequests.status, 'approved'),
-                                gt(accessRequests.expiresAt, now)
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const spent = yield* db
+                            .update(accessRequests)
+                            .set({ status: 'consumed', consumedAt: now })
+                            .where(
+                                and(
+                                    eq(
+                                        accessRequests.requesterId,
+                                        requesterId
+                                    ),
+                                    eq(accessRequests.actionHash, actionHash),
+                                    eq(accessRequests.status, 'approved'),
+                                    gt(accessRequests.expiresAt, now)
+                                )
                             )
-                        )
-                        .returning({ id: accessRequests.id })
-                    return spent.length > 0
-                })
+                            .returning({ id: accessRequests.id })
+                        return spent.length > 0
+                    })
+                )
             })
         }
     }

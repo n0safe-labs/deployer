@@ -11,7 +11,7 @@ import os
 import re
 import sys
 
-ROOT = "apps/api/src"
+ROOT = "apps/api/shared/src"
 CORE = os.path.join(ROOT, "core", "modules")
 
 # group -> directory (relative to CORE)
@@ -30,9 +30,7 @@ GROUPS = {
 # the files that would move into @deployer/nest-nodes to make it a real leaf.
 EXTRA_FILES = {
     "nodes": [
-        "setup/repositories/node-config.repository.ts",
-        "swarm/repositories/cluster-node.repository.ts",
-        "swarm/repositories/cluster-node-inventory.repository.ts",
+        "swarm/repositories/global-cluster-nodes.repository.ts",
     ],
 }
 
@@ -48,7 +46,7 @@ def iter_ts(directory):
 
 
 def resolve(spec, from_file):
-    """Resolve an import specifier to a path relative to apps/api/src, or None."""
+    """Resolve an import specifier to a path relative to apps/api/shared/src, or None."""
     if spec.startswith("@/"):
         base = os.path.normpath(os.path.join(ROOT, spec[2:]))
     elif spec.startswith("."):

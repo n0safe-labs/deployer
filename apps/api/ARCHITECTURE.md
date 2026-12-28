@@ -22,9 +22,18 @@ apps/api/
     project/       projects, services, domains, environments
     runtime/       deployments, containers, images, runners
     fleet/         nodes, cluster, providers, reachability
+    agent/         internal Agent API: allowlisted capabilities + agent workflows
     node-agent/    the on-node agent
     orchestrator/  boot authority: setup wizard, handover, install job
 ```
+
+> **Agent API boundary.** `apps/api/tier/agent` is an internal service, not a
+> public edge and not an LLM runtime. It exposes the capability gateway
+> (`capabilities.search/describe/invoke`) and curated workflows to `apps/mcp` and
+> future Agent Runtimes, authenticates its own callers, and orchestrates domain
+> services through typed internal clients. The BFF remains browser/screen-shaped
+> and never becomes the autonomous-agent backend. See
+> `docs/architecture/30a-agent-api.md`.
 
 > **Node supervision is not an app.** Restart and reschedule belong to the
 > **swarm**; boot and setup belong to the **orchestrator**
@@ -206,9 +215,7 @@ schemas.
 ## Non-negotiables (restated here because they bite)
 
 - **Type-check must pass** in every app. No `as any`, no `@ts-ignore`.
-- **Bundling breaks Nest DI.** Each app runs `src/**` 1:1 through Bun (`build` is
-  `bun --bun run type-check`; there is no bundling or transpile step), which emits
-  `design:paramtypes` at load. Never `bun build` an app.
+- **One build standard.** Every tier and `shared` carries a `pkg-build.config.ts`; `bun --bun pkg-build` emits a real ESM bundle (`dist/esm/main.mjs`) with decorator metadata. Dev and prod run TS source (`bun --bun src/main.ts`); production images compile from the app directory with `bun compile --no-script --trim` (never a `pkg-build` JS bundle as the production artifact), and declarations stay off (`types: false`) because Nest private members and BFF aliases into `shared/src` fail isolated declaration emit — `bun check --no-script` is the type gate. See [Standardization](../../docs/architecture/standardization.md) §3.
 - **No compatibility layers.** When code moves, the old location is deleted in
   the same change set.
 - **No cross-domain imports** inside a service: `runtime/` may not import

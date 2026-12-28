@@ -1,37 +1,35 @@
 import { Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import type { DbShape } from '@deployer/effect-infra'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { BitbucketCredentials } from './bitbucket-credentials.service'
 
 /**
- * The fake statement runner answers with the queued result of each successive
- * query; the service yields `RuntimeDb`, so the spec provides it in place of
+ * The fake query builder answers with the queued result of each successive
+ * query; the service yields `DatabasePort`, so the spec provides it in place of
  * the global database.
  */
 const service = (results: unknown[][], failing = false) => {
     const database = {
-        use: () =>
-            failing
-                ? Effect.fail(new Error('connection refused'))
-                : Effect.succeed(results.shift() ?? []),
-    } as unknown as DbShape<GlobalDatabase>
+        db: {
+            select: () => ({
+                from: () =>
+                    failing
+                        ? Effect.fail(new Error('connection refused'))
+                        : Effect.succeed(results.shift() ?? []),
+            }),
+        },
+    } as unknown as DatabaseShape
     const credentials = new BitbucketCredentials.live()
     return {
         forRepository: (repositoryUrl: string) =>
             credentials
                 .forRepository(repositoryUrl)
-                .pipe(
-                    Effect.provideService(RuntimeDb, database as never),
-                    Effect.provideService(RuntimeDatabasePort, {} as never)
-                ),
+                .pipe(Effect.provideService(DatabasePort, database)),
     }
 }
 

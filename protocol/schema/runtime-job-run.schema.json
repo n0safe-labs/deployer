@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "attempt": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "containerId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "exitCode": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "finishedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "hasLogs": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "string"
+    },
+    "scheduleId": {
+      "type": "string"
+    },
+    "scheduledFor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "startedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "queued",
+        "running",
+        "success",
+        "failed",
+        "skipped"
+      ],
+      "type": "string"
+    },
+    "trigger": {
+      "enum": [
+        "clock",
+        "manual",
+        "webhook"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "scheduleId",
+    "status",
+    "trigger",
+    "actor",
+    "scheduledFor",
+    "attempt",
+    "hasLogs",
+    "startedAt",
+    "finishedAt",
+    "exitCode",
+    "containerId",
+    "error",
+    "createdAt"
+  ],
+  "type": "object"
+}

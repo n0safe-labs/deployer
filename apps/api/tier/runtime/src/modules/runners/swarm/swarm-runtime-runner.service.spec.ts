@@ -4,12 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TimeoutError } from '@n0safe-labs/errors'
 
 import { DockerNotFound, DockerEngine } from '@deployer/docker'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { SwarmCluster } from '@deployer/swarm'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { WorkloadEgress } from '../egress/workload-egress.service'
@@ -184,10 +181,10 @@ describe('SwarmRuntimeRunner', () => {
         }
         repository = {
             findById: vi.fn(() =>
-                Promise.resolve({ id: 'deployment-1', metadata: null })
+                Effect.succeed({ id: 'deployment-1', metadata: null })
             ),
-            mergeMetadata: vi.fn(() => Promise.resolve(null)),
-            removeMetadataKey: vi.fn(() => Promise.resolve(null)),
+            mergeMetadata: vi.fn(() => Effect.succeed(null)),
+            removeMetadataKey: vi.fn(() => Effect.succeed(null)),
         }
         clusterService = {
             assertClusterReady: vi.fn(() => Effect.void),
@@ -257,8 +254,7 @@ describe('SwarmRuntimeRunner', () => {
                     authForImage: () => Effect.succeed(registryAuth),
                 } as never),
                 // The credential service yields these when it runs; this fake does not read them.
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never),
+                Effect.provideService(DatabasePort, {} as never),
                 Effect.provideService(WorkloadEgress, egress as never)
             )
         )
@@ -1211,15 +1207,17 @@ describe('SwarmRuntimeRunner', () => {
         })
 
         it('aborts on the operator control and leaves the stable service untouched', async () => {
-            repository.findById.mockResolvedValue({
-                id: 'deployment-1',
-                metadata: {
-                    canaryControl: {
-                        action: 'abort',
-                        requestedAt: new Date().toISOString(),
+            repository.findById.mockReturnValue(
+                Effect.succeed({
+                    id: 'deployment-1',
+                    metadata: {
+                        canaryControl: {
+                            action: 'abort',
+                            requestedAt: new Date().toISOString(),
+                        },
                     },
-                },
-            })
+                })
+            )
 
             await expect(
                 run(service.executeRuntime(canaryInput))

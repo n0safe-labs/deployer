@@ -7,6 +7,10 @@ import type { NodeConfigRow } from '@deployer/node-state'
 import type { OrchestratorServices } from '@deployer/orchestrator-contracts'
 import type { PlatformServiceName } from '@deployer/release'
 import {
+    hasServiceMigrations,
+    listServiceMigrations,
+} from '@deployer/schema'
+import {
     DEPLOYED_RELEASE_KEY,
     type DeployedReleaseRow,
     type DeployedServiceRecord,
@@ -35,7 +39,20 @@ import type {
 import type { ReleaseImage } from '../service-release/deployed-release'
 import type { ServiceDatabaseProvisionerShape } from '../service-release/service-database'
 
-const TIER = ['bff', 'health', 'identity', 'project', 'fleet', 'runtime']
+const TIER = [
+    'bff',
+    'health',
+    'identity',
+    'project',
+    'fleet',
+    'runtime',
+    'jobs',
+    'agent',
+    'execution-worker',
+    'delivery-worker',
+    'maintenance-worker',
+    'reconciliation-worker',
+]
 
 const healthyServices: OrchestratorServices = {
     mode: 'swarm',
@@ -63,6 +80,12 @@ const image = (name: string, version = '2.0.0'): ReleaseImage => ({
     ref: imageOf(name, version),
     version,
 })
+
+const latestMigrationOf = (name: PlatformServiceName): string | null => {
+    if (!hasServiceMigrations(name)) return null
+    const migrations = listServiceMigrations(name)
+    return migrations[migrations.length - 1]?.name ?? null
+}
 
 const deployed = (
     name: PlatformServiceName,
@@ -159,15 +182,16 @@ function makeServiceDatabase(selected: readonly DbService[] = []) {
     const bootstrap = vi.fn(() =>
         Effect.succeed({ skipped: true, services: selected })
     )
+    const platformDatabase = vi.fn(() => Effect.void)
     const serviceDatabase = {
         selected: () => Effect.succeed(selected),
         ensure,
         migrate,
-        foreignTables: () => Effect.void,
+        platformDatabase,
         bootstrap,
         adminDatabaseUrl: () => Effect.succeed(null),
     } satisfies ServiceDatabaseProvisionerShape
-    return { serviceDatabase, ensure, migrate, bootstrap }
+    return { serviceDatabase, ensure, migrate, bootstrap, platformDatabase }
 }
 
 function makeService(
@@ -272,6 +296,7 @@ function makeService(
         saves: state.saves,
         ensure: database.ensure,
         migrate: database.migrate,
+        platformDatabase: database.platformDatabase,
     }
 }
 
@@ -301,7 +326,7 @@ describe('UpgradeCoordinator', () => {
                 currentVersion: null,
                 targetVersion: '2.0.0',
                 image: imageOf('bff', '2.0.0'),
-                migration: null,
+                migration: latestMigrationOf('bff'),
             },
         ])
 
@@ -423,13 +448,18 @@ describe('UpgradeCoordinator', () => {
                 currentVersion: '1.0.0',
                 targetVersion: '2.0.0',
                 image: imageOf('health', '2.0.0'),
-                migration: null,
+                migration: latestMigrationOf('health'),
             },
         ])
     })
 
     it('merges a partial image map over the deployed snapshot', async () => {
-        const { service, provision, current, deployed: latest } = makeService({
+        const {
+            service,
+            provision,
+            current,
+            deployed: latest,
+        } = makeService({
             deployed: releaseRow([deployed('health'), deployed('bff')]),
         })
 
@@ -480,7 +510,12 @@ describe('UpgradeCoordinator', () => {
 
     it('plans a full no-op as empty services without touching the snapshot', async () => {
         const deployedServices = [deployed('health'), deployed('bff')]
-        const { service, provision, current, deployed: latest } = makeService({
+        const {
+            service,
+            provision,
+            current,
+            deployed: latest,
+        } = makeService({
             deployed: releaseRow(deployedServices),
         })
 
@@ -488,10 +523,7 @@ describe('UpgradeCoordinator', () => {
             service.plan({
                 targetVersion: '1.0.0',
                 currentVersion: '1.0.0',
-                images: [
-                    image('health', '1.0.0'),
-                    image('bff', '1.0.0'),
-                ],
+                images: [image('health', '1.0.0'), image('bff', '1.0.0')],
             })
         )
 
@@ -569,9 +601,7 @@ describe('UpgradeCoordinator', () => {
             env: { DEPLOYER_RELEASE_VERSION: '1.0.0' },
         })
 
-        const plan = await run(
-            service.plan({ targetVersion: '2.0.0', images })
-        )
+        const plan = await run(service.plan({ targetVersion: '2.0.0', images }))
         const begun = await run(service.begin({ planId: plan.planId }))
         const applied = await run(
             service.apply({ operationId: begun.operationId ?? '' })
@@ -605,9 +635,7 @@ describe('UpgradeCoordinator', () => {
             selected: ['health'],
         })
 
-        const plan = await run(
-            service.plan({ targetVersion: '2.0.0', images })
-        )
+        const plan = await run(service.plan({ targetVersion: '2.0.0', images }))
         const begun = await run(service.begin({ planId: plan.planId }))
         const applied = await run(
             service.apply({ operationId: begun.operationId ?? '' })
@@ -779,22 +807,21 @@ describe('UpgradeCoordinator', () => {
             'runtime',
             'bff',
         ] as const
+        const databaseServices = scheduled.filter((name) => name !== 'bff')
         const mapsFor = (
             versionOf: (name: (typeof scheduled)[number]) => string
         ) => ({
             images: Object.fromEntries(
-                scheduled.map((name) => [
-                    name,
-                    imageOf(name, versionOf(name)),
-                ])
+                scheduled.map((name) => [name, imageOf(name, versionOf(name))])
             ),
             versions: Object.fromEntries(
                 scheduled.map((name) => [name, versionOf(name)])
             ),
         })
-        const { service, provision } = makeService({
-            deployed: releaseRow(scheduled.map((name) => deployed(name))),
-        })
+        const { service, provision, ensure, migrate, platformDatabase } =
+            makeService({
+                deployed: releaseRow(scheduled.map((name) => deployed(name))),
+            })
 
         const plan = await run(
             service.plan({
@@ -808,6 +835,13 @@ describe('UpgradeCoordinator', () => {
         )
 
         expect(applied.status).toBe('succeeded')
+        expect(platformDatabase).toHaveBeenCalledTimes(1)
+        expect(ensure.mock.calls.map(([name]) => name)).toEqual([
+            ...databaseServices,
+        ])
+        expect(migrate.mock.calls.map(([name]) => name)).toEqual([
+            ...databaseServices,
+        ])
         expect(provision.mock.calls).toHaveLength(scheduled.length)
         for (let index = 0; index < scheduled.length; index += 1) {
             const rolled = scheduled.slice(0, index + 1)
@@ -826,17 +860,16 @@ describe('UpgradeCoordinator', () => {
         )
 
         expect(rolledBack.status).toBe('rolled_back')
-        expect(provision.mock.calls).toHaveLength(
-            afterApply + scheduled.length
-        )
+        expect(provision.mock.calls).toHaveLength(afterApply + scheduled.length)
         for (let index = 0; index < scheduled.length; index += 1) {
             const restored = scheduled.slice(0, index + 1)
             const expected = mapsFor((name) =>
                 restored.includes(name) ? '1.0.0' : '2.0.0'
             )
-            expect(
-                provision.mock.calls[afterApply + index]?.slice(1)
-            ).toEqual([expected.images, expected.versions])
+            expect(provision.mock.calls[afterApply + index]?.slice(1)).toEqual([
+                expected.images,
+                expected.versions,
+            ])
         }
     })
 
@@ -869,15 +902,20 @@ describe('UpgradeCoordinator', () => {
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
         }
-        const { service, provision, ensure, migrate, saves } = makeService({
+        const {
+            service,
+            provision,
+            ensure,
+            migrate,
+            platformDatabase,
+            saves,
+        } = makeService({
             deployed: releaseRow([deployed('health', '2.0.0')], '2.0.0'),
             selected: [],
             row: rollbackRow,
         })
 
-        const begun = await run(
-            service.begin({ planId: rollbackRow.planId })
-        )
+        const begun = await run(service.begin({ planId: rollbackRow.planId }))
         const rolledBack = await run(
             service.rollback({ operationId: begun.operationId ?? '' })
         )
@@ -895,8 +933,115 @@ describe('UpgradeCoordinator', () => {
         )
         expect(ensure).toHaveBeenCalledWith('health')
         expect(migrate).not.toHaveBeenCalled()
+        expect(platformDatabase).toHaveBeenCalledTimes(1)
         expect(saves[0]?.services).toContainEqual(deployed('health'))
         expect(rolledBack.deployedServices).toContainEqual(deployed('health'))
+    })
+
+    it('always provisions platform_db during apply', async () => {
+        const { service, platformDatabase } = makeService({
+            deployed: releaseRow([deployed('health')]),
+        })
+        const plan = await run(
+            service.plan({
+                targetVersion: '2.0.0',
+                images: [image('health')],
+            })
+        )
+        const begun = await run(service.begin({ planId: plan.planId }))
+        const applied = await run(
+            service.apply({ operationId: begun.operationId ?? '' })
+        )
+
+        expect(applied.status).toBe('succeeded')
+        expect(platformDatabase).toHaveBeenCalledTimes(1)
+    })
+
+    it('provisions platform_db even with legacy shared mode variables', async () => {
+        const keys = ['PLATFORM_DB_MODE', 'SERVICE_DB_MODE'] as const
+        const previous = new Map<string, string | undefined>()
+        for (const key of keys) previous.set(key, process.env[key])
+        try {
+            for (const vars of [
+                { PLATFORM_DB_MODE: undefined, SERVICE_DB_MODE: undefined },
+                { PLATFORM_DB_MODE: 'shared', SERVICE_DB_MODE: 'shared' },
+            ] as const) {
+                for (const key of keys) {
+                    const value = vars[key]
+                    if (value === undefined)
+                        Reflect.deleteProperty(process.env, key)
+                    else process.env[key] = value
+                }
+                const { service, platformDatabase } = makeService({
+                    deployed: releaseRow([deployed('health')]),
+                })
+                const plan = await run(
+                    service.plan({
+                        targetVersion: '2.0.0',
+                        images: [image('health')],
+                    })
+                )
+                const begun = await run(
+                    service.begin({ planId: plan.planId })
+                )
+                const applied = await run(
+                    service.apply({ operationId: begun.operationId ?? '' })
+                )
+                expect(applied.status).toBe('succeeded')
+                expect(platformDatabase).toHaveBeenCalledTimes(1)
+            }
+        } finally {
+            for (const [key, value] of previous) {
+                if (value === undefined)
+                    Reflect.deleteProperty(process.env, key)
+                else process.env[key] = value
+            }
+        }
+    })
+
+    it('falls back to every database service when a plan row lacks split flags', async () => {
+        const legacyRow: UpgradeRunRow = {
+            planId: 'upgrade-legacy-split',
+            operationId: null,
+            status: 'planned',
+            currentVersion: '1.0.0',
+            targetVersion: '2.0.0',
+            imageSource: 'registry',
+            imagesJson: [
+                {
+                    key: 'health',
+                    ref: imageOf('health', '2.0.0'),
+                    version: '2.0.0',
+                },
+            ],
+            servicesJson: [
+                {
+                    name: 'health',
+                    version: '2.0.0',
+                    image: imageOf('health', '2.0.0'),
+                    migration: latestMigrationOf('health'),
+                },
+            ],
+            previousServicesJson: [deployed('health')],
+            detail: null,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+        }
+        const { service, ensure, migrate, platformDatabase } = makeService({
+            deployed: releaseRow([deployed('health')]),
+            selected: [],
+            row: legacyRow,
+        })
+
+        const begun = await run(service.begin({ planId: legacyRow.planId }))
+        const applied = await run(
+            service.apply({ operationId: begun.operationId ?? '' })
+        )
+
+        expect(applied.status).toBe('succeeded')
+        expect(ensure).toHaveBeenCalledWith('health')
+        expect(migrate).toHaveBeenCalledWith('health')
+        expect(platformDatabase).toHaveBeenCalledTimes(1)
     })
 
     it('rejects an unknown plan', async () => {

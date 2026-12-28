@@ -2,6 +2,14 @@ import { createCipheriv, randomBytes, scryptSync } from 'node:crypto'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { runSyncUnwrapped as sync } from '@n0safe-labs/effect-core'
+import { Redacted } from 'effect'
+
+import {
+    makeSyncSecretBox,
+    parseSealedText,
+    type SyncSecretBox,
+} from '@deployer/effect-infra'
 import {
     configureSchemaCodecs,
     decryptSecret,
@@ -11,10 +19,14 @@ import {
 import { findEncryptedColumns } from '@deployer/schema/codecs/reseal'
 import * as globalSchema from '@deployer/schema/global'
 
+import { derivePurposeKeyRing } from '../../core/modules/node-state/purpose-keys'
 import {
+    bindColumnKeySource,
     bindEncryptionRoot,
+    deriveColumnKeyRing,
     legacyRootFrom,
     registerSchemaCodecs,
+    resolveColumnSealer,
     resolveSealer,
     type SealingRing,
 } from './schema-codecs'
@@ -44,6 +56,31 @@ const only =
     (value: string | null): (() => SealingRing | null) =>
     () =>
         value === null ? null : { generation: 1, value, previous: [] }
+
+/** The old synchronous secret box over a root ring (the pre-per-purpose implementation). */
+const oldBoxFor = (ring: SealingRing): SyncSecretBox => {
+    const rootsByGeneration: Record<number, Redacted.Redacted> = {
+        [ring.generation]: Redacted.make(ring.value),
+    }
+    for (const entry of ring.previous) {
+        rootsByGeneration[entry.generation] = Redacted.make(entry.value)
+    }
+    return sync(
+        makeSyncSecretBox({
+            rootSecret: Redacted.make(ring.value),
+            rootsByGeneration,
+            generations: {
+                column: {
+                    current: ring.generation,
+                    accepted: [
+                        ring.generation,
+                        ...ring.previous.map((entry) => entry.generation),
+                    ],
+                },
+            },
+        })
+    )
+}
 
 describe('resolveSealer: the root is the platform secret, read at use time', () => {
     it('round-trips under a strong root (base64 is fine: no hex assumption)', () => {
@@ -120,6 +157,128 @@ describe('resolveSealer: the root is the platform secret, read at use time', () 
         const generated = randomBytes(32).toString('hex')
         const sealer = resolveSealer(only(generated))
         expect(sealer.open(sealer.seal('v'))).toBe('v')
+    })
+
+    it('interoperates with makeSyncSecretBox under the same root ring', () => {
+        const ring: SealingRing = {
+            generation: 1,
+            value: STRONG,
+            previous: [],
+        }
+        const oldBox = oldBoxFor(ring)
+        const oldStored = sync(oldBox.seal('sealed-by-old'))
+        const sealer = resolveSealer(only(STRONG))
+        expect(sealer.open(oldStored)).toBe('sealed-by-old')
+
+        const newStored = sealer.seal('sealed-by-new')
+        expect(sync(oldBox.open(newStored))).toBe('sealed-by-new')
+    })
+})
+
+describe('deriveColumnKeyRing: validated root-to-column derivation', () => {
+    it('derives the column ring for a strong root and refuses weak roots', () => {
+        const root: SealingRing = {
+            generation: 1,
+            value: STRONG,
+            previous: [],
+        }
+        expect(deriveColumnKeyRing(root)).toEqual(
+            derivePurposeKeyRing(root, 'column')
+        )
+        expect(() =>
+            deriveColumnKeyRing({ generation: 1, value: 'short', previous: [] })
+        ).toThrowError(/root secret/)
+        expect(() =>
+            deriveColumnKeyRing({
+                generation: 2,
+                value: STRONG,
+                previous: [{ generation: 1, value: 'a'.repeat(64) }],
+            })
+        ).toThrowError(/root secret/)
+        expect(() =>
+            deriveColumnKeyRing({
+                generation: 1,
+                value: 'your-secure-auth-secret-here-0123456789abcdef',
+                previous: [],
+            })
+        ).toThrowError(/placeholder/)
+    })
+})
+
+describe('resolveColumnSealer: direct column keys from derivePurposeKeyRing', () => {
+    it('opens makeSyncSecretBox ciphertext and round-trips with the derived column ring', () => {
+        const ring: SealingRing = {
+            generation: 1,
+            value: STRONG,
+            previous: [],
+        }
+        const columnRing = derivePurposeKeyRing(ring, 'column')
+        const oldBox = oldBoxFor(ring)
+        const oldStored = sync(oldBox.seal('from-old-box'))
+        const sealer = resolveColumnSealer(() => columnRing)
+
+        expect(sealer.open(oldStored)).toBe('from-old-box')
+        const fresh = sealer.seal('from-column-sealer')
+        expect(parseSealedText(fresh)).toMatchObject({
+            v: 1,
+            kid: 'column:1',
+        })
+        expect(sealer.open(fresh)).toBe('from-column-sealer')
+        expect(sync(oldBox.open(fresh))).toBe('from-column-sealer')
+    })
+
+    it('keeps accepted previous generations open and fails a retired generation', () => {
+        const oldRing: SealingRing = {
+            generation: 1,
+            value: STRONG,
+            previous: [],
+        }
+        const sealedGen1 = sync(oldBoxFor(oldRing).seal('old-gen'))
+
+        const rotated: SealingRing = {
+            generation: 2,
+            value: OTHER_STRONG,
+            previous: [{ generation: 1, value: STRONG }],
+        }
+        const rotatedSealer = resolveColumnSealer(() =>
+            derivePurposeKeyRing(rotated, 'column')
+        )
+        expect(rotatedSealer.open(sealedGen1)).toBe('old-gen')
+        expect(parseSealedText(rotatedSealer.seal('new-gen'))).toMatchObject({
+            kid: 'column:2',
+        })
+
+        const retired: SealingRing = {
+            generation: 2,
+            value: OTHER_STRONG,
+            previous: [],
+        }
+        expect(() =>
+            resolveColumnSealer(() =>
+                derivePurposeKeyRing(retired, 'column')
+            ).open(sealedGen1)
+        ).toThrow()
+        expect(() => resolveSealer(() => retired).open(sealedGen1)).toThrow()
+        expect(() => resolveColumnSealer(() => null).seal('none')).toThrowError(
+            /Encryption root unavailable/
+        )
+    })
+
+    it('rejects malformed column keys and duplicate generations', () => {
+        expect(() =>
+            resolveColumnSealer(() => ({
+                generation: 1,
+                current: 'not-hex',
+                previous: [],
+            })).seal('x')
+        ).toThrowError(/Invalid column key/)
+        expect(() =>
+            resolveColumnSealer(() => ({
+                generation: 1,
+                current: HEX_SECRET,
+                previous: [{ generation: 1, key: HEX_SECRET }],
+            })).seal('x')
+        ).toThrowError(/Duplicate column key generation/)
     })
 })
 
@@ -204,6 +363,21 @@ describe('registerSchemaCodecs: compatibility with rows written by the old codec
         expect(() => encryptSecret('too early')).toThrowError(
             'Failed to encrypt data'
         )
+    })
+
+    it('seals and opens under a bound column key ring, interoperating with makeSyncSecretBox', () => {
+        const ring: SealingRing = { generation: 1, value: STRONG, previous: [] }
+        const oldBox = oldBoxFor(ring)
+        const oldStored = sync(oldBox.seal('from-old-column'))
+
+        bindColumnKeySource(() => derivePurposeKeyRing(ring, 'column'))
+        registerSchemaCodecs()
+
+        expect(decryptSecret(oldStored)).toBe('from-old-column')
+        const fresh = encryptSecret('from-new-column')
+        expect(isSealedValue(fresh)).toBe(true)
+        expect(decryptSecret(fresh)).toBe('from-new-column')
+        expect(sync(oldBox.open(fresh))).toBe('from-new-column')
     })
 })
 

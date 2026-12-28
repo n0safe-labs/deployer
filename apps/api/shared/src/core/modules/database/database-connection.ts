@@ -1,15 +1,23 @@
+/** Effect Drizzle handle (`EffectPgDatabase`) over `GLOBAL_DATABASE_POOL`. */
 export const GLOBAL_DATABASE_CONNECTION = 'GLOBAL_DATABASE_CONNECTION'
+
+/**
+ * The request-serving Effect `PgClient` (pooled client proxy), resolved lazily from the current database URL.
+ *
+ * It exposes the Effect SQL client surface (`unsafe`, `withTransaction`, `poolStats`, …); it is NOT a raw
+ * `pg.Pool`. The dynamic proxy rebuilds its scoped client when the resolved URL changes.
+ */
 export const GLOBAL_DATABASE_POOL = 'GLOBAL_DATABASE_POOL'
 
 /**
- * The SMALL pool background work uses (outbox dispatcher, role-catalogue refresh).
+ * The SMALL Effect `PgClient` background work uses (outbox dispatcher, role-catalogue refresh).
  *
  * Keeping it separate from `GLOBAL_DATABASE_POOL` is what stops a slow outbox retry or a catalogue refresh from
  * occupying one of the ten request-serving connections and queueing user traffic behind it.
  */
 export const GLOBAL_DATABASE_BACKGROUND_POOL = 'GLOBAL_DATABASE_BACKGROUND_POOL'
 
-/** Drizzle handle over `GLOBAL_DATABASE_BACKGROUND_POOL` (background readers must never use the request pool). */
+/** Effect Drizzle handle over `GLOBAL_DATABASE_BACKGROUND_POOL` (background readers must never use the request pool). */
 export const GLOBAL_DATABASE_BACKGROUND_CONNECTION =
     'GLOBAL_DATABASE_BACKGROUND_CONNECTION'
 

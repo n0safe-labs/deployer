@@ -1,7 +1,6 @@
 import { createGlobalModule } from '@deployer/nest-effect'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
-import { FleetClient } from './fleet/fleet.client'
-import { AnalyticsClient } from './identity/analytics.client'
 import { IdentityClient } from './identity/identity.client'
 import { ProjectClient } from './project/project.client'
 import { RuntimeClient } from './runtime/runtime.client'
@@ -10,7 +9,6 @@ import {
     ProjectReadsPort,
     RuntimeReadsPort,
 } from './service-clients.clients.port'
-import { ServiceClientRegistry } from './service-registry'
 
 /** A client is a plain class over the registry, so the module builds it; no decorator, no constructor metadata. */
 function clientOf(Client: new (registry: ServiceClientRegistry) => object) {
@@ -39,10 +37,8 @@ function clientOf(Client: new (registry: ServiceClientRegistry) => object) {
 export const ServiceClientsModule = createGlobalModule({
     providers: [
         clientOf(IdentityClient),
-        clientOf(AnalyticsClient),
         clientOf(ProjectClient),
         clientOf(RuntimeClient),
-        clientOf(FleetClient),
         // The same instances under Effect keys, so a `Context.Service` read `yield*`s the
         // client it calls. `useExisting`, not `useFactory`: one client per service, built
         // from the one registry.
@@ -52,10 +48,8 @@ export const ServiceClientsModule = createGlobalModule({
     ],
     exports: [
         IdentityClient,
-        AnalyticsClient,
         ProjectClient,
         RuntimeClient,
-        FleetClient,
         IdentityReadsPort,
         ProjectReadsPort,
         RuntimeReadsPort,

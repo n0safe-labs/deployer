@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -13,16 +13,19 @@ import type {
 import { runtimeRunnerOptionsSchema } from '@deployer/contracts-entities'
 import { imageDigestFromReference } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
-import type {
-    DomainRoutingService,
-    RouteSyncResult,
-} from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
+import { PurposeSecrets } from '@deployer/shared/core/modules/node-state/purpose-secrets'
+import {
+    type PeerReads,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import type { EgressServiceShape } from '@deployer/shared/core/modules/egress/egress.service'
 import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 
 import { DatabasePreDeploySnapshotService } from '@/modules/database/services/database-pre-deploy-snapshot.service'
-import type { PreDeployDatabaseSnapshot } from '@/modules/database/services/database-pre-deploy-snapshot.service'
+import type {
+    DatabasePreDeploySnapshotShape,
+    PreDeployDatabaseSnapshot,
+} from '@/modules/database/services/database-pre-deploy-snapshot.service'
 import { NODE_AGENT_RUNTIME_SOCKET } from '@/modules/runners/node-agent-runtime.consts'
 import type { RuntimeRunnerRegistryShape } from '@/modules/runners/runtime-runner-registry.service'
 import type {
@@ -35,7 +38,6 @@ import type {
     ServiceHealthCheckConfig,
 } from '@/modules/runners/runtime-runner.interface'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     RuntimeInvalid,
     RuntimeNotFound,
@@ -47,6 +49,7 @@ import {
     serviceStorageLimitBytes,
 } from '../../../runners/storage/storage-quota.policy'
 import { redactSecrets } from '../../builders/build-output/build-output.log'
+import { fleetPeerWritesContract } from '../../peer-reads/deployment-peer-contracts'
 import {
     TERMINAL_DEPLOYMENT_STATUSES,
     deploymentClaimedBy,
@@ -55,8 +58,10 @@ import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
 } from '../../storage/base/storage-provider.interface'
+import type { RouteSyncResult } from '../deployment/service-url.mapper'
 
 import { DeploymentCommand } from '../deployment-command/deployment-command.service'
+import type { DeploymentCommandShape } from '../deployment-command/deployment-command.service'
 import {
     evaluateSecurityScan,
     resolveSecurityScanPolicy,
@@ -66,7 +71,6 @@ import { mintWorkloadToken } from '../workload-token/workload-token'
 
 import type {
     DeploymentImageScanPortShape,
-    DeploymentImageScanResult,
     DeploymentRepositoryPort,
 } from '../../ports/deployment.ports'
 import type { DeploymentEventService } from '../../events/deployment-event.service'
@@ -96,6 +100,15 @@ type ResolvedDeploymentLifecycleCommands = {
     /** Refuse the attempt when no pre-deploy command (migration) is configured. */
     requirePreDeployMigration: boolean
 }
+
+type DeploymentExecutionWorkflowRunRequirements =
+    | Effect.Services<ReturnType<RuntimeRunnerRegistryShape['execute']>>
+    | DatabasePreDeploySnapshotService
+    | Effect.Services<
+          ReturnType<DatabasePreDeploySnapshotShape['snapshotBeforeDeploy']>
+      >
+    | PurposeSecrets
+    | Effect.Services<ReturnType<DeploymentCommandShape['run']>>
 
 /**
  * Default wall-clock budget per release-phase command: long enough for a real migration on a
@@ -151,11 +164,10 @@ export class DeploymentExecutionWorkflowImpl {
             typeof DeploymentRepositoryPort
         >,
         private readonly runtimeRunnerRegistry: RuntimeRunnerRegistryShape,
-        private readonly host: Pick<EffectHostShape, 'run' | 'runUnwrapped'>,
+        // ponytail: retained for DI positional compatibility; workflow now yields Effects directly.
+        _host: Pick<EffectHostShape, 'run' | 'runUnwrapped'>,
         private readonly deploymentEventService: DeploymentEventService,
-        private readonly domainRoutingService: Context.Service.Shape<
-            typeof DomainRoutingService
-        >,
+        private readonly peer: PeerReads,
         private readonly egress: EgressServiceShape,
         private readonly deploymentCommand: Context.Service.Shape<
             typeof DeploymentCommand
@@ -170,36 +182,41 @@ export class DeploymentExecutionWorkflowImpl {
      * relay, a failed lookup or an unreachable chat never changes the deployment outcome.
      * `notify` itself never rejects; the guard here only protects the row lookup.
      */
-    private notifyTerminal(deploymentId: string, status: DeploymentStatus) {
+    private notifyTerminal(
+        deploymentId: string,
+        status: DeploymentStatus
+    ): Effect.Effect<void> {
         const notifier = this.operatorNotifier
         if (notifier === null || (status !== 'success' && status !== 'failed'))
-            return
-        void (async () => {
-            try {
-                const deployment =
-                    await this.deploymentRepository.findById(deploymentId)
-                if (deployment === null) return
-                await notifier.notify({
-                    event:
-                        status === 'success'
-                            ? 'deployment.succeeded'
-                            : 'deployment.failed',
-                    serviceId: deployment.serviceId,
-                    environment: deployment.environment,
-                    deploymentId,
-                    status,
-                    message:
-                        status === 'success'
-                            ? 'Deployment succeeded'
-                            : 'Deployment failed',
-                    ...(deployment.domainUrl === null
-                        ? {}
-                        : { url: deployment.domainUrl }),
-                })
-            } catch {
-                // The deployment row is the record; the chat notice is an extra.
-            }
-        })()
+            return Effect.void
+        const notice = Effect.gen({ self: this }, function* () {
+            const deployment = yield* this.deploymentRepository.findById(
+                deploymentId
+            )
+            if (deployment === null) return
+            yield* Effect.tryPromise({
+                try: () =>
+                    notifier.notify({
+                        event:
+                            status === 'success'
+                                ? 'deployment.succeeded'
+                                : 'deployment.failed',
+                        serviceId: deployment.serviceId,
+                        environment: deployment.environment,
+                        deploymentId,
+                        status,
+                        message:
+                            status === 'success'
+                                ? 'Deployment succeeded'
+                                : 'Deployment failed',
+                        ...(deployment.domainUrl === null
+                            ? {}
+                            : { url: deployment.domainUrl }),
+                    }),
+                catch: (cause) => cause,
+            })
+        }).pipe(Effect.ignore)
+        return Effect.forkDetach(notice).pipe(Effect.asVoid)
     }
 
     /**
@@ -215,7 +232,7 @@ export class DeploymentExecutionWorkflowImpl {
         phase: DeploymentPhase,
         progress: number,
         at: Date
-    ) {
+    ): Effect.Effect<void> {
         const timestamp = at.toISOString()
         this.deploymentEventService.emit(
             'statusChanged',
@@ -234,20 +251,23 @@ export class DeploymentExecutionWorkflowImpl {
             { deploymentId },
             { deploymentId, phase, progress, timestamp }
         )
-        this.notifyTerminal(deploymentId, status)
+        return this.notifyTerminal(deploymentId, status)
     }
 
     /** Appends a log row and publishes it; the row is the record, the event is what a live viewer sees. */
-    private async appendLog(
+    private appendLog(
         deploymentId: string,
         entry: Parameters<typeof this.deploymentRepository.insertLog>[1]
     ) {
-        const log = await this.deploymentRepository.insertLog(
+        return Effect.gen({ self: this }, function* () {
+        const log = yield* this.deploymentRepository.insertLog(
             deploymentId,
             entry
         )
         this.deploymentEventService.emit('logAppended', { deploymentId }, log)
         return log
+
+        })
     }
 
     markBuildExecutionStarted(
@@ -257,8 +277,8 @@ export class DeploymentExecutionWorkflowImpl {
         /** DEPLOY-019: the queue attempt claiming the row; later writes of this attempt are CAS'd on it. */
         claim?: DeploymentExecutionClaim | null
     ) {
-        return attempt(async () => {
-            const deployment = await this.getDeploymentById(deploymentId)
+        return Effect.gen({ self: this }, function* () {
+            const deployment = yield* this.getDeploymentById(deploymentId)
             const metadata = this.mergeMetadata(deployment.metadata, {
                 buildExecution: {
                     status: 'started',
@@ -277,7 +297,7 @@ export class DeploymentExecutionWorkflowImpl {
             })
 
             const persisted =
-                await this.deploymentRepository.persistBuildArtifacts(
+                yield* this.deploymentRepository.persistBuildArtifacts(
                     deploymentId,
                     {
                         buildStartedAt: startedAt,
@@ -290,7 +310,7 @@ export class DeploymentExecutionWorkflowImpl {
             // A terminal row (cancelled or pruned while it sat queued) refuses the write; no event for a
             // transition that did not happen.
             if (persisted !== null) {
-                this.emitTransition(
+                yield* this.emitTransition(
                     deployment.serviceId,
                     deploymentId,
                     deployment.status,
@@ -301,7 +321,7 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             }
 
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message: 'Build execution started',
                 phase: 'building',
@@ -355,17 +375,14 @@ export class DeploymentExecutionWorkflowImpl {
      * policy decides whether that blocks or warns. Only severities/counts leave this
      * function; a description or a secret value is never read from the scan.
      */
-    private async evaluateBuiltImageSecurityScan(
+    private evaluateBuiltImageSecurityScan(
         deployment: {
             releaseManifest?: unknown
             containerImage?: string | null
         },
         artifact: BuildArtifactResult
-    ): Promise<{
-        status: SecurityScanStatus
-        metadata: SecurityScanMetadata
-        reason: string | null
-    }> {
+    ) {
+        return Effect.gen({ self: this }, function* () {
         const { policy, skipReason } = this.sealedSecurityScanPolicy(deployment)
         if (!policy.enabled) {
             return evaluateSecurityScan({
@@ -389,10 +406,11 @@ export class DeploymentExecutionWorkflowImpl {
             })
         }
 
-        let scan: DeploymentImageScanResult
-        try {
-            scan = await this.imageScan.scanImage(image)
-        } catch {
+        const scan = yield* Effect.tryPromise({
+            try: () => this.imageScan.scanImage(image),
+            catch: (cause) => cause,
+        }).pipe(Effect.result)
+        if (Result.isFailure(scan)) {
             return evaluateSecurityScan({
                 policy,
                 vulnerabilities: [],
@@ -404,9 +422,12 @@ export class DeploymentExecutionWorkflowImpl {
 
         return evaluateSecurityScan({
             policy,
-            vulnerabilities: scan.vulnerabilities,
-            scanners: scan.scanSummary?.scanners ?? null,
-            scannedAt: scan.scanSummary?.scannedAt ?? new Date().toISOString(),
+            vulnerabilities: scan.success.vulnerabilities,
+            scanners: scan.success.scanSummary?.scanners ?? null,
+            scannedAt:
+                scan.success.scanSummary?.scannedAt ?? new Date().toISOString(),
+        })
+
         })
     }
 
@@ -424,7 +445,7 @@ export class DeploymentExecutionWorkflowImpl {
      * healthy release: keeping the service up outranks a scan, so a blocked
      * verdict is recorded and logged but does not stop the restore.
      */
-    private async recordReplaySecurityScan(input: {
+    private recordReplaySecurityScan(input: {
         deployment: {
             releaseManifest?: unknown
             containerImage?: string | null
@@ -434,8 +455,9 @@ export class DeploymentExecutionWorkflowImpl {
         image: string
         observability?: DeploymentObservabilityContext | null
         blockOnVerdict: boolean
-    }): Promise<void> {
-        const scan = await this.evaluateBuiltImageSecurityScan(
+    }) {
+        return Effect.gen({ self: this }, function* () {
+        const scan = yield* this.evaluateBuiltImageSecurityScan(
             input.deployment,
             {
                 containerImage: input.image,
@@ -448,8 +470,8 @@ export class DeploymentExecutionWorkflowImpl {
         // The replay row may have been written since the caller read it (the
         // rollback path persists `rollbackExecution` first). Re-read before the
         // metadata write, or that fresh block would be replaced by the stale one.
-        const current = await this.getDeploymentById(input.deploymentId)
-        await this.deploymentRepository.updateMetadata(
+        const current = yield* this.getDeploymentById(input.deploymentId)
+        yield* this.deploymentRepository.updateMetadata(
             input.deploymentId,
             this.mergeMetadata(current.metadata ?? null, {
                 securityScan: scan.metadata,
@@ -470,7 +492,7 @@ export class DeploymentExecutionWorkflowImpl {
         }
 
         if (scan.status === 'disabled') {
-            await this.appendLog(input.deploymentId, {
+            yield* this.appendLog(input.deploymentId, {
                 level: 'info',
                 message: `No image security scan ran for this replay: ${scan.metadata.skipReason ?? 'the policy is off'}`,
                 phase: 'deploying',
@@ -484,7 +506,7 @@ export class DeploymentExecutionWorkflowImpl {
             return
         }
         if (scan.status === 'blocked') {
-            await this.appendLog(input.deploymentId, {
+            yield* this.appendLog(input.deploymentId, {
                 level: 'error',
                 message:
                     scan.reason ??
@@ -498,16 +520,16 @@ export class DeploymentExecutionWorkflowImpl {
                 metadata: logMetadata,
             })
             if (input.blockOnVerdict) {
-                throw new RuntimeInvalid({
+                return yield* Effect.fail(new RuntimeInvalid({
                     reason:
                         scan.reason ??
                         `Image security scan blocked deployment '${input.deploymentId}'`,
-                })
+                }))
             }
             return
         }
         if (scan.status === 'warning') {
-            await this.appendLog(input.deploymentId, {
+            yield* this.appendLog(input.deploymentId, {
                 level: 'warn',
                 message:
                     scan.reason ??
@@ -522,7 +544,7 @@ export class DeploymentExecutionWorkflowImpl {
             })
             return
         }
-        await this.appendLog(input.deploymentId, {
+        yield* this.appendLog(input.deploymentId, {
             level: 'info',
             message: `Image security scan passed for the replayed image: ${String(scan.metadata.totalFindings)} findings, none at or above '${scan.metadata.threshold}'`,
             phase: 'deploying',
@@ -533,6 +555,8 @@ export class DeploymentExecutionWorkflowImpl {
             spanId: input.observability?.spanId,
             metadata: logMetadata,
         })
+
+        })
     }
 
     persistBuildExecutionResult(
@@ -541,35 +565,34 @@ export class DeploymentExecutionWorkflowImpl {
         observability?: DeploymentObservabilityContext | null,
         environment?: Record<string, string> | null
     ) {
-        return attempt(() =>
-            this.persistBuildExecutionResultRun(
-                deploymentId,
-                result,
-                observability,
-                environment
-            )
+        return this.persistBuildExecutionResultRun(
+            deploymentId,
+            result,
+            observability,
+            environment
         )
     }
 
-    private async persistBuildExecutionResultRun(
+    private persistBuildExecutionResultRun(
         deploymentId: string,
         result: Record<string, unknown> | undefined,
         observability?: DeploymentObservabilityContext | null,
         environment?: Record<string, string> | null
     ) {
+        return Effect.gen({ self: this }, function* () {
         const completedAt =
             this.getResultDate(result, 'buildCompletedAt') ?? new Date()
         const startedAt = this.getResultDate(result, 'buildStartedAt')
         const artifact = this.extractArtifactResult(result)
-        const deployment = await this.getDeploymentById(deploymentId)
+        const deployment = yield* this.getDeploymentById(deploymentId)
         // C07: storage is a runner preflight, before the security scan and the
         // rollout. A project/service over its ceiling is refused while the
         // previous version keeps serving.
-        await this.assertStorageCapacity(deployment, artifact)
+        yield* this.assertStorageCapacity(deployment, artifact)
         // FEAT-067: the gate runs on the image the build produced, after the artifact is known
         // and before `applyContainerLifecycle` starts the rollout. A blocked verdict fails the
         // row here, so no container is ever created for an image the policy rejected.
-        const securityScan = await this.evaluateBuiltImageSecurityScan(
+        const securityScan = yield* this.evaluateBuiltImageSecurityScan(
             deployment,
             artifact
         )
@@ -601,7 +624,7 @@ export class DeploymentExecutionWorkflowImpl {
             stage: 'deploying',
         })
 
-        const persisted = await this.deploymentRepository.persistBuildArtifacts(
+        const persisted = yield* this.deploymentRepository.persistBuildArtifacts(
             deploymentId,
             {
                 buildCompletedAt: completedAt,
@@ -618,7 +641,7 @@ export class DeploymentExecutionWorkflowImpl {
             }
         )
         if (persisted !== null) {
-            this.emitTransition(
+            yield* this.emitTransition(
                 deployment.serviceId,
                 deploymentId,
                 deployment.status,
@@ -629,7 +652,7 @@ export class DeploymentExecutionWorkflowImpl {
             )
         }
 
-        await this.appendLog(deploymentId, {
+        yield* this.appendLog(deploymentId, {
             level: 'info',
             message:
                 'Build execution completed and artifact metadata persisted',
@@ -651,7 +674,7 @@ export class DeploymentExecutionWorkflowImpl {
         })
 
         if (securityScan.status === 'disabled') {
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message: `No image security scan ran for this build: ${securityScan.metadata.skipReason ?? 'the policy is off'}`,
                 phase: 'building',
@@ -678,7 +701,7 @@ export class DeploymentExecutionWorkflowImpl {
                 structured: true,
             }
             if (securityScan.status === 'blocked') {
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'error',
                     message:
                         securityScan.reason ??
@@ -692,7 +715,7 @@ export class DeploymentExecutionWorkflowImpl {
                     metadata: logMetadata,
                 })
             } else if (securityScan.status === 'warning') {
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'warn',
                     message:
                         securityScan.reason ??
@@ -706,7 +729,7 @@ export class DeploymentExecutionWorkflowImpl {
                     metadata: logMetadata,
                 })
             } else {
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'info',
                     message: `Image security scan passed: ${String(securityScan.metadata.totalFindings)} findings, none at or above '${securityScan.metadata.threshold}'; scanners: ${securityScan.metadata.scanners.join(', ') || 'none reported'}`,
                     phase: 'building',
@@ -725,20 +748,20 @@ export class DeploymentExecutionWorkflowImpl {
             const blockedMetadata = this.mergeMetadata(metadata, {
                 stage: 'failed',
             })
-            const failed = await this.deploymentRepository.updateStatus(
+            const failed = yield* this.deploymentRepository.updateStatus(
                 deploymentId,
                 'failed',
                 blockedMetadata,
                 undefined,
                 securityScan.reason ?? 'Image security scan blocked the release'
             )
-            await this.deploymentRepository.updatePhase(
+            yield* this.deploymentRepository.updatePhase(
                 deploymentId,
                 'failed',
                 100
             )
             if (failed !== null) {
-                this.emitTransition(
+                yield* this.emitTransition(
                     deployment.serviceId,
                     deploymentId,
                     deployment.status,
@@ -748,14 +771,14 @@ export class DeploymentExecutionWorkflowImpl {
                     blockedAt
                 )
             }
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason:
                     securityScan.reason ??
                     `Image security scan blocked deployment '${deploymentId}'`,
-            })
+            }))
         }
 
-        await this.applyContainerLifecycle(
+        yield* this.applyContainerLifecycle(
             deploymentId,
             artifact,
             result,
@@ -763,6 +786,8 @@ export class DeploymentExecutionWorkflowImpl {
             undefined,
             environment ?? null
         )
+
+        })
     }
 
     markRollbackExecutionStarted(
@@ -771,10 +796,10 @@ export class DeploymentExecutionWorkflowImpl {
         fromDeploymentId: string | null,
         observability?: DeploymentObservabilityContext | null
     ) {
-        return attempt(async () => {
+        return Effect.gen({ self: this }, function* () {
             const startedAt = new Date()
             const rollbackDeployment =
-                await this.getDeploymentById(rollbackDeploymentId)
+                yield* this.getDeploymentById(rollbackDeploymentId)
             const metadata = this.mergeMetadata(rollbackDeployment.metadata, {
                 rollbackExecution: {
                     status: 'in_progress',
@@ -785,7 +810,7 @@ export class DeploymentExecutionWorkflowImpl {
             })
 
             const persisted =
-                await this.deploymentRepository.persistBuildArtifacts(
+                yield* this.deploymentRepository.persistBuildArtifacts(
                     rollbackDeploymentId,
                     {
                         status: 'deploying',
@@ -795,7 +820,7 @@ export class DeploymentExecutionWorkflowImpl {
                     }
                 )
             if (persisted !== null) {
-                this.emitTransition(
+                yield* this.emitTransition(
                     rollbackDeployment.serviceId,
                     rollbackDeploymentId,
                     rollbackDeployment.status,
@@ -807,7 +832,7 @@ export class DeploymentExecutionWorkflowImpl {
             }
 
             if (rollbackId) {
-                await this.deploymentRepository.updateRollbackStatus(
+                yield* this.deploymentRepository.updateRollbackStatus(
                     rollbackId,
                     'in_progress',
                     {
@@ -816,7 +841,7 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             }
 
-            await this.appendLog(rollbackDeploymentId, {
+            yield* this.appendLog(rollbackDeploymentId, {
                 level: 'info',
                 message: 'Rollback execution started',
                 phase: 'deploying',
@@ -854,10 +879,10 @@ export class DeploymentExecutionWorkflowImpl {
         environment?: Record<string, string> | null | undefined
         observability?: DeploymentObservabilityContext | null
     }) {
-        return attempt(() => this.executeRollbackDeploymentRun(input))
+        return this.executeRollbackDeploymentRun(input)
     }
 
-    private async executeRollbackDeploymentRun(input: {
+    private executeRollbackDeploymentRun(input: {
         rollbackDeploymentId: string
         targetDeploymentId: string
         /** The rollback job's context: carries the storage binding the target used. */
@@ -865,29 +890,33 @@ export class DeploymentExecutionWorkflowImpl {
         /** DEPLOY-023: the values resolved at job start, never the ones a job row carries. */
         environment?: Record<string, string> | null | undefined
         observability?: DeploymentObservabilityContext | null
-    }): Promise<{ containerImage: string }> {
-        const [rollbackDeployment, targetDeployment] = await Promise.all([
-            this.getDeploymentById(input.rollbackDeploymentId),
-            this.getDeploymentById(input.targetDeploymentId),
-        ])
+    }) {
+        return Effect.gen({ self: this }, function* () {
+        const [rollbackDeployment, targetDeployment] = yield* Effect.all(
+            [
+                this.getDeploymentById(input.rollbackDeploymentId),
+                this.getDeploymentById(input.targetDeploymentId),
+            ],
+            { concurrency: 'unbounded' }
+        )
 
         const manifest = isRecord(targetDeployment.releaseManifest)
             ? targetDeployment.releaseManifest
             : null
         if (!manifest) {
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason:
                     `Deployment '${input.targetDeploymentId}' has no sealed release manifest, so this runtime ` +
                     'cannot reconstruct what to roll back to. Deploy the service once with the current runtime.',
-            })
+            }))
         }
         if (
             typeof manifest.serviceId === 'string' &&
             manifest.serviceId !== rollbackDeployment.serviceId
         ) {
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason: `Release manifest of '${input.targetDeploymentId}' belongs to service '${manifest.serviceId}', not '${rollbackDeployment.serviceId}'`,
-            })
+            }))
         }
 
         // DEPLOY-005: replay the RECORDED digest, not the mutable tag. The publisher wrote the
@@ -896,11 +925,11 @@ export class DeploymentExecutionWorkflowImpl {
         // the fallback, and the digest itself pins the row for audit/GC/rollback either way.
         const rowImage = targetDeployment.containerImage?.trim()
         if (!rowImage) {
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason:
                     `Deployment '${input.targetDeploymentId}' has no container image recorded, so there is nothing ` +
                     'to roll back to. Its image may have been pruned; rollback cannot rebuild it.',
-            })
+            }))
         }
         const recordedArtifact = isRecord(manifest.artifact)
             ? manifest.artifact
@@ -922,12 +951,12 @@ export class DeploymentExecutionWorkflowImpl {
             imageDigestFromReference(image)
         // DEPLOY-052: the image GC leaves this marker on the manifest; the image it names is gone.
         if (typeof manifest.imagePrunedAt === 'string') {
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason:
                     `Deployment '${input.targetDeploymentId}' image was pruned by image garbage collection on ` +
                     `${manifest.imagePrunedAt}; it is no longer retained for rollback. Deploy the service again ` +
                     'to build a fresh image.',
-            })
+            }))
         }
 
         const plan = isRecord(manifest.plan) ? manifest.plan : null
@@ -952,7 +981,7 @@ export class DeploymentExecutionWorkflowImpl {
         })
 
         // The runtime execution below reads the image and container name from the row.
-        await this.deploymentRepository.persistBuildArtifacts(
+        yield* this.deploymentRepository.persistBuildArtifacts(
             input.rollbackDeploymentId,
             {
                 deployStartedAt: startedAt,
@@ -966,7 +995,7 @@ export class DeploymentExecutionWorkflowImpl {
             }
         )
 
-        await this.appendLog(input.rollbackDeploymentId, {
+        yield* this.appendLog(input.rollbackDeploymentId, {
             level: 'info',
             message: `Reverting to deployment ${input.targetDeploymentId} (image ${image}${imageDigest === null ? '' : `, digest ${imageDigest}`}) — no build`,
             phase: 'deploying',
@@ -990,7 +1019,7 @@ export class DeploymentExecutionWorkflowImpl {
         // manifest, but the target's build-time verdict is not inherited. Run the
         // sealed policy on the image being restored and block before the runner
         // starts if it no longer passes.
-        await this.recordReplaySecurityScan({
+        yield* this.recordReplaySecurityScan({
             deployment: rollbackDeployment,
             deploymentId: input.rollbackDeploymentId,
             image,
@@ -1003,7 +1032,7 @@ export class DeploymentExecutionWorkflowImpl {
             this.resolveRuntimeEnvironmentVariables(input.context)
         const storageBinding = this.resolveStorageBinding(input.context)
 
-        await this.applyContainerLifecycle(
+        yield* this.applyContainerLifecycle(
             input.rollbackDeploymentId,
             {
                 containerImage: image,
@@ -1026,6 +1055,8 @@ export class DeploymentExecutionWorkflowImpl {
         )
 
         return { containerImage: image }
+
+        })
     }
 
     /**
@@ -1039,16 +1070,17 @@ export class DeploymentExecutionWorkflowImpl {
      * its timeline, and the restore itself is bounded to one attempt. A failing attempt that IS a rollback
      * is skipped: its target is the same previous success it would retry.
      */
-    private async restorePreviousHealthyDeployment(
+    private restorePreviousHealthyDeployment(
         failedDeploymentId: string,
         result: Record<string, unknown> | undefined,
         observability?: DeploymentObservabilityContext | null,
         environment?: Record<string, string> | null
-    ): Promise<void> {
-        const deployment = await this.getDeploymentById(failedDeploymentId)
+    ) {
+        return Effect.gen({ self: this }, function* () {
+        const deployment = yield* this.getDeploymentById(failedDeploymentId)
         const correlationId = observability?.correlationId ?? failedDeploymentId
 
-        const record = async (
+        const record = (
             status: 'completed' | 'failed' | 'skipped',
             detail: {
                 reason?: string
@@ -1056,52 +1088,55 @@ export class DeploymentExecutionWorkflowImpl {
                 containerImage?: string | null
                 containerName?: string | null
             }
-        ) => {
-            const current = await this.getDeploymentById(failedDeploymentId)
-            await this.deploymentRepository.updateMetadata(
-                failedDeploymentId,
-                this.mergeMetadata(current.metadata, {
-                    autoRollback: {
-                        status,
-                        attempts: AUTO_ROLLBACK_MAX_ATTEMPTS,
-                        recordedAt: new Date().toISOString(),
-                        ...detail,
+        ) =>
+            Effect.gen({ self: this }, function* () {
+                const current =
+                    yield* this.getDeploymentById(failedDeploymentId)
+                yield* this.deploymentRepository.updateMetadata(
+                    failedDeploymentId,
+                    this.mergeMetadata(current.metadata, {
+                        autoRollback: {
+                            status,
+                            attempts: AUTO_ROLLBACK_MAX_ATTEMPTS,
+                            recordedAt: new Date().toISOString(),
+                            ...detail,
+                        },
+                    })
+                )
+            })
+
+        const skip = (reason: string, targetDeploymentId?: string) =>
+            Effect.gen({ self: this }, function* () {
+                yield* record('skipped', {
+                    reason,
+                    ...(targetDeploymentId ? { targetDeploymentId } : {}),
+                })
+                yield* this.appendLog(failedDeploymentId, {
+                    level: 'warn',
+                    message: `Automatic rollback skipped: ${reason}`,
+                    phase: 'failed',
+                    stage: 'rollback',
+                    step: 'auto_rollback_skipped',
+                    correlationId,
+                    metadata: {
+                        ...(targetDeploymentId ? { targetDeploymentId } : {}),
+                        reason,
+                        structured: true,
                     },
                 })
-            )
-        }
-
-        const skip = async (reason: string, targetDeploymentId?: string) => {
-            await record('skipped', {
-                reason,
-                ...(targetDeploymentId ? { targetDeploymentId } : {}),
             })
-            await this.appendLog(failedDeploymentId, {
-                level: 'warn',
-                message: `Automatic rollback skipped: ${reason}`,
-                phase: 'failed',
-                stage: 'rollback',
-                step: 'auto_rollback_skipped',
-                correlationId,
-                metadata: {
-                    ...(targetDeploymentId ? { targetDeploymentId } : {}),
-                    reason,
-                    structured: true,
-                },
-            })
-        }
 
         if (isRecord(deployment.metadata) && deployment.metadata.rollbackFrom) {
-            await skip('this failed attempt is itself a rollback')
+            yield* skip('this failed attempt is itself a rollback')
             return
         }
 
         const previous =
-            await this.deploymentRepository.findLatestSuccessfulDeployment(
+            yield* this.deploymentRepository.findLatestSuccessfulDeployment(
                 deployment.serviceId
             )
         if (!previous || previous.id === failedDeploymentId) {
-            await skip('no earlier successful deployment to restore')
+            yield* skip('no earlier successful deployment to restore')
             return
         }
 
@@ -1119,7 +1154,7 @@ export class DeploymentExecutionWorkflowImpl {
             previousImage === '' ||
             previousContainerName === ''
         ) {
-            await skip(
+            yield* skip(
                 `previous deployment '${previous.id}' has no sealed manifest, recorded image or container name to restore`,
                 previous.id
             )
@@ -1140,7 +1175,7 @@ export class DeploymentExecutionWorkflowImpl {
             environment ?? this.resolveRuntimeEnvironmentVariables(result)
         const storageBinding = this.resolveStorageBinding(result)
 
-        await this.appendLog(failedDeploymentId, {
+        yield* this.appendLog(failedDeploymentId, {
             level: 'warn',
             message: `Attempt failed; restoring deployment ${previous.id} (${previousImage}) automatically — no build, attempt 1 of ${String(AUTO_ROLLBACK_MAX_ATTEMPTS)}`,
             phase: 'failed',
@@ -1174,13 +1209,13 @@ export class DeploymentExecutionWorkflowImpl {
         const restoreScan = skippedSecurityScan(
             'Automatic restore of the previously running image: the scan is skipped so a failed release cannot keep the service down. The previous release page records the scan it was gated by.'
         )
-        await this.deploymentRepository.updateMetadata(
+        yield* this.deploymentRepository.updateMetadata(
             failedDeploymentId,
             this.mergeMetadata(deployment.metadata, {
                 securityScan: restoreScan.metadata,
             })
         )
-        await this.appendLog(failedDeploymentId, {
+        yield* this.appendLog(failedDeploymentId, {
             level: 'info',
             message: `No image security scan ran for the automatic restore: ${restoreScan.metadata.skipReason ?? 'scan skipped'}`,
             phase: 'failed',
@@ -1193,8 +1228,8 @@ export class DeploymentExecutionWorkflowImpl {
             },
         })
 
-        try {
-            await this.applyContainerLifecycle(
+        const restored = yield* Effect.result(
+            this.applyContainerLifecycle(
                 failedDeploymentId,
                 {
                     containerImage: previousImage,
@@ -1219,16 +1254,18 @@ export class DeploymentExecutionWorkflowImpl {
                 observability ?? null,
                 { kind: 'restore', containerName: previousContainerName }
             )
-        } catch (error) {
+        )
+        if (Result.isFailure(restored)) {
+            const error = restored.failure
             const errorMessage =
                 error instanceof Error ? error.message : String(error)
-            await record('failed', {
+            yield* record('failed', {
                 reason: errorMessage,
                 targetDeploymentId: previous.id,
                 containerImage: previousImage,
                 containerName: previousContainerName,
             })
-            await this.appendLog(failedDeploymentId, {
+            yield* this.appendLog(failedDeploymentId, {
                 level: 'error',
                 message: `Automatic rollback to deployment ${previous.id} failed: ${errorMessage}`,
                 phase: 'failed',
@@ -1255,12 +1292,12 @@ export class DeploymentExecutionWorkflowImpl {
             return
         }
 
-        await record('completed', {
+        yield* record('completed', {
             targetDeploymentId: previous.id,
             containerImage: previousImage,
             containerName: previousContainerName,
         })
-        await this.appendLog(failedDeploymentId, {
+        yield* this.appendLog(failedDeploymentId, {
             level: 'info',
             message: `Still serving deployment ${previous.id} (${previousImage}): it is restored and this failed attempt is kept for inspection`,
             phase: 'failed',
@@ -1287,6 +1324,8 @@ export class DeploymentExecutionWorkflowImpl {
                 timestamp: new Date().toISOString(),
             }
         )
+
+        })
     }
 
     /**
@@ -1319,11 +1358,11 @@ export class DeploymentExecutionWorkflowImpl {
         environment?: Record<string, string> | null | undefined
         observability?: DeploymentObservabilityContext | null
     }) {
-        return attempt(async () => {
-            const deployment = await this.getDeploymentById(input.deploymentId)
+        return Effect.gen({ self: this }, function* () {
+            const deployment = yield* this.getDeploymentById(input.deploymentId)
 
             if (input.mode === 'build') {
-                await this.persistBuildExecutionResultRun(
+                yield* this.persistBuildExecutionResultRun(
                     input.deploymentId,
                     input.result,
                     input.observability ?? null,
@@ -1342,7 +1381,7 @@ export class DeploymentExecutionWorkflowImpl {
             // recorded image, and `executeRollbackDeployment` validates both and refuses loudly when either
             // is gone. Requiring a manifest on the rollback row here would reject a legitimate revert.
             if (input.targetDeploymentId) {
-                const replayed = await this.executeRollbackDeploymentRun({
+                const replayed = yield* this.executeRollbackDeploymentRun({
                     rollbackDeploymentId: deployment.id,
                     targetDeploymentId: input.targetDeploymentId,
                     context: input.context,
@@ -1359,36 +1398,36 @@ export class DeploymentExecutionWorkflowImpl {
                 ? deployment.releaseManifest
                 : null
             if (!manifest) {
-                throw new RuntimeInvalid({
+                return yield* Effect.fail(new RuntimeInvalid({
                     reason:
                         `Deployment '${deployment.id}' has no sealed release manifest, so a replay cannot ` +
                         'reconstruct the plan. Deploy the service once with the current runtime.',
-                })
+                }))
             }
             if (
                 typeof manifest.deploymentId === 'string' &&
                 manifest.deploymentId !== deployment.id
             ) {
-                throw new RuntimeInvalid({
+                return yield* Effect.fail(new RuntimeInvalid({
                     reason: `Release manifest '${manifest.deploymentId}' does not belong to deployment '${deployment.id}'; refusing to replay another attempt's plan`,
-                })
+                }))
             }
             if (
                 typeof manifest.serviceId === 'string' &&
                 manifest.serviceId !== deployment.serviceId
             ) {
-                throw new RuntimeInvalid({
+                return yield* Effect.fail(new RuntimeInvalid({
                     reason: `Release manifest of '${deployment.id}' belongs to service '${manifest.serviceId}', not '${deployment.serviceId}'`,
-                })
+                }))
             }
 
             const image = deployment.containerImage?.trim()
             if (!image) {
-                throw new RuntimeInvalid({
+                return yield* Effect.fail(new RuntimeInvalid({
                     reason:
                         `Deployment '${deployment.id}' has no recorded container image, so there is nothing ` +
                         'to replay. Its image may have been pruned; a replay never rebuilds.',
-                })
+                }))
             }
             // DEPLOY-005: a replay carries the recorded digest, so the replayed row never loses what a
             // rollback/audit/GC pins on.
@@ -1404,11 +1443,11 @@ export class DeploymentExecutionWorkflowImpl {
                       : deployment.id
             // DEPLOY-052: a pruned image makes a self-replay impossible too.
             if (typeof manifest.imagePrunedAt === 'string') {
-                throw new RuntimeInvalid({
+                return yield* Effect.fail(new RuntimeInvalid({
                     reason:
                         `Deployment '${deployment.id}' image was pruned by image garbage collection on ` +
                         `${manifest.imagePrunedAt}; there is nothing to replay. Deploy the service again.`,
-                })
+                }))
             }
 
             const plan = isRecord(manifest.plan) ? manifest.plan : null
@@ -1426,7 +1465,7 @@ export class DeploymentExecutionWorkflowImpl {
                 this.resolveRuntimeEnvironmentVariables(replayContext)
             const storageBinding = this.resolveStorageBinding(replayContext)
 
-            await this.appendLog(input.deploymentId, {
+            yield* this.appendLog(input.deploymentId, {
                 level: 'info',
                 message: `Replaying the sealed artifact ${image} from manifest ${planHashLabel} — no build`,
                 phase: 'deploying',
@@ -1446,7 +1485,7 @@ export class DeploymentExecutionWorkflowImpl {
             // policy, a pruned tag re-pushed, a promotion into a stricter
             // environment). The build-time verdict is not inherited: re-evaluate
             // the sealed policy on the image that is about to run.
-            await this.recordReplaySecurityScan({
+            yield* this.recordReplaySecurityScan({
                 deployment,
                 deploymentId: input.deploymentId,
                 image,
@@ -1454,7 +1493,7 @@ export class DeploymentExecutionWorkflowImpl {
                 blockOnVerdict: true,
             })
 
-            await this.applyContainerLifecycle(
+            yield* this.applyContainerLifecycle(
                 input.deploymentId,
                 {
                     containerImage: image,
@@ -1487,11 +1526,11 @@ export class DeploymentExecutionWorkflowImpl {
         observability?: DeploymentObservabilityContext | null,
         result?: Record<string, unknown>
     ) {
-        return attempt(async () => {
+        return Effect.gen({ self: this }, function* () {
             const completedAt =
                 this.getResultDate(result, 'rollbackCompletedAt') ?? new Date()
             const rollbackDeployment =
-                await this.getDeploymentById(rollbackDeploymentId)
+                yield* this.getDeploymentById(rollbackDeploymentId)
             const metadata = this.mergeMetadata(rollbackDeployment.metadata, {
                 rollbackExecution: {
                     status: 'completed',
@@ -1502,7 +1541,7 @@ export class DeploymentExecutionWorkflowImpl {
             })
 
             const persisted =
-                await this.deploymentRepository.persistBuildArtifacts(
+                yield* this.deploymentRepository.persistBuildArtifacts(
                     rollbackDeploymentId,
                     {
                         deployCompletedAt: completedAt,
@@ -1515,12 +1554,12 @@ export class DeploymentExecutionWorkflowImpl {
             // The executor already persisted `success`; the terminal guard refuses a second status write, so only
             // the completed-rollback metadata is left to record.
             if (persisted === null) {
-                await this.deploymentRepository.updateMetadata(
+                yield* this.deploymentRepository.updateMetadata(
                     rollbackDeploymentId,
                     metadata
                 )
             } else {
-                this.emitTransition(
+                yield* this.emitTransition(
                     rollbackDeployment.serviceId,
                     rollbackDeploymentId,
                     rollbackDeployment.status,
@@ -1532,7 +1571,7 @@ export class DeploymentExecutionWorkflowImpl {
             }
 
             if (rollbackId) {
-                await this.deploymentRepository.updateRollbackStatus(
+                yield* this.deploymentRepository.updateRollbackStatus(
                     rollbackId,
                     'completed',
                     {
@@ -1545,7 +1584,7 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             }
 
-            await this.appendLog(rollbackDeploymentId, {
+            yield* this.appendLog(rollbackDeploymentId, {
                 level: 'info',
                 message: 'Rollback execution completed',
                 phase: 'active',
@@ -1585,10 +1624,10 @@ export class DeploymentExecutionWorkflowImpl {
         fromDeploymentId: string | null,
         errorMessage: string
     ) {
-        return attempt(async () => {
+        return Effect.gen({ self: this }, function* () {
             const failedAt = new Date()
             const rollbackDeployment =
-                await this.getDeploymentById(rollbackDeploymentId)
+                yield* this.getDeploymentById(rollbackDeploymentId)
             const metadata = this.mergeMetadata(rollbackDeployment.metadata, {
                 rollbackExecution: {
                     status: 'failed',
@@ -1599,18 +1638,18 @@ export class DeploymentExecutionWorkflowImpl {
                 stage: 'failed',
             })
 
-            const failed = await this.deploymentRepository.updateStatus(
+            const failed = yield* this.deploymentRepository.updateStatus(
                 rollbackDeploymentId,
                 'failed',
                 metadata
             )
-            await this.deploymentRepository.updatePhase(
+            yield* this.deploymentRepository.updatePhase(
                 rollbackDeploymentId,
                 'failed',
                 100
             )
             if (failed !== null) {
-                this.emitTransition(
+                yield* this.emitTransition(
                     rollbackDeployment.serviceId,
                     rollbackDeploymentId,
                     rollbackDeployment.status,
@@ -1622,7 +1661,7 @@ export class DeploymentExecutionWorkflowImpl {
             }
 
             if (rollbackId) {
-                await this.deploymentRepository.updateRollbackStatus(
+                yield* this.deploymentRepository.updateRollbackStatus(
                     rollbackId,
                     'failed',
                     {
@@ -1632,7 +1671,7 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             }
 
-            await this.appendLog(rollbackDeploymentId, {
+            yield* this.appendLog(rollbackDeploymentId, {
                 level: 'error',
                 message: 'Rollback execution failed',
                 phase: 'failed',
@@ -1676,9 +1715,9 @@ export class DeploymentExecutionWorkflowImpl {
         errorMessage: string,
         claim?: DeploymentExecutionClaim | null
     ) {
-        return attempt(async () => {
+        return Effect.gen({ self: this }, function* () {
             const failedAt = new Date()
-            const deployment = await this.getDeploymentById(deploymentId)
+            const deployment = yield* this.getDeploymentById(deploymentId)
             const metadata = this.mergeMetadata(deployment.metadata, {
                 buildExecution: {
                     status: 'failed',
@@ -1688,7 +1727,7 @@ export class DeploymentExecutionWorkflowImpl {
                 stage: 'failed',
             })
 
-            const failed = await this.deploymentRepository.updateStatus(
+            const failed = yield* this.deploymentRepository.updateStatus(
                 deploymentId,
                 'failed',
                 metadata,
@@ -1697,7 +1736,7 @@ export class DeploymentExecutionWorkflowImpl {
             if (failed === null) {
                 // A retry already claimed the row (its `building` write is the current owner): this attempt's
                 // failure is history, not the row's state (DEPLOY-019).
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'warn',
                     message:
                         'Deployment failure superseded: a newer attempt owns this deployment',
@@ -1714,12 +1753,12 @@ export class DeploymentExecutionWorkflowImpl {
                 return false
             }
 
-            await this.deploymentRepository.updatePhase(
+            yield* this.deploymentRepository.updatePhase(
                 deploymentId,
                 'failed',
                 100
             )
-            this.emitTransition(
+            yield* this.emitTransition(
                 deployment.serviceId,
                 deploymentId,
                 deployment.status,
@@ -1729,7 +1768,7 @@ export class DeploymentExecutionWorkflowImpl {
                 failedAt
             )
 
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'error',
                 message: 'Deployment execution failed (queue exhausted)',
                 phase: 'failed',
@@ -1760,8 +1799,8 @@ export class DeploymentExecutionWorkflowImpl {
         },
         claim?: DeploymentExecutionClaim | null
     ) {
-        return attempt(async () => {
-            const deployment = await this.getDeploymentById(deploymentId)
+        return Effect.gen({ self: this }, function* () {
+            const deployment = yield* this.getDeploymentById(deploymentId)
             const metadata = this.mergeMetadata(deployment.metadata, {
                 buildExecution: {
                     status: 'retrying',
@@ -1773,13 +1812,13 @@ export class DeploymentExecutionWorkflowImpl {
                 stage: 'building',
             })
 
-            await this.deploymentRepository.updateMetadata(
+            yield* this.deploymentRepository.updateMetadata(
                 deploymentId,
                 metadata,
                 claim ? deploymentClaimedBy(claim.lockToken) : undefined
             )
 
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'warn',
                 message: `Build attempt ${String(input.attempt)}/${String(input.maxAttempts)} failed; retrying at ${input.retryAt}`,
                 phase: 'building',
@@ -1796,7 +1835,7 @@ export class DeploymentExecutionWorkflowImpl {
         })
     }
 
-    private async applyContainerLifecycle(
+    private applyContainerLifecycle(
         deploymentId: string,
         artifact: BuildArtifactResult,
         result: Record<string, unknown> | undefined,
@@ -1804,8 +1843,13 @@ export class DeploymentExecutionWorkflowImpl {
         mode: ContainerLifecycleMode = { kind: 'deploy' },
         /** DEPLOY-023: the values resolved at job start; absent only for a legacy caller. */
         environment?: Record<string, string> | null
-    ) {
-        const deployment = await this.getDeploymentById(deploymentId)
+    ): Effect.Effect<
+        void,
+        unknown,
+        DeploymentExecutionWorkflowRunRequirements
+    > {
+        return Effect.gen({ self: this }, function* () {
+        const deployment = yield* this.getDeploymentById(deploymentId)
         // A cancelled/pruned attempt must not start a container at all: the success write at the end of
         // this function is refused for a terminal row, so starting one would leave a routed container
         // that no deployment claims and that the orphan sweep cannot see (its row still exists).
@@ -1817,9 +1861,9 @@ export class DeploymentExecutionWorkflowImpl {
                 deployment.status
             )
         ) {
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason: `Deployment '${deploymentId}' is already '${deployment.status}'; refusing to start its container`,
-            })
+            }))
         }
         const deployStartedAt = deployment.deployStartedAt
             ? new Date(deployment.deployStartedAt)
@@ -1832,8 +1876,9 @@ export class DeploymentExecutionWorkflowImpl {
          */
         let rolloutStarted = false
 
-        try {
-            await this.appendLog(deploymentId, {
+        const lifecycle = yield* Effect.result(
+            Effect.gen({ self: this }, function* () {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message: 'Container lifecycle cleanup started',
                 phase: 'deploying',
@@ -1864,11 +1909,11 @@ export class DeploymentExecutionWorkflowImpl {
             const deployRetryPolicy = this.resolveDeployPhaseRetryPolicy(result)
             const lifecycleCommands = this.resolveLifecycleCommands(result)
             const projectId =
-                await this.deploymentRepository.getServiceProjectId(
+                yield* this.deploymentRepository.getServiceProjectId(
                     deployment.serviceId
                 )
 
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message: 'Runtime convergence policy resolved',
                 phase: 'deploying',
@@ -1884,7 +1929,7 @@ export class DeploymentExecutionWorkflowImpl {
                 },
             })
 
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message:
                     'Service health check resolved from the saved configuration',
@@ -1905,7 +1950,7 @@ export class DeploymentExecutionWorkflowImpl {
             })
 
             if (storageBinding) {
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'info',
                     message:
                         'Storage binding materialized for runtime execution',
@@ -1927,7 +1972,7 @@ export class DeploymentExecutionWorkflowImpl {
             }
 
             const runtimeRunnerKind = this.resolveRuntimeRunnerKind(result)
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message: 'Runtime runner execution started',
                 phase: 'deploying',
@@ -2021,7 +2066,7 @@ export class DeploymentExecutionWorkflowImpl {
                 ),
                 convergenceConfig: convergenceResolution.config,
                 runtimeRunnerOptions: runtimeRunnerOptions ?? undefined,
-                executorOptions: await this.resolveExecutorOptions(
+                executorOptions: yield* this.resolveExecutorOptions(
                     runtimeRunnerOptions,
                     customRunCommand,
                     runtimeEnvironmentVariables,
@@ -2044,9 +2089,9 @@ export class DeploymentExecutionWorkflowImpl {
                 lifecycleCommands?.requirePreDeployMigration &&
                 !lifecycleCommands.preDeployCommand
             ) {
-                throw new RuntimeInvalid({
+                return yield* Effect.fail(new RuntimeInvalid({
                     reason: `Deployment '${deploymentId}' requires a pre-deploy migration but the service configures no pre-deploy command; refusing to route an unmigrated release. Set the pre-deploy command or turn the requirement off.`,
-                })
+                }))
             }
 
             // The optional data-safety step: a durable backup of the managed
@@ -2055,21 +2100,16 @@ export class DeploymentExecutionWorkflowImpl {
             // version is still serving.
             let preDeploySnapshot: PreDeployDatabaseSnapshot | null = null
             if (lifecycleCommands?.preDeploySnapshot) {
-                preDeploySnapshot = await this.host.run(
-                    Effect.gen(function* () {
-                        const snapshots =
-                            yield* DatabasePreDeploySnapshotService
-                        return yield* snapshots.snapshotBeforeDeploy(
-                            deployment.serviceId
-                        )
-                    })
+                const snapshots = yield* DatabasePreDeploySnapshotService
+                preDeploySnapshot = yield* snapshots.snapshotBeforeDeploy(
+                    deployment.serviceId
                 )
                 if (preDeploySnapshot === null) {
-                    throw new RuntimeInvalid({
+                    return yield* Effect.fail(new RuntimeInvalid({
                         reason: `Deployment '${deploymentId}' requested a pre-deploy database snapshot, but service '${deployment.serviceId}' owns no managed database. Attach a database or turn the snapshot off.`,
-                    })
+                    }))
                 }
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level:
                         preDeploySnapshot.status === 'succeeded'
                             ? 'info'
@@ -2097,16 +2137,16 @@ export class DeploymentExecutionWorkflowImpl {
                 // artifact the attempt produced, and the abort below names the
                 // reason. It is what an operator would restore if the shell of
                 // a failed attempt had already moved data.
-                await this.deploymentRepository.updateMetadata(
+                yield* this.deploymentRepository.updateMetadata(
                     deploymentId,
                     this.mergeMetadata(deployment.metadata, {
                         preDeploySnapshot,
                     })
                 )
                 if (preDeploySnapshot.status === 'failed') {
-                    throw new RuntimeInvalid({
+                    return yield* Effect.fail(new RuntimeInvalid({
                         reason: `Pre-deploy database snapshot failed: ${preDeploySnapshot.error ?? 'the runtime recorded no reason'}. Refusing to run the migration and route the release.`,
-                    })
+                    }))
                 }
             }
 
@@ -2115,7 +2155,7 @@ export class DeploymentExecutionWorkflowImpl {
             // A refusal here aborts the attempt with the previous version still
             // serving — that is the whole point of running it before the flip.
             if (lifecycleCommands?.preDeployCommand) {
-                await this.runLifecycleCommand({
+                yield* this.runLifecycleCommand({
                     deploymentId,
                     phase: 'pre_deploy',
                     command: lifecycleCommands.preDeployCommand,
@@ -2134,7 +2174,7 @@ export class DeploymentExecutionWorkflowImpl {
             if (lifecycleCommands !== null) {
                 const schemaMigrated =
                     lifecycleCommands.preDeployCommand !== null
-                await this.deploymentRepository.updateMetadata(
+                yield* this.deploymentRepository.updateMetadata(
                     deploymentId,
                     this.mergeMetadata(deployment.metadata, {
                         rollbackPlan: {
@@ -2160,7 +2200,7 @@ export class DeploymentExecutionWorkflowImpl {
                             : { preDeploySnapshot }),
                     })
                 )
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'info',
                     message: schemaMigrated
                         ? 'Rollback plan recorded: restore the database snapshot before replaying the previous image'
@@ -2183,22 +2223,32 @@ export class DeploymentExecutionWorkflowImpl {
             // runner finds a real config instead of bootstrapping `localhost`.
             // Pure data-driven (domain mappings) — never env vars.
             let routeSync: RouteSyncResult | null = null
-            try {
-                routeSync = await this.host.run(
-                    this.domainRoutingService.syncServiceRoutes(
-                        deployment.serviceId,
-                        {
-                            healthCheckPath: healthCheck.path,
-                            ...(healthCheck.port !== null
-                                ? { port: healthCheck.port }
-                                : {}),
-                        }
+            const synced = yield* Effect.result(
+                Effect.gen({ self: this }, function* () {
+                    const peer = yield* requirePeerReads(this.peer)
+                    return yield* peer.call(
+                        'fleet',
+                        fleetPeerWritesContract,
+                        (client) =>
+                            client.ingressSyncServiceRoutes({
+                                serviceId: deployment.serviceId,
+                                options: {
+                                    healthCheckPath: healthCheck.path,
+                                    ...(healthCheck.port !== null
+                                        ? { port: healthCheck.port }
+                                        : {}),
+                                },
+                            })
                     )
-                )
-            } catch (error) {
+                })
+            )
+            if (Result.isSuccess(synced)) {
+                routeSync = synced.success
+            } else {
+                const error = synced.failure
                 // Non-fatal: deployment continues; the runner will fall back to
                 // its default (localhost) routing when no mappings resolve.
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'warn',
                     message: `Domain route sync skipped for service ${deployment.serviceId}: ${error instanceof Error ? error.message : String(error)}`,
                     phase: 'deploying',
@@ -2213,22 +2263,26 @@ export class DeploymentExecutionWorkflowImpl {
 
             // A5: provision TLS certificate for the primary mapped domain
             // (idempotent, data-driven from the mapping's ssl fields).
-            let tlsProvision: {
-                provisioned: boolean
-                host: string | null
-                reason?: string
-            }
-            try {
-                tlsProvision = await this.host.run(
-                    this.domainRoutingService.provisionTlsCertificate(
-                        deployment.serviceId
+            const tlsProvisionResult = yield* Effect.result(
+                Effect.gen({ self: this }, function* () {
+                    const peer = yield* requirePeerReads(this.peer)
+                    return yield* peer.call(
+                        'fleet',
+                        fleetPeerWritesContract,
+                        (client) =>
+                            client.ingressProvisionTlsCertificate({
+                                serviceId: deployment.serviceId,
+                            })
                     )
-                )
+                })
+            )
+            if (Result.isSuccess(tlsProvisionResult)) {
+                const tlsProvision = tlsProvisionResult.success
                 if (
                     tlsProvision.provisioned &&
                     tlsProvision.reason !== 'already_provisioned'
                 ) {
-                    await this.appendLog(deploymentId, {
+                    yield* this.appendLog(deploymentId, {
                         level: 'info',
                         message:
                             'TLS certificate provisioned for primary domain',
@@ -2242,8 +2296,9 @@ export class DeploymentExecutionWorkflowImpl {
                         metadata: { host: tlsProvision.host, structured: true },
                     })
                 }
-            } catch (error) {
-                await this.appendLog(deploymentId, {
+            } else {
+                const error = tlsProvisionResult.failure
+                yield* this.appendLog(deploymentId, {
                     level: 'warn',
                     message: `TLS provisioning skipped for service ${deployment.serviceId}: ${error instanceof Error ? error.message : String(error)}`,
                     phase: 'deploying',
@@ -2258,7 +2313,7 @@ export class DeploymentExecutionWorkflowImpl {
 
             rolloutStarted = true
             const runtimeResult =
-                await this.executeRuntimeWithDeployRetryPolicy(
+                yield* this.executeRuntimeWithDeployRetryPolicy(
                     deploymentId,
                     runtimeRunnerKind,
                     runtimeExecutionInput,
@@ -2269,7 +2324,7 @@ export class DeploymentExecutionWorkflowImpl {
             // DEPLOY-070: a gate that did not pass must fail the deploy BEFORE the
             // success write, so no row can end `success` on an unverified workload.
             if (!runtimeResult.healthGate.passed) {
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'error',
                     message: 'Readiness health gate failed',
                     phase: 'failed',
@@ -2281,16 +2336,16 @@ export class DeploymentExecutionWorkflowImpl {
                         structured: true,
                     },
                 })
-                throw new RuntimeInvalid({
+                return yield* Effect.fail(new RuntimeInvalid({
                     reason: `Readiness health gate did not pass for deployment '${deploymentId}' (mode=${runtimeResult.healthGate.mode})`,
-                })
+                }))
             }
 
             // DEPLOY-054: the release phase after the new version passed its health gate. A refusal
             // fails the deployment (the throw below marks the row failed) rather than being logged
             // and forgotten: a post-deploy step that did not run leaves the release incomplete.
             if (lifecycleCommands?.postDeployCommand) {
-                await this.runLifecycleCommand({
+                yield* this.runLifecycleCommand({
                     deploymentId,
                     phase: 'post_deploy',
                     command: lifecycleCommands.postDeployCommand,
@@ -2419,7 +2474,7 @@ export class DeploymentExecutionWorkflowImpl {
             // overwrite the artifact it is being kept for.
             if (mode.kind === 'deploy') {
                 const persisted =
-                    await this.deploymentRepository.persistBuildArtifacts(
+                    yield* this.deploymentRepository.persistBuildArtifacts(
                         deploymentId,
                         {
                             deployStartedAt,
@@ -2440,11 +2495,11 @@ export class DeploymentExecutionWorkflowImpl {
                 // cancelled (or pruned) while it was deploying: logging "completed" and returning as if the
                 // deploy had landed is exactly the false success this gate exists to stop.
                 if (persisted === null) {
-                    throw new RuntimeInvalid({
+                    return yield* Effect.fail(new RuntimeInvalid({
                         reason: `Deployment '${deploymentId}' became terminal while it was deploying; the container it started cannot be recorded as a successful deployment`,
-                    })
+                    }))
                 }
-                this.emitTransition(
+                yield* this.emitTransition(
                     deployment.serviceId,
                     deploymentId,
                     deployment.status,
@@ -2455,7 +2510,7 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             }
 
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message: 'Container lifecycle create/start completed',
                 phase: 'deploying',
@@ -2479,7 +2534,7 @@ export class DeploymentExecutionWorkflowImpl {
                 },
             })
 
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message: 'Runtime runner execution completed',
                 phase: 'deploying',
@@ -2495,7 +2550,7 @@ export class DeploymentExecutionWorkflowImpl {
                 },
             })
 
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'info',
                 message: 'Traefik route apply and verification completed',
                 phase: 'deploying',
@@ -2517,7 +2572,7 @@ export class DeploymentExecutionWorkflowImpl {
                     healthGate.mode === 'kubernetes_rollout' ||
                     healthGate.mode === 'nomad_allocation') &&
                     healthGate.healthCheckPath !== null)
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: endpointVerified ? 'info' : 'warn',
                 message: endpointVerified
                     ? `Readiness health gate passed (${describeHealthGateMode(healthGate.mode)}${healthGate.healthCheckPath ? ` on ${healthGate.healthCheckPath}` : ''})`
@@ -2538,15 +2593,17 @@ export class DeploymentExecutionWorkflowImpl {
             // internal health gate proves the container is up; this proves the
             // public URL is actually reachable from the internet. Best-effort.
             if (domainUrl) {
-                void this.probeDeployedDomainRun(
-                    deploymentId,
-                    domainUrl,
-                    observability?.correlationId ?? deploymentId,
-                    healthCheck.path
+                yield* Effect.forkDetach(
+                    this.probeDeployedDomainRun(
+                        deploymentId,
+                        domainUrl,
+                        observability?.correlationId ?? deploymentId,
+                        healthCheck.path
+                    )
                 )
             }
             if (mode.kind === 'deploy') {
-                await this.appendLog(deploymentId, {
+                yield* this.appendLog(deploymentId, {
                     level: 'info',
                     message: 'Deployment timeline persisted',
                     phase: 'active',
@@ -2567,7 +2624,10 @@ export class DeploymentExecutionWorkflowImpl {
                     },
                 })
             }
-        } catch (error) {
+            })
+        )
+        if (Result.isSuccess(lifecycle)) return
+        const error = lifecycle.failure
             const message =
                 error instanceof Error ? error.message : String(error)
             const metadata = this.mergeMetadata(deployment.metadata, {
@@ -2578,7 +2638,7 @@ export class DeploymentExecutionWorkflowImpl {
                 },
             })
 
-            const failed = await this.deploymentRepository.updateStatus(
+            const failed = yield* this.deploymentRepository.updateStatus(
                 deploymentId,
                 'failed',
                 metadata
@@ -2586,7 +2646,7 @@ export class DeploymentExecutionWorkflowImpl {
             // A restore or a cancelled attempt leaves the row terminal already; only a transition that
             // actually landed is published.
             if (failed !== null) {
-                this.emitTransition(
+                yield* this.emitTransition(
                     deployment.serviceId,
                     deploymentId,
                     deployment.status,
@@ -2596,7 +2656,7 @@ export class DeploymentExecutionWorkflowImpl {
                     new Date()
                 )
             }
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: 'error',
                 // The cause belongs in the line a person reads, not only in metadata the screen drops.
                 message: `Container lifecycle failed: ${message}`,
@@ -2612,7 +2672,7 @@ export class DeploymentExecutionWorkflowImpl {
             // recorded as `failed`; restoring ITS previous success must not be blocked by that status, and a
             // restore never triggers a second restore.
             if (mode.kind === 'deploy' && rolloutStarted) {
-                await this.restorePreviousHealthyDeployment(
+                yield* this.restorePreviousHealthyDeployment(
                     deploymentId,
                     result,
                     observability,
@@ -2620,13 +2680,14 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             }
 
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason: `Container lifecycle failed: ${message}`,
-            })
-        }
+            }))
+
+        })
     }
 
-    private async executeRuntimeWithDeployRetryPolicy(
+    private executeRuntimeWithDeployRetryPolicy(
         deploymentId: string,
         runtimeRunnerKind: string,
         runtimeExecutionInput: Parameters<
@@ -2635,51 +2696,55 @@ export class DeploymentExecutionWorkflowImpl {
         policy: DeployPhaseRetryPolicy,
         observability?: DeploymentObservabilityContext | null
     ) {
+        return Effect.gen({ self: this }, function* () {
         let lastError: unknown
 
         for (let attempt = 1; attempt <= policy.maxRetries; attempt += 1) {
-            try {
-                return await this.host.run(
-                    this.runtimeRunnerRegistry.execute(
-                        runtimeRunnerKind,
-                        runtimeExecutionInput
-                    )
+            const executed = yield* Effect.result(
+                this.runtimeRunnerRegistry.execute(
+                    runtimeRunnerKind,
+                    runtimeExecutionInput
                 )
-            } catch (error) {
-                lastError = error
+            )
+            if (Result.isSuccess(executed)) return executed.success
+            const error = executed.failure
+            lastError = error
 
-                if (attempt >= policy.maxRetries) {
-                    break
-                }
-
-                const errorMessage =
-                    error instanceof Error ? error.message : String(error)
-                await this.appendLog(deploymentId, {
-                    level: 'warn',
-                    message:
-                        'Deploy phase runtime execution attempt failed; retry scheduled',
-                    phase: 'deploying',
-                    step: 'deploy_retry',
-                    stage: 'container_lifecycle',
-                    correlationId: observability?.correlationId ?? deploymentId,
-                    traceId: observability?.traceId,
-                    spanId: observability?.spanId,
-                    metadata: {
-                        attempt,
-                        maxRetries: policy.maxRetries,
-                        retryIntervalMs: policy.retryIntervalMs,
-                        error: errorMessage,
-                        structured: true,
-                    },
-                })
-
-                await this.sleep(policy.retryIntervalMs)
+            if (attempt >= policy.maxRetries) {
+                break
             }
+
+            const errorMessage =
+                error instanceof Error ? error.message : String(error)
+            yield* this.appendLog(deploymentId, {
+                level: 'warn',
+                message:
+                    'Deploy phase runtime execution attempt failed; retry scheduled',
+                phase: 'deploying',
+                step: 'deploy_retry',
+                stage: 'container_lifecycle',
+                correlationId: observability?.correlationId ?? deploymentId,
+                traceId: observability?.traceId,
+                spanId: observability?.spanId,
+                metadata: {
+                    attempt,
+                    maxRetries: policy.maxRetries,
+                    retryIntervalMs: policy.retryIntervalMs,
+                    error: errorMessage,
+                    structured: true,
+                },
+            })
+
+            yield* Effect.sleep(policy.retryIntervalMs)
         }
 
-        throw lastError instanceof Error
-            ? lastError
-            : new Error('Deploy phase failed after retry policy exhausted')
+        return yield* Effect.fail(
+            lastError instanceof Error
+                ? lastError
+                : new Error('Deploy phase failed after retry policy exhausted')
+        )
+
+        })
     }
 
     private resolveHealthGateConfig(
@@ -3009,7 +3074,7 @@ export class DeploymentExecutionWorkflowImpl {
      * happens before any new container exists or any route is touched, so the previous version
      * keeps serving; a post-deploy failure fails the attempt after the new version came up.
      */
-    private async runLifecycleCommand(input: {
+    private runLifecycleCommand(input: {
         deploymentId: string
         phase: 'pre_deploy' | 'post_deploy'
         command: string
@@ -3018,7 +3083,8 @@ export class DeploymentExecutionWorkflowImpl {
         environmentVariables: Record<string, string> | null
         timeoutSeconds: number
         observability?: DeploymentObservabilityContext | null
-    }): Promise<void> {
+    }) {
+        return Effect.gen({ self: this }, function* () {
         const phaseLabel =
             input.phase === 'pre_deploy' ? 'pre-deploy' : 'post-deploy'
         const secrets = Object.values(input.environmentVariables ?? {})
@@ -3026,12 +3092,12 @@ export class DeploymentExecutionWorkflowImpl {
         const image = input.image?.trim()
 
         if (!image) {
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason: `Deployment '${input.deploymentId}' has a ${phaseLabel} command but no container image to run it in`,
-            })
+            }))
         }
 
-        await this.appendLog(input.deploymentId, {
+        yield* this.appendLog(input.deploymentId, {
             level: 'info',
             message: `Running ${phaseLabel} command`,
             phase: input.phase,
@@ -3049,20 +3115,18 @@ export class DeploymentExecutionWorkflowImpl {
             },
         })
 
-        const result = await this.host.run(
-            this.deploymentCommand.run({
-                deploymentId: input.deploymentId,
-                phase: input.phase,
-                image,
-                command: input.command,
-                networkMode: input.networkMode,
-                environmentVariables: input.environmentVariables ?? undefined,
-                timeoutMs: input.timeoutSeconds * 1_000,
-            })
-        )
+        const result = yield* this.deploymentCommand.run({
+            deploymentId: input.deploymentId,
+            phase: input.phase,
+            image,
+            command: input.command,
+            networkMode: input.networkMode,
+            environmentVariables: input.environmentVariables ?? undefined,
+            timeoutMs: input.timeoutSeconds * 1_000,
+        })
 
         const output = redactSecrets(result.logs, secrets).trim()
-        await this.appendLog(input.deploymentId, {
+        yield* this.appendLog(input.deploymentId, {
             level: result.timedOut || result.exitCode !== 0 ? 'error' : 'info',
             message:
                 output.length > 0
@@ -3084,21 +3148,21 @@ export class DeploymentExecutionWorkflowImpl {
         })
 
         if (result.timedOut) {
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason: `${phaseLabel} command timed out after ${String(input.timeoutSeconds)}s; refusing to continue the deployment. Its output is in the deployment logs.`,
-            })
+            }))
         }
         if (result.exitCode !== 0) {
-            throw new RuntimeInvalid({
+            return yield* Effect.fail(new RuntimeInvalid({
                 reason: `${phaseLabel} command exited with code ${String(result.exitCode)}; refusing to continue the deployment. Its output is in the deployment logs.`,
-            })
+            }))
         }
 
         // DEPLOY-054: the release phase ran, so a manifest read by a rollback plan knows the
         // schema moved with this attempt (IDEA-055 reads this flag). Merged into the sealed
         // manifest the same way the artifact digest is (`recordReleaseArtifact`).
         if (input.phase === 'pre_deploy') {
-            await this.deploymentRepository.recordSchemaMigration(
+            yield* this.deploymentRepository.recordSchemaMigration(
                 input.deploymentId,
                 {
                     command,
@@ -3107,6 +3171,8 @@ export class DeploymentExecutionWorkflowImpl {
                 }
             )
         }
+
+        })
     }
 
     private resolveRuntimeRunnerOptions(
@@ -3164,7 +3230,7 @@ export class DeploymentExecutionWorkflowImpl {
         return names.length > 0 ? names : null
     }
 
-    private async resolveExecutorOptions(
+    private resolveExecutorOptions(
         runtimeRunnerOptions: RuntimeRunnerExecutionOptions | null,
         customRunCommand: string | null,
         runtimeEnvironmentVariables: Record<string, string> | null,
@@ -3176,29 +3242,31 @@ export class DeploymentExecutionWorkflowImpl {
             environment: string | null
         }
     ) {
+        return Effect.gen({ self: this }, function* () {
         const startupCommand =
             customRunCommand ?? runtimeRunnerOptions?.startupCommand
         const hasSecretRefs = secretRefs !== null && secretRefs.length > 0
 
         // The workload's runtime-door identity is minted and injected HERE, on
-        // the executorOptions copy only — the runner-only path. The secret is
-        // read through the host (`PlatformSecret`, provided by the node's own
-        // state module): no constructor/DI change, the workflow already runs
-        // Effect work this way (the pre-deploy snapshot above). A missing
-        // secret throws out of the mint (fail-closed, see `workload-token.ts`):
-        // this attempt is inside the lifecycle try, so it fails loudly instead
-        // of launching a workload with no scoped runtime identity.
-        const platformSecret = await this.host.run(
-            Effect.gen(function* () {
-                const secrets = yield* PlatformSecret
-                return yield* secrets.get()
-            })
-        )
-        const token = mintWorkloadToken(platformSecret, {
-            serviceId: identity.serviceId,
-            deploymentId: identity.deploymentId,
-            projectId: identity.projectId,
-            environment: identity.environment ?? '',
+        // the executorOptions copy only — the runner-only path. The signing key is
+        // the workload purpose secret read through the host (`PurposeSecrets`,
+        // provided by the node's own state module): no constructor/DI change, the
+        // workflow already runs Effect work this way (the pre-deploy snapshot
+        // above). A missing secret throws out of the mint (fail-closed, see
+        // `workload-token.ts`): this attempt is inside the lifecycle try, so it
+        // fails loudly instead of launching a workload with no scoped runtime
+        // identity.
+        const secrets = yield* PurposeSecrets
+        const workloadSecret = yield* secrets.get('workload')
+        const token = yield* Effect.try({
+            try: () =>
+                mintWorkloadToken(workloadSecret, {
+                    serviceId: identity.serviceId,
+                    deploymentId: identity.deploymentId,
+                    projectId: identity.projectId,
+                    environment: identity.environment ?? '',
+                }),
+            catch: (cause) => cause,
         })
 
         // ALWAYS mint, even when the workload configured no env/command/secret
@@ -3229,6 +3297,8 @@ export class DeploymentExecutionWorkflowImpl {
             environmentVariables,
             ...(hasSecretRefs ? { secretRefs: [...secretRefs] } : {}),
         }
+
+        })
     }
 
     private resolveRuntimeEnvironmentVariables(
@@ -3334,12 +3404,6 @@ export class DeploymentExecutionWorkflowImpl {
         return Number.isNaN(parsed.getTime()) ? undefined : parsed
     }
 
-    private sleep(delayMs: number): Promise<void> {
-        return new Promise((resolve) => {
-            setTimeout(resolve, delayMs)
-        })
-    }
-
     /**
      * A4: best-effort external probe of a deployed domain. Records the result
      * into the deployment metadata (`externalReachability`) and a log line.
@@ -3352,24 +3416,24 @@ export class DeploymentExecutionWorkflowImpl {
         /** DEPLOY-069: the service's configured path, not a hardcoded `/health`. */
         healthCheckPath: string = DEFAULT_HEALTH_CHECK_PATH
     ) {
-        return attempt(() =>
-            this.probeDeployedDomainRun(
-                deploymentId,
-                url,
-                correlationId,
-                healthCheckPath
-            )
+        return this.probeDeployedDomainRun(
+            deploymentId,
+            url,
+            correlationId,
+            healthCheckPath
         )
     }
 
-    private async probeDeployedDomainRun(
+    private probeDeployedDomainRun(
         deploymentId: string,
         url: string,
         correlationId: string,
         /** DEPLOY-069: the service's configured path, not a hardcoded `/health`. */
         healthCheckPath: string = DEFAULT_HEALTH_CHECK_PATH
-    ): Promise<void> {
-        try {
+    ) {
+        return Effect.gen({ self: this }, function* () {
+        const probed = yield* Effect.result(
+            Effect.gen({ self: this }, function* () {
             const probeUrl = `${url.replace(/\/$/, '')}${
                 healthCheckPath.startsWith('/')
                     ? healthCheckPath
@@ -3377,8 +3441,9 @@ export class DeploymentExecutionWorkflowImpl {
             }`
             const start = Date.now()
             // The domain is user-supplied: public targets only, no redirects, result stored in the logs.
-            const resp = await this.host.runUnwrapped(
-                this.egress.external({ url: probeUrl }, { timeoutMs: 10_000 })
+            const resp = yield* this.egress.external(
+                { url: probeUrl },
+                { timeoutMs: 10_000 }
             )
             const reachable = resp.status >= 200 && resp.status < 300
             const latencyMs = Date.now() - start
@@ -3391,8 +3456,8 @@ export class DeploymentExecutionWorkflowImpl {
             }
 
             // Merge (the repository overwrites metadata — preserve existing).
-            const current = await this.getDeploymentById(deploymentId)
-            await this.deploymentRepository.persistBuildArtifacts(
+            const current = yield* this.getDeploymentById(deploymentId)
+            yield* this.deploymentRepository.persistBuildArtifacts(
                 deploymentId,
                 {
                     metadata: this.mergeMetadata(current.metadata, {
@@ -3400,7 +3465,7 @@ export class DeploymentExecutionWorkflowImpl {
                     }),
                 }
             )
-            await this.appendLog(deploymentId, {
+            yield* this.appendLog(deploymentId, {
                 level: reachable ? 'info' : 'warn',
                 message: reachable
                     ? 'Deployed domain is externally reachable'
@@ -3416,8 +3481,11 @@ export class DeploymentExecutionWorkflowImpl {
                     structured: true,
                 },
             })
-        } catch (error) {
-            await this.appendLog(deploymentId, {
+            })
+        )
+        if (Result.isFailure(probed)) {
+            const error = probed.failure
+            yield* this.appendLog(deploymentId, {
                 level: 'warn',
                 message: `External domain probe failed for ${url}: ${error instanceof Error ? error.message : String(error)}`,
                 phase: 'active',
@@ -3427,6 +3495,8 @@ export class DeploymentExecutionWorkflowImpl {
                 metadata: { url, structured: true },
             })
         }
+
+        })
     }
 
     private mergeMetadata(
@@ -3444,12 +3514,13 @@ export class DeploymentExecutionWorkflowImpl {
      * ceiling. Runs after the artifact is known (its bytes are part of the
      * project's storage) and before the container is created.
      */
-    private async assertStorageCapacity(
+    private assertStorageCapacity(
         deployment: { readonly serviceId: string },
         artifact: BuildArtifactResult
-    ): Promise<void> {
+    ) {
+        return Effect.gen({ self: this }, function* () {
         const seed =
-            await this.deploymentRepository.getRuntimeConfigurationSeed(
+            yield* this.deploymentRepository.getRuntimeConfigurationSeed(
                 deployment.serviceId
             )
         if (seed === null) return
@@ -3462,14 +3533,14 @@ export class DeploymentExecutionWorkflowImpl {
             policy.storageBytes !== null &&
             typeof this.deploymentRepository.getProjectStorageBytes ===
                 'function'
-                ? await this.deploymentRepository.getProjectStorageBytes(
+                ? yield* this.deploymentRepository.getProjectStorageBytes(
                       seed.projectId
                   )
                 : null
         const serviceUsed =
             typeof this.deploymentRepository.getServiceStorageBytes ===
             'function'
-                ? await this.deploymentRepository.getServiceStorageBytes(
+                ? yield* this.deploymentRepository.getServiceStorageBytes(
                       deployment.serviceId
                   )
                 : null
@@ -3494,24 +3565,29 @@ export class DeploymentExecutionWorkflowImpl {
             newVolumeBytes,
         })
         if (violation !== null) {
-            throw new RuntimeQuotaExceeded({
+            return yield* Effect.fail(new RuntimeQuotaExceeded({
                 resource: 'storage',
                 requested: violation.requested,
                 limit: violation.limit,
                 reason: violation.reason,
-            })
+            }))
         }
+
+        })
     }
 
-    private async getDeploymentById(deploymentId: string) {
+    private getDeploymentById(deploymentId: string) {
+        return Effect.gen({ self: this }, function* () {
         const deployment =
-            await this.deploymentRepository.findById(deploymentId)
+            yield* this.deploymentRepository.findById(deploymentId)
         if (!deployment) {
-            throw new RuntimeNotFound({
+            return yield* Effect.fail(new RuntimeNotFound({
                 reason: `Deployment with id '${deploymentId}' not found`,
-            })
+            }))
         }
         return deployment
+
+        })
     }
 }
 

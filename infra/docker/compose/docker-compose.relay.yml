@@ -6,6 +6,18 @@
 #
 # The local CLI bridge on 127.0.0.1:3010 remains the default local path; this
 # relay is for exercising the hosted flow without the hosted deployment.
+#
+# Static/non-dev by default (DL-117): not included by dev/prod compose; own
+# project/name, container-local bind 0.0.0.0 (host-published on 127.0.0.1 only),
+# in-memory store because RELAY_REDIS_URL is unset. See docs/runbooks/dev-stack.md.
+name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-relay
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   relay:
     # The relay is a separate release artifact (see
@@ -19,17 +31,25 @@ services:
         DEPLOYER_BUILD_VERSION: ${DEPLOYER_RELEASE_VERSION:-dev}
         DEPLOYER_BUILD_SHA: ${DEPLOYER_BUILD_SHA:-unknown}
     profiles: ['relay']
+    restart: unless-stopped
+    logging: *logging
     ports:
-      - '127.0.0.1:3021:3021'
+      - '127.0.0.1:${RELAY_PORT:-3021}:3021'
     environment:
       NODE_ENV: development
+      # Explicit local mode: bind 0.0.0.0 inside the container so the host
+      # loopback publish reaches it (config default local host is 127.0.0.1).
+      RELAY_MODE: local
+      RELAY_HOST: 0.0.0.0
       RELAY_PORT: '3021'
       RELAY_PUBLIC_URL: http://127.0.0.1:3021
-      RELAY_UI_BASE_URL: http://127.0.0.1:3016
-      RELAY_SESSION_TTL_MS: '3600000'
+      RELAY_UI_URL_TEMPLATE: 'http://setup.deployer.localhost/s/{sessionId}'
+      RELAY_ALLOWED_ORIGINS: http://setup.deployer.localhost,http://localhost:3016
+      RELAY_SESSION_MAX_TTL_MS: '3600000'
       RELAY_TERMINAL_GRACE_MS: '300000'
     healthcheck:
-      test: wget -qO- http://127.0.0.1:3021/healthz >/dev/null || exit 1
+      test: ["CMD", "/app/bin/relay", "--healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 10s

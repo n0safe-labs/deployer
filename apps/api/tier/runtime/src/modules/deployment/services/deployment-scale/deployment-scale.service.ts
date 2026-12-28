@@ -13,7 +13,6 @@ import { DockerEngine } from '@deployer/docker'
 import { requestedEnvironmentSchema } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     RuntimeConflict,
     RuntimeInvalid,
@@ -26,7 +25,7 @@ import {
 } from '../../../metering/quota.policy'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
-import { DeploymentService } from '../deployment/deployment.service'
+import { DeploymentService, type DeploymentServiceShape } from '../deployment/deployment.service'
 
 export type DeploymentScaleInput = {
     serviceId: string
@@ -43,6 +42,9 @@ export type DeploymentScaleResult = {
     message: string
 }
 
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
+
 export type DeploymentScaleShape = {
     readonly scale: (
         input: DeploymentScaleInput
@@ -53,6 +55,9 @@ export type DeploymentScaleShape = {
         | DeploymentRepositoryPort
         | DockerEngine
         | RuntimeConfigurationAccessorService
+        | RequirementsOf<
+              ReturnType<DeploymentServiceShape['assertServiceWriteAccess']>
+          >
     >
 }
 
@@ -81,7 +86,7 @@ export class DeploymentScaleService extends Context.Service<
         scale(
             input: DeploymentScaleInput
         ): ReturnType<DeploymentScaleShape['scale']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertServiceWriteAccess(
                     input.serviceId,
@@ -90,8 +95,8 @@ export class DeploymentScaleService extends Context.Service<
                 )
 
                 const repository = yield* DeploymentRepositoryPort
-                const latest = yield* attempt(() =>
-                    repository.findLatestSuccessfulDeployment(input.serviceId)
+                const latest = yield* repository.findLatestSuccessfulDeployment(
+                    input.serviceId
                 )
                 if (!latest) {
                     return yield* new RuntimeNotFound({
@@ -112,8 +117,8 @@ export class DeploymentScaleService extends Context.Service<
                 const environment = requestedEnvironmentSchema.safeParse(
                     latest.environment
                 ).data
-                const seed = yield* attempt(() =>
-                    repository.getRuntimeConfigurationSeed(input.serviceId)
+                const seed = yield* repository.getRuntimeConfigurationSeed(
+                    input.serviceId
                 )
 
                 // The project quota applies to every scale, whether or not the

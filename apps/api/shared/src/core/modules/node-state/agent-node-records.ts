@@ -9,9 +9,30 @@ import type {
 import {
     readNodeRecord,
     writeNodeRecord,
+    type NodeRecord,
     type NodeRecordConfig,
     type NodeRecordOptions,
 } from '../mesh/services/node-record.client'
+
+export type AgentNodeRecordsOptions = NodeRecordOptions & {
+    /**
+     * Hide and refuse to write the raw platform root fields. Projection-mode admin adapters use
+     * this so tier apps cannot read or overwrite the agent-held root through the shared adapter.
+     */
+    readonly omitPlatformSecret?: boolean
+}
+
+const withoutPlatformSecret = (
+    row: NodeConfigRow | null
+): NodeConfigRow | null => {
+    if (row === null) return null
+    return {
+        ...row,
+        platformSecret: null,
+        platformSecretUpdatedAt: null,
+        platformSecretPrevious: [],
+    }
+}
 
 /**
  * The node's own record, kept by its agent.
@@ -21,29 +42,28 @@ import {
  * that predates the record, a timeout) the file remains the source, exactly as before.
  */
 export function agentNodeRecords(
-    options: NodeRecordOptions = {}
+    options: AgentNodeRecordsOptions = {}
 ): NodeConfigRecordStore {
+    const { omitPlatformSecret = false, ...recordOptions } = options
+    const toRow = (record: NodeRecord | null) => {
+        const row = record?.config
+            ? nodeConfigRowFromRecord(record.config)
+            : null
+        return omitPlatformSecret ? withoutPlatformSecret(row) : row
+    }
     return {
         read: () =>
-            Effect.promise(() => readNodeRecord(options)).pipe(
+            readNodeRecord(recordOptions).pipe(
                 Effect.orElseSucceed(() => null),
-                Effect.map((record) =>
-                    record?.config
-                        ? nodeConfigRowFromRecord(record.config)
-                        : null
-                )
+                Effect.map(toRow)
             ),
-        write: (row) =>
-            Effect.promise(() =>
-                writeNodeRecord(nodeRecordPatchFromRow(row), options)
-            ).pipe(
+        write: (row) => {
+            const patch = nodeRecordPatchFromRow(row, { omitPlatformSecret })
+            return writeNodeRecord(patch, recordOptions).pipe(
                 Effect.orElseSucceed(() => null),
-                Effect.map((record) =>
-                    record?.config
-                        ? nodeConfigRowFromRecord(record.config)
-                        : null
-                )
-            ),
+                Effect.map(toRow)
+            )
+        },
     }
 }
 
@@ -99,7 +119,8 @@ export const nodeConfigRowFromRecord = (
 
 /** The row as a patch of the agent's record. `id`, `configuredAt` and `updatedAt` are the agent's to stamp. */
 export const nodeRecordPatchFromRow = (
-    row: NewNodeConfigRow
+    row: NewNodeConfigRow,
+    options: { readonly omitPlatformSecret?: boolean } = {}
 ): Partial<NodeRecordConfig> => ({
     nodeId: row.nodeId,
     strategy: row.strategy,
@@ -112,10 +133,14 @@ export const nodeRecordPatchFromRow = (
     swarmConfig: row.swarmConfig ?? null,
     peerServiceToken: row.peerServiceToken ?? null,
     peerServiceTokenExpiresAt: row.peerServiceTokenExpiresAt ?? null,
-    platformSecret: row.platformSecret ?? null,
-    platformSecretUpdatedAt: row.platformSecretUpdatedAt ?? null,
-    platformSecretGeneration: row.platformSecretGeneration ?? 1,
-    platformSecretPrevious: row.platformSecretPrevious ?? [],
+    ...(options.omitPlatformSecret === true
+        ? {}
+        : {
+              platformSecret: row.platformSecret ?? null,
+              platformSecretUpdatedAt: row.platformSecretUpdatedAt ?? null,
+              platformSecretGeneration: row.platformSecretGeneration ?? 1,
+              platformSecretPrevious: row.platformSecretPrevious ?? [],
+          }),
     scanConfig: row.scanConfig ?? null,
     postSetupFlags: row.postSetupFlags ?? null,
 })

@@ -20,6 +20,8 @@ function health(overrides: Partial<ServiceHealth> = {}): ServiceHealth {
         project: true,
         fleet: true,
         runtime: true,
+        jobs: true,
+        agent: true,
         ...overrides,
     }
 }
@@ -111,6 +113,8 @@ describe('probeServices', () => {
                 'http://svc-identity:3102/health/ready',
                 'http://svc-project:3103/health/ready',
                 'http://svc-runtime:3105/health/ready',
+                'http://svc-jobs:3107/health/ready',
+                'http://svc-agent:3114/health/ready',
             ].sort()
         )
         expect(healthy).toEqual({
@@ -119,6 +123,8 @@ describe('probeServices', () => {
             project: true,
             fleet: true,
             runtime: false,
+            jobs: true,
+            agent: true,
         })
     })
 
@@ -132,6 +138,8 @@ describe('probeServices', () => {
             project: false,
             fleet: false,
             runtime: false,
+            jobs: false,
+            agent: false,
         })
     })
 
@@ -144,7 +152,45 @@ describe('probeServices', () => {
 
         await probeServices(fetchImpl)
 
-        expect(signals).toHaveLength(5)
+        expect(signals).toHaveLength(7)
         for (const signal of signals) expect(signal).toBeInstanceOf(AbortSignal)
+    })
+
+    it('reports per-service probe outcomes and failure reasons to onProbe', async () => {
+        const events: {
+            service: string
+            ok: boolean
+            error?: string
+        }[] = []
+        const fetchImpl: FetchLike = (input) => {
+            const url = urlOf(input)
+            if (url.includes('svc-runtime')) {
+                return Promise.reject(new Error('ECONNREFUSED'))
+            }
+            return Promise.resolve(
+                new Response(null, {
+                    status: url.includes('svc-fleet') ? 503 : 200,
+                })
+            )
+        }
+
+        await probeServices(fetchImpl, 2_000, (event) => {
+            events.push(event)
+        })
+
+        expect(events).toHaveLength(7)
+        expect(
+            events.find((event) => event.service === 'runtime')
+        ).toMatchObject({ ok: false, error: 'ECONNREFUSED' })
+        expect(events.find((event) => event.service === 'fleet')).toEqual({
+            service: 'fleet',
+            ok: false,
+            status: 503,
+            error: 'HTTP 503',
+        })
+        expect(events.find((event) => event.service === 'health')).toEqual({
+            service: 'health',
+            ok: true,
+        })
     })
 })

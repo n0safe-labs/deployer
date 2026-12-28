@@ -47,13 +47,13 @@ const activeEnforcementSeed = {
 }
 
 type Links = {
-    findServicesBySourceUrl: (url: string) => Promise<ServiceLink[]>
+    findServicesBySourceUrl: (url: string) => Effect.Effect<ServiceLink[]>
     getDeploymentEnforcementSeed: (
         serviceId: string,
         reference: string
-    ) => Promise<typeof activeEnforcementSeed>
+    ) => Effect.Effect<typeof activeEnforcementSeed>
     /** PROJ-072: optional so the pre-trigger fakes below keep their meaning. */
-    findEnvironmentTriggers?: (serviceId: string) => Promise<
+    findEnvironmentTriggers?: (serviceId: string) => Effect.Effect<
         {
             name: string
             kind: string
@@ -62,8 +62,9 @@ type Links = {
     >
 }
 const noLinks: Links = {
-    findServicesBySourceUrl: () => Promise.resolve([]),
-    getDeploymentEnforcementSeed: () => Promise.resolve(activeEnforcementSeed),
+    findServicesBySourceUrl: () => Effect.succeed([]),
+    findEnvironmentTriggers: () => Effect.succeed([]),
+    getDeploymentEnforcementSeed: () => Effect.succeed(activeEnforcementSeed),
 }
 
 /** Runs a source/registry program with the repo link port faked, resolving to the success value. */
@@ -72,7 +73,10 @@ const run = <A, E>(
     links: Links = noLinks
 ): Promise<A> =>
     Effect.runPromise(
-        Effect.provideService(effect, TriggerServiceLinkPort, links as never)
+        Effect.provideService(effect, TriggerServiceLinkPort, {
+            findEnvironmentTriggers: () => Effect.succeed([]),
+            ...links,
+        } as never)
     )
 
 /** A source whose only job is to claim one provider/event pair. */
@@ -331,7 +335,7 @@ describe('GithubPushTriggerSource', () => {
         const source = new GithubPushTriggerSource()
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
-                Promise.resolve([
+                Effect.succeed([
                     {
                         id: 'svc-1',
                         providerConfig: { environment: 'production' },
@@ -339,7 +343,7 @@ describe('GithubPushTriggerSource', () => {
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
-                Promise.resolve(activeEnforcementSeed)
+                Effect.succeed(activeEnforcementSeed)
             ),
         }
 
@@ -374,7 +378,7 @@ describe('GithubPushTriggerSource', () => {
         const source = new GithubPushTriggerSource()
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
-                Promise.resolve([
+                Effect.succeed([
                     {
                         id: 'svc-1',
                         providerConfig: {
@@ -385,10 +389,10 @@ describe('GithubPushTriggerSource', () => {
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
-                Promise.resolve(activeEnforcementSeed)
+                Effect.succeed(activeEnforcementSeed)
             ),
             findEnvironmentTriggers: vi.fn(() =>
-                Promise.resolve([
+                Effect.succeed([
                     {
                         name: 'feature-login',
                         kind: 'preview',
@@ -428,7 +432,7 @@ describe('GithubPushTriggerSource', () => {
         const source = new GithubPushTriggerSource()
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
-                Promise.resolve([
+                Effect.succeed([
                     {
                         id: 'svc-api',
                         providerConfig: {
@@ -446,7 +450,7 @@ describe('GithubPushTriggerSource', () => {
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
-                Promise.resolve(activeEnforcementSeed)
+                Effect.succeed(activeEnforcementSeed)
             ),
         }
 
@@ -476,7 +480,7 @@ describe('GithubPushTriggerSource', () => {
         const source = new GithubPushTriggerSource()
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
-                Promise.resolve([
+                Effect.succeed([
                     {
                         id: 'svc-api',
                         providerConfig: {
@@ -496,7 +500,7 @@ describe('GithubPushTriggerSource', () => {
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
-                Promise.resolve(activeEnforcementSeed)
+                Effect.succeed(activeEnforcementSeed)
             ),
         }
 
@@ -533,7 +537,7 @@ describe('GithubPushTriggerSource', () => {
         const source = new GithubPushTriggerSource()
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
-                Promise.resolve([
+                Effect.succeed([
                     {
                         id: 'svc-1',
                         providerConfig: {
@@ -544,7 +548,7 @@ describe('GithubPushTriggerSource', () => {
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
-                Promise.resolve(activeEnforcementSeed)
+                Effect.succeed(activeEnforcementSeed)
             ),
         }
 
@@ -571,7 +575,7 @@ describe('GithubPushTriggerSource', () => {
         const source = new GithubPushTriggerSource()
         const links = {
             findServicesBySourceUrl: vi.fn(() =>
-                Promise.resolve([
+                Effect.succeed([
                     {
                         id: 'svc-1',
                         providerConfig: { environment: 'production' },
@@ -579,7 +583,7 @@ describe('GithubPushTriggerSource', () => {
                 ])
             ),
             getDeploymentEnforcementSeed: vi.fn(() =>
-                Promise.resolve(activeEnforcementSeed)
+                Effect.succeed(activeEnforcementSeed)
             ),
         }
 
@@ -607,11 +611,11 @@ describe('GithubPushTriggerSource', () => {
     it('declines a push whose repository matches no service', async () => {
         const source = new GithubPushTriggerSource()
         const links = {
-            findServicesBySourceUrl: vi.fn(() => Promise.resolve([])),
+            findServicesBySourceUrl: vi.fn(() => Effect.succeed([])),
             // The branch/no-service skips are decided BEFORE enforcement is read; a seed
             // that would refuse proves the skip did not need it.
             getDeploymentEnforcementSeed: vi.fn(() =>
-                Promise.resolve(activeEnforcementSeed)
+                Effect.succeed(activeEnforcementSeed)
             ),
         }
 
@@ -709,12 +713,12 @@ describe('GithubPullRequestTriggerSource', () => {
     }
     const linked = {
         findServicesBySourceUrl: vi.fn(() =>
-            Promise.resolve([
+            Effect.succeed([
                 { id: 'svc-1', providerConfig: { environment: 'production' } },
             ])
         ),
         getDeploymentEnforcementSeed: vi.fn(() =>
-            Promise.resolve(activeEnforcementSeed)
+            Effect.succeed(activeEnforcementSeed)
         ),
     }
 
@@ -786,7 +790,7 @@ describe('GithubPullRequestTriggerSource', () => {
             {
                 ...linked,
                 findEnvironmentTriggers: vi.fn(() =>
-                    Promise.resolve([
+                    Effect.succeed([
                         {
                             name: 'pr-sandbox',
                             kind: 'preview',

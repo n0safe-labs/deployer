@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { AttentionStateService } from './attention-state.service'
 
@@ -69,10 +70,14 @@ function runState<A, E>(
     service: AttentionStateService['Service'],
     effect: (
         service: AttentionStateService['Service']
-    ) => Effect.Effect<A, E, DatabasePort>
+    ) => Effect.Effect<A, E, ServiceClients | PlatformSecret>
 ): Promise<A> {
     return Effect.runPromise(
-        effect(service).pipe(Effect.provideService(DatabasePort, {} as never))
+        effect(service).pipe(Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never))
     )
 }
 

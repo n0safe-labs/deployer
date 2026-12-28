@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "limit": {
+      "default": 300,
+      "maximum": 2000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "since": {
+      "format": "date-time",
+      "type": "string",
+      "x-native-type": "date"
+    }
+  },
+  "required": [
+    "limit"
+  ],
+  "type": "object"
+}

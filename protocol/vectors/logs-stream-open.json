@@ -1,0 +1,38 @@
+{
+  "name": "logs-stream-open",
+  "description": "logs.stream with tail=0 opens an SSE response; pass once a valid initial comment, data frame, or close frame arrives without hanging.",
+  "procedure": "logs.stream",
+  "category": "sse",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/logs/stream",
+    "query": {
+      "tail": 0
+    },
+    "headers": {
+      "accept": "text/event-stream",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "text/event-stream"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "sse": {
+      "accept": [
+        "comment",
+        "message",
+        "close"
+      ],
+      "timeoutMs": 1500,
+      "messageSchema": "runtime-log-line.schema.json"
+    }
+  }
+}

@@ -9,7 +9,10 @@ import {
     type DeploymentScheduleRepositoryRequirements,
     type DueDeploymentSchedule,
 } from '../../repositories/deployment-schedule.repository'
-import { ScheduleDeploymentDispatchPort } from '../../schedule.ports'
+import {
+    ScheduleDeploymentDispatchPort,
+    type ScheduleDeploymentDispatchShape,
+} from '../../schedule.ports'
 import { ScheduleDeploymentTriggerSource } from '../../schedule-deployment-trigger.source'
 
 import {
@@ -23,10 +26,16 @@ import {
     type ServiceScheduleWakeupShape,
 } from '../service-schedule-wakeup.service'
 
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
+
 type SchedulerRequirements =
     | DeploymentScheduleRepository
     | DeploymentScheduleRepositoryRequirements
     | ScheduleDeploymentDispatchPort
+    | RequirementsOf<
+          ReturnType<ScheduleDeploymentDispatchShape['triggerDeploymentAsSystem']>
+      >
     | LocalNodeConfig
     | ControlPlaneLeaderService
 
@@ -239,6 +248,9 @@ export class DeploymentScheduleScheduler extends Context.Service<
             | DeploymentScheduleRepository
             | DeploymentScheduleRepositoryRequirements
             | ScheduleDeploymentDispatchPort
+            | RequirementsOf<
+                  ReturnType<ScheduleDeploymentDispatchShape['triggerDeploymentAsSystem']>
+              >
         > {
             return Effect.gen({ self: this }, function* () {
                 const schedule: DeploymentSchedule | null =

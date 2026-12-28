@@ -1,0 +1,27 @@
+{
+  "name": "logs-query-happy",
+  "description": "logs.query returns the default bounded page with lines and a truncation flag.",
+  "procedure": "logs.query",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/logs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-logs-page.schema.json"
+  }
+}

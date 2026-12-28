@@ -28,8 +28,8 @@ function runtimeClients() {
     return Effect.gen(function* () {
         const clients = yield* BuildsClientsPort
         return {
-            builds: clients.effectFor('runtime', buildsContract),
-            registry: clients.effectFor('runtime', projectRegistryContract),
+            builds: clients.bindEffect('runtime', buildsContract),
+            registry: clients.bindEffect('runtime', projectRegistryContract),
         }
     })
 }

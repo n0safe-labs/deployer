@@ -218,7 +218,7 @@ describe('versionInfoSchema', () => {
             },
         }
         const info = versionInfoSchema.parse(identity)
-        expect(Object.keys(info.tier)).toHaveLength(12)
+        expect(Object.keys(info.tier)).toHaveLength(18)
         // Older documents predate per-service versions and must still parse.
         expect(info.services).toBeUndefined()
 

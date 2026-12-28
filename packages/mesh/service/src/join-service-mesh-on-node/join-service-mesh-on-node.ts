@@ -214,11 +214,7 @@ export function joinServiceMeshOnNode(
     options: JoinOnNodeOptions
 ): MeshMembership | undefined {
     const env = options.env ?? process.env
-    const log =
-        options.log ??
-        ((message: string) => {
-            console.log(message)
-        })
+    const log = options.log ?? writeJoinLog
     const socketPath = env.NODE_AGENT_SOCKET ?? DEFAULT_AGENT_SOCKET
     if (!existsSync(socketPath)) {
         log(
@@ -273,6 +269,18 @@ export function joinServiceMeshOnNode(
         `[${options.service}] Joined the mesh through ${socketPath}, advertised at ${advertiseUrl}`
     )
     return membership
+}
+
+/** Default structured join line: ISO timestamp, uppercase level and scope, without a logger package dependency. */
+function writeJoinLog(message: string): void {
+    process.stdout.write(
+        `${JSON.stringify({
+            timestamp: new Date().toISOString(),
+            level: 'INFO',
+            scope: 'mesh',
+            message,
+        })}\n`
+    )
 }
 
 /** The errno of a failed socket call: one code, or the codes of an aggregate (a dual-stack connect reports one per family). */

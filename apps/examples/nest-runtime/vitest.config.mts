@@ -1,3 +1,4 @@
+import * as path from 'node:path'
 import { createServiceTestConfig } from '@deployer/config-vitest/service'
 
 /**
@@ -16,5 +17,7 @@ import { createServiceTestConfig } from '@deployer/config-vitest/service'
  */
 export default createServiceTestConfig({
     service: 'example-nest-runtime',
+    // The directory is `nest-runtime`, not the service name, so the default candidates miss it.
+    src: path.join(import.meta.dirname, 'src'),
     fileParallelism: false,
 })

@@ -9,6 +9,8 @@ import type { PersistedSetupState, RuntimeMode } from '@deployer/orchestrator'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
+import { NodeConfigBackfillModule } from '../node-config-backfill/node-config-backfill.module'
+import { NodeConfigBackfillService } from '../node-config-backfill/node-config-backfill.service'
 import { ApiServiceProvisioner } from '../provisioning/api-service-provisioner/api-service-provisioner.service'
 import { ProvisioningService } from '../provisioning/provisioning.service'
 import { ServicesTierProvisioner } from '../provisioning/services-tier-provisioner/services-tier-provisioner.service'
@@ -56,13 +58,14 @@ export class OrchestratorDomainModule extends createModuleContext(
     {
         // The domain runs in its own Nest context, so the modules its providers
         // inject are imported here rather than relying on the host's graph.
-        imports: [EnvModule],
+        imports: [EnvModule, NodeConfigBackfillModule],
         controllers: [OrchestratorController, UpgradeController],
         // The setup handover is in this process now, so it calls these two
         // services directly instead of POSTing to `/orchestrator/handover`.
         exports: [
             OrchestratorService,
             SetupCompletionService,
+            ServiceDatabaseProvisioner,
             UpgradeCoordinator,
         ],
         providers: [
@@ -155,17 +158,20 @@ export class OrchestratorDomainModule extends createModuleContext(
                 useFactory: (
                     nodeConfig: LocalNodeConfig['Service'],
                     repository: UpgradeRepository['Service'],
-                    provisioner: ServiceDatabaseProvisioner['Service']
+                    provisioner: ServiceDatabaseProvisioner['Service'],
+                    backfill: NodeConfigBackfillService['Service']
                 ) =>
                     new SetupCompletionService.live(
                         nodeConfig,
                         repository,
-                        provisioner
+                        provisioner,
+                        backfill
                     ),
                 inject: [
                     LocalNodeConfig,
                     UpgradeRepository,
                     ServiceDatabaseProvisioner,
+                    NodeConfigBackfillService,
                 ],
             },
             {
@@ -209,6 +215,7 @@ export class OrchestratorDomainModule extends createModuleContext(
     OrchestratorService,
     ProvisioningService,
     SetupCompletionService,
+    ServiceDatabaseProvisioner,
     PlatformServicesService,
     UpgradeCoordinator
 ) {}

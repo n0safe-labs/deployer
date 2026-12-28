@@ -20,9 +20,16 @@
 # (`NODE_AGENT_SWARM_MODE=true`). The compose-managed dev stack keeps that flag off;
 # the two shapes are mutually exclusive (one owner of the socket/interface).
 # =====================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   node-agent:
     profiles: ["all", "dashboard", "services", "api", "setup"]
+    logging: *logging
     image: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
     pull_policy: never
     container_name: deployer-node-agent
@@ -57,8 +64,18 @@ services:
         condition: service_completed_successfully
     volumes:
       - deployer-node-agent-data:/var/lib/deployer/node-agent
+      - deployer-node-secrets:/var/lib/deployer/node-secrets
+      - deployer-node-secrets-health:/var/lib/deployer/node-secrets/apps/health
+      - deployer-node-secrets-identity:/var/lib/deployer/node-secrets/apps/identity
+      - deployer-node-secrets-project:/var/lib/deployer/node-secrets/apps/project
+      - deployer-node-secrets-bff:/var/lib/deployer/node-secrets/apps/bff
+      - deployer-node-secrets-fleet:/var/lib/deployer/node-secrets/apps/fleet
+      - deployer-node-secrets-runtime:/var/lib/deployer/node-secrets/apps/runtime
+      - deployer-node-secrets-jobs:/var/lib/deployer/node-secrets/apps/jobs
+      - deployer-node-secrets-agent:/var/lib/deployer/node-secrets/apps/agent
       - deployer-node-agent-run:/run/deployer-node
       - deployer-node-agent-admin:/run/deployer-node-admin
+      - deployer-node-runtime:/run/deployer-runtime
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       # Mirrors `nodeAgentContainerEnv`; the identity, keys and roster live in
@@ -70,10 +87,14 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://127.0.0.1:4318}
       HOME: /tmp
       NODE_AGENT_DATA_DIR: /var/lib/deployer/node-agent
+      NODE_AGENT_SECRETS_DIR: /var/lib/deployer/node-secrets
       NODE_AGENT_SOCKET: /run/deployer-node/agent.sock
       NODE_AGENT_ADMIN_SOCKET: /run/deployer-node-admin/admin.sock
       NODE_AGENT_SOCKET_UID: "1001"
       NODE_AGENT_SOCKET_GID: "1001"
+      # Dev-only plaintext opt-in: the agent honors this only when NODE_ENV=development
+      # and refuses a non-loopback plaintext peer door outside development (use the
+      # WireGuard overlay in production; see docs/runbooks/firewall.md).
       NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: "true"
       MESH_AGENT_DATAPLANE: wireguard
       MESH_WIREGUARD_PORT: "51820"
@@ -84,8 +105,10 @@ services:
     healthcheck:
       # Same probe as `nodeAgentHealthcheck`: the peer door binds the node's LAN
       # address, so loopback never answers. `$$` is compose's escape for a
-      # literal `$`: the shell inside the container expands them.
-      test: ["CMD-SHELL", "for h in $$(ip -4 -o addr show scope global | awk '{print $$4}' | cut -d/ -f1); do wget -qO- \"http://$$h:3106/health\" >/dev/null 2>&1 && exit 0; done; exit 1"]
+      # literal `$`: the shell inside the container expands them. Every global
+      # IPv4 is tried with busybox wget; if all fail, the last host and its
+      # wget stderr/body are printed to stderr before exit 1.
+      test: ["CMD-SHELL", "last=; detail=; rc=1; for h in $$(ip -4 -o addr show scope global | awk '{print $$4}' | cut -d/ -f1); do detail=$$(wget -q -T 4 -O - \"http://$$h:3106/health\" 2>&1); rc=$$?; if [ $$rc -eq 0 ]; then exit 0; fi; last=$$h; done; echo \"healthcheck node-agent failed: last host $${last:-none} (wget exit $$rc): $${detail:-no output}\" >&2; exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3

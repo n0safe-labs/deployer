@@ -30,7 +30,7 @@ import {
     ProjectInvalid,
     ResourceNotFound,
 } from '@/modules/project/domain/project/project.errors'
-import { attempt, refuse } from '@/modules/project/project-effects'
+import { refuse } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { assertProjectAccess } from '@/modules/project/services/project-access'
 
@@ -112,7 +112,7 @@ export function deleteProvisionedRecords(
         const orphans: ProvisionedRecord[] = []
 
         for (const record of records) {
-            const gone = yield* attempt(() =>
+            const gone = yield* refuse(
                 dns.deleteRecord(
                     record.providerId,
                     record.zoneId,
@@ -125,7 +125,7 @@ export function deleteProvisionedRecords(
                     // Did it fail because the record is already gone, or for a real reason?
                     // Only the zone can answer that, and it must be asked for the one name:
                     // an unfiltered page can be shorter than the zone.
-                    attempt(() =>
+                    refuse(
                         dns.listRecords(
                             record.providerId,
                             record.zoneId,
@@ -253,7 +253,7 @@ function loadNetworkView(serviceId: string) {
             // Narrowed once into locals: the contract takes ids as path params, so the
             // call needs non-null strings and the guard above is the only check.
             const { providerId, zoneId } = scope
-            records = yield* attempt(() =>
+            records = yield* refuse(
                 dns.listRecords(providerId, zoneId, auth)
             ).pipe(
                 Effect.map((providerRecords) =>
@@ -504,7 +504,7 @@ export class ServiceNetworkServiceImpl {
             // the closures below would otherwise lose the narrowing.
             const { providerId, zoneId } = scope
             const created = yield* Effect.result(
-                attempt(() =>
+                refuse(
                     dns.createRecord(
                         providerId,
                         zoneId,

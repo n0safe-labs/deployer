@@ -115,7 +115,7 @@ export class ComposeRuntimeRunner extends Context.Service<
             unknown,
             ComposeRunnerServices
         > {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const { deployment, healthGateConfig, convergenceConfig } =
                     input
                 const projectId = deployment.projectId

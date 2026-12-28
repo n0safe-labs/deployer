@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { correlationIdFor } from '@/lib/api/api-proxy'
 import { logger } from '@/lib/system/logger'
 
 import { matcherHandler, type Matcher } from '../matcher/matcher'
@@ -17,9 +18,10 @@ import { matcherHandler, type Matcher } from '../matcher/matcher'
  * short-circuits by returning a response without calling `next`; the
  * terminal handler is `NextResponse.next()`. A matcher miss skips the layer
  * straight to `next`. A throw in any layer becomes a plain 500 (archived
- * semantics) — the error is logged with the layer index and the error
- * name/message only, never request data (headers, cookies, URL/query,
- * pathname or body), and never the raw error object or stack.
+ * semantics) — the error is logged with the layer index, request pathname,
+ * method, status, correlation id and the error name/message only, never
+ * request data (cookies, authorization, URL/query, other headers or body),
+ * and never the raw error object or stack.
  */
 export type NextHandler = (
     req: NextRequest,
@@ -40,6 +42,20 @@ function pathnameOf(req: NextRequest): string {
     const nextUrl: URL | undefined = req.nextUrl
     if (nextUrl !== undefined && nextUrl !== null) return nextUrl.pathname
     return new URL(req.url).pathname
+}
+
+function requestLogFields(req: NextRequest): {
+    pathname: string
+    method: string
+    status: number
+    correlationId: string
+} {
+    return {
+        pathname: pathnameOf(req),
+        method: (req.method ?? 'GET').toUpperCase(),
+        status: 500,
+        correlationId: correlationIdFor(req.headers.get('x-request-id')),
+    }
 }
 
 function normalize(mod: StackModule): {
@@ -79,6 +95,8 @@ export function stackMiddlewares(modules: StackModule[]): NextHandler {
                     err instanceof Error ? err.message : String(err)
                 logger.error('middleware layer failed', {
                     layer: i,
+                    ...requestLogFields(req),
+                    decision: 'error',
                     errorName,
                     errorMessage,
                 })
@@ -92,7 +110,15 @@ export function stackMiddlewares(modules: StackModule[]): NextHandler {
     return async (req, ctx) => {
         try {
             return await handler(req, ctx)
-        } catch {
+        } catch (err) {
+            const errorName = err instanceof Error ? err.name : typeof err
+            const errorMessage =
+                err instanceof Error ? err.message : String(err)
+            logger.error('middleware stack failed', {
+                ...requestLogFields(req),
+                errorName,
+                errorMessage,
+            })
             return new NextResponse('Internal Server Error', { status: 500 })
         }
     }

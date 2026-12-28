@@ -9,33 +9,39 @@ node**. It does not need an image registry.
 
 `scripts/backup.sh` writes `backups/<UTC timestamp>[-label]/`:
 
-| Artifact                               | Source                                   | Why                                                                                                                                                          |
-| -------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `postgres-<db>.dump`                   | `pg_dump -Fc` inside `deployer-postgres` | Global DB: users, environments, projects, sealed secrets. A logical dump is the only consistent copy of a live cluster.                                      |
-| `<project>_api_local_db_data_prod.tgz` | node volume                              | `node_config` (swarm decision, database URL, platform secret) and the node SQLite state.                                                                     |
-| `<project>_api_uploads_prod.tgz`       | node volume                              | User uploads.                                                                                                                                                |
-| `<project>-redis-data.tgz`             | node volume                              | Redis AOF/snapshot, best-effort while Redis runs.                                                                                                            |
-| `deployer-traefik-config.tgz`          | node volume                              | Generated routes and `acme.json` (certificates).                                                                                                             |
-| `deployer-node-agent-data.tgz`         | node volume                              | Mesh identity and roster.                                                                                                                                    |
-| `manifest.env`                         | generated                                | Database name/user/image/volume, the volume list, and the `SECRETS_VOLUME`/`MESH_ROSTER_VOLUME` names, read by the restore. No secret value is written here. |
-| `SHA256SUMS`                           | generated                                | Integrity; the backup verifies it before reporting success, and the restore refuses a mismatch.                                                              |
+| Artifact                               | Source                                   | Why                                                                                                                                                                                                 |
+| -------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres-<db>.dump`                   | `pg_dump -Fc` inside `deployer-postgres` | One custom-format dump per database on the server: the global ops DB (`POSTGRES_DB`), `identity_db`, `project_db`, `runtime_db`, `fleet_db`, `health_db`, `platform_db` and any other non-template/non-postgres database. A logical dump is the only consistent copy of a live cluster. |
+| `postgres-roles.sql`                   | `pg_dumpall --roles-only` inside `deployer-postgres` | Cluster roles/globals, including the service roles and their password hashes, needed to recreate them on a fresh node before restoring database objects. |
+| `<project>_api_local_db_data_prod.tgz` | node volume                              | `node_config` (swarm decision, database URL, platform secret) and the node SQLite state.                                                                                                            |
+| `<project>_api_uploads_prod.tgz`       | node volume                              | User uploads.                                                                                                                                                                                        |
+| `deployer-redis-data.tgz`              | node volume                              | Redis AOF/snapshot, best-effort while Redis runs.                                                                                                                                                    |
+| `deployer-traefik-config.tgz`          | node volume                              | Generated routes and `acme.json` (certificates).                                                                                                                                                     |
+| `deployer-node-agent-data.tgz`         | node volume                              | Mesh identity and roster.                                                                                                                                                                            |
+| `manifest.env`                         | generated                                | Global DB name, `PG_DATABASES` list, `PG_ROLES_DUMP`, database user/image/volume, the volume list, and the `SECRETS_VOLUME`/`MESH_ROSTER_VOLUME` names, read by the restore. No secret value is written here. |
+| `SHA256SUMS`                           | generated                                | Integrity of every dump, the roles dump, every volume archive and the manifest; the backup verifies it before reporting success, and the restore refuses a mismatch.                                    |
 
 The snapshot is written with `umask 077` and directory mode `700`: it contains
 the platform secret and every sealed value, so it is owner-only by construction.
 
-**Required artifacts.** The secrets store (`node_config` in
-`<project>_api_local_db_data_prod`) is required. A snapshot without it restores
-a platform whose sealed values cannot be opened, so `backup.sh` refuses to
-write one unless `--allow-partial` says the omission is deliberate. The mesh
+**Required artifacts.** The global ops DB, all five service databases
+(`identity_db`, `project_db`, `runtime_db`, `fleet_db`, `health_db`),
+`platform_db`, and `postgres-roles.sql` are required. A missing required
+database or roles dump makes `backup.sh` fail, because a snapshot without it
+cannot restore the split topology; `--allow-partial` says the omission is
+deliberate and logs a clear warning. The secrets store (`node_config` in
+`<project>_api_local_db_data_prod`) is required too: a snapshot without it
+restores a platform whose sealed values cannot be opened, so `backup.sh`
+refuses to write one unless `--allow-partial` is given. The mesh
 identity/roster (`deployer-node-agent-data`) is captured whenever the volume
 exists; a single-node install without a roster logs a warning rather than
-pretending one was taken. `manifest.env` records both volume names. `backup.sh`
-also runs `restore.sh --verify-only` before printing the path, so a corrupt
-snapshot makes the backup command fail.
+pretending one was taken. `manifest.env` records both volume names.
+`backup.sh` also runs `restore.sh --verify-only` before printing the path, so a
+corrupt snapshot makes the backup command fail.
 
 The Postgres **data directory** (`deployer_postgres_data`) is deliberately not
-tarred: copying a running cluster's files is not a consistent backup. The dump
-is the restore unit.
+tarred: copying a running cluster's files is not a consistent backup. The
+per-database dumps and roles dump are the restore unit.
 
 ## Create a snapshot
 
@@ -45,9 +51,10 @@ scripts/backup.sh --label pre-upgrade      # backups/<timestamp>-pre-upgrade/
 scripts/backup.sh --out /mnt/backups       # write elsewhere
 ```
 
-The script requires a running Postgres container; without one it exits instead
-of writing a snapshot that omits the database. `scripts/install.sh` calls it
-automatically before re-converging an existing install.
+The script requires a running Postgres container (it connects to the cluster
+and enumerates every non-template/non-postgres database) and exits rather than
+writing a snapshot that omits the database state. `scripts/install.sh` calls
+it automatically before re-converging an existing install.
 
 ## Schedule it (systemd timer)
 
@@ -101,8 +108,10 @@ filesystem `--out` points at, and RPO is the timer interval.
 scripts/restore.sh backups/<timestamp> --verify-only
 ```
 
-Checks `SHA256SUMS` and prints the manifest. This is the cheap check to run
-after copying a snapshot off the node.
+Checks `SHA256SUMS` and the manifest (including every recorded database dump
+and the roles dump) and prints the summary. This is the cheap check to run
+after copying a snapshot off the node. Legacy single-database snapshots remain
+verifiable.
 
 ## Restore onto a fresh node (drill or disaster recovery)
 
@@ -113,8 +122,11 @@ scripts/restore.sh /path/to/snapshot --yes --stop
 ```
 
 `--stop` runs the prod compose `down` first (the same command listed below),
-then replaces the volumes and the database. Without `--stop`, the script
-refuses while `deployer-postgres`, `setup-prod` or `svc-bff` is running.
+then replaces the volumes, restores the cluster roles and recreates every
+recorded database (global ops DB, `identity_db`, `project_db`, `runtime_db`,
+`fleet_db`, `health_db`, `platform_db` and any other DB in the
+snapshot). Without `--stop`, the script refuses while `deployer-postgres`,
+`setup-prod` or `svc-bff` is running.
 
 1. Stop the platform on the target node (a fresh node has nothing running):
 
@@ -122,8 +134,8 @@ refuses while `deployer-postgres`, `setup-prod` or `svc-bff` is running.
     docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all down
     ```
 
-2. Restore the snapshot. This **replaces** volumes and the database, so it
-   requires `--yes`:
+2. Restore the snapshot. This **replaces** volumes, roles and all recorded
+   databases, so it requires `--yes`:
 
     ```bash
     scripts/restore.sh /path/to/snapshot --yes
@@ -131,7 +143,12 @@ refuses while `deployer-postgres`, `setup-prod` or `svc-bff` is running.
 
     The script refuses if `deployer-postgres`, `setup-prod` or `svc-bff` is
     still running, or if `deployer_postgres_data` already holds a cluster — a
-    restore target must be empty.
+    restore target must be empty. It starts a temporary Postgres on the
+    recorded image, restores `postgres-roles.sql` first (skipping only the
+    bootstrap superuser's `CREATE ROLE`), then creates and restores every
+    database recorded in `manifest.env` from its `postgres-<db>.dump`. The
+    temporary container is removed on success and failure; a failure leaves
+    the snapshot untouched.
 
 3. Converge the stack:
 
@@ -143,8 +160,8 @@ refuses while `deployer-postgres`, `setup-prod` or `svc-bff` is running.
    take a fresh snapshot and delete the drill host.
 
 The node's **platform secret** lives in `node_config` (inside the SQLite
-artifact). Restoring only the database leaves sealed values unreadable; restore
-the node-state volume too.
+artifact). Restoring only the databases leaves sealed values unreadable;
+restore the node-state volume too.
 
 ## Limits (phase 1)
 
@@ -172,9 +189,15 @@ the node-state volume too.
 | Symptom                             | Cause / action                                                                                                                                                   |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `no running Postgres container`     | The platform is stopped or the database task is failed; start it, then snapshot.                                                                                 |
+| `required database … is absent`     | The cluster is missing a split database (`identity_db`, `project_db`, `runtime_db`, `fleet_db`, `health_db`, `platform_db`) or the global ops DB. Start a complete platform; use `--allow-partial` only for a deliberate incomplete snapshot. |
+| `pg_dumpall --roles-only failed`    | Roles/password hashes could not be captured; retry against a healthy Postgres, or use `--allow-partial` for a snapshot that cannot recreate roles on a fresh node. |
 | `checksum mismatch`                 | The archive was truncated in transit; copy it again. Do not restore it.                                                                                          |
+| `roles dump missing` / `dump missing for database …` | The manifest references an artifact absent from the snapshot; recopy the full snapshot directory or retake it.                                       |
 | `volume … already holds a database` | You are restoring onto a used node. Use a fresh node, or remove the volume deliberately after confirming it is expendable.                                       |
-| `pg_restore failed`                 | The dump is intact (checksums passed); read the SQL error. A dump from a newer server major cannot be loaded by an older image — the manifest records the image. |
+| `role restore failed`               | Roles could not be applied to the temporary Postgres (a statement conflicted beyond the bootstrap superuser `CREATE ROLE`). The snapshot is intact; read the SQL error. |
+| `could not create database …`       | A recorded database or its owner role was missing/invalid; inspect the role restore output and manifest. The snapshot is intact.                                   |
+| `pg_restore failed for database …`  | A dump is intact (checksums passed); read the SQL error for that database. A dump from a newer server major cannot be loaded by an older image — the manifest records the image. |
+| `global database … is absent from this partial snapshot` | The snapshot was taken with `--allow-partial` while the global ops DB was missing; restore intentionally creates only the recorded databases.                     |
 
 ## Managed database backups (FEAT-012)
 

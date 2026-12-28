@@ -38,6 +38,31 @@ docker service inspect -f '{{json .Spec.TaskTemplate.Placement}}' deployer-postg
 docker service ps deployer-postgres        # node stays the same after a restart
 ```
 
+## Compose dev Postgres authentication (DL-024, dev-only)
+
+The dev-only compose database (`infra/docker/compose/common/database/global/docker-compose.config.yml`)
+has **no published host port**: consumers reach `global-db` by service name on
+the platform network, so the `trust` line below is not exposed on the host.
+
+- `POSTGRES_INITDB_ARGS="--auth-host=scram-sha-256 --auth-local=trust"` keeps
+  TCP/host authentication on `scram-sha-256` and makes local-socket `trust`
+  explicit for dev tooling (`backup.sh` / `restore.sh`, e2e, and preview-database
+  passwordless local `psql`/`pg_dump` depend on it). `initdb` may still print a
+  `trust` warning; that warning is expected in dev and is not a production bug.
+- `POSTGRES_INITDB_ARGS` is read only when Postgres initialises a **fresh**
+  volume (`deployer_global_db_data`). Existing volumes keep their generated
+  `pg_hba.conf`, and the volume is deliberately **not** the swarm database's
+  `deployer_postgres_data` (sharing one data directory corrupts WAL).
+- Never delete or recreate the database volume to apply an initdb change. It
+  destroys data. Back up first and get explicit operator confirmation before
+  any volume removal.
+- Production must not inherit this dev config: the production compose does not
+  include `common/database/global`, and its Postgres path must use
+  `scram-sha-256` with operator-supplied strong credentials/Docker secrets
+  (`<KEY>_FILE`, e.g. `MANAGED_GLOBAL_DB_PASSWORD_FILE`), never dev defaults or
+  dev `trust`. Production environment validation rejects known dev defaults,
+  placeholders, and short secret values (see `docs/runbooks/secrets-encryption.md`).
+
 ## Limits
 
 - **This is a mitigation, not the default path.** The service is created by

@@ -1,11 +1,14 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { ProjectionNodeSecretsModule } from '@deployer/shared/core/modules/node-state/projection-node-secrets.module'
+import { NodeSecretsProjectionReader } from '@deployer/shared/core/modules/node-state/node-secrets-projection'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { EnvModule, EnvService } from '@/config/env/env.module'
-import { CorePlatformIngressModule } from '@/core/modules/platform-ingress/platform-ingress.module'
-import { HostnameService } from '@/core/modules/platform-ingress/services/hostname/hostname.service'
+import {
+    EnvHostnameService,
+    HostnameService,
+} from '@/core/modules/platform-ingress/services/hostname/hostname.service'
 import { PlatformConfigService } from '@/core/modules/platform-ingress/services/platform-config.service'
-import { CoreReachabilityModule } from '@/core/modules/reachability/core-reachability.module'
-import { CoreInitializationModule } from '@/core/modules/setup/initialization.module'
 
 import { SetupDoneController } from './controllers/setup-done.controller'
 import { SetupController } from './controllers/setup.controller'
@@ -14,52 +17,63 @@ import {
     nodeTransport,
     PostSetupVerificationService,
 } from './services/post-setup-verification.service'
+import { ProjectionSetupState } from './services/projection-setup-state.service'
+import { remotePlatformConfigStore } from './services/remote-platform-config.store'
 import {
     SetupEnvPort,
     SetupHostnamePort,
     SetupPlatformConfigPort,
+    SetupStatePort,
     SetupTransportPort,
 } from './setup.ports'
 
 /**
- * The setup wizard's heavy backend, served by bff UNTIL the orchestrator/setup app owns it.
+ * Setup wizard surface served by the BFF.
  *
- * See `README.md` in this folder: what moved, why, and the cutover plan.
- *
- * Wire surface (the orchestrator's `wizard.controller.ts` forwards these to `SETUP_API_URL`):
- *   `/setup/state`, `/setup/node-status`, `/setup/probe/database`, `/setup/trigger`, `/setup/stream`,
- *   `/setup/post-setup/hints` (+ `/dismiss`), `/setup/post-setup/destination`,
- *   `/setup/post-setup/verification` (+ `/stream`), and the plain page `/setup/done`.
- *
- * `EnvModule` and `CorePlatformIngressModule` are imported explicitly: the post-setup services inject
- * `EnvService`, `HostnameService` and `PlatformConfigService`, and a module cannot rely on a registration
- * that happens to exist elsewhere. (Both ingress providers are `@Global()`; the explicit import keeps this
- * module assemblable on its own.)
+ * The orchestrator owns setup state, initialization and handover. The BFF keeps
+ * only DB-free work for the procedures the orchestrator forwards back to the
+ * full API: projection-backed setup mutability, SSRF-checked database probing
+ * through the orchestrator platform host, local post-setup destination and
+ * ingress verification, and a heartbeat-only setup stream (this process runs no
+ * local setup initialization). Local state and probes are delegated where the
+ * orchestrator answers them without forwarding.
  */
-export class SetupModule extends createModuleContext({
-    imports: [
-        CoreInitializationModule,
-        CoreReachabilityModule,
-        CorePlatformIngressModule,
-        EnvModule,
-    ],
-    controllers: [SetupController, SetupDoneController],
-    // Each port is bound to the Promise provider that owns it; the two services are stateless constants over those ports.
-    providers: [
-        { provide: SetupEnvPort, useExisting: EnvService },
-        { provide: SetupHostnamePort, useExisting: HostnameService },
-        {
-            provide: SetupPlatformConfigPort,
-            useExisting: PlatformConfigService,
-        },
-        { provide: SetupTransportPort, useValue: nodeTransport },
-        {
-            provide: PostSetupDestinationService,
-            useClass: PostSetupDestinationService.live,
-        },
-        {
-            provide: PostSetupVerificationService,
-            useClass: PostSetupVerificationService.live,
-        },
-    ],
-}) {}
+export class SetupModule extends createModuleContext(
+    {
+        imports: [EnvModule, ProjectionNodeSecretsModule],
+        controllers: [SetupController, SetupDoneController],
+        providers: [
+            { provide: SetupEnvPort, useExisting: EnvService },
+            {
+                provide: SetupHostnamePort,
+                useFactory: (env: EnvService) => new EnvHostnameService(env),
+                inject: [EnvService],
+            },
+            {
+                provide: SetupPlatformConfigPort,
+                useFactory: (env: EnvService) =>
+                    new PlatformConfigService.live(
+                        remotePlatformConfigStore,
+                        () => env.get('MANAGED_WEB_APP_ENABLED')
+                    ),
+                inject: [EnvService],
+            },
+            {
+                provide: SetupStatePort,
+                useFactory: (projection: NodeSecretsProjectionReader) =>
+                    new ProjectionSetupState(projection),
+                inject: [NodeSecretsProjectionReader],
+            },
+            { provide: SetupTransportPort, useValue: nodeTransport },
+            {
+                provide: PostSetupDestinationService,
+                useClass: PostSetupDestinationService.live,
+            },
+            {
+                provide: PostSetupVerificationService,
+                useClass: PostSetupVerificationService.live,
+            },
+        ],
+    },
+    ServiceClients
+) {}

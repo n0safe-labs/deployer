@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -5,56 +6,50 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * environment variables, so the assertions are about the two things it must NOT
  * do: invent credentials, and elevate a user it merely recognised by email.
  *
- * `pg` and the drizzle adapter are mocked because neither a real Postgres nor a
- * real schema is needed to answer "did it write a role?" — the fake records the
- * calls, and the credential decision never reaches the database at all.
+ * `./auth-database` is mocked so no real Postgres is needed to answer "did it
+ * write a role?": the lookup returns an Effect, and the provisioning branch
+ * hands a fake Drizzle handle to the mocked Better Auth factory. The credential
+ * decision never reaches the database at all.
  */
 
-const fakeEnd = vi.fn(() => Promise.resolve(undefined))
-const fakeLimit = vi.fn()
-const fakeWhere = vi.fn(() => ({ limit: fakeLimit }))
-const fakeFrom = vi.fn(() => ({ where: fakeWhere }))
-const fakeSelect = vi.fn(() => ({ from: fakeFrom }))
-const fakeUpdate = vi.fn()
+const fakeDb = { tag: 'fake-auth-db' }
 
-const fakeDb = {
-    select: fakeSelect,
-    update: fakeUpdate,
-}
+const findAuthUserIdByEmail = vi.fn()
+const withAuthDatabase = vi.fn(
+    (
+        _databaseUrl: string,
+        use: (db: typeof fakeDb) => Effect.Effect<unknown, unknown>
+    ) => use(fakeDb)
+)
 
-vi.mock('pg', () => ({
-    // A regular function: `new Pool(...)` needs a constructable value, and an
-    // arrow function is not one.
-    Pool: function FakePool() {
-        return { end: fakeEnd }
-    },
+vi.mock('./auth-database', () => ({
+    findAuthUserIdByEmail,
+    withAuthDatabase,
 }))
 
-vi.mock('drizzle-orm/node-postgres', () => ({
-    drizzle: vi.fn(() => fakeDb),
+const createBetterAuth = vi.fn(() => ({
+    auth: { $context: Promise.resolve({}) },
 }))
+const provisionUserAccount = vi.fn(() => Promise.resolve('created-user-id'))
 
 vi.mock('../../config/auth/auth', () => ({
     // Synchronous: the real factory returns the instance, it does not await it.
     provisioningSecret: () => 'test-secret',
-    createBetterAuth: vi.fn(() => ({
-        auth: { $context: Promise.resolve({}) },
-    })),
+    createBetterAuth,
 }))
 
 vi.mock('@deployer/auth/server', () => ({
-    provisionUserAccount: vi.fn(() => Promise.resolve('created-user-id')),
+    provisionUserAccount,
 }))
 
 const { ensureDefaultAdmin } = await import('./default-admin.bootstrap')
-const { provisionUserAccount } = await import('@deployer/auth/server')
 
 describe('ensureDefaultAdmin', () => {
     beforeEach(() => {
         vi.clearAllMocks()
         delete process.env.DEFAULT_ADMIN_EMAIL
         delete process.env.DEFAULT_ADMIN_PASSWORD
-        fakeLimit.mockResolvedValue([])
+        findAuthUserIdByEmail.mockReturnValue(Effect.succeed(null))
     })
 
     it('refuses to create an account when no credentials are configured', async () => {
@@ -68,7 +63,8 @@ describe('ensureDefaultAdmin', () => {
         expect(result.error).toContain('DEFAULT_ADMIN_PASSWORD')
 
         // Nothing was opened and nothing was written.
-        expect(fakeSelect).not.toHaveBeenCalled()
+        expect(findAuthUserIdByEmail).not.toHaveBeenCalled()
+        expect(withAuthDatabase).not.toHaveBeenCalled()
         expect(provisionUserAccount).not.toHaveBeenCalled()
     })
 
@@ -78,13 +74,15 @@ describe('ensureDefaultAdmin', () => {
         })
 
         expect(result.outcome).toBe('failed')
+        expect(findAuthUserIdByEmail).not.toHaveBeenCalled()
+        expect(withAuthDatabase).not.toHaveBeenCalled()
         expect(provisionUserAccount).not.toHaveBeenCalled()
     })
 
     it('reports an existing user WITHOUT promoting them', async () => {
         // Matching an email in `DEFAULT_ADMIN_EMAIL` is not a grant. Elevation is an
         // explicit admin action, never a side effect of a boot.
-        fakeLimit.mockResolvedValue([{ id: 'u1' }])
+        findAuthUserIdByEmail.mockReturnValue(Effect.succeed('u1'))
 
         const result = await ensureDefaultAdmin('postgres://unused/db', {
             email: 'existing@example.com',
@@ -92,7 +90,8 @@ describe('ensureDefaultAdmin', () => {
         })
 
         expect(result).toEqual({ outcome: 'existed', userId: 'u1' })
-        expect(fakeUpdate).not.toHaveBeenCalled()
+        expect(withAuthDatabase).not.toHaveBeenCalled()
+        expect(createBetterAuth).not.toHaveBeenCalled()
         expect(provisionUserAccount).not.toHaveBeenCalled()
     })
 
@@ -106,6 +105,15 @@ describe('ensureDefaultAdmin', () => {
             outcome: 'created',
             userId: 'created-user-id',
         })
+        expect(withAuthDatabase).toHaveBeenCalledWith(
+            'postgres://unused/db',
+            expect.any(Function)
+        )
+        expect(createBetterAuth).toHaveBeenCalledWith(
+            fakeDb,
+            expect.anything(),
+            'test-secret'
+        )
         expect(provisionUserAccount).toHaveBeenCalledWith(
             expect.anything(),
             expect.objectContaining({
@@ -113,8 +121,20 @@ describe('ensureDefaultAdmin', () => {
                 role: 'superAdmin',
             })
         )
-        // No follow-up write: the role is set at creation, so the account never
-        // exists in an unprivileged state.
-        expect(fakeUpdate).not.toHaveBeenCalled()
+    })
+
+    it('maps a lookup failure to failed without provisioning', async () => {
+        findAuthUserIdByEmail.mockReturnValue(
+            Effect.fail(new Error('lookup exploded'))
+        )
+
+        const result = await ensureDefaultAdmin('postgres://unused/db', {
+            email: 'fresh@example.com',
+            password: 'configured-password',
+        })
+
+        expect(result).toEqual({ outcome: 'failed', error: 'lookup exploded' })
+        expect(withAuthDatabase).not.toHaveBeenCalled()
+        expect(provisionUserAccount).not.toHaveBeenCalled()
     })
 })

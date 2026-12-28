@@ -3,12 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
-import { ServiceClient } from '@deployer/shared/server'
+import { ServiceClients } from '@deployer/shared/server'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { SecretRotationRepository } from '../repositories/secret-rotation.repository'
 import { ApiKeyRotationTarget } from '../targets/api-key-rotation.target'
 import { EnvironmentVariableRotationTarget } from '../targets/environment-variable-rotation.target'
@@ -124,8 +121,7 @@ function harness(initial?: Partial<SecretRotationState>) {
                 ),
                 Effect.provideService(SecretRotationEngine, engine as never),
                 Effect.provideService(SecretRotationNotifier, notifier),
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never),
+                Effect.provideService(DatabasePort, {} as never),
                 Effect.provideService(
                     EnvironmentVariableRotationTarget,
                     {} as never
@@ -144,7 +140,7 @@ function harness(initial?: Partial<SecretRotationState>) {
                     get: () => Effect.succeed('platform-secret'),
                     accepted: () => Effect.succeed(['platform-secret']),
                 }),
-                Effect.provideService(ServiceClient, {} as never)
+                Effect.provideService(ServiceClients, {} as never)
             )
         )
 
@@ -173,8 +169,7 @@ describe('the rotation scheduler', () => {
                     Effect.provideService(SecretRotationNotifier, {
                         notify: () => Effect.succeed(true),
                     } as never),
-                    Effect.provideService(RuntimeDb, {} as never),
-                    Effect.provideService(RuntimeDatabasePort, {} as never),
+                    Effect.provideService(DatabasePort, {} as never),
                     Effect.provideService(
                         EnvironmentVariableRotationTarget,
                         {} as never
@@ -193,7 +188,7 @@ describe('the rotation scheduler', () => {
                         get: () => Effect.succeed('platform-secret'),
                         accepted: () => Effect.succeed(['platform-secret']),
                     }),
-                    Effect.provideService(ServiceClient, {} as never)
+                    Effect.provideService(ServiceClients, {} as never)
                 )
             )
 

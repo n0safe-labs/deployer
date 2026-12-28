@@ -9,14 +9,22 @@ import {
     type ScannerPoolShape,
 } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
-    GlobalDatabaseService,
-    type GlobalDatabaseServiceShape,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
 import { ContainerDockerodeNormalizer } from '../../../shared/docker/container-dockerode-normalizer.service'
 
 import {
@@ -66,7 +74,7 @@ export class DockerRepositoriesModule extends createModuleContext({
                 engine: DockerEngineShape,
                 scannerPool: ScannerPoolShape,
                 host: DockerHostShape,
-                database: GlobalDatabaseServiceShape,
+                database: DatabaseShape,
                 normalizer: ContainerDockerodeNormalizer,
                 linkResolver: IContainerLinkResolver,
                 networks: DockerNetworksRepositoryShape,
@@ -98,7 +106,7 @@ export class DockerRepositoriesModule extends createModuleContext({
                 DockerEngine,
                 ScannerPool,
                 DockerHost,
-                GlobalDatabaseService,
+                DatabasePort,
                 ContainerDockerodeNormalizer,
                 // Required on purpose: the resolver is a global binding (`ContainerLinkModule`), so a missing token
                 // is a wiring bug and has to fail the boot instead of silently marking every container unmanaged.
@@ -113,9 +121,6 @@ export class DockerRepositoriesModule extends createModuleContext({
                 DockerContainerLinksLookup,
             ],
         },
-        // The Effect repositories below `yield* RuntimeDb` when a method runs; the tag is a constant over the global
-        // `RuntimeDatabasePort`, so binding it here gives this module's request scope the database it reads.
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         {
             provide: ContainerDockerodeNormalizer,
             useFactory: () => new ContainerDockerodeNormalizer(),
@@ -167,7 +172,14 @@ export class DockerRepositoriesModule extends createModuleContext({
         },
         {
             provide: DockerContainerLinksLookup,
-            useClass: DockerContainerLinksLookup.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new DockerContainerLinksLookup.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: DockerContainerLinks,
@@ -190,8 +202,5 @@ export class DockerRepositoriesModule extends createModuleContext({
         DockerContainersRepository,
         DockerRuntimeActivitiesStore,
         DockerImageScansStore,
-        // The Effect repositories above `yield* RuntimeDb` when a method runs; a module that provides one of them (or a
-        // service whose shape reads it) must be able to see the database, exactly like a controller's handler.
-        RuntimeDb,
     ],
-}) {}
+}, DatabasePort) {}

@@ -42,18 +42,7 @@ const IDEMPOTENT_METHODS = new Set([
 const reasonOf = (cause: unknown): string =>
     cause instanceof Error ? cause.message : String(cause)
 
-const sameHeaders = (
-    left: Record<string, string>,
-    right: Record<string, string>
-): boolean => {
-    const keys = Object.keys(left)
-    return (
-        keys.length === Object.keys(right).length &&
-        keys.every((key) => left[key] === right[key])
-    )
-}
-
-/** The headers for one attempt, read now so a retry mints a fresh credential instead of replaying an expired one. */
+/** The headers for one attempt, read now so a retry reads fresh credentials instead of reusing an earlier snapshot. */
 const headersFor = (
     options: ServiceFetchOptions,
     init: RequestInit | undefined
@@ -152,10 +141,11 @@ const fetchOnce = (
  * request that outlives the deadline is a `ServiceTimeout`. A non-oRPC error answer (a guard's plain-text 401) is
  * rewritten into the oRPC error shape.
  *
- * ── TWO RETRIES, EACH SAFE FOR A DIFFERENT REASON ───────────────────────────
+ * ── WHAT IS REPLAYED ────────────────────────────────────────────────────────
  * A transport failure is replayed only for an IDEMPOTENT method, because the request may already have been applied.
- * A `401` is replayed ONCE for any method, because the service rejected the credential before it ran anything — and only
- * when re-minting actually produced different headers, so an anonymous caller's 401 is not sent twice.
+ * A `503` uses the same idempotent-only budget: a replica answering 503 is not processing the request.
+ * A `401` is NEVER replayed: credentials are minted fresh per call, so an expired claim is not silently re-minted
+ * behind the caller's back; the refusal is returned as-is.
  */
 export const callService = (
     options: ServiceFetchOptions,
@@ -170,7 +160,6 @@ export const callService = (
         let transportRetriesLeft = idempotent
             ? Math.max(0, options.retries ?? DEFAULT_SERVICE_RETRIES)
             : 0
-        let credentialRetryLeft = true
 
         return Effect.gen(function* () {
             let headers = yield* headersFor(options, init)
@@ -216,15 +205,6 @@ export const callService = (
                 }
 
                 const { response } = outcome
-
-                if (response.status === 401 && credentialRetryLeft) {
-                    credentialRetryLeft = false
-                    const refreshed = yield* headersFor(options, init)
-                    if (!sameHeaders(headers, refreshed)) {
-                        headers = refreshed
-                        continue
-                    }
-                }
 
                 // A replica answering 503 is not processing the request; replaying a read costs one round trip.
                 if (response.status === 503 && transportRetriesLeft > 0) {

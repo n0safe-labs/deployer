@@ -1,21 +1,34 @@
-import { eq, inArray } from 'drizzle-orm'
+import { inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
-import type { DbError } from '@deployer/effect-infra'
-import { projects, services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 import {
     collectContainerLinkIds,
     type ContainerLinkRows,
     type LinkInclusion,
 } from './container-link-assembly/container-link-assembly'
+
+const PEER_IDS_MAX = 500
+
+function chunksOf<T>(items: readonly T[], size: number): T[][] {
+    const chunks: T[][] = []
+    for (let index = 0; index < items.length; index += size) {
+        chunks.push(items.slice(index, index + size))
+    }
+    return chunks
+}
 
 export type DockerContainerLinksLookupShape = {
     /** The deployment, service and project rows the containers link to, found in that order (each step adds the next ids). */
@@ -24,8 +37,8 @@ export type DockerContainerLinksLookupShape = {
         include: LinkInclusion
     ) => Effect.Effect<
         ContainerLinkRows,
-        DbError,
-        RuntimeDb | RuntimeDatabasePort
+        StorageFailure,
+        DatabasePort
     >
 }
 
@@ -35,39 +48,37 @@ export class DockerContainerLinksLookup extends Context.Service<
     DockerContainerLinksLookupShape
 >()('runtime/DockerContainerLinksLookup') {
     static readonly live = class DockerContainerLinksLookupImpl implements DockerContainerLinksLookupShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         lookup = (
             containers: readonly DockerContainer[],
             include: LinkInclusion
-        ) =>
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
+        ) => {
+            const peerReads = this.peer
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const peer = yield* requirePeerReads(peerReads)
                 const ids = collectContainerLinkIds(containers, include)
 
-                const deploymentRows =
+                const localDeploymentRows =
                     ids.deploymentIds.size === 0
                         ? []
-                        : yield* database.use((db) =>
+                        : yield* storage(database, (db) =>
                               db
                                   .select({
                                       id: deployments.id,
                                       serviceId: deployments.serviceId,
-                                      projectId: services.projectId,
                                       environment: deployments.environment,
                                       status: deployments.status,
                                       containerName: deployments.containerName,
                                       containerImage:
                                           deployments.containerImage,
                                       domainUrl: deployments.domainUrl,
-                                      healthCheckUrl:
-                                          deployments.healthCheckUrl,
+                                      healthCheckUrl: deployments.healthCheckUrl,
                                       createdAt: deployments.createdAt,
                                       updatedAt: deployments.updatedAt,
                                   })
                                   .from(deployments)
-                                  .innerJoin(
-                                      services,
-                                      eq(services.id, deployments.serviceId)
-                                  )
                                   .where(
                                       inArray(deployments.id, [
                                           ...ids.deploymentIds,
@@ -76,55 +87,97 @@ export class DockerContainerLinksLookup extends Context.Service<
                           )
 
                 if (include.service)
-                    for (const row of deploymentRows)
+                    for (const row of localDeploymentRows)
                         ids.serviceIds.add(row.serviceId)
+
+                const serviceIdsToFetch = new Set(ids.serviceIds)
+                for (const row of localDeploymentRows)
+                    serviceIdsToFetch.add(row.serviceId)
+
+                const serviceById = new Map<
+                    string,
+                    {
+                        readonly id: string
+                        readonly projectId: string
+                        readonly name: string
+                        readonly type: string
+                        readonly isActive: boolean
+                        readonly updatedAt: Date
+                        readonly customDomains: readonly string[] | null
+                        readonly resourceLimits: unknown
+                        readonly environmentVariables: Readonly<
+                            Record<string, string>
+                        > | null
+                    }
+                >()
+                for (const chunk of chunksOf(
+                    [...serviceIdsToFetch],
+                    PEER_IDS_MAX
+                )) {
+                    const { services: rows } = yield* peer.call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) => client.serviceRefs({ ids: chunk })
+                    )
+                    for (const row of rows) serviceById.set(row.id, row)
+                }
+
+                const deploymentRows = localDeploymentRows.flatMap((row) => {
+                    const service = serviceById.get(row.serviceId)
+                    return service === undefined
+                        ? []
+                        : [{ ...row, projectId: service.projectId }]
+                })
                 if (include.project)
                     for (const row of deploymentRows)
                         ids.projectIds.add(row.projectId)
 
-                const serviceRows =
-                    ids.serviceIds.size === 0
+                const serviceRows = [...ids.serviceIds].flatMap((id) => {
+                    const service = serviceById.get(id)
+                    return service === undefined
                         ? []
-                        : yield* database.use((db) =>
-                              db
-                                  .select({
-                                      id: services.id,
-                                      projectId: services.projectId,
-                                      name: services.name,
-                                      type: services.type,
-                                      isActive: services.isActive,
-                                      updatedAt: services.updatedAt,
-                                      customDomains: services.customDomains,
-                                      resourceLimits: services.resourceLimits,
-                                      environmentVariables:
-                                          services.environmentVariables,
-                                  })
-                                  .from(services)
-                                  .where(
-                                      inArray(services.id, [...ids.serviceIds])
-                                  )
-                          )
-
+                        : [
+                              {
+                                  id: service.id,
+                                  projectId: service.projectId,
+                                  name: service.name,
+                                  type: service.type,
+                                  isActive: service.isActive,
+                                  updatedAt: service.updatedAt,
+                                  customDomains: service.customDomains,
+                                  resourceLimits: service.resourceLimits,
+                                  environmentVariables:
+                                      service.environmentVariables,
+                              },
+                          ]
+                })
                 if (include.project)
                     for (const row of serviceRows)
                         ids.projectIds.add(row.projectId)
 
-                const projectRows =
-                    ids.projectIds.size === 0
-                        ? []
-                        : yield* database.use((db) =>
-                              db
-                                  .select({
-                                      id: projects.id,
-                                      name: projects.name,
-                                      baseDomain: projects.baseDomain,
-                                      updatedAt: projects.updatedAt,
-                                  })
-                                  .from(projects)
-                                  .where(
-                                      inArray(projects.id, [...ids.projectIds])
-                                  )
-                          )
+                const projectRows: {
+                    readonly id: string
+                    readonly name: string
+                    readonly baseDomain: string | null
+                    readonly updatedAt: Date
+                }[] = []
+                for (const chunk of chunksOf(
+                    [...ids.projectIds],
+                    PEER_IDS_MAX
+                )) {
+                    const { projects } = yield* peer.call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) => client.projectRefs({ ids: chunk })
+                    )
+                    for (const row of projects)
+                        projectRows.push({
+                            id: row.id,
+                            name: row.name,
+                            baseDomain: row.baseDomain,
+                            updatedAt: row.updatedAt,
+                        })
+                }
 
                 return {
                     deployments: deploymentRows,
@@ -132,5 +185,6 @@ export class DockerContainerLinksLookup extends Context.Service<
                     projects: projectRows,
                 }
             })
+        }
     }
 }

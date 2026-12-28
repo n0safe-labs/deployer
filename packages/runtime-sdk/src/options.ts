@@ -8,7 +8,10 @@ export const DEFAULT_SOCKET_PATH = '/run/deployer-runtime/runtime.sock'
 /** The file alternative to the injected `DEPLOYER_RUNTIME_TOKEN`. */
 export const DEFAULT_TOKEN_FILE = '/run/deployer-runtime/token'
 
-/** The deadline for one unary call; `0` disables it. */
+/**
+ * The deadline for a response's headers; `0` disables it. A streaming body
+ * (SSE) that outlives the deadline is not cut.
+ */
 export const DEFAULT_TIMEOUT_MS = 30_000
 
 /** The protocol major this SDK speaks. */
@@ -21,7 +24,10 @@ export type RuntimeClientOptions = {
     readonly token?: string
     /** File to read the token from when no explicit token is given. */
     readonly tokenFile?: string
-    /** Deadline for one unary call in milliseconds; `0` disables it. */
+    /**
+     * Deadline for response headers in milliseconds; `0` disables it. A
+     * streaming body (SSE) that outlives the deadline is not cut.
+     */
     readonly timeoutMs?: number
     /** A custom fetch for tests or instrumentation; the client defaults it. */
     readonly fetch?: FetchLike

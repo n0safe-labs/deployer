@@ -10,7 +10,7 @@ import { BuildServersClientsPort } from '../build-servers.clients.port'
 function runtime() {
     return Effect.gen(function* () {
         const clients = yield* BuildServersClientsPort
-        return clients.effectFor('runtime', buildServerContract)
+        return clients.bindEffect('runtime', buildServerContract)
     })
 }
 

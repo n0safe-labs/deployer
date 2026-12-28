@@ -72,7 +72,7 @@ STOPPED | FAILED`. It answers with Docker down, with a cached/unknown
 | Area              | What exists                                                                                                                                                                                | Evidence                                                                                                                                                                                 |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Boot authority    | The orchestrator owns the boot decision, phase, gate, handover and tier provisioning. `decideBoot`, `gateFor`, `PhaseRunner`.                                                              | `packages/orchestrator/src/phase.ts:33-68`, `gate.ts`, `runner.ts:12-74`; `apps/api/tier/orchestrator/src/modules/orchestrator/orchestrator.service.ts:79-149`; `phase-runner.ts:61-122` |
-| Setup persistence | `SetupGateService` persists the wizard's choices and opens the gate; `SetupCompletionService` writes `setup_done`; the install job runs migrations/admin as a one-shot container.          | `setup-gate.service.ts:205-279,367-461`; `setup-completion.service.ts:42-73`; `setup-install/install-job.service.ts:231-335`                                                             |
+| Setup persistence | `SetupGateService` persists the wizard's choices and opens the gate; `SetupCompletionService` writes `setup_done`; the orchestrator runs in-process provisioning (global ops baseline, split service DBs, mandatory `platform_db`, identity admin seed). | `setup-gate.service.ts:205-279,367-461`; `setup-completion.service.ts:42-73`; `setup-install/install-job/install-job.service.ts`                                                             |
 | Setup session     | `SetupSessionService.start()` is the one explicit entry for the setup side effects; a configured node only arms the handover and withdraws.                                                | `setup-session.service.ts:44-83`                                                                                                                                                         |
 | Swarm             | `SwarmBootstrapService` founds/joins and applies policy; `SwarmParticipation.converge()` is idempotent; the node agent starts before the swarm.                                            | `setup-cluster/services/swarm-bootstrap.service.ts:51-112,144-159`; `packages/swarm/src/participation/swarm-participation.ts:63-100`; `node-agent-launcher.service.ts:47-98`             |
 | Tier scheduling   | `ServicesTierProvisioner` schedules `svc-*` + BFF as Swarm services with health-gated start-first rollback; `ApiServiceProvisioner` joins the overlay and hands over.                      | `provisioning/services-tier-provisioner.service.ts:48-84,176-209,262-366`; `provisioning/api-service-provisioner.service.ts:108-159`                                                     |
@@ -831,7 +831,7 @@ that `boot()` lands in `collecting`, so the CLI opens a configurator session.
    The CLI does not have its own field rules.
 5. **Apply** with `setupSession.apply`. The orchestrator's `SetupGateService`
    persists the choices, sets `setup_in_progress`, founds/joins the Swarm, runs
-   the install job, marks `setup_done` and hands over
+   in-process provisioning, marks `setup_done` and hands over
    (`setup-gate.service.ts:205-279,367-461`;
    `setup-completion.service.ts:42-73`). The CLI never writes the row.
 6. **Stream** `setupSession.events` to the browser transport. The CLI is a
@@ -842,7 +842,7 @@ that `boot()` lands in `collecting`, so the CLI opens a configurator session.
     - before `apply`: drop the session; no config was written;
     - after `apply`: the orchestrator continues; the CLI says "setup continues;
       re-run `deployer start` to attach". Cancelling the CLI must not kill the
-      install job. A `session.cancel` after the gate opened is refused
+      in-process provisioning run. A `session.cancel` after the gate opened is refused
       (`SETUP_NOT_CANCELLABLE`, report 10).
 
 ### 6.3 Why this does not duplicate phase/setup logic
@@ -892,10 +892,10 @@ The CLI writes a journal before each externally visible step
 | `await-health`      | phase `launching`/`ready`           | continue waiting                                                                                       |
 | `completed`         | `running`                           | no-op                                                                                                  |
 
-An interrupted `start` never rolls back a persisted setup. The install job is a
-one-shot container; `lifecycle.quiesce` removes orphan
-`deployer.install-job=true` containers on `stop`, and the setup engine's restart
-recovery (report 10 §4.2.3) decides whether a retry is safe.
+An interrupted `start` never rolls back a persisted setup. Provisioning runs
+in-process in the orchestrator; `lifecycle.quiesce` stops the in-process run on
+`stop`, and the setup engine's restart recovery (report 10 §4.2.3) decides
+whether a retry is safe.
 
 ---
 
@@ -929,9 +929,9 @@ unless the operator also passes `--stop-cluster`.
 
 1. Acquire the lock.
 2. Read `node_config`; if `INACTIVE` and no Compose project exists, exit 0
-   ("nothing to stop"). If `setup_in_progress`, refuse without `--force`: an
-   install job may be running. `--force` quiesces and removes the orphan
-   `deployer.install-job=true` container; the next `start` retries the setup.
+   ("nothing to stop"). If `setup_in_progress`, refuse without `--force`: in-process
+   provisioning may be running. `--force` quiesces the orchestrator; the next
+   `start` retries the setup.
    If `upgrade_in_progress`, refuse without `--force`; an upgrade must be
    finished or rolled back, not interrupted silently.
 3. Compute the scope from `SwarmNodes.list()` + `swarmConfig` + `strategy`
@@ -949,7 +949,6 @@ leaveSwarm, reason: 'stop' })`:
     - remove the node agent and bootstrap ingress host containers (local only),
       except the node agent of the only manager without `--stop-cluster` (it
       carries the manager's control-plane address);
-    - remove orphan install-job containers (`deployer.install-job=true`);
     - if `leaveSwarm`, leave the Swarm (the orchestrator owns membership);
     - never remove a volume.
 4. `ComposeStack.down({ volumes: false })`: `docker compose ... down
@@ -1519,7 +1518,7 @@ sequenceDiagram
     B->>R: pair + configuration
     R->>C: configuration.update/apply
     C->>O: setupSession.update/validate/apply
-    O->>D: swarm init/join, DB, install job, tier
+    O->>D: swarm init/join, DB, in-process provisioning, tier
     O-->>C: setupSession.events
     C-->>R: events
     R-->>B: progress
@@ -1586,7 +1585,7 @@ start
   ├─ CLI dies after apply, before done ──► orchestrator continues; status=PROVISIONING
   │                                           next start attaches/awaits; never re-applies
   └─ orchestrator dies mid-install ──► status=FAILED (interrupted); start --retry
-                                        quiesce removes orphan install-job containers
+                                        quiesce stops in-process provisioning
 ```
 
 ### 13.4 Upgrade
@@ -1638,7 +1637,7 @@ next action is idempotent.
 4. Operator fills the form; CLI validates via `setupSession.update/validate`.
 5. Operator applies; CLI calls `setupSession.apply`.
 6. Orchestrator persists choices, sets `setup_in_progress`, founds the Swarm,
-   provisions the DB, runs the install job, marks `setup_done`, schedules the
+   provisions the DB, runs in-process provisioning, marks `setup_done`, schedules the
    tier, retargets the ingress.
 7. CLI forwards `setupSession.events`; polls `status()` to `running`.
 8. CLI prints the dashboard URL; completes the journal.
@@ -2157,7 +2156,7 @@ Every step is convergent:
 | `upgrade` on a worker                              | manager count/role              | full upgrade refuses `E_NOT_SWARM_MANAGER`; `--node-only` updates the agent/stamps after a manager rolled the tier | unchanged           | 4                   |
 | Tier rollout fails                                 | `upgrade.apply`                 | orchestrator rolls updated services back; `upgrade_failed`                                                         | FAILED              | 4                   |
 | Rollback fails                                     | rollback result                 | print manual steps + backup path; never claim success                                                              | FAILED              | 4                   |
-| Setup migration fails                              | install job/probe               | setup fails; DB left at previous migration; retry/backup                                                           | FAILED              | 4                   |
+| Setup migration fails                              | provisioning/probe              | setup fails; DB left at previous migration; retry/backup                                                           | FAILED              | 4                   |
 | Upgrade migration fails                            | boot pipeline / `upgrade.begin` | abort before any tier change; old platform keeps serving; fix/retry                                                | HEALTHY (old)       | 4                   |
 | `stop` on a multi-node cluster                     | node/manager counts             | default drains this node and leaves cluster services running; `--stop-cluster` is explicit                         | STOPPED (this node) | 0                   |
 | `stop` on the only manager of a multi-node cluster | manager count                   | warn; require `--force`; control plane is lost while tasks keep running                                            | STOPPED (this node) | 4 without `--force` |
@@ -2291,7 +2290,7 @@ are reused by `BackupGate` semantics.
   redacts both from human and JSON output. Join tokens are prompted locally or
   sealed to the CLI key (report 13); they are never journaled, logged, put in
   argv, or persisted by the CLI. Admin passwords exist only in the setup
-  session's sealed payload/one-shot install container env.
+  session's sealed payload/in-memory provisioning inputs.
 - **Docker socket = root-equivalent.** `doctor` warns when the CLI user can read
   the socket; the CLI's normal write path is Compose + the orchestrator, not
   arbitrary containers.
@@ -2376,7 +2375,7 @@ orchestrator port is a local operator surface, not a relay surface.
 - `apps/api/tier/orchestrator/src/modules/setup-cluster/services/{swarm-bootstrap,cluster-orchestrator,node-agent-launcher,setup-preflight}.service.ts`
 - `apps/api/tier/orchestrator/src/modules/setup-wizard/{setup-gate.service,wizard.controller}.ts`
 - `apps/api/tier/orchestrator/src/modules/setup-handover/services/handover-orchestrator.service.ts`
-- `apps/api/tier/orchestrator/src/modules/setup-install/install-job.service.ts`
+- `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.service.ts`
 - `apps/api/tier/orchestrator/src/modules/setup-session/setup-session.service.ts`
 - `apps/api/tier/orchestrator/src/modules/provisioning/{api-service-provisioner,services-tier-provisioner,provisioning}.service.ts`
 - `apps/api/shared/src/server/{node-status.ts,preflight/checks.ts,mesh-orpc-host.ts,service-client.ts}`

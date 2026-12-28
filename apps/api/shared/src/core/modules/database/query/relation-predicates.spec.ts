@@ -1,7 +1,10 @@
 import { eq } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
+import { makeWithDefaults } from 'drizzle-orm/effect-postgres'
 import { pgTable, text } from 'drizzle-orm/pg-core'
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
+
+import { PgClient } from '@effect/sql-pg/PgClient'
 
 import { allOf, correlated, relationPredicates } from './relation-predicates'
 
@@ -12,8 +15,9 @@ import { allOf, correlated, relationPredicates } from './relation-predicates'
  * ── WHY REAL TABLES AND NOT MOCKS ───────────────────────────────────────────
  * The entire value of these helpers is the SQL they produce. A mocked column would let
  * every assertion pass while the emitted statement was invalid — which is the only way
- * this module can actually be broken. `drizzle.mock()` gives a handle that renders real
- * SQL with no connection, so each test asserts the statement Postgres would receive.
+ * this module can actually be broken. An `EffectPgDatabase` built with a dummy client
+ * renders real SQL without a connection (the queries are never executed), so each test
+ * asserts the statement Postgres would receive.
  *
  * `deployments` deliberately hangs off `services` rather than off `projects`, mirroring
  * the real schema: a deployment belongs to a SERVICE, so "this project's deployments" is
@@ -35,7 +39,9 @@ const deployments = pgTable('deployments', {
     status: text('status').notNull(),
 })
 
-const db = drizzle.mock()
+const db = await Effect.runPromise(
+    makeWithDefaults().pipe(Effect.provideService(PgClient, {} as never))
+)
 const rel = relationPredicates(db)
 
 /** The SQL of a `select` over `projects` filtered by `condition`. */

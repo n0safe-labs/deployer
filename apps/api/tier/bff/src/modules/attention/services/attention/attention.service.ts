@@ -5,12 +5,13 @@ import { nodesContract, reachabilityContract } from '@deployer/fleet-contracts'
 import { approvalContract } from '@deployer/identity-contracts'
 import { serviceContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import {
+    DEFAULT_SOURCE_TIMEOUT_MS,
+    SLOW_SOURCE_THRESHOLD_MS,
     optional,
     type Section,
 } from '../../../../shared/screen-read/services/screen-read.service'
@@ -38,6 +39,63 @@ export type AttentionFilter = 'open' | 'snoozed' | 'dismissed'
 
 /** A snooze may never outlive the day: an outage must resurface (32:151-153). */
 const MAX_SNOOZE_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Outer budget for the whole attention fan-out (`attention` in the inbox,
+ * `needsYou` on the Board).
+ *
+ * Each leg is bounded by `DEFAULT_SOURCE_TIMEOUT_MS` (2 s) and the six run
+ * concurrently, so the reply is due right around 2 s. An outer 2 s deadline would
+ * race the inner 2 s leg deadlines and kill a response whose sections were about
+ * to resolve. 2.5 s gives one leg budget plus headroom for the user-state read and
+ * scheduling, while still bounding a wedged aggregate. Keep this strictly greater
+ * than `DEFAULT_SOURCE_TIMEOUT_MS`.
+ */
+export const ATTENTION_AGGREGATE_BUDGET_MS = DEFAULT_SOURCE_TIMEOUT_MS + 500
+
+/** One-line per-leg breakdown for the aggregate fan-out log. */
+function formatAttentionBreakdown(sections: readonly Section[]): string {
+    return sections
+        .map((section) => {
+            const fields = [
+                `leg=${section.name}`,
+                `latencyMs=${String(section.latencyMs ?? 0)}`,
+                `timedOut=${String(section.timedOut === true)}`,
+                `ok=${String(section.ok)}`,
+            ]
+            if (section.budgetMs !== undefined) {
+                fields.push(`budgetMs=${String(section.budgetMs)}`)
+            }
+            if (section.denied === true) fields.push('denied=true')
+            return `{${fields.join(' ')}}`
+        })
+        .join(' ')
+}
+
+/**
+ * Log once when the fan-out was slow or incomplete, with every leg's timing.
+ *
+ * A single aggregate line per derivation (plus `optional`'s existing per-source
+ * failure warning) keeps the operator from having to correlate six unrelated log
+ * lines to see which leg held the screen.
+ */
+function logAttentionBreakdownIfSlow(
+    sections: readonly Section[],
+    totalLatencyMs: number
+): Effect.Effect<void> {
+    const slowOrIncomplete =
+        totalLatencyMs >= SLOW_SOURCE_THRESHOLD_MS ||
+        sections.some(
+            (section) =>
+                !section.ok ||
+                section.timedOut === true ||
+                (section.latencyMs ?? 0) >= SLOW_SOURCE_THRESHOLD_MS
+        )
+    if (!slowOrIncomplete) return Effect.void
+    return Effect.logWarning(
+        `Attention fan-out slow or incomplete: totalLatencyMs=${String(totalLatencyMs)} legs=[${formatAttentionBreakdown(sections)}]`
+    )
+}
 
 /** Stamp a row with the user's watermark and its active snooze, if any. */
 function toViewItem(
@@ -126,19 +184,30 @@ class AttentionServiceImpl {
             // Namespace contracts, not each service's combined router: the combined
             // one declares `list`/`findById` on two namespaces at once, and the
             // documented client form binds one namespace per call.
-            const approval = clients.effectFor('identity', approvalContract)
-            const nodes = clients.effectFor('fleet', nodesContract)
-            const reachability = clients.effectFor(
+            const approval = clients.bindEffect('identity', approvalContract)
+            const nodes = clients.bindEffect('fleet', nodesContract)
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
             // Bound at the ROOT router and narrowed to `crud`, never `serviceCrudContract` alone: the `/services` prefix
             // lives on `serviceContract`, so a client built from the nested router calls `GET /` and the service
             // answers 404 (`Cannot GET /`).
-            const services = clients.effectFor('project', serviceContract).crud
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const services = clients.bindEffect('project', serviceContract).crud
+            const deployments = clients.bindEffect('runtime', deploymentContract)
 
-            const sections: Section[] = []
+            // One sections array per leg, merged in fixed order below: the legs
+            // run concurrently, so a shared array would order rows by completion
+            // time instead of source order.
+            const legSections = {
+                approvals: [] as Section[],
+                admissions: [] as Section[],
+                services: [] as Section[],
+                deployments: [] as Section[],
+                nodes: [] as Section[],
+                ingress: [] as Section[],
+            }
+            const startedAt = Date.now()
 
             const [
                 approvals,
@@ -147,38 +216,61 @@ class AttentionServiceImpl {
                 deploymentPage,
                 nodePage,
                 ingress,
-            ] = yield* Effect.all([
-                optional(
-                    sections,
-                    'approvals',
-                    approval.list({
-                        query: { status: 'pending', limit: 100 },
-                    })
-                ),
-                optional(
-                    sections,
-                    'admissions',
-                    nodes.listAdmissionRequests({
-                        query: { status: 'pending' },
-                    })
-                ),
-                optional(
-                    sections,
-                    'services',
-                    services.list({ query: { limit: 100, offset: 0 } })
-                ),
-                optional(
-                    sections,
-                    'deployments',
-                    deployments.list({
-                        query: { limit: 100, offset: 0 },
-                    })
-                ),
-                // A node that stops answering is an inbox row, not only a fleet
-                // page fact (35 §5.2): the same registry the dashboard reads.
-                optional(sections, 'nodes', nodes.listServers({})),
-                optional(sections, 'ingress', reachability.getIngress({})),
-            ] as const)
+            ] = yield* Effect.all(
+                [
+                    optional(
+                        legSections.approvals,
+                        'approvals',
+                        approval.list({
+                            query: { status: 'pending', limit: 100 },
+                        })
+                    ),
+                    optional(
+                        legSections.admissions,
+                        'admissions',
+                        nodes.listAdmissionRequests({
+                            query: { status: 'pending' },
+                        })
+                    ),
+                    optional(
+                        legSections.services,
+                        'services',
+                        services.list({ query: { limit: 100, offset: 0 } })
+                    ),
+                    optional(
+                        legSections.deployments,
+                        'deployments',
+                        deployments.list({
+                            query: { limit: 100, offset: 0 },
+                        })
+                    ),
+                    // A node that stops answering is an inbox row, not only a fleet
+                    // page fact (35 §5.2): the same registry the dashboard reads.
+                    optional(
+                        legSections.nodes,
+                        'nodes',
+                        nodes.listServers({})
+                    ),
+                    optional(
+                        legSections.ingress,
+                        'ingress',
+                        reachability.getIngress({})
+                    ),
+                ] as const,
+                // Independent reads: run them together so six slow sources cost
+                // one 2 s leg budget instead of six sequential ones.
+                { concurrency: 'unbounded' }
+            )
+            const sections: Section[] = [
+                ...legSections.approvals,
+                ...legSections.admissions,
+                ...legSections.services,
+                ...legSections.deployments,
+                ...legSections.nodes,
+                ...legSections.ingress,
+            ]
+            const totalLatencyMs = Date.now() - startedAt
+            yield* logAttentionBreakdownIfSlow(sections, totalLatencyMs)
 
             return {
                 items: this.deriveItems({
@@ -230,12 +322,16 @@ class AttentionServiceImpl {
     ): Effect.Effect<
         AttentionListView,
         never,
-        AttentionClientsPort | AttentionStateService | DatabasePort
+        AttentionClientsPort | AttentionStateService | ServiceClients | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const stateService = yield* AttentionStateService
-            const derived = yield* this.derive()
-            const state = yield* stateService.load(userId)
+            // The user's state read is independent of the source fan-out; run
+            // them together so the aggregate stays within the outer budget.
+            const [derived, state] = yield* Effect.all(
+                [this.derive(), stateService.load(userId)] as const,
+                { concurrency: 'unbounded' }
+            )
             const now = Date.now()
             const dismissed = new Set(state.dismissed)
 
@@ -280,7 +376,7 @@ class AttentionServiceImpl {
     ): Effect.Effect<
         void,
         AttentionRowBlockingError | StorageFailure,
-        AttentionClientsPort | AttentionStateService | DatabasePort
+        AttentionClientsPort | AttentionStateService | ServiceClients | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertQuietable(fingerprint)
@@ -299,7 +395,7 @@ class AttentionServiceImpl {
     ): Effect.Effect<
         void,
         AttentionRowBlockingError | StorageFailure,
-        AttentionClientsPort | AttentionStateService | DatabasePort
+        AttentionClientsPort | AttentionStateService | ServiceClients | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertQuietable(fingerprint)
@@ -315,7 +411,7 @@ class AttentionServiceImpl {
     ): Effect.Effect<
         void,
         StorageFailure,
-        AttentionStateService | DatabasePort
+        AttentionStateService | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const stateService = yield* AttentionStateService
@@ -337,7 +433,7 @@ class AttentionServiceImpl {
     ): Effect.Effect<
         void,
         AttentionRowBlockingError | StorageFailure,
-        AttentionClientsPort | DatabasePort
+        AttentionClientsPort | ServiceClients | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const derived = yield* this.derive()

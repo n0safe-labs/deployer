@@ -5,6 +5,9 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeploymentTriggerFromEventInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentStatus } from '@deployer/runtime-contracts/modules/deployment/schemas'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import type { DeploymentServiceShape } from '../../services/deployment/deployment.service'
 
 import {
     DeploymentTriggerRegistry,
@@ -14,8 +17,14 @@ import { SystemDeploymentsPort } from '../deployment-trigger.ports'
 import {
     DeploymentTriggerEventStore,
     type DeploymentTriggerEventInput,
-    type DeploymentTriggerEventStoreRequirements,
 } from '../trigger-event/trigger-event.store'
+
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
+
+export type DeploymentTriggerDeploymentRequirements = RequirementsOf<
+    ReturnType<DeploymentServiceShape['triggerDeploymentAsSystem']>
+>
 
 export type DeploymentEventTriggerResult =
     | { dispatched: true; sourceId: string; deploymentId: string; reason: null }
@@ -62,7 +71,8 @@ export type DeploymentEventTriggerServiceShape = {
         | TriggerSourceServices
         | SystemDeploymentsPort
         | DeploymentTriggerEventStore
-        | DeploymentTriggerEventStoreRequirements
+        | DatabasePort
+        | DeploymentTriggerDeploymentRequirements
     >
     /** The single dispatch implementation, for a caller that has already authenticated its actor. */
     readonly dispatchAs: (
@@ -76,7 +86,8 @@ export type DeploymentEventTriggerServiceShape = {
         | TriggerSourceServices
         | SystemDeploymentsPort
         | DeploymentTriggerEventStore
-        | DeploymentTriggerEventStoreRequirements
+        | DatabasePort
+        | DeploymentTriggerDeploymentRequirements
     >
 }
 
@@ -271,7 +282,7 @@ export class DeploymentEventTriggerService extends Context.Service<
             void,
             never,
             | DeploymentTriggerEventStore
-            | DeploymentTriggerEventStoreRequirements
+            | DatabasePort
         > {
             return Effect.gen(function* () {
                 const store = yield* DeploymentTriggerEventStore

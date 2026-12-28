@@ -100,4 +100,87 @@ describe('SessionResolver', () => {
                 SessionLookupFailed
             )
     })
+
+    it('passes sessionId and applies the API key organization from the credential reader', async () => {
+        const readCredential = vi.fn(async () => ({
+            apiKey: {
+                role: 'viewer',
+                scope: { type: 'platform' as const },
+                permissions: [],
+            },
+            mfa: { totp: false, passkey: false },
+            organizationId: 'org-key',
+        }))
+        const resolver = resolverFor(
+            () =>
+                Promise.resolve({
+                    session: { id: 'key-1' },
+                    user: { id: 'u1', role: 'superAdmin' },
+                }),
+            readCredential
+        )
+        const result = await Effect.runPromiseExit(
+            resolver.resolve(new Headers({ 'x-api-key': 'dk_1' }))
+        )
+        const value = Exit.isSuccess(result) ? result.value : null
+
+        expect(readCredential).toHaveBeenCalledWith({
+            keyId: 'key-1',
+            sessionId: 'key-1',
+            userId: 'u1',
+            twoFactorEnabled: false,
+        })
+        expect(value?.user.role).toBe('viewer')
+        expect(value?.session.activeOrganizationId).toBe('org-key')
+    })
+
+    it('passes sessionId and applies the browser session organization from the credential reader', async () => {
+        const readCredential = vi.fn(async () => ({
+            mfa: { totp: true, passkey: false },
+            organizationId: 'org-browser',
+        }))
+        const resolver = resolverFor(
+            () =>
+                Promise.resolve({
+                    session: { id: 's-1' },
+                    user: { id: 'u1', role: 'admin' },
+                }),
+            readCredential
+        )
+        const result = await run(resolver)
+        const value = Exit.isSuccess(result) ? result.value : null
+
+        expect(readCredential).toHaveBeenCalledWith({
+            keyId: null,
+            sessionId: 's-1',
+            userId: 'u1',
+            twoFactorEnabled: false,
+        })
+        expect(value?.session.activeOrganizationId).toBe('org-browser')
+        expect(value?.user.credential).toBeUndefined()
+    })
+
+    it('never leaks the owner session organization into a key fallback', async () => {
+        const readCredential = vi.fn(async () => {
+            throw new Error('key row unreadable')
+        })
+        const resolver = resolverFor(
+            () =>
+                Promise.resolve({
+                    session: {
+                        id: 'key-1',
+                        activeOrganizationId: 'org-owner-session',
+                    },
+                    user: { id: 'u1', role: 'superAdmin' },
+                }),
+            readCredential
+        )
+        const result = await Effect.runPromiseExit(
+            resolver.resolve(new Headers({ 'x-api-key': 'dk_1' }))
+        )
+        const value = Exit.isSuccess(result) ? result.value : null
+
+        expect(readCredential).toHaveBeenCalledTimes(1)
+        expect(value?.session.activeOrganizationId).toBeNull()
+    })
 })

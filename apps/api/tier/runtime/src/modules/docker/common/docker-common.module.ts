@@ -12,6 +12,7 @@ import {
     type CoreEventStreamPoolServiceShape,
 } from '@deployer/shared/core/modules/events/base/index'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
+import { isWorkerProcess } from '@deployer/shared/server'
 
 import { DockerContainersModule } from '../domains/containers/docker-containers.module'
 import { DockerContainerMetricsStreamService } from '../domains/containers/events/docker-container-metrics-stream.service'
@@ -74,12 +75,17 @@ export class DockerCommonModule extends createModuleContext({
             ) => new DockerRuntimeActivityPersistenceService.live(events, host),
             inject: [DockerRuntimeEventsStreamService, EffectHost],
         },
-        {
-            // The other half of the writer's lifecycle: bound the table it writes to.
-            provide: DOCKER_RUNTIME_ACTIVITY_RETENTION_SCHEDULER,
-            useFactory: startDockerRuntimeActivityRetentionScheduler,
-            inject: [EffectHost],
-        },
+        // Retention scheduling runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [
+                  {
+                      // The other half of the writer's lifecycle: bound the table it writes to.
+                      provide: DOCKER_RUNTIME_ACTIVITY_RETENTION_SCHEDULER,
+                      useFactory: startDockerRuntimeActivityRetentionScheduler,
+                      inject: [EffectHost],
+                  },
+              ]
+            : []),
         {
             provide: DockerRuntimeStreamOrchestratorService,
             useFactory: (
@@ -103,7 +109,10 @@ export class DockerCommonModule extends createModuleContext({
         },
         // The persistence is the one service lifetime here; the retention clock beside it owns its own
         // forked fiber (and stops it in `onModuleDestroy`), so it is not registered through serviceLifecycle.
-        serviceLifecycle(DockerRuntimeActivityPersistenceService),
+        // Persistence lifecycle runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(DockerRuntimeActivityPersistenceService)]
+            : []),
     ],
     exports: [
         DockerRuntimeEventsSourceService,

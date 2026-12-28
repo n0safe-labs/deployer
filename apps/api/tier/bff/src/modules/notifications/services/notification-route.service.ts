@@ -16,38 +16,35 @@ import type {
     NotificationRoutesView,
 } from '@deployer/bff-contracts/modules/notifications'
 import type { ApiEnv } from '@deployer/env'
-import {
-    DatabasePort,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
-import type { NotificationDispatcherShape } from '@deployer/shared/core/modules/notifications/dispatcher/dispatcher'
-import {
-    AlertRuleRepository,
-    EVENT_REGISTRY,
-    NotificationChannelNotFound,
-    NotificationDispatchFailed,
-    NotificationDispatcher,
-    NotificationRepository,
-    OnCallRepository,
-    alertRuleDefinitionOfRow,
-    resolveSmtpConfig,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    AlertRuleWrite,
-    DeliveryOutcome,
-    EscalationPolicyRow,
-    EscalationStepRow,
-    NotificationChannelRow,
-} from '@deployer/shared/core/modules/notifications/index'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
+import { EVENT_REGISTRY } from '@deployer/shared/core/modules/notifications/events.registry'
+import { resolveSmtpConfig } from '@deployer/shared/core/modules/notifications/channels/smtp/smtp'
 
+import { AlertRuleRepository } from '../../alerts/remote/alert-rule.repository'
+import type { AlertRuleWrite } from '../../alerts/remote/types'
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     NotificationAckNotFoundError,
+    NotificationChannelNotFound,
+    NotificationDispatchFailed,
     NotificationRouteInvalidError,
     NotificationRouteNotFoundError,
 } from '../notifications.errors'
+import { NotificationDispatcher } from '../remote/dispatcher'
+import { NotificationRepository } from '../remote/notification.repository'
+import { alertRuleDefinitionOfRow } from '../remote/mappers'
+import { OnCallRepository } from '../../on-call/remote/on-call.repository'
+
+import type { DeliveryOutcome, NotificationChannelRow } from '../remote/types'
+import type { NotificationDispatcherShape } from '../remote/dispatcher'
+import type {
+    EscalationPolicyRow,
+    EscalationStepRow,
+} from '../../on-call/remote/types'
 import {
     ackOverdue,
     channelReadinessForRoute,
@@ -186,6 +183,8 @@ export type NotificationRoutesServiceShape = {
         | NotificationRepository
         | OnCallRepository
         | NotificationEnvPort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly create: (
         actor: NotificationSettingsActor,
@@ -200,7 +199,8 @@ export type NotificationRoutesServiceShape = {
         | NotificationEnvPort
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly update: (
         actor: NotificationSettingsActor,
@@ -218,7 +218,8 @@ export type NotificationRoutesServiceShape = {
         | NotificationEnvPort
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly remove: (
         actor: NotificationSettingsActor,
@@ -230,12 +231,13 @@ export type NotificationRoutesServiceShape = {
         | AlertRuleRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly acks: () => Effect.Effect<
         NotificationRouteAcksView,
         StorageFailure,
-        NotificationRouteRepository
+        NotificationRouteRepository | ServiceClients | PlatformSecret
     >
     readonly acknowledge: (
         actor: NotificationSettingsActor,
@@ -247,7 +249,8 @@ export type NotificationRoutesServiceShape = {
         | OnCallRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly digests: () => Effect.Effect<
         NotificationRouteDigestsView,
@@ -255,6 +258,8 @@ export type NotificationRoutesServiceShape = {
         | NotificationRouteRepository
         | NotificationRepository
         | NotificationEnvPort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly flush: (
         actor: NotificationSettingsActor,
@@ -268,7 +273,8 @@ export type NotificationRoutesServiceShape = {
         | NotificationEnvPort
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
 }
 
@@ -277,7 +283,7 @@ export type NotificationRoutesServiceShape = {
  *
  * ── THE PROJECTION IS THE POINT ─────────────────────────────────────────────
  * A save writes the route row and one `alert_rules` row per event type through
- * the shared repository, then records the ids in the projection map. Delivery
+ * identity's internal contract (remote repository adapters), then records the ids in the projection map. Delivery
  * stays with `NotificationDispatcher`: this service never sends an alert. The
  * map is diffed on update and used on delete, so only the rules a route created
  * are ever touched.
@@ -892,7 +898,10 @@ export class NotificationRoutesService extends Context.Service<
         ): Effect.Effect<
             void,
             StorageFailure,
-            NotificationRouteRepository | AlertRuleRepository
+            | NotificationRouteRepository
+            | AlertRuleRepository
+            | ServiceClients
+            | PlatformSecret
         > {
             return Effect.gen(function* () {
                 const store = yield* NotificationRouteRepository
@@ -1093,7 +1102,7 @@ function markDigest(
     status: NotificationRouteDigestFlushEntry['status'],
     results: readonly NotificationRouteDigestChannelResult[],
     at: Date
-): Effect.Effect<void, StorageFailure> {
+): Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret> {
     const reason =
         results.find((entry) => entry.outcome !== 'delivered')?.reason ??
         'no channel can deliver this digest'

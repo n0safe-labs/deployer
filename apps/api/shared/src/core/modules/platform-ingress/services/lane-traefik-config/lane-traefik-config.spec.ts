@@ -281,8 +281,12 @@ describe('ingress provider token', () => {
     })
 
     it('refuses to derive a token from no secret at all', () => {
-        expect(() => requireIngressSecret(null)).toThrow(/platform secret/)
-        expect(() => requireIngressSecret('  ')).toThrow(/platform secret/)
+        expect(() => requireIngressSecret(null)).toThrow(
+            /ingress purpose secret/
+        )
+        expect(() => requireIngressSecret('  ')).toThrow(
+            /ingress purpose secret/
+        )
         expect(requireIngressSecret(' s3cret ')).toBe('s3cret')
     })
 })

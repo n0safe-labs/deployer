@@ -12,11 +12,8 @@ import type {
     EmbeddedRegistryStatus,
 } from '@deployer/runtime-contracts'
 import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     EMBEDDED_REGISTRY_DEFAULT_USERNAME,
@@ -64,8 +61,7 @@ import {
 export type EmbeddedRegistryRequirements =
     | DockerEngine
     | EmbeddedRegistryStore
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
     | ApiEnvironment
 
 export type EmbeddedRegistryShape = {

@@ -40,5 +40,20 @@ describe('booleanEnv', () => {
         expect(shape.ENABLE_MASTER_TOKEN.parse('')).toBe(false)
         expect(shape.MANAGED_WEB_APP_ENABLED.parse('')).toBe(true)
         expect(shape.NODE_AGENT_SWARM_MODE.parse('')).toBe(true)
+        expect(shape.NODE_LOCAL_DB_ENABLED.parse('')).toBe(true)
+    })
+
+    it('defaults the node config source to prefer and validates the enum', () => {
+        const shape = apiEnvSchema.shape
+
+        expect(shape.NODE_CONFIG_SOURCE.parse(undefined)).toBe('prefer')
+        expect(shape.NODE_CONFIG_SOURCE.parse('projection')).toBe('projection')
+        expect(shape.NODE_CONFIG_SOURCE.parse('off')).toBe('off')
+        expect(shape.NODE_CONFIG_SOURCE.safeParse('local').success).toBe(false)
+        expect(shape.NODE_CONFIG_PROJECTION_PATH.parse(undefined)).toBe(
+            '/run/deployer-secrets/node-secrets.json'
+        )
+        expect(shape.NODE_LOCAL_DB_ENABLED.parse(undefined)).toBe(true)
+        expect(shape.NODE_LOCAL_DB_ENABLED.parse('false')).toBe(false)
     })
 })

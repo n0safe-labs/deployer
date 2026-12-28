@@ -5,6 +5,7 @@ import type {
     MeteringReadOutput,
     MeteringReadQuery,
 } from '@deployer/runtime-contracts'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { MeteringRepositoryPort } from '../metering.ports'
 import {
@@ -59,7 +60,11 @@ function latestPerService(
 export type MeteringReadShape = {
     readonly read: (
         query: MeteringReadQuery
-    ) => Effect.Effect<MeteringReadOutput, never, MeteringRepositoryPort>
+    ) => Effect.Effect<
+        MeteringReadOutput,
+        StorageFailure,
+        MeteringRepositoryPort
+    >
 }
 
 export class MeteringReadService extends Context.Service<
@@ -72,19 +77,17 @@ export class MeteringReadService extends Context.Service<
                 const repository = yield* MeteringRepositoryPort
                 const now = new Date()
                 const { from, resolution } = windowFor(query.range, now)
-                const rows = yield* Effect.promise(() =>
-                    repository.listRollups({
-                        from,
-                        to: now,
-                        resolution,
-                        ...(query.projectId === undefined
-                            ? {}
-                            : { projectId: query.projectId }),
-                    })
-                )
-                const reclaimedBytes = yield* Effect.promise(() =>
-                    repository.getRegistryReclaimedBytes()
-                ).pipe(Effect.catch(() => Effect.succeed(0)))
+                const rows = yield* repository.listRollups({
+                    from,
+                    to: now,
+                    resolution,
+                    ...(query.projectId === undefined
+                        ? {}
+                        : { projectId: query.projectId }),
+                })
+                const reclaimedBytes = yield* repository
+                    .getRegistryReclaimedBytes()
+                    .pipe(Effect.catch(() => Effect.succeed(0)))
 
                 const buckets: MeteringBucket[] = rows.map((row) => ({
                     resolution: row.resolution,

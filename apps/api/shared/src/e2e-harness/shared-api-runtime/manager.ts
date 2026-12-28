@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -7,25 +7,34 @@ import { Logger, type INestApplication } from '@nestjs/common'
 import { Test, type TestingModule } from '@nestjs/testing'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import Dockerode from 'dockerode'
-import { defineRelations } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import { sql } from 'drizzle-orm'
 import { Effect } from 'effect'
-import { Pool } from 'pg'
 import { Wait } from 'testcontainers'
 
+import { DB_SERVICES } from '@deployer/env'
 import { getMockEnv } from '@deployer/env/mock'
-import { GLOBAL_MIGRATIONS_DIR } from '@deployer/schema'
-import * as schema from '@deployer/schema/global'
+import {
+    GLOBAL_MIGRATIONS_DIR,
+    listServiceMigrations,
+} from '@deployer/schema'
 
 import {
-    GLOBAL_DATABASE_CONNECTION,
-    GLOBAL_DATABASE_POOL,
-} from '../../core/modules/database/database-connection'
+    GlobalDatabasePool,
+    type GlobalDatabasePoolShape,
+} from '../../core/modules/database/global/global-database.module'
+import {
+    DynamicDatabaseClient,
+    POOL_SIZING,
+} from '../../core/modules/database/global/global-database-clients'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
 } from '../../core/modules/database/global/global-database/global-database.service'
+import {
+    applyGlobalMigrations,
+    sqlStateOf,
+} from '../../core/modules/database/migrations/global-migrations'
+import { splitSqlStatements } from '../../core/modules/database/migrations/sql-statements'
 import {
     TraefikFileSystemService,
     type TraefikFileSystemShape,
@@ -40,11 +49,20 @@ import {
     type SharedApiRuntimeOptions,
     type SharedRuntimeDatabaseContext,
     type SharedPostgresContainerHandle,
+    type RuntimeTestDatabase,
     type SharedRuntimeNestAppInitContext,
     type SharedRuntimePlugin,
 } from './types'
+import {
+    createRuntimeTestDatabase,
+    runTestPgQuery,
+} from './test-pg-client'
 
 import type { AddressInfo } from 'node:net'
+
+import type { EnvService } from '../../config/env/env.module'
+import type { ManagedServicesShape } from '../../core/modules/managed-services'
+import type { NodeConfigSnapshotShape } from '../../core/modules/node-state/node-config.snapshot'
 
 const SHARED_RUNTIME_LOG_ENV = 'E2E_SHARED_RUNTIME_LOGS'
 /** When set, a compile timeout writes the whole provider graph here (JSON), to find a cycle or a stuck factory offline. */
@@ -305,20 +323,21 @@ function buildDatabaseUrlWithDatabase(
     return parsed.toString()
 }
 
+/**
+ * Test-only readiness probe over the Effect PgClient boundary. Each attempt
+ * uses its own scoped one-connection pool, closed automatically before retry.
+ */
 async function waitForDatabaseReady(databaseUrl: string): Promise<void> {
     const deadline = Date.now() + 20_000
     let lastError: Error | null = null
 
     while (Date.now() < deadline) {
-        const pool = new Pool({ connectionString: databaseUrl, max: 1 })
         try {
-            await pool.query('SELECT 1')
+            await runTestPgQuery(databaseUrl, 'SELECT 1')
             return
         } catch (error) {
             lastError = normalizeError(error)
             await new Promise((resolve) => setTimeout(resolve, 300))
-        } finally {
-            await pool.end().catch(() => undefined)
         }
     }
 
@@ -327,19 +346,90 @@ async function waitForDatabaseReady(databaseUrl: string): Promise<void> {
     )
 }
 
+/**
+ * SQLSTATEs skipped while composing the test-only union schema in one isolated
+ * e2e database. Each authoritative service/platform baseline declares the shared
+ * enum types and infrastructure tables, so later baselines collide on them. Any
+ * other SQLSTATE is a real failure.
+ */
+const UNION_SCHEMA_DUPLICATE_SQLSTATES: ReadonlySet<string> = new Set([
+    '42710', // duplicate_object (enum/type, constraint, trigger, index)
+    '42P07', // duplicate_table (table, index, sequence relation)
+    '42701', // duplicate_column
+    '42P06', // duplicate_schema
+    '42723', // duplicate_function
+])
+
+/**
+ * Prepare the ONE isolated e2e test database.
+ *
+ * Production is mandatory split: five `DB_SERVICES` databases + `platform_db` +
+ * the global ops database. Tier e2e suites still seed and query service/platform
+ * tables through this single database with local auth, so this test-only harness
+ * composes the union of the authoritative schemas here: the global ops baseline
+ * (`GLOBAL_MIGRATIONS_DIR`, job queue tables + journal), then every service
+ * baseline in `DB_SERVICES` order, then platform baseline + seeds. Baselines
+ * repeat shared enum types and infrastructure tables; duplicate-object
+ * SQLSTATEs are skipped statement-by-statement while every other error fails.
+ * This is not a production fallback.
+ *
+ * Same resolver the CLI uses. This file used to count its own `../../../` to
+ * the old `src/config` location, which broke silently when the migrations
+ * moved — the container came up against an EMPTY schema and every assertion
+ * downstream failed for a reason unrelated to what it was testing.
+ */
 async function migrateDatabaseSchema(databaseUrl: string): Promise<void> {
-    // Same resolver the CLI uses. This file used to count its own `../../../` to
-    // the old `src/config` location, which broke silently when the migrations
-    // moved — the container came up against an EMPTY schema and every assertion
-    // downstream failed for a reason unrelated to what it was testing.
     const migrationsFolder = GLOBAL_MIGRATIONS_DIR
-    const pool = new Pool({ connectionString: databaseUrl })
+    const client = new DynamicDatabaseClient({
+        label: 'e2e-migrations',
+        sizing: POOL_SIZING,
+        resolveUrl: () => databaseUrl,
+    })
 
     try {
-        const db = drizzle({ client: pool, relations: defineRelations(schema) })
-        await migrate(db, { migrationsFolder })
+        await Effect.runPromise(
+            applyGlobalMigrations(client.database, { migrationsFolder }).pipe(
+                Effect.tap((outcome) =>
+                    Effect.sync(() => {
+                        logStep(`database schema migration outcome: ${outcome}`)
+                    })
+                )
+            )
+        )
+
+        for (const service of [...DB_SERVICES, 'platform']) {
+            for (const migration of listServiceMigrations(service)) {
+                const statements = splitSqlStatements(
+                    readFileSync(migration.sqlPath, 'utf8')
+                )
+                for (const statement of statements) {
+                    try {
+                        await Effect.runPromise(
+                            client.client.unsafe(statement)
+                        )
+                    } catch (error) {
+                        const sqlState = sqlStateOf(error)
+                        if (
+                            sqlState !== null &&
+                            UNION_SCHEMA_DUPLICATE_SQLSTATES.has(sqlState)
+                        ) {
+                            continue
+                        }
+                        const message =
+                            error instanceof Error
+                                ? error.message
+                                : String(error)
+                        throw new Error(
+                            `Shared e2e union schema migration failed (${service}/${migration.name}${sqlState === null ? '' : `, SQLSTATE ${sqlState}`}): ${message}`,
+                            { cause: error }
+                        )
+                    }
+                }
+            }
+            logStep(`database union schema migrations applied: ${service}`)
+        }
     } finally {
-        await pool.end()
+        await Effect.runPromise(client.closeAll())
     }
 }
 
@@ -373,6 +463,26 @@ async function withPgRetry<T>(
     )
 }
 
+function createTestGlobalDatabasePool(
+    databaseUrl: string
+): GlobalDatabasePoolShape {
+    // GlobalDatabasePool.live resolves its URL synchronously from these
+    // collaborators. This harness process has no `DB_SERVICE`, so it is a
+    // platform-global process bound to the isolated test database through the
+    // snapshot URL; there is no mode branch to override.
+    const snapshot = {
+        current: () => ({ databaseUrl }),
+    } as unknown as NodeConfigSnapshotShape
+    const managed = {
+        configFor: () => ({ enabled: false }),
+    } as unknown as ManagedServicesShape
+    const env = {
+        get: () => undefined,
+    } as unknown as EnvService
+
+    return new GlobalDatabasePool.live(snapshot, managed, env)
+}
+
 async function assertRuntimeDatabaseBinding(
     moduleRef: TestingModule,
     expectedDatabaseUrl: string
@@ -387,17 +497,18 @@ async function assertRuntimeDatabaseBinding(
         )
     }
 
-    await databaseService.db.execute('SELECT 1')
+    await Effect.runPromise(databaseService.db.execute(sql`SELECT 1`))
 
-    const pool = moduleRef.get<Pool | null>(GLOBAL_DATABASE_POOL, {
-        strict: false,
-    })
-    const actualConnectionString = (
-        pool as unknown as { options?: { connectionString?: string } } | null
-    )?.options?.connectionString
+    const pools = moduleRef.get<
+        typeof GlobalDatabasePool,
+        GlobalDatabasePoolShape
+    >(GlobalDatabasePool)
+    const actualConnectionString = pools.resolveUrl()
 
     if (!actualConnectionString) {
-        return
+        throw new Error(
+            `Database pool mismatch (expected ${summarizeDatabaseEndpoint(expectedDatabaseUrl)}, got <unconfigured>)`
+        )
     }
 
     const expected = new URL(expectedDatabaseUrl)
@@ -697,28 +808,23 @@ export class SharedApiRuntimeManager {
     ): Promise<{ databaseName: string; databaseUrl: string }> {
         const baseConnectionUri = container.getConnectionUri()
         const adminDatabaseUrl = buildAdminDatabaseUrl(baseConnectionUri)
-        const adminPool = new Pool({
-            connectionString: adminDatabaseUrl,
-            max: 1,
-        })
 
         const suffix = randomUUID().replace(/-/g, '').slice(0, 8)
         const databaseName = options.database?.name
             ? sanitizeDatabaseNamePart(options.database.name)
             : `deployer_e2e_${sanitizeDatabaseNamePart(instanceKey)}_${suffix}`
 
-        try {
-            const escapedName = `"${databaseName.replaceAll('"', '""')}"`
-            await waitForDatabaseReady(adminDatabaseUrl)
-            await withPgRetry(
-                `create runtime database ${databaseName}`,
-                async () => {
-                    await adminPool.query(`CREATE DATABASE ${escapedName}`)
-                }
-            )
-        } finally {
-            await adminPool.end().catch(() => undefined)
-        }
+        const escapedName = `"${databaseName.replaceAll('"', '""')}"`
+        await waitForDatabaseReady(adminDatabaseUrl)
+        await withPgRetry(
+            `create runtime database ${databaseName}`,
+            async () => {
+                await runTestPgQuery(
+                    adminDatabaseUrl,
+                    `CREATE DATABASE ${escapedName}`
+                )
+            }
+        )
 
         return {
             databaseName,
@@ -736,32 +842,26 @@ export class SharedApiRuntimeManager {
         const adminDatabaseUrl = buildAdminDatabaseUrl(
             container.getConnectionUri()
         )
-        const adminPool = new Pool({
-            connectionString: adminDatabaseUrl,
-            max: 1,
-        })
         const escapedName = `"${databaseName.replaceAll('"', '""')}"`
 
-        try {
-            await waitForDatabaseReady(adminDatabaseUrl)
-            await withPgRetry(
-                `drop runtime database ${databaseName}`,
-                async () => {
-                    try {
-                        await adminPool.query(
-                            `DROP DATABASE IF EXISTS ${escapedName} WITH (FORCE)`
-                        )
-                    } catch {
-                        await adminPool.query(
-                            `DROP DATABASE IF EXISTS ${escapedName}`
-                        )
-                    }
-                },
-                { retries: 4, delayMs: 200 }
-            )
-        } finally {
-            await adminPool.end().catch(() => undefined)
-        }
+        await waitForDatabaseReady(adminDatabaseUrl)
+        await withPgRetry(
+            `drop runtime database ${databaseName}`,
+            async () => {
+                try {
+                    await runTestPgQuery(
+                        adminDatabaseUrl,
+                        `DROP DATABASE IF EXISTS ${escapedName} WITH (FORCE)`
+                    )
+                } catch {
+                    await runTestPgQuery(
+                        adminDatabaseUrl,
+                        `DROP DATABASE IF EXISTS ${escapedName}`
+                    )
+                }
+            },
+            { retries: 4, delayMs: 200 }
+        )
     }
 
     public async getRuntime(
@@ -817,9 +917,10 @@ export class SharedApiRuntimeManager {
 
         // Always clean up containers even if app.close() times out
         const cleanupContainer = async (): Promise<void> => {
-            // End the pool first — this disconnects the app's Postgres
-            // connections *before* we stop the Docker containers below.
-            await runtime.runtimePool.end().catch(() => undefined)
+            // Close the test assertion handle first — this disconnects its
+            // Effect PgClient connections *before* we drop the database and
+            // stop the Docker containers below. Never mask the original error.
+            await runtime.runtimePool.close().catch(() => undefined)
 
             await this.dropRuntimeDatabase(
                 runtime.postgresContainer,
@@ -930,7 +1031,7 @@ export class SharedApiRuntimeManager {
         let postgresContainer: SharedPostgresContainerHandle | null = null
         let databaseName = ''
         let databaseUrl = ''
-        let runtimePool: Pool | null = null
+        let runtimePool: RuntimeTestDatabase | null = null
         let moduleBuilder: ReturnType<typeof Test.createTestingModule> | null =
             null
         let moduleRef: TestingModule | null = null
@@ -973,6 +1074,15 @@ export class SharedApiRuntimeManager {
             const apiMockEnv = getMockEnv('api')
             const runtimeEnv = {
                 ...apiMockEnv,
+                // E2E runs against ONE isolated test database, whose test-only
+                // schema unions the authoritative service baselines, platform
+                // baseline + seeds, and global ops baseline. Production still
+                // mandates split databases (6 service DBs + `platform_db` +
+                // global ops), so point `PLATFORM_DB_URL` at this same isolated
+                // test database (explicit URL wins; no password needed) rather
+                // than inheriting a host URL.
+                PLATFORM_DB_URL: databaseUrl,
+                PLATFORM_DB_PASSWORD: '',
                 SETUP_DATABASE_URL: databaseUrl,
                 AUTH_SECRET: process.env.AUTH_SECRET ?? apiMockEnv.AUTH_SECRET,
                 NEXT_PUBLIC_API_URL:
@@ -1039,21 +1149,17 @@ export class SharedApiRuntimeManager {
                 60_000,
                 async () => {
                     compilePhase = 'pool'
-                    runtimePool = new Pool({
-                        connectionString: databaseUrl,
-                    })
-                    const runtimeConnection = drizzle({
-                        client: runtimePool,
-                        relations: defineRelations(schema),
-                    })
+                    // Test-only Effect PgClient boundary: specs use runtimePool
+                    // for direct assertions. It is NOT injected into the app;
+                    // the app gets real Effect database clients through
+                    // GlobalDatabasePool.
+                    runtimePool = createRuntimeTestDatabase(databaseUrl)
 
                     moduleBuilder = Test.createTestingModule({
                         imports: [AppModule],
                     })
-                        .overrideProvider(GLOBAL_DATABASE_POOL)
-                        .useValue(runtimePool)
-                        .overrideProvider(GLOBAL_DATABASE_CONNECTION)
-                        .useValue(runtimeConnection)
+                        .overrideProvider(GlobalDatabasePool)
+                        .useValue(createTestGlobalDatabasePool(databaseUrl))
 
                     const moduleBuilderContext = {
                         ...databaseContext,
@@ -1173,10 +1279,11 @@ export class SharedApiRuntimeManager {
                 app,
                 `Nest app missing after bootstrap (${instanceKey})`
             )
-            const resolvedRuntimePool = this.requireValue<Pool>(
-                runtimePool,
-                `Runtime pool missing after bootstrap (${instanceKey})`
-            )
+            const resolvedRuntimePool =
+                this.requireValue<RuntimeTestDatabase>(
+                    runtimePool,
+                    `Runtime pool missing after bootstrap (${instanceKey})`
+                )
 
             await withWatchdog(
                 `runtime database binding assert (${instanceKey})`,
@@ -1252,9 +1359,11 @@ export class SharedApiRuntimeManager {
             if (app) await app.close().catch(() => undefined)
             if (moduleRef) await moduleRef.close().catch(() => undefined)
             // Inside `catch`, TS narrows a `let` to its initialiser (`null`), so
-            // `.end()` resolves on `never`. Widen explicitly to restore the union.
-            const poolToClose = runtimePool as Pool | null
-            if (poolToClose) await poolToClose.end().catch(() => undefined)
+            // `.close()` resolves on `never`. Widen explicitly to restore the union.
+            // Close the assertion handle first, swallowing close failures so the
+            // original bootstrap error is never masked.
+            const poolToClose = runtimePool as RuntimeTestDatabase | null
+            if (poolToClose) await poolToClose.close().catch(() => undefined)
 
             if (postgresContainer && databaseName.length > 0) {
                 await this.dropRuntimeDatabase(

@@ -9,10 +9,13 @@ export * from './modules/declarative'
 export * from './modules/domain'
 export * from './modules/group'
 export * from './modules/group-access'
+export * from './modules/internal-reads'
 export * from './modules/manifest'
 export * from './modules/project'
 export * from './modules/service'
 export * from './modules/template'
+export * from './modules/workload-config'
+export * from './modules/worker-tasks'
 
 import { oc } from '@orpc/contract'
 
@@ -24,6 +27,7 @@ import { groupAccessContract } from './modules/group-access'
 import { manifestContract } from './modules/manifest'
 import { projectContract } from './modules/project'
 import { serviceContract } from './modules/service'
+import { projectWorkloadConfigContract } from './modules/workload-config'
 
 /**
  * The WHOLE project service, as one contract.
@@ -46,6 +50,7 @@ type ProjectServiceContractShape = {
     manifest: typeof manifestContract
     project: typeof projectContract
     service: typeof serviceContract
+    workloadConfig: typeof projectWorkloadConfigContract
 }
 
 export const projectServiceContract: ProjectServiceContractShape = oc.router({
@@ -57,6 +62,7 @@ export const projectServiceContract: ProjectServiceContractShape = oc.router({
     manifest: manifestContract,
     project: projectContract,
     service: serviceContract,
+    workloadConfig: projectWorkloadConfigContract,
 })
 
 export type ProjectServiceContract = ProjectServiceContractShape

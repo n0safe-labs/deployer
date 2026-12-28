@@ -1,9 +1,9 @@
 import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import type { SessionResolverShape } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { ServiceClients } from '@deployer/shared/server'
 
 import {
     mapAuditRequest,
@@ -55,7 +55,8 @@ export class PlatformAuditInterceptor extends Context.Service<
             private readonly audit: PlatformAuditServiceShape,
             private readonly repository: PlatformAuditRepositoryShape,
             private readonly sessions: SessionResolverShape,
-            private readonly database: { readonly db: GlobalDatabase }
+            private readonly clients: ServiceClients['Service'],
+            private readonly secrets: PlatformSecret['Service']
         ) {}
 
         readonly intercept: StandardHandlerInterceptor<DefaultInitialContext> =
@@ -138,7 +139,14 @@ export class PlatformAuditInterceptor extends Context.Service<
                                 PlatformAuditRepository,
                                 this.repository
                             ),
-                            Effect.provideService(DatabasePort, this.database)
+                            Effect.provideService(
+                                ServiceClients,
+                                this.clients
+                            ),
+                            Effect.provideService(
+                                PlatformSecret,
+                                this.secrets
+                            )
                         )
                 )
             } catch (error: unknown) {

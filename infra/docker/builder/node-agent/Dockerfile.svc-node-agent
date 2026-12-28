@@ -1,84 +1,30 @@
 # syntax=docker/dockerfile:1-labs
-# The build context is the PRODUCT root (`products/internal/deployer`, set by compose), so the product's own
-# `package.json` / `turbo.json` / `bun.lock` / `patches` / catalogs are the install inputs. The org
-# `@n0safe-labs/*` tooling is vendored under `vendor/**`; splitting the product into its own repo would
-# change nothing here.
-# The node-agent SERVICE (`@deployer/svc-node-agent`) — the per-node agent that will
-# replace `Dockerfile.mesh-agent`'s compiled binary.
+# The node-agent SERVICE (`@deployer/svc-node-agent`) — the per-node agent.
 #
-# Stages and cache mounts mirror `Dockerfile.mesh-agent` (see
-# infra/docker/builder/AGENTS.md), so the cache strategy is reviewed the same way.
+# Production builds a single Bun executable (`bun compile --no-script --aot --trim`, AOT) with the schema migrations embedded, then runs it
+# on a tiny Alpine image with ONLY the dataplane tools the agent drives (wg, ip, iptables) plus busybox for the
+# liveness shell probe. No Bun install, node_modules, Docker CLI, buildpacks, node or build toolchain ships.
 #
-# ── WHY SOURCE AND NOT A COMPILED BINARY ─────────────────────────────────────
-# The old agent is one `bun build --compile` executable, so its runner is bare
-# Alpine. This one is a normal workspace service: it resolves `@deployer/*`
-# packages through `node_modules` and is started the same way `bun run start`
-# starts it on a host. `turbo prune --docker` keeps `src/` in `out/full/`
-# (verified for the sibling services by the production Dockerfiles), so the image runs
-# `apps/api/tier/node-agent/src/main.ts` directly — no `dist` step for the
-# service itself, only for the workspace packages it imports.
-#
-# ── OPT-IN, NOT THE DEFAULT ─────────────────────────────────────────────────
-# Setup and the API still drive the OLD agent's HTTP control API. Nothing runs
-# this image until the launcher is repointed; compose only makes the tag exist
-# (`build-svc-node-agent`, tag `${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}`).
+# The container stays root in production (`NODE_AGENT_USER = '0'`) because Docker CapAdd only fills the bounding set
+# for uid 0; the image default stays non-root uid 1001 for direct runs. State/socket directories are pre-created and
+# owned by 1001 so non-root volume seeding works.
 
-# >>> shared-prod-base (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
-ARG BUN_VERSION=1.4.4
-FROM oven/bun:${BUN_VERSION}-alpine AS shared-prod-base
+ARG PRUNE_SCOPE=@deployer/svc-node-agent
+
+# >>> shared-prod-build-base (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+ARG BUN_VERSION=1.5.0
+ARG ALPINE_VERSION=3.22
+FROM oven/bun:${BUN_VERSION}-alpine AS shared-prod-build-base
 
 # BuildKit cache mounts break `install.globalStore`: `bunfig.toml` sets it, which points `node_modules/.bun/<pkg>` at an
 # absolute path under the cache mount used below; a cache mount is not committed to the layer, so those links would ship
 # without their targets (ENOENT on every runtime import). The env var overrides bunfig.toml. See AGENTS.md → "One bun download cache".
 ENV BUN_INSTALL_GLOBAL_STORE=0
 
-# The union of what the production images need: `nodejs` for Turbo's wrapper script, `jq` to read package exports, `wget`
-# for healthchecks, `dumb-init` for the Next runners.
-RUN apk add --no-cache libc6-compat tar jq nodejs wget dumb-init docker-cli docker-cli-compose docker-cli-buildx
-
-# Nixpacks: the language-detecting builder (Node, Python, Go, …). A static
-# musl binary, so the runtime image runs it itself and it talks to the mounted
-# engine socket like the docker CLI.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) nixpacks_arch="x86_64" ;; \
-        aarch64) nixpacks_arch="aarch64" ;; \
-        *) echo "nixpacks: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/nixpacks.tar.gz "https://github.com/railwayapp/nixpacks/releases/download/v1.41.0/nixpacks-v1.41.0-${nixpacks_arch}-unknown-linux-musl.tar.gz"; \
-    tar -xzf /tmp/nixpacks.tar.gz -C /usr/local/bin nixpacks; \
-    chmod +x /usr/local/bin/nixpacks; \
-    rm /tmp/nixpacks.tar.gz; \
-    nixpacks --version
-
-# Railpack: the newer Railway buildpack CLI, also a static musl binary.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) railpack_arch="x86_64" ;; \
-        aarch64) railpack_arch="arm64" ;; \
-        *) echo "railpack: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/railpack.tar.gz "https://github.com/railwayapp/railpack/releases/download/v0.44.0/railpack-v0.44.0-${railpack_arch}-unknown-linux-musl.tar.gz"; \
-    tar -xzf /tmp/railpack.tar.gz -C /usr/local/bin railpack; \
-    chmod +x /usr/local/bin/railpack; \
-    rm /tmp/railpack.tar.gz; \
-    railpack --version
-
-# Cloud Native Buildpacks: the `pack` CLI builds an image from a CNB builder.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) pack_asset="linux" ;; \
-        aarch64) pack_asset="linux-arm64" ;; \
-        *) echo "pack: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/pack.tgz "https://github.com/buildpacks/pack/releases/download/v0.40.11/pack-v0.40.11-${pack_asset}.tgz"; \
-    tar -xzf /tmp/pack.tgz -C /usr/local/bin pack; \
-    chmod +x /usr/local/bin/pack; \
-    rm /tmp/pack.tgz; \
-    pack version
+# Build-only dependencies. Runtime tools (Docker CLI, buildpacks, git/ssh) are installed in the per-image runner stages
+# where needed; none of this ships in a production runner.
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    apk add libc6-compat tar jq nodejs ca-certificates
 
 # ONE cache `id` for the whole directory (it otherwise defaults to the mount target, i.e. a second download cache per
 # Dockerfile), mounted on the cache SUBDIR (mounting `/root/.bun` masks the global bin dir the install just wrote), and
@@ -86,127 +32,95 @@ RUN set -eux; \
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     bun install -g turbo@^2 node-gyp
 WORKDIR /app
-# <<< shared-prod-base
-FROM shared-prod-base AS base
+ENV NODE_ENV=production
+# <<< shared-prod-build-base
 
-FROM base AS pruner-json
-COPY turbo.json package.json ./
-COPY bun.lock* ./
+# >>> shared-prod-build-tools (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+# Shared native-build toolchain for installer/builder; never copied into a runner.
+FROM shared-prod-build-base AS shared-prod-build-tools
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    apk add python3 make g++ gcc musl-dev
+# <<< shared-prod-build-tools
+
+# >>> shared-prod-workspace (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+FROM shared-prod-build-tools AS shared-prod-workspace
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json bun.lock* bunfig.toml .npmrc ./
 COPY --parents **/package.json ./
-COPY patches ./patches
-# `@deployer/svc-node-agent`, NOT `svc-node-agent`: the scope is a WORKSPACE
-# PACKAGE NAME. `turbo prune svc-node-agent` fails with "Invalid scope. Package
-# with name svc-node-agent in `package.json` not found."
-RUN --mount=type=cache,target=/root/.cache/turbo turbo prune @deployer/svc-node-agent --docker
-
-FROM base AS pruner-full
-COPY --from=pruner-json /app/out/json/ ./
-# `tooling` IS INCLUDED: the workspace globs reach it, and the prune needs the
-# shared config/pkg-build packages there to resolve the graph.
-RUN --mount=type=bind,target=/src \
-  --mount=type=cache,target=/root/.cache/turbo \
-  cp /src/turbo.json . && \
-  cp /src/bun.lock* . 2>/dev/null || true ; \
-  tar -C /src -cf - apps packages infra tooling vendor 2>/dev/null | tar -xf - 2>/dev/null || true ; \
-  turbo prune @deployer/svc-node-agent --docker && \
-  # THE PRUNING TURBO IS NOT THE BUILDING TURBO — see AGENTS.md, "The pruning
-  # turbo write the turbo.json the build parses". `turbo prune` re-serialises
-  # turbo.json with a `futureFlags` snapshot taken from ITS OWN version, and this
-  # stage runs the `turbo@^2` global install while the build runs the
-  # LOCKFILE-PINNED turbo from node_modules.
-  cp /app/turbo.json /app/out/full/turbo.json
-
-FROM base AS builder
-COPY --from=pruner-full /app/out/full/ .
-
-# Install against the ORIGINAL root manifest, not prune's rewrite: the original
-# bun.lock records the original `workspaces` and `patchedDependencies`, so
-# `bun ci` fails on the pruned manifest with "lockfile had changes". Keep the
-# pruned manifest for the turbo build below, which expects prune's workspace set.
-RUN cp package.json /tmp/pruned-package.json
-# The ORIGINAL root manifest lives in the pruner stage that copied it from
-# the build context; `base` is only the toolchain stage and has no package.json.
-COPY --from=pruner-json /app/package.json ./package.json
-
-# ── THE ORG MIRROR, WHICH PRUNE CANNOT SEE ─────────────────────────────
-# `vendor/` is git-ignored (it is a synced mirror of the org packages), and `turbo prune`
-# only copies files git knows. The pruned manifests still declare those packages as
-# workspaces, so `bun install` links `vendor/packages/<name>` and the link dangles: the
-# application then dies at boot with `Cannot find module '@n0safe-labs/<name>'`.
-# Copying the mirror here gives the build (and the final image) the sources those links
-# point at; their `dist/` is produced by the turbo build below, like every other package.
-COPY vendor ./vendor
-# The ORIGINAL lockfile, not the pruned one — `turbo prune` corrupts nested
-# resolutions (see `Dockerfile.api.prod`'s installer stage for the measured failure).
-COPY --from=pruner-full /app/bun.lock ./bun.lock
-# ── WHY THE ROOT `scripts/` DIRECTORY ───────────────────────────────────────
-# `bun ci` runs the root `postinstall`,
-# `scripts/link-workspace-self-references.ts`, which creates the
-# `node_modules/<own-name> -> ../..` self-link that `bun install` never makes.
-# `turbo prune` keeps only what the target needs and a root script is not one of
-# its dependencies, so without this COPY the install dies with
-# `Module not found "scripts/link-workspace-self-references.ts"`.
-COPY scripts ./scripts
-# ── FULL INSTALL, NOT `--production` ────────────────────────────────────────
-# The service imports `@deployer/mesh-service` and `@deployer/service-client`,
-# which its manifest lists under devDependencies today. A production install
-# would delete them and the agent would fail at startup. Drop the `bun ci` for
-# `bun ci --production` only after those move to `dependencies`.
-# `patchedDependencies` in the root package.json: bun refuses to install when
-# the patch file it names is not in the build context.
+COPY scripts/link-workspace-self-references.ts ./scripts/link-workspace-self-references.ts
+COPY apps/doc/source.config.ts ./apps/doc/source.config.ts
+COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
+COPY vendor/tooling/bin-compose/src/cli.ts ./vendor/tooling/bin-compose/src/cli.ts
+COPY vendor/tooling/check-product/src/cli.ts ./vendor/tooling/check-product/src/cli.ts
+COPY vendor/tooling/bin-declarative-routing/dist ./vendor/tooling/bin-declarative-routing/dist
+COPY packages/config/env/src/cli.ts ./packages/config/env/src/cli.ts
+COPY tooling/dependency-builder/src/main.ts ./tooling/dependency-builder/src/main.ts
 COPY patches ./patches
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,id=deployer-xdg-cache,target=/root/.cache,sharing=shared \
     bun ci && \
-    cp /tmp/pruned-package.json ./package.json
-# The workspace packages publish `dist/` and their `exports` point at it, so they
-# are built here; the agent itself is NOT built — it runs from `src/` (see the
-# header). Same filter shape the production Dockerfiles use for a baked build.
+    find /app/node_modules -type f -name '*.map' -delete
+COPY turbo.json .gitignore ./
+COPY apps ./apps
+COPY packages ./packages
+COPY infra ./infra
+COPY tooling ./tooling
+COPY scripts ./scripts
+COPY vendor ./vendor
 RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
     --mount=type=secret,id=turbo_token,env=TURBO_TOKEN,required=false \
     --mount=type=secret,id=turbo_team,env=TURBO_TEAM,required=false \
     --mount=type=secret,id=turbo_api,env=TURBO_API,required=false \
-    --mount=type=cache,target=/root/.cache bunx turbo run build --cache-dir=/turbo-cache \
-    --filter=@deployer/svc-node-agent... --filter=!@deployer/svc-node-agent
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,target=/root/.cache \
+    set -eux; \
+    (cd /app/vendor/tooling/bin-pkg-build && bun run build); \
+    bunx turbo run build --cache-dir=/turbo-cache --filter='!./apps/**' --filter='!@n0safe-labs/pkg-build'
+# <<< shared-prod-workspace
 
-FROM base AS runner
-# `wireguard-tools` is `wg`, `iproute2` is `ip`: the agent drives both. There is
-# no `EXPOSE`: the agent joins the HOST network namespace (and holds NET_ADMIN),
-# so its port 3106 and the `/mesh/ws` websocket are host-level.
-RUN apk add --no-cache wireguard-tools iproute2 iptables libc6-compat ca-certificates
-# ── NON-ROOT, AND THE DIRECTORIES A NON-ROOT AGENT MUST OWN ─────────────────
-# The agent binds no privileged port (3106) and needs no capability beyond NET_ADMIN/NET_BIND_SERVICE, so it runs as its
-# own user. Its state paths are created HERE and owned by 1001: Docker seeds a FRESH named volume from the image path,
-# ownership included, which is what lets a non-root process write its SQLite file and its sockets on first boot.
-# An EXISTING root-owned volume from a pre-hardening install must be chowned once (see docs/architecture/node-agent-service.md).
-RUN addgroup -g 1001 -S nodeagent && adduser -u 1001 -S -G nodeagent -H -h /tmp nodeagent \
- && mkdir -p /var/lib/deployer/node-agent /run/deployer-node /run/deployer-node-admin \
- && touch /run/deployer-node/.keep /run/deployer-node-admin/.keep \
- && chown -R 1001:1001 /var/lib/deployer/node-agent /run/deployer-node /run/deployer-node-admin
-# Pruned workspace + the installed tree, in one COPY: the agent resolves its
-# `@deployer/*` imports through `node_modules` at runtime. COPY preserves
-# symlinks, which the isolated linker's `.bin` entries need.
-COPY --from=builder /app /app
-# State (SQLite identity/roster, `wireguard.conf`) lives here: `NODE_AGENT_DATA_DIR`
-# defaults to it, and the local socket defaults to `run/agent.sock` under it.
+# >>> shared-prod-builder (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+FROM shared-prod-workspace AS builder
+# <<< shared-prod-builder
+
+COPY infra/docker/builder/node-agent/compile-entry.ts /app/node-agent-compile-entry.ts
+RUN set -eux; \
+    cd /app/apps/api/tier/node-agent; \
+    rm -rf ./migrations; \
+    cp -a /app/packages/schema/migrations ./migrations; \
+    cp /app/node-agent-compile-entry.ts ./compile-entry.ts; \
+    mkdir -p /out/bin; \
+    bun compile --no-script --aot --trim --asset ./migrations \
+      --external '@nestjs/websockets' --external '@nestjs/websockets/*' \
+      --external '@nestjs/microservices' --external '@nestjs/microservices/*' \
+      --external class-transformer --external class-validator \
+      --external fastify --external '@fastify/static' \
+      --external '@nestjs/platform-fastify' --external '@nestjs/platform-socket.io' \
+      --external socket.io --external '@nestjs/typeorm' --external typeorm \
+      --external '@nestjs/mongoose' --external mongoose \
+      --external '@nestjs/sequelize' --external sequelize \
+      --external '@nestjs/mikro-orm' --external '@mikro-orm/core' \
+      --external '@nestjs/prisma' --external '@prisma/client' \
+      --external '@nestjs/azure-database' --external '@azure/cosmos' \
+      --external '@nestjs/redis' --external '@nestjs/prometheus' \
+      --external prom-client --external '@nestjs/axios' \
+      --external check-disk-space --external diskusage \
+      ./compile-entry.ts --outfile /out/bin/node-agent; \
+    rm -rf ./migrations ./compile-entry.ts
+
+FROM alpine:${ALPINE_VERSION} AS runner
+ENV NODE_ENV=production \
+    HOME=/tmp
+RUN apk add --no-cache libstdc++ libc6-compat ca-certificates wireguard-tools iproute2 iptables && \
+    addgroup -g 1001 -S nodeagent && adduser -u 1001 -S -G nodeagent -H -h /tmp nodeagent && \
+    mkdir -p /var/lib/deployer/node-agent /var/lib/deployer/node-secrets \
+      /run/deployer-node /run/deployer-node-admin /run/deployer-runtime && \
+    touch /run/deployer-node/.keep /run/deployer-node-admin/.keep /run/deployer-runtime/.keep && \
+    chown -R 1001:1001 /var/lib/deployer/node-agent /var/lib/deployer/node-secrets \
+      /run/deployer-node /run/deployer-node-admin /run/deployer-runtime
+COPY --from=builder /out/bin/node-agent /app/bin/node-agent
+COPY --from=builder /app/apps/api/shared/package.json /package.json
 VOLUME /var/lib/deployer/node-agent
-# ── `WORKDIR` IS THE PACKAGE, NOT `/app`, AND THAT IS LOAD-BEARING ──────────
-# Bun discovers `tsconfig.json` from the WORKING DIRECTORY, not from the entry
-# file. With CWD `/app` it read the ROOT tsconfig, which does not set
-# `experimentalDecorators`, so every Nest decorator was applied with the TC39
-# signature and the agent died at import with:
-#
-#   TypeError: undefined is not an object (evaluating 'descriptor.value')
-#     at @nestjs/common/decorators/http/request-mapping.decorator.js:15:65
-#
-# From the package directory bun reads THIS package's tsconfig (which extends
-# `@n0safe-labs/config-typescript/nestjs` and enables the legacy decorators), i.e.
-# exactly what `bun run start` does on a host. Verified: boot proceeds through
-# `NestFactory` and the module graph.
-WORKDIR /app/apps/api/tier/node-agent
-# The last line that can be root: everything after it runs as the agent's user. The container spec pins the same uid/gid
-# (`NODE_AGENT_USER`), so the image and the runtime cannot disagree about who owns the state.
+WORKDIR /app
 USER 1001:1001
-# Relative, because the working directory is already the package (the same
-# command `package.json`'s `start` script runs).
-CMD ["bun", "--bun", "src/main.ts"]
-
+CMD ["/app/bin/node-agent"]

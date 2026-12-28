@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 /**
  * The typed fleet client the Provision screen reads and writes through.
@@ -10,5 +10,5 @@ import type { ServiceClientRegistry } from '@/clients/service-registry'
  */
 export class ProvisioningClientsPort extends Context.Service<
     ProvisioningClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/ProvisioningClientsPort') {}

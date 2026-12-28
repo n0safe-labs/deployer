@@ -166,6 +166,38 @@ it is never the one consumer missing from the graph it computes.
   `buildAll`). Removing the link sends
   build output into the package directory, so nothing reaches the volume.
 
+- **Application workspaces are never published.** Union members whose dir is
+  under `apps/**` or `products/*/*/apps/**` (for example `@deployer/setup-ui`
+  at `apps/setup/ui`, which has a `vite build` script) are outside Turbo's
+  stripped build graph, so their volume target could never fill. Publication,
+  relinking, freshness and gate verification all skip those dirs; the planner
+  still computes the closure unchanged.
+
+- **Runtime Turbo filters must equal the image bake's filters:**
+  `--filter='!./apps/**' --filter='!@n0safe-labs/pkg-build'`. The image builds
+  `pkg-build` directly first, then excludes it from the parallel bake. Adding
+  only the apps filter made every runtime hash miss and rebuilt `pkg-build`
+  inside watch. `turbo-runner.service.spec.ts` asserts both Dockerfile sources
+  match `TurboRunner.scopeFlags()`.
+
+- **`dist/` symlinks are restored after every build and on watch exit.** A cache
+  replay detaches `dist/` into a real directory; `buildOnce` and `watch` both
+  run `relinkOutputs(..., 0)` in their cleanup path (logging any relink error
+  without masking the original failure), merging newer files and keeping
+  volume-only artifacts. Relinking logs one summary per reconcile, not a warning
+  per package.
+
+- **The gate marker is written only after verification.** Every eligible union
+  member must have a non-empty volume target and a `dist/` symlink resolving to
+  it, checked by `verifyPublished` before `BuildCommand` writes
+  `.initial-build-complete`. Failure throws a non-zero `PublicationError` and
+  leaves the marker absent.
+
+- **Startup repair runs before static vendor imports.** `src/repair-published-output.ts`
+  uses only Node built-ins, merges any detached real `dist/` into the volume
+  (newer-wins, preserving volume esm/cjs), and restores links before
+  `src/main.ts` loads `@n0safe-labs/*`.
+
 - **`{"type":"module"}` forbids top-level `await` in the CJS output.** `main.ts`
   uses `void bootstrap()`. A top-level `await` fails the CJS build with
   `"await" can only be used inside an "async" function`.

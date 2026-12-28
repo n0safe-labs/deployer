@@ -78,7 +78,7 @@ class BackupsServiceImpl {
     list() {
         return Effect.gen(function* () {
             const clients = yield* BackupsClientsPort
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 platformDbBackupContract
             )
@@ -111,7 +111,7 @@ class BackupsServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* BackupsClientsPort
             const ledger = yield* BackupScheduleService
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 platformDbBackupContract
             )
@@ -155,7 +155,7 @@ class BackupsServiceImpl {
     download(backupId: string) {
         return Effect.gen(function* () {
             const clients = yield* BackupsClientsPort
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 platformDbBackupContract
             )
@@ -169,7 +169,7 @@ class BackupsServiceImpl {
     restore(backupId: string, confirm: boolean) {
         return Effect.gen(function* () {
             const clients = yield* BackupsClientsPort
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 platformDbBackupContract
             )
@@ -183,7 +183,7 @@ class BackupsServiceImpl {
     copy(backupId: string) {
         return Effect.gen(function* () {
             const clients = yield* BackupsClientsPort
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 platformDbBackupContract
             )
@@ -200,7 +200,7 @@ class BackupsServiceImpl {
     drill(backupId: string) {
         return Effect.gen(function* () {
             const clients = yield* BackupsClientsPort
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 platformDbBackupContract
             )
@@ -218,7 +218,7 @@ class BackupsServiceImpl {
     delete(backupId: string) {
         return Effect.gen(function* () {
             const clients = yield* BackupsClientsPort
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 platformDbBackupContract
             )

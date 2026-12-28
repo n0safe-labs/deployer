@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-declaration-merging -- the interface/class merge below is how the flattened procedures get their types */
 
 import { projectServiceContract } from '@deployer/project-contracts'
-import { BaseClient, type FlatLeaves } from '@deployer/service-client'
-
-import { ServiceClientRegistry } from '../service-registry'
-
-import type { ContractRouterClient } from '@orpc/contract'
+import {
+    BaseClient,
+    type EffectServiceClient,
+    type FlatLeaves,
+} from '@deployer/service-client'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 /**
  * The project service, with its procedure names callable at the ROOT.
@@ -34,11 +35,11 @@ import type { ContractRouterClient } from '@orpc/contract'
 // breaks with `Duplicate identifier`.
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface ProjectClient extends Omit<
-    FlatLeaves<ContractRouterClient<typeof projectServiceContract>>,
+    FlatLeaves<EffectServiceClient<typeof projectServiceContract>['raw']>,
     'crud' | 'list' | 'findById'
 > {}
 
-export class ProjectClient extends BaseClient<typeof projectServiceContract> {
+export class ProjectClient extends BaseClient<typeof projectServiceContract, 'project'> {
     constructor(binder: ServiceClientRegistry) {
         super(binder, { service: 'project', contract: projectServiceContract })
     }

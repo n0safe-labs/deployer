@@ -9,11 +9,8 @@ import {
     type DockerEngineShape,
 } from '@deployer/docker'
 import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import {
-    RuntimeDb,
-    RuntimeDatabasePort,
-} from '../../../core/database/runtime-db'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { provideTo } from '../../runners/testing'
 import {
@@ -69,11 +66,8 @@ function row(overrides: Partial<Row> = {}): Row {
  */
 function fakeDatabase(initial: Row[] = []) {
     const rows = [...initial]
-    let where: unknown
-    let values: Record<string, unknown> | undefined
-    let patch: Record<string, unknown> | undefined
 
-    const matches = (candidate: Row): boolean => {
+    const matches = (where: unknown, candidate: Row): boolean => {
         if (where === undefined) return true
         const query = dialect.sqlToQuery(where as never)
         return query.params.some(
@@ -81,82 +75,92 @@ function fakeDatabase(initial: Row[] = []) {
         )
     }
 
-    const handle = {
-        select: () => {
-            where = undefined
-            return handle
-        },
-        from: () => handle,
-        where: (fragment: unknown) => {
-            where = fragment
-            return handle
-        },
-        limit: (count: number) =>
-            Promise.resolve(rows.filter(matches).slice(0, count)),
-        insert: () => {
-            values = undefined
-            return handle
-        },
-        values: (next: Record<string, unknown>) => {
-            values = next
-            return handle
-        },
-        update: () => {
-            where = undefined
-            patch = undefined
-            return handle
-        },
-        set: (next: Record<string, unknown>) => {
-            patch = next
-            return handle
-        },
-        returning: () => {
-            if (values !== undefined) {
-                const created = {
-                    createdAt: new Date('2026-12-01T00:00:00.000Z'),
-                    updatedAt: new Date('2026-12-01T00:00:00.000Z'),
-                    ...values,
-                } as Row
-                rows.push(created)
-                values = undefined
-                where = undefined
-                return Promise.resolve([created])
-            }
-            if (patch !== undefined) {
-                const selected = rows.filter(matches)
-                const updated = selected.map((candidate) => ({
-                    ...candidate,
-                    ...patch,
-                }))
-                for (const next of updated) {
-                    const index = rows.findIndex(
-                        (candidate) => candidate.id === next.id
-                    )
-                    if (index >= 0) rows[index] = next
-                }
-                patch = undefined
-                where = undefined
-                return Promise.resolve(updated)
-            }
-            return Promise.resolve([])
-        },
-        then: (
-            onFulfilled?: (value: Row[]) => unknown,
-            onRejected?: (reason: unknown) => unknown
-        ) =>
-            Promise.resolve(rows.filter(matches)).then(onFulfilled, onRejected),
+    const select = () => {
+        let where: unknown
+        const result = () =>
+            rows.filter((candidate) => matches(where, candidate))
+        const query = Effect.suspend(() =>
+            Effect.succeed(result())
+        ) as Effect.Effect<Row[]> & Record<string, unknown>
+        Object.assign(query, {
+            from: () => query,
+            where: (fragment: unknown) => {
+                where = fragment
+                return query
+            },
+            limit: (count: number) =>
+                Effect.suspend(() =>
+                    Effect.succeed(result().slice(0, count))
+                ),
+        })
+        return query
     }
 
-    return { rows, db: handle }
-}
+    const insert = () => {
+        let values: Record<string, unknown> | undefined
+        const builder: Record<string, unknown> = {
+            values: (next: Record<string, unknown>) => {
+                values = next
+                return builder
+            },
+            returning: () =>
+                Effect.suspend(() => {
+                    const created = {
+                        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+                        updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+                        ...values,
+                    } as Row
+                    rows.push(created)
+                    values = undefined
+                    return Effect.succeed([created])
+                }),
+        }
+        return builder
+    }
 
-function runtimeDbFor(db: unknown) {
+    const update = () => {
+        let where: unknown
+        let patch: Record<string, unknown> | undefined
+        const builder: Record<string, unknown> = {
+            set: (next: Record<string, unknown>) => {
+                patch = next
+                return builder
+            },
+            where: (fragment: unknown) => {
+                where = fragment
+                return builder
+            },
+            returning: () =>
+                Effect.suspend(() => {
+                    const selected = rows.filter((candidate) =>
+                        matches(where, candidate)
+                    )
+                    const updated = selected.map((candidate) => ({
+                        ...candidate,
+                        ...patch,
+                    }))
+                    for (const next of updated) {
+                        const index = rows.findIndex(
+                            (candidate) => candidate.id === next.id
+                        )
+                        if (index >= 0) rows[index] = next
+                    }
+                    patch = undefined
+                    where = undefined
+                    return Effect.succeed(updated)
+                }),
+        }
+        return builder
+    }
+
     return {
-        use: (fn: (database: unknown) => Promise<unknown>) =>
-            Effect.promise(() => fn(db)),
-        transaction: (effect: Effect.Effect<unknown, unknown, unknown>) =>
-            effect,
-    } as never
+        rows,
+        db: {
+            select,
+            insert,
+            update,
+        },
+    }
 }
 
 type EngineInput = {
@@ -339,8 +343,9 @@ function makeFixture(
                     EmbeddedRegistryStore,
                     new EmbeddedRegistryStore.live()
                 ),
-                Effect.provideService(RuntimeDb, runtimeDbFor(database.db)),
-                Effect.provideService(RuntimeDatabasePort, {} as never),
+                Effect.provideService(DatabasePort, {
+                    db: database.db as never,
+                }),
                 Effect.provideService(ApiEnvironment, {
                     get: () => undefined,
                 } as never)
@@ -759,22 +764,17 @@ describe('embedded registry connection test', () => {
 describe('RegistryCredentials reads the embedded row', () => {
     it('resolves pull auth for the embedded image host through the existing source', async () => {
         const rows = [row()]
-        const fakeDb = {
-            use: (fn: (db: unknown) => Promise<unknown>) =>
-                Effect.promise(() =>
-                    fn({
-                        select: () => ({
-                            from: () => Promise.resolve(rows),
-                        }),
-                    })
-                ),
-        }
         const credentials = provideTo(
             new RegistryCredentials.live(),
             (effect) =>
                 effect.pipe(
-                    Effect.provideService(RuntimeDb, fakeDb as never),
-                    Effect.provideService(RuntimeDatabasePort, {} as never)
+                    Effect.provideService(DatabasePort, {
+                        db: {
+                            select: () => ({
+                                from: () => Effect.succeed(rows),
+                            }),
+                        } as never,
+                    })
                 )
         )
 
@@ -791,22 +791,17 @@ describe('RegistryCredentials reads the embedded row', () => {
 
     it('does not list the disabled embedded row as a usable credential', async () => {
         const rows = [row({ isActive: false })]
-        const fakeDb = {
-            use: (fn: (db: unknown) => Promise<unknown>) =>
-                Effect.promise(() =>
-                    fn({
-                        select: () => ({
-                            from: () => Promise.resolve(rows),
-                        }),
-                    })
-                ),
-        }
         const credentials = provideTo(
             new RegistryCredentials.live(),
             (effect) =>
                 effect.pipe(
-                    Effect.provideService(RuntimeDb, fakeDb as never),
-                    Effect.provideService(RuntimeDatabasePort, {} as never)
+                    Effect.provideService(DatabasePort, {
+                        db: {
+                            select: () => ({
+                                from: () => Effect.succeed(rows),
+                            }),
+                        } as never,
+                    })
                 )
         )
 

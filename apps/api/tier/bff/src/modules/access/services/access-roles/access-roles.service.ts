@@ -13,8 +13,8 @@ import type {
     AccessSimulation,
 } from '@deployer/bff-contracts'
 import { nodesContract } from '@deployer/fleet-contracts'
+import { ServiceClients } from '@deployer/shared/server'
 
-import { ServiceClients } from '@/clients/service-clients'
 import {
     IdentityReadsPort,
     ProjectReadsPort,
@@ -123,7 +123,7 @@ function readScopeOptions(
             { concurrency: 'unbounded' }
         )
 
-        const fleet = clients.effectFor('fleet', nodesContract)
+        const fleet = clients.bindEffect('fleet', nodesContract)
         const nodes = yield* optional(sections, 'nodes', fleet.listServers({}))
 
         const options: AccessRoleScopeOption[] = [

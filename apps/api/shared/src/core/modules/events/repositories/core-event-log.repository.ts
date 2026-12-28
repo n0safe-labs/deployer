@@ -1,13 +1,7 @@
-import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { coreEventLogs } from '@deployer/schema/global/platform/events'
-
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '../../database/storage'
+import { PlatformControlStore } from '../../platform-control/platform-control.store'
+import { type StorageFailure } from '../../database/storage'
 
 export type CoreEventLogPersistInput = {
     namespace: string
@@ -87,25 +81,39 @@ export function sanitizeForPostgres<T>(value: T): T {
 export type CoreEventLogRepositoryShape = {
     readonly insertMany: (
         logs: CoreEventLogPersistInput[]
-    ) => Effect.Effect<void, StorageFailure>
+    ) => Effect.Effect<void, StorageFailure, PlatformControlStore>
     /** The most recent events of one key, oldest first. */
     readonly findRecentByEventKey: (input: {
         namespace: string
         eventName: string
         eventKey: string
         limit: number
-    }) => Effect.Effect<CoreEventLogRecord[], StorageFailure>
+    }) => Effect.Effect<
+        CoreEventLogRecord[],
+        StorageFailure,
+        PlatformControlStore
+    >
     /** The most recent events of one name, oldest first. */
     readonly findRecentByEventName: (input: {
         namespace: string
         eventName: string
         limit: number
-    }) => Effect.Effect<CoreEventLogRecord[], StorageFailure>
+    }) => Effect.Effect<
+        CoreEventLogRecord[],
+        StorageFailure,
+        PlatformControlStore
+    >
 }
 
-const toRecord = (
-    row: typeof coreEventLogs.$inferSelect
-): CoreEventLogRecord => ({
+const toRecord = (row: {
+    namespace: string
+    eventName: string
+    eventKey: string
+    sequence: number
+    input: Record<string, unknown>
+    output: Record<string, unknown>
+    emittedAt: Date
+}): CoreEventLogRecord => ({
     namespace: row.namespace,
     eventName: row.eventName,
     eventKey: row.eventKey,
@@ -119,35 +127,25 @@ export class CoreEventLogRepository extends Context.Service<
     CoreEventLogRepository,
     CoreEventLogRepositoryShape
 >()('shared/CoreEventLogRepository') {
-    /**
-     * The database is a constructor argument: the dispatcher and the journal's store run outside an
-     * Effect method that could yield it (the dispatcher's `run` is a lifecycle member).
-     */
+    /** Platform-control state is yielded from the Effect context; there is no direct-database path. */
     static readonly live = class CoreEventLogRepositoryImpl implements CoreEventLogRepositoryShape {
-        constructor(
-            private readonly database: Context.Service.Shape<
-                typeof DatabasePort
-            >
-        ) {}
-
         insertMany(
             logs: CoreEventLogPersistInput[]
         ): ReturnType<CoreEventLogRepositoryShape['insertMany']> {
             if (logs.length === 0) return Effect.void
-            return storage(this.database, (db) =>
-                db.insert(coreEventLogs).values(
-                    logs.map((log) => ({
-                        namespace: sanitizeForPostgres(log.namespace),
-                        eventName: sanitizeForPostgres(log.eventName),
-                        eventKey: sanitizeForPostgres(log.eventKey),
-                        sequence: log.sequence,
-                        input: sanitizeForPostgres(log.input),
-                        output: sanitizeForPostgres(log.output),
-                        emittedAt: log.emittedAt,
-                        createdAt: new Date(),
-                    }))
-                )
-            ).pipe(Effect.asVoid)
+            const sanitized = logs.map((log) => ({
+                namespace: sanitizeForPostgres(log.namespace),
+                eventName: sanitizeForPostgres(log.eventName),
+                eventKey: sanitizeForPostgres(log.eventKey),
+                sequence: log.sequence,
+                input: sanitizeForPostgres(log.input),
+                output: sanitizeForPostgres(log.output),
+                emittedAt: log.emittedAt,
+            }))
+            return Effect.gen(function* () {
+                const platform = yield* PlatformControlStore
+                yield* platform.appendCoreEventLogs(sanitized)
+            })
         }
 
         findRecentByEventKey(input: {
@@ -156,23 +154,12 @@ export class CoreEventLogRepository extends Context.Service<
             eventKey: string
             limit: number
         }): ReturnType<CoreEventLogRepositoryShape['findRecentByEventKey']> {
-            return storage(this.database, (db) =>
-                db
-                    .select()
-                    .from(coreEventLogs)
-                    .where(
-                        and(
-                            eq(coreEventLogs.namespace, input.namespace),
-                            eq(coreEventLogs.eventName, input.eventName),
-                            eq(coreEventLogs.eventKey, input.eventKey)
-                        )
-                    )
-                    .orderBy(
-                        desc(coreEventLogs.emittedAt),
-                        desc(coreEventLogs.sequence)
-                    )
-                    .limit(input.limit)
-            ).pipe(Effect.map((rows) => rows.map(toRecord).reverse()))
+            return Effect.gen(function* () {
+                const platform = yield* PlatformControlStore
+                const rows =
+                    yield* platform.findRecentCoreEventLogsByEventKey(input)
+                return rows.map(toRecord)
+            })
         }
 
         findRecentByEventName(input: {
@@ -180,22 +167,12 @@ export class CoreEventLogRepository extends Context.Service<
             eventName: string
             limit: number
         }): ReturnType<CoreEventLogRepositoryShape['findRecentByEventName']> {
-            return storage(this.database, (db) =>
-                db
-                    .select()
-                    .from(coreEventLogs)
-                    .where(
-                        and(
-                            eq(coreEventLogs.namespace, input.namespace),
-                            eq(coreEventLogs.eventName, input.eventName)
-                        )
-                    )
-                    .orderBy(
-                        desc(coreEventLogs.emittedAt),
-                        desc(coreEventLogs.sequence)
-                    )
-                    .limit(input.limit)
-            ).pipe(Effect.map((rows) => rows.map(toRecord).reverse()))
+            return Effect.gen(function* () {
+                const platform = yield* PlatformControlStore
+                const rows =
+                    yield* platform.findRecentCoreEventLogsByEventName(input)
+                return rows.map(toRecord)
+            })
         }
     }
 }

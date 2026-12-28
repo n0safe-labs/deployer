@@ -1,0 +1,27 @@
+{
+  "name": "jobs-list-runs-default-happy",
+  "description": "jobs.listRuns defaults the limit to 50 when no query parameter is sent. Real mode expects a schedule named job-1 visible to the token's service.",
+  "procedure": "jobs.listRuns",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/jobs/job-1/runs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-job-runs.schema.json"
+  }
+}

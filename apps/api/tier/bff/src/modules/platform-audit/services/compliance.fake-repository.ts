@@ -6,7 +6,6 @@ import type {
     NewComplianceEvidenceBundleRow,
     NewDsarRequestRow,
 } from '@deployer/schema/global/platform/compliance'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ComplianceRepository,
@@ -215,7 +214,7 @@ export function fakeRepository(
 
 /** Whatever the service effect may require besides the optional DSAR ports. */
 type BaseRequirement =
-    ComplianceService | ComplianceRepository | AuditRecorderPort | DatabasePort
+    ComplianceService | ComplianceRepository | AuditRecorderPort
 
 function provideBase<A, E, R>(
     effect: Effect.Effect<A, E, R>,
@@ -230,15 +229,13 @@ function provideBase<A, E, R>(
                 Effect.sync(() => {
                     audits.push(input)
                 }),
-        }),
-        Effect.provideService(DatabasePort, { db: {} as never })
+        })
     )
 }
 
 /**
  * Run a compliance effect with the service, a fake repository and a recording
- * audit port. The database port is a placeholder: no fake repository method
- * touches it.
+ * audit port.
  */
 export function runWith<A, E>(
     effect: Effect.Effect<A, E, BaseRequirement>,

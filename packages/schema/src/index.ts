@@ -32,11 +32,14 @@ export {
 } from './migrations'
 
 export {
+    LOCAL_TABLE_OWNERSHIP,
+    type LocalTableOwner,
+} from './ownership/local-table-ownership'
+
+export {
     TABLE_OWNERSHIP,
-    SHARED_TABLES,
     mayRead,
     mayWrite,
     ownerOf,
     type TableOwner,
-    type SharedTable,
 } from './ownership/table-ownership'

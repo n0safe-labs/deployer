@@ -96,8 +96,7 @@ export function openWebSocketConnection<C extends ClientContext>(
         // A bounded number of attempts: a peer that refuses the connection (a wrong credential, a replica that is gone) fails
         // the calls waiting on it instead of holding them forever. The pool then opens a fresh connection for the next call.
         reconnect: {
-            enabled: true,
-            maxAttempt: options.maxAttempts ?? 3,
+            maxAttempts: options.maxAttempts ?? 3,
             delay: ({ attempt }) =>
                 attempt === 1 ? 0 : (options.reconnectDelayMs ?? 2_000),
         },

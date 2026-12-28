@@ -6,22 +6,10 @@ import type {
     AlertMaintenanceWindowCreate,
     AlertMaintenanceWindowUpdate,
 } from '@deployer/bff-contracts/modules/alerts'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
-import {
-    NotificationControlRepository,
-    isMaintenanceWindowActive,
-    maintenanceWindowDefinitionOf,
-    maintenanceWindowProblems,
-    nextMaintenanceWindowEnd,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    MaintenanceWindowDefinition,
-    MaintenanceWindowRow,
-    MaintenanceWindowWrite,
-} from '@deployer/shared/core/modules/notifications/index'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
+import { isMaintenanceWindowActive, maintenanceWindowProblems, nextMaintenanceWindowEnd } from '@deployer/shared/core/modules/notifications/maintenance-rules/maintenance-rules'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
@@ -30,7 +18,14 @@ import {
     MaintenanceWindowNotFoundError,
     NotificationSettingsInvalidError,
 } from '../notifications.errors'
+import { NotificationControlRepository } from '../remote/control.repository'
+import { toMaintenanceWindowDefinition } from '../remote/mappers'
 
+import type { MaintenanceWindowDefinition } from '@deployer/shared/core/modules/notifications/maintenance-rules/maintenance-rules'
+import type {
+    MaintenanceWindowRow,
+    MaintenanceWindowWrite,
+} from '../remote/types'
 import type { NotificationSettingsActor } from './notification-settings.service'
 
 export type MaintenanceServiceShape = {
@@ -48,7 +43,7 @@ export type MaintenanceServiceShape = {
         | NotificationControlRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
     >
     readonly update: (
         actor: NotificationSettingsActor,
@@ -62,7 +57,7 @@ export type MaintenanceServiceShape = {
         | NotificationControlRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
     >
     readonly remove: (
         actor: NotificationSettingsActor,
@@ -73,7 +68,7 @@ export type MaintenanceServiceShape = {
         | NotificationControlRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
     >
 }
 
@@ -84,7 +79,7 @@ const toView = (
     row: MaintenanceWindowRow,
     at: Date
 ): AlertMaintenanceWindow => {
-    const definition = maintenanceWindowDefinitionOf(row)
+    const definition = toMaintenanceWindowDefinition(row)
     const active = isMaintenanceWindowActive(definition, at)
     return {
         id: row.id,

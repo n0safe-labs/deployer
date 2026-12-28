@@ -4,10 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import type {
-    AccessReviewCampaignRow,
-    AccessReviewItemRow,
-} from '@deployer/schema/global/identity/access-review'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+    IdentityAccessReviewCampaignRow as AccessReviewCampaignRow,
+    IdentityAccessReviewItemRow as AccessReviewItemRow,
+} from '@deployer/identity-contracts'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 import { PlatformAuditRepository } from '@/modules/platform-audit/repositories/platform-audit.repository'
@@ -383,7 +384,11 @@ function makeService(input: {
             Effect.provideService(IdentityReadsPort, identity.service),
             Effect.provideService(PlatformAuditService, audit.service),
             Effect.provideService(PlatformAuditRepository, {} as never),
-            Effect.provideService(DatabasePort, {} as never)
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         )
     )
     return { service, store, identity, audit }

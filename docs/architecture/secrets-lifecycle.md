@@ -159,7 +159,7 @@ the caller supplying the purpose-bound salt/info. The envelope itself is
 
 **Lifecycle.**
 - **Publish:** the API seals for the allowed node ids; the box `{ciphertext, wraps}` is written as the roster setting
-  `sealed-secret.<id>` and gossiped like any setting. The plaintext never enters the roster, the global DB or the log.
+  `sealed-secret.<id>` and gossiped like any setting. The plaintext never enters the roster, any platform database or the log.
 - **Read:** `node.sealedSecret` on the agent's ADMIN door (`0600` unix socket) opens the wrap for its own node and
   returns the value; a node with no wrap answers `entitled: false` with `value: null`.
 - **Revoke:** `node.revokeSealedSecret` has an entitled holder re-seal under a NEW data key for the remaining nodes

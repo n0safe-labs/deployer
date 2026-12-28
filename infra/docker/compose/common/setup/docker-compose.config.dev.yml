@@ -8,9 +8,16 @@
 # presents the wizard, forwards `/setup/*` to the orchestrator and `/api/auth/*` to the API,
 # and asks the boot gate whether it should serve at all (apps/setup/AGENTS.md).
 # =====================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   setup:
     restart: on-failure
+    logging: *logging
     dns:
       - 8.8.8.8
       - 8.8.4.4
@@ -33,9 +40,11 @@ services:
       SETUP_PORT: "3016"
       # Where `/setup/*` is forwarded, and who the boot gate is asked.
       ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-http://svc-orchestrator:3100}
-      # The full API behind `/api/auth/*`. In the v2-only stack that is bff.
-      SETUP_API_URL: http://${DEPLOYER_SETUP_API_HOST:-bff}:${DEPLOYER_SETUP_API_PORT:-3007}
-      # The one-time operator claim. The dev default is shared with
+      # The full API behind `/api/auth/*`. In the v2-only stack that is bff; derive
+      # the port from DEPLOYER_SETUP_API_PORT, then the dev single source BFF_PORT.
+      SETUP_API_URL: http://${DEPLOYER_SETUP_API_HOST:-bff}:${DEPLOYER_SETUP_API_PORT:-${BFF_PORT:-3007}}
+      # The one-time operator claim. The dev default is a dev-only placeholder
+      # (rejected in production; never reuse outside dev) shared with
       # svc-orchestrator so the setup proxy and the claim verifier agree; an
       # empty value makes the setup app mint a token the orchestrator cannot know.
       SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-dev-only-setup-claim-change-me}
@@ -56,7 +65,8 @@ services:
       # THE GATE, as the old setup app answered it: `/setup/health` is the orchestrator's own
       # health, proxied through this app, so setup's health is one source. It is 503 until the
       # wizard's choices are persisted.
-      test: wget --no-verbose --tries=1 --spider http://127.0.0.1:3016/setup/health || exit 1
+      # On failure curl's exit code, HTTP status/reason and body (or stderr) go to stderr.
+      test: 'out=$$(curl -sS --fail-with-body --max-time 4 -w "\nHTTP %{http_code} %{reason_phrase}" http://127.0.0.1:3016/setup/health 2>&1); rc=$$?; if [ $$rc -ne 0 ]; then printf "healthcheck /setup/health failed (curl exit %s): %s\n" "$$rc" "$$out" >&2; exit $$rc; fi'
       start_period: 30s
       interval: 10s
       timeout: 5s
@@ -75,7 +85,7 @@ services:
           include:
             - infra/docker/compose/common/setup/docker-compose.config.dev.yml
             - infra/docker/compose/docker-compose.services.dev.yml
-            - infra/docker/compose/docker-compose.dashboard.dev.yml
+            - infra/docker/compose/docker-compose.dev.yml
         # Rebuild when critical dependency or config files change
         - action: rebuild
           path: ../../../../..

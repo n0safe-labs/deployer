@@ -1,0 +1,30 @@
+{
+  "name": "discovery-resolve-happy",
+  "description": "discovery.resolve returns one service row. Real mode requires a service named worker to be registered on the node.",
+  "procedure": "discovery.resolve",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/discovery/services/worker",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-service.schema.json",
+    "json": {
+      "name": "worker"
+    }
+  }
+}

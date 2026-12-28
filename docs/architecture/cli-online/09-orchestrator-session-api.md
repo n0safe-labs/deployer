@@ -25,7 +25,7 @@
 - **Host it inside the orchestrator process**, as a new
   `ConfiguratorSessionModule`, served by the same oRPC host on port `3100`. It is
   not a sidecar and not the CLI: only the orchestrator can call the gate, phase,
-  install job, handover and orchestration stream in-process.
+  in-process provisioning, handover and orchestration stream in-process.
 - **One new router, no new transport.** The session procedures are ordinary
   unary oRPC calls; the snapshot/progress/log stream is a `streamed()` /
   `eventIterator` output over the existing HTTP host. No bespoke SSE endpoint, no
@@ -37,7 +37,7 @@
   `createEffectClient` for the CLI. No `express` route, no hand-written
   `text/event-stream`.
 - **Apply is the existing engine**: `SetupGateService.open(input)` opens the gate;
-  the already-armed `HandoverOrchestratorService` runs the install job, waits for
+  the already-armed `HandoverOrchestratorService` runs in-process provisioning, waits for
   the API, retargets the ingress and advances the phase. The session API does not
   call `InstallJobService` or Docker directly.
 - **Revisions are the protocol revisions.** The session API stores the
@@ -75,8 +75,8 @@
 | Gate                                  | `.../setup-wizard/setup-gate.service.ts`                                   | `start()`/`bootstrap()` lines 141–176; `open(input)` persists choices and converges the swarm lines 205–279; secrets stay in `pendingTrigger` memory, lines 68–90                                                           |
 | Phase                                 | `.../setup-health/setup-phase.service.ts`                                  | `BehaviorSubject` snapshot, edge-triggered transitions, `isReady()` from `launching` onward, lines 73–79, 117–143, 152–205                                                                                                  |
 | “Already running” refusal             | `.../setup-health/setup-run.ts`                                            | `isRunInFlight`, `SETUP_ALREADY_RUNNING`, lines 19–31                                                                                                                                                                       |
-| Handover pipeline                     | `.../setup-handover/services/handover-orchestrator.service.ts`             | serialized RxJS pipeline, lines 258–520; install job runs before the tier is released, lines 283–354, 715–762                                                                                                               |
-| One-shot install                      | `.../setup-install/install-job.service.ts`                                 | container job, env-only secrets, lines 43–65, 119–148                                                                                                                                                                       |
+| Handover pipeline                     | `.../setup-handover/services/handover-orchestrator.service.ts`             | serialized RxJS pipeline, lines 258–520; in-process provisioning runs before the tier is released, lines 283–354, 715–762                                                                                                    |
+| In-process provisioning               | `.../setup-install/install-job/install-job.service.ts` (`runLocalProvisioning`) | global ops baseline, five split service DBs, mandatory `platform_db`, identity admin seed; in-memory secrets, redaction, timeline                                                                                          |
 | Progress stream                       | `.../setup-progress/services/orchestration-stream.service.ts`              | bounded `ReplaySubject` (200), `currentSnapshot`, `liveAfter`, `terminalEvent`, lines 72–160, 232–246, 327–345, 359–393                                                                                                     |
 | Setup boot release                    | `.../setup-session/setup-session.service.ts`                               | `start()` releases ingress, routes, handover subscription, gate decision, lines 44–71                                                                                                                                       |
 | Orchestrator boot                     | `apps/api/tier/orchestrator/src/main.ts`                                   | binds `3100`, starts `PhaseRunner`, then `SetupSessionService.start()`, lines 23–73                                                                                                                                         |
@@ -169,7 +169,7 @@ Why not a sidecar:
 Why not the CLI:
 
 - The CLI has no access to the engine, `node_config`, Docker, the phase or the
-  install job. Hosting the adapter in the CLI would either duplicate the engine
+  in-process provisioning. Hosting the adapter in the CLI would either duplicate the engine
   or turn the CLI into the state machine, which the shared brief forbids.
 - The CLI already has one job: protocol adaptation and the tunnel. Adding the
   engine adapter would conflate the two.
@@ -204,14 +204,14 @@ Orchestrator (port 3100)
        ├─ SetupGateService           persist choices + converge/open
        ├─ SetupPhase                 lifecycle phases
        ├─ HandoverOrchestratorService install + readiness + ingress swap
-       ├─ InstallJobService          one-shot migrations/admin (via handover)
+       ├─ InstallJobService          in-process provisioning (via handover)
        └─ OrchestrationStreamService bounded replay + terminal event
 ```
 
 | Component                       | Owns                                                                                                                                             | Never does                                                         |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | `ConfiguratorSessionController` | Binding each procedure with `@Implement`, reading the bearer token from `context.request`, mapping domain errors                                 | Business rules; direct engine calls in the controller body         |
-| `ConfiguratorSessionService`    | `open`, `snapshot`, `update`, `validate`, `apply`, `cancel`, `retry`, `close`; revision checks; serialization                                    | Writing `node_config`; calling Docker; duplicating the install job |
+| `ConfiguratorSessionService`    | `open`, `snapshot`, `update`, `validate`, `apply`, `cancel`, `retry`, `close`; revision checks; serialization                                    | Writing `node_config`; calling Docker; duplicating provisioning   |
 | `SessionRegistryService`        | Active sessions, token hashes, TTL, one-session-per-client rule, close/expiry                                                                    | Durable setup decisions                                            |
 | `SessionLedgerService`          | Monotonic revision, last applied revision, draft hash, operation records, terminal outcome; atomic 0600 write                                    | Deciding whether setup is done (that is `node_config`)             |
 | `SessionEventsService`          | Wrapping `SetupPhase.snapshot$` and `OrchestrationStreamService.liveAfter` with `revision`/`operationId`; per-subscriber backpressure; heartbeat | Producing a second progress timeline                               |
@@ -390,7 +390,7 @@ session API’s answer is the same.
   `handover.attempt()` — the same sequence as
   `wizard.controller.ts` `retryHandover` lines 517–537.
 - Refused when the gate’s in-memory trigger payload is gone (orchestrator
-  restart): the install job needs the admin password, which was never persisted.
+  restart): in-process provisioning needs the admin password, which was never persisted.
   Return `409 CREDENTIALS_REQUIRED` with `{ requires: ['adminPassword'] }`; the
   CLI re-prompts and calls `apply` with a new revision/operation.
 - A retry does **not** allocate a new configuration revision; it reuses the
@@ -417,7 +417,7 @@ session API’s answer is the same.
     the payload in memory and deliberately does not persist it
     (`setup-gate.service.ts` lines 68–90, 216–231).
 - Secrets are never written to the ledger, the snapshot, an event, or a log
-  line. The install job already redacts its output
+  line. In-process provisioning already redacts its output
   (`install-job.redact.ts`); the session API adds no new logging of the payload.
 - If a credential is prompted by the CLI on the terminal, it never enters the
   browser or the relay (report 13). If the UI seals it to the CLI, the CLI
@@ -439,12 +439,12 @@ session API’s answer is the same.
 | `close`               | registry/ledger only                                                                                                                                               | —                                                | Does not withdraw setup or delete `node_config`      |
 | `claim`               | `verifySetupClaim` + `deriveSetupClaimToken(AUTH_SECRET)`                                                                                                          | `setup-claim.ts`                                 | No platform auth                                     |
 
-**`InstallJobService` is never called by the session API.** It is invoked by
-`HandoverOrchestratorService.runInstallJob` when
-`ORCHESTRATOR_RUNS_INSTALL` is on (`handover-orchestrator.service.ts` lines
+**`InstallJobService` is never called directly by the session API.** Its
+`runLocalProvisioning` path is invoked by `HandoverOrchestratorService.runInstallJob`
+unconditionally for local installs (`handover-orchestrator.service.ts` lines
 701–762). The session API sees its progress only through the existing
 `InstallTimeline` → `OrchestrationStreamService.forward()` frames. That is the
-single install path.
+single in-process provisioning path.
 
 **`SetupSessionService` is never called by the session API.** It is the boot
 release (`main.ts` lines 55–73). The session API is a sibling module; it must not
@@ -497,7 +497,7 @@ CLI                     Session API                         Engine
  │                        │                                    │  cluster / launching
  │ events (after seq)     │ SetupPhase.snapshot$               │
  ├───────────────────────►├───────────────────────────────────►│ handover:
- │◄── setup.event(s) ─────┤ wrap SetupStreamEvent              │  install job
+ │◄── setup.event(s) ─────┤ wrap SetupStreamEvent              │  in-process provisioning
  │                        │                                    │  await API ready
  │                        │                                    │  retarget ingress
  │                        │                                    │  phase ready
@@ -1025,7 +1025,7 @@ function sessionErrorContracts(e: (code?: string) => ErrorDefinitionBuilder) {
         error('CLAIM_REQUIRED', 'A claim or bootstrap token is required', 401),
         error('CLAIM_INVALID', 'The claim or bootstrap token is invalid', 403),
         error('ENGINE_UNAVAILABLE', 'The Docker engine is not reachable', 503),
-        error('INSTALL_FAILED', 'The install job failed', 500),
+        error('INSTALL_FAILED', 'In-process provisioning failed', 500),
         error('HANDOVER_FAILED', 'The handover failed', 500),
     ] as const
 }
@@ -1361,7 +1361,7 @@ what makes the session API reachable during onboarding.
 - `EnvModule` — `AUTH_SECRET` for the claim/bootstrap derivation.
 
 It exports nothing. It must **not** import `SetupSessionModule` (the boot
-release) or `SetupInstallModule` (the install job is the handover’s).
+release) or `SetupInstallModule` (in-process provisioning is the handover’s).
 
 ### 5.2 CLI (client)
 
@@ -1475,7 +1475,7 @@ Precedence rules:
     - writes the ledger operation as `running`;
     - calls `gate.open(input)`; the gate persists choices and either opens the
       compose gate (`launching`) or starts the cluster (`clustering`);
-    - the handover subscribes to `launching`, runs the install job when enabled,
+    - the handover subscribes to `launching`, runs in-process provisioning when enabled,
       waits for the API, retargets the ingress, and records `ready`.
 12. The session events flow: `setup.event` wrappers around the engine’s
     `step_detail`/`snapshot`/`log`/`completed` frames; the CLI maps them to
@@ -1555,7 +1555,7 @@ Precedence rules:
 
 `deployer upgrade` is a local lifecycle command (report 03). It does not use the
 session API: migrations and the restart pipeline are owned by
-`BootstrapOrchestratorService` / the install job, not by a configurator session.
+`BootstrapOrchestratorService` / in-process provisioning, not by a configurator session.
 If a post-upgrade configuration change is needed, it uses `configure` once the
 engine supports it (§3.8).
 
@@ -1591,8 +1591,8 @@ engine supports it (§3.8).
 | `apply` on a configured node            | `isConfigured()`                                             | `409 SETUP_ALREADY_CONFIGURED` (setup) / `409 RECONFIGURE_NOT_IMPLEMENTED` (configure)                                  | `configure` is read-only until the reconfigure engine exists                     |
 | Cancel after `launching`                | phase                                                        | `409 CANCEL_NOT_POSSIBLE`, `irreversible:true`                                                                          | Let the run finish; retry only on failure                                        |
 | Orchestrator crash mid-apply            | ledger `running` on boot                                     | `succeeded` if `setup_done`, else `interrupted`                                                                         | Re-prompt credentials and `apply` (new revision)                                 |
-| Credentials lost after restart          | ledger/`pendingTrigger` null                                 | `409 CREDENTIALS_REQUIRED` on retry                                                                                     | CLI re-prompts; the admin may already exist, but the install job needs the value |
-| Install job failed                      | phase `failed`, stream `error`                               | Operation `failed`, `INSTALL_FAILED` with the redacted reason                                                           | `retry` re-runs the handover; the job is resumable/idempotent                    |
+| Credentials lost after restart          | ledger/`pendingTrigger` null                                 | `409 CREDENTIALS_REQUIRED` on retry                                                                                     | CLI re-prompts; the admin may already exist, but provisioning needs the value    |
+| Provisioning failed                     | phase `failed`, stream `error`                               | Operation `failed`, `INSTALL_FAILED` with the redacted reason                                                           | `retry` re-runs the handover; provisioning is resumable/idempotent                |
 | Handover failed (ingress/API)           | phase `failed`, stream `error`                               | Operation `failed`, `HANDOVER_FAILED`                                                                                   | `retry` (same as the wizard)                                                     |
 | Ingress swap                            | browser fetch fails; CLI tunnel drops                        | The session API is on `3100`, not through the ingress, so the engine stream survives; the CLI reconnects the relay      | Automatic                                                                        |
 | Duplicate browser tabs                  | two `configuration.update`s                                  | CAS on revision; the loser gets `REVISION_CONFLICT` and a fresh snapshot                                                | UI rebases                                                                       |
@@ -1671,7 +1671,7 @@ engine supports it (§3.8).
   `SetupInitializeInput` in memory, passed to `gate.open`, and dropped. The gate
   already keeps the trigger payload in memory only (`setup-gate.service.ts`
   lines 68–90) and never persists it.
-- Logs from the install job are already redacted (`install-job.redact.ts`); the
+- Logs from in-process provisioning are already redacted (`install-job.redact.ts`); the
   session API wraps them without adding the config.
 - The CLI’s own credential storage is report 04; the session token is ephemeral
   and never written to `~/.config/deployer/credentials.json` (that file is for
@@ -1717,8 +1717,8 @@ What is **not** deleted in this report’s scope:
    on the existing `createInternalOrpcModule`; the stream uses `streamed()` /
    `eventIterator`; there is no `express` route, no manual `text/event-stream`,
    no custom frame parser.
-3. **Engine reuse:** `apply` calls `SetupGateService.open`; the install job runs
-   only through `HandoverOrchestratorService`; no new Docker/swarm/migration
+3. **Engine reuse:** `apply` calls `SetupGateService.open`; in-process provisioning
+   runs only through `HandoverOrchestratorService`; no new Docker/swarm/migration
    owner exists.
 4. **Revision:** `update` is CAS; `apply` is idempotent by `operationId`;
    duplicate apply returns the same operation; a stale revision gets a typed
@@ -1852,8 +1852,9 @@ traceability.
   destination, preflight and `issues`.
 - The P0 fixes: `configuredAt`, full choices at apply, `setup_in_progress`,
   `markProvisioned`, gate latch.
-- The install job as the canonical local executor; the API-side
-  `LocalInitializationService` is the legacy duplicate to delete.
+- In-process provisioning (`InstallJobService.runLocalProvisioning`) as the
+  canonical local executor; the API-side `LocalInitializationService` is the
+  legacy duplicate to delete.
 - The phase-aware retry and the partial-install rules.
 - The three-way session ownership and the CLI-generated per-run token.
 
@@ -2056,9 +2057,9 @@ bridge. The engine stays on `3100` and is never published.
   (lines 44–71)
 - `apps/api/tier/orchestrator/src/modules/setup-handover/services/handover-orchestrator.service.ts`
   (lines 213–223, 258–520, 701–762, 814–856)
-- `apps/api/tier/orchestrator/src/modules/setup-install/install-job.service.ts`
+- `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.service.ts`
   (lines 43–65, 81–96, 119–148)
-- `apps/api/tier/orchestrator/src/modules/setup-install/install-job.timeline.ts`
+- `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.timeline.ts`
   (lines 16–63)
 - `apps/api/tier/orchestrator/src/modules/setup-progress/services/orchestration-stream.service.ts`
   (lines 72–160, 191–246, 327–345, 359–393)

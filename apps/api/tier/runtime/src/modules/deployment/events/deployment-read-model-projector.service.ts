@@ -4,8 +4,6 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import { coreDomainEventEnvelopeSchema } from '@deployer/contracts-entities'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
-
 import type {
     DeploymentLogsPort,
     ProjectorOutboxPort,
@@ -183,9 +181,7 @@ export class DeploymentReadModelProjectorServiceImpl implements DeploymentReadMo
                 }
             }
 
-            const logs = yield* attempt(() =>
-                this.logs.findLogs(deploymentId, 1, 0)
-            )
+            const logs = yield* this.logs.findLogs(deploymentId, 1, 0)
             const latestLog = logs[0] ?? null
 
             if (!latestLog) {

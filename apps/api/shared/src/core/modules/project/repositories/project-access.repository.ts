@@ -132,20 +132,18 @@ function toQueryFailure(cause: unknown): ProjectAccessQueryFailed {
     return new ProjectAccessQueryFailed({ message, cause })
 }
 
-/** One query: an empty result is an answer, a rejected query is a failure. */
-function attempt<A>(
+/** One query: an empty result is an answer, a failed query is a failure. */
+function attempt<A, E>(
     operation: string,
-    run: () => PromiseLike<A>
+    run: () => Effect.Effect<A, E>
 ): Effect.Effect<A, ProjectAccessQueryFailed> {
-    return Effect.tryPromise({
-        try: async () => await run(),
-        catch: (cause) => {
-            const message =
-                cause instanceof Error ? cause.message : String(cause)
+    return run().pipe(
+        Effect.mapError((cause) => {
+            const failure = toQueryFailure(cause)
             return new ProjectAccessQueryFailed({
-                message: `${operation}: ${message}`,
+                message: `${operation}: ${failure.message}`,
                 cause,
             })
-        },
-    })
+        })
+    )
 }

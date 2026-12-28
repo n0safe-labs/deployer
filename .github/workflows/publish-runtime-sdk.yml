@@ -1,0 +1,215 @@
+# Publishes the Runtime SDK artifacts.
+#
+# Trigger a release with an exact tag matching the package versions:
+#
+#   git tag runtime-sdk-v0.1.0 && git push origin runtime-sdk-v0.1.0
+#
+# The TypeScript package is published from the bundled `dist/publish` manifest
+# (private workspace packages vendored, public `@orpc/*` + `zod` only). Python
+# uses PyPI trusted publishing. Go modules are published by the `sdks/go/vX.Y.Z`
+# tag itself; this workflow verifies that module and its tag.
+#
+# `workflow_dispatch` defaults to dry_run=true: it builds, tests, runs the
+# protocol gate and packs the artifacts without uploading anything.
+name: publish-runtime-sdk
+
+on:
+    push:
+        tags:
+            - 'runtime-sdk-v*'
+            - 'sdks/go/v*'
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: Build and verify without publishing
+                type: boolean
+                default: true
+            tag:
+                description: Optional runtime-sdk-vX.Y.Z tag to verify (defaults to the package version)
+                type: string
+                required: false
+
+permissions:
+    contents: read
+    id-token: write
+
+concurrency:
+    group: publish-runtime-sdk-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    typescript:
+        name: build and publish @deployer/runtime-sdk
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 25
+        env:
+            NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        steps:
+            - uses: useblacksmith/checkout@v1
+              with:
+                  fetch-depth: 0
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.5.0
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  registry-url: https://registry.npmjs.org
+
+            - name: Install
+              run: bun install --frozen-lockfile
+
+            - name: Read the package version
+              id: version
+              working-directory: packages/runtime-sdk
+              run: |
+                  version="$(node -p "require('./package.json').version")"
+                  echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+            - name: Verify the tag matches the package version
+              if: startsWith(github.ref, 'refs/tags/runtime-sdk-v') || inputs.tag != ''
+              env:
+                  PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  tag="${{ inputs.tag }}"
+                  if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+                  expected="runtime-sdk-v${PACKAGE_VERSION}"
+                  if [ "$tag" != "$expected" ]; then
+                      echo "::error::tag $tag does not match packages/runtime-sdk version $PACKAGE_VERSION (expected $expected)"
+                      exit 1
+                  fi
+
+            - name: Require a clean tree
+              run: |
+                  if [ -n "$(git status --porcelain)" ]; then
+                      echo "::error::refusing to publish from a dirty tree"
+                      git status --porcelain
+                      exit 1
+                  fi
+
+            - name: Type-check and test
+              working-directory: packages/runtime-sdk
+              run: |
+                  bun run type-check
+                  bun run test
+
+            - name: Protocol gate
+              run: |
+                  bun run check:protocol
+                  bun run protocol:test
+
+            - name: Build and prepare the publish artifact
+              working-directory: packages/runtime-sdk
+              run: |
+                  bun run build
+                  bun run pack:prepare
+
+            - name: Verify the prepared artifact
+              working-directory: packages/runtime-sdk
+              run: |
+                  test -f dist/publish/index.mjs
+                  test -f dist/publish/types/index.d.ts
+                  test -f dist/publish/package.json
+                  test -z "$(node -p "require('./dist/publish/package.json').dependencies['@deployer/runtime-app-contracts'] ?? ''")"
+                  test -z "$(node -p "require('./dist/publish/package.json').dependencies['@deployer/orpc-utils'] ?? ''")"
+                  node -e "import('./dist/publish/index.mjs').then((m) => {
+                    if (typeof m.RuntimeClient !== 'function') process.exit(1)
+                  })"
+                  npm pack --dry-run ./dist/publish
+
+            - name: Publish the TypeScript package
+              if: ${{ !inputs.dry_run && startsWith(github.ref, 'refs/tags/runtime-sdk-v') }}
+              working-directory: packages/runtime-sdk/dist/publish
+              run: npm publish --access public --provenance
+
+            - name: TypeScript dry-run summary
+              if: ${{ inputs.dry_run || !startsWith(github.ref, 'refs/tags/runtime-sdk-v') }}
+              run: |
+                  echo "Dry run: @deployer/runtime-sdk@${{ steps.version.outputs.version }} built, tested, protocol-checked and packed; nothing was published."
+
+    python:
+        name: build and publish deployer-runtime
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 15
+        steps:
+            - uses: useblacksmith/checkout@v1
+              with:
+                  fetch-depth: 0
+
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.13'
+
+            - name: Read the package version
+              id: version
+              working-directory: sdks/python
+              run: |
+                  version="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+                  echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+            - name: Verify the tag matches the Python version
+              if: startsWith(github.ref, 'refs/tags/runtime-sdk-v') || inputs.tag != ''
+              env:
+                  PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  tag="${{ inputs.tag }}"
+                  if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+                  expected="runtime-sdk-v${PACKAGE_VERSION}"
+                  if [ "$tag" != "$expected" ]; then
+                      echo "::error::tag $tag does not match sdks/python version $PACKAGE_VERSION (expected $expected)"
+                      exit 1
+                  fi
+
+            - name: Test and build the Python package
+              working-directory: sdks/python
+              run: |
+                  PYTHONPATH=. python -m unittest discover -s tests
+                  python -m pip install --upgrade build
+                  python -m build
+
+            - name: Publish the Python package
+              if: ${{ !inputs.dry_run && startsWith(github.ref, 'refs/tags/runtime-sdk-v') }}
+              uses: pypa/gh-action-pypi-publish@release/v1
+              with:
+                  packages-dir: sdks/python/dist
+
+            - name: Python dry-run summary
+              if: ${{ inputs.dry_run || !startsWith(github.ref, 'refs/tags/runtime-sdk-v') }}
+              run: |
+                  echo "Dry run: deployer-runtime ${{ steps.version.outputs.version }} tested and built; nothing was published."
+
+    go:
+        name: verify the Go module
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 10
+        steps:
+            - uses: useblacksmith/checkout@v1
+              with:
+                  fetch-depth: 0
+
+            - uses: actions/setup-go@v5
+              with:
+                  go-version: '1.22'
+
+            - name: Verify the Go module tag
+              if: startsWith(github.ref, 'refs/tags/sdks/go/v')
+              run: |
+                  tag="${GITHUB_REF_NAME}"
+                  if ! printf '%s' "$tag" | grep -Eq '^sdks/go/v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                      echo "::error::Go module tag must look like sdks/go/vX.Y.Z, got $tag"
+                      exit 1
+                  fi
+
+            - name: Test and vet the Go module
+              working-directory: sdks/go
+              run: |
+                  test -z "$(gofmt -l .)"
+                  go vet ./...
+                  go build ./...
+                  go test ./...
+
+            - name: Go module summary
+              run: |
+                  echo "Go module verified. A tag under sdks/go/v* makes it available through the Go module proxy; no registry upload is required."

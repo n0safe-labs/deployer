@@ -1,6 +1,3 @@
-import { readdirSync } from 'node:fs'
-import path from 'node:path'
-
 import { describe, expect, it } from 'vitest'
 
 import { auditModules, type AuditedModule } from '@deployer/shared/server'
@@ -14,17 +11,10 @@ import { auditModules, type AuditedModule } from '@deployer/shared/server'
  * The audit is the boot's own `auditModules`: it calls only the methods carrying
  * `@Implement(...)` and reports one it cannot call as unauditable.
  */
-const controllerFiles = (
-    readdirSync(import.meta.dirname, { recursive: true }) as string[]
-).filter((file) => file.endsWith('.controller.ts'))
-
-// `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
-const instances = (
-    await Promise.all(
-        controllerFiles.map(
-            (file) => import(path.join(import.meta.dirname, file))
-        )
-    )
+const instances = Object.values(
+    import.meta.glob<Record<string, unknown>>('./**/*.controller.ts', {
+        eager: true,
+    })
 )
     .flatMap((module) => Object.values(module))
     .filter(
@@ -48,6 +38,15 @@ describe('runtime authz declarations', () => {
 
     it('declares access on every procedure it mounts', () => {
         expect(audit.undeclared).toEqual([])
+    })
+
+    it('keeps every procedure delegated, never deferred, each with a reason', () => {
+        expect(audit.deferred).toEqual([])
+        expect(audit.declared.length).toBeGreaterThanOrEqual(250)
+        expect(audit.delegated.length).toBeGreaterThan(0)
+        for (const entry of audit.delegated) {
+            expect(entry.reason.trim()).not.toBe('')
+        }
     })
 
     it('never declares two access middlewares on one procedure', () => {

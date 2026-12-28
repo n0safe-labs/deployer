@@ -62,7 +62,7 @@ class ContainersServiceImpl {
     detail(containerId: string) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const notChecked: ContainerDetail['notChecked'] = []
             const denied: ContainerDetail['denied'] = []
 
@@ -109,7 +109,7 @@ class ContainersServiceImpl {
     processes(containerId: string) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const notChecked: ContainerProcesses['notChecked'] = []
             const denied: ContainerProcesses['denied'] = []
 
@@ -144,7 +144,7 @@ class ContainersServiceImpl {
     metrics(containerId: string) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const events = yield* docker.runtime.stream({
                 query: {
                     filter: {
@@ -171,7 +171,7 @@ class ContainersServiceImpl {
     files(containerId: string, path: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const notChecked: ContainerFiles['notChecked'] = []
             const denied: ContainerFiles['denied'] = []
 
@@ -209,7 +209,7 @@ class ContainersServiceImpl {
     readFile(containerId: string, path: string, maxBytes: number | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const file = yield* docker.containers.filesystem.read({
                 query: {
                     containerId,
@@ -237,7 +237,7 @@ class ContainersServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const ack = yield* docker.containers.filesystem.write({
                 containerId: input.containerId,
                 path: input.path,
@@ -253,7 +253,7 @@ class ContainersServiceImpl {
     deletePath(containerId: string, path: string) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const ack = yield* docker.containers.filesystem.deletePath({
                 containerId,
                 path,
@@ -265,7 +265,7 @@ class ContainersServiceImpl {
     createDirectory(containerId: string, path: string) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const ack = yield* docker.containers.filesystem.createDirectory({
                 containerId,
                 path,
@@ -282,7 +282,7 @@ class ContainersServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const session = yield* docker.containers.terminal.open({
                 containerId: input.containerId,
                 ...(input.shell === undefined ? {} : { shell: input.shell }),
@@ -306,7 +306,7 @@ class ContainersServiceImpl {
     terminalStream(sessionId: string) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const events = yield* docker.containers.terminal.stream({
                 query: { sessionId },
             })
@@ -320,7 +320,7 @@ class ContainersServiceImpl {
     terminalInput(sessionId: string, input: string) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const ack = yield* docker.containers.terminal.sendInput({
                 sessionId,
                 input,
@@ -332,7 +332,7 @@ class ContainersServiceImpl {
     terminalClose(sessionId: string) {
         return Effect.gen(function* () {
             const clients = yield* ContainersClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const ack = yield* docker.containers.terminal.close({ sessionId })
             return { ok: ack.body.ok }
         })

@@ -3,8 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
 import type { BuildCapabilities } from '@deployer/runtime-contracts/modules/builds'
+import {
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
 import { BuildServerConfigStore } from '../../build-servers/build-server.store'
 import {
     BuilderRegistry,
@@ -71,8 +74,8 @@ function harness(input: {
                           reason: 'down',
                       }),
         } as never),
-        Effect.provideService(RuntimeDb, {} as never),
-        Effect.provideService(RuntimeDatabasePort, {} as never)
+        Effect.provideService(DatabasePort, {} as never),
+        Effect.provideService(PlatformDatabasePort, {} as never)
     )
     return Effect.runPromise(
         effect as unknown as Effect.Effect<BuildCapabilities>

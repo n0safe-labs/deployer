@@ -8,7 +8,11 @@ import {
     domainError,
 } from '@n0safe-labs/effect-core'
 
-import { handle } from './handle'
+import {
+    describeCause,
+    handle,
+    isExpectedDownstreamCause,
+} from './handle'
 import {
     actorFromContext,
     correlationFromContext,
@@ -94,6 +98,295 @@ describe('handle', () => {
         }
     })
 
+    it('logs an observer failure as one structured line without the raw error', async () => {
+        const consoleError = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        try {
+            const error = await run(
+                handle(() => undefined, {
+                    onDomainCause: () => {
+                        throw new Error('reporter is down')
+                    },
+                })(Effect.fail(new Missing({ cause: new Error('db down') })))
+            )
+            expect(error.code).toBe('NOT_FOUND')
+            expect(consoleError).toHaveBeenCalledTimes(1)
+            const args = consoleError.mock.calls[0] ?? []
+            expect(args).toHaveLength(1)
+            expect(typeof args[0]).toBe('string')
+            const line = args[0] as string
+            expect(line).not.toContain('\n')
+            const event = JSON.parse(line) as {
+                ts: string
+                level: string
+                event: string
+                observer: string
+                message: string
+            }
+            expect(event).toMatchObject({
+                level: 'error',
+                event: 'domain.observer-failed',
+                observer: 'onDomainCause',
+                message: 'reporter is down',
+            })
+            expect(new Date(event.ts).toISOString()).toBe(event.ts)
+        } finally {
+            consoleError.mockRestore()
+        }
+    })
+
+    it('logs one structured, secret-free event for a nested cause and keeps the stack at debug', async () => {
+        class StorageFailure extends domainError(
+            'StorageFailure',
+            'dependency_missing'
+        )() {
+            override publicMessage() {
+                return 'The store is unavailable.'
+            }
+        }
+        const secret = 'hunter2-token'
+        const pg = Object.assign(
+            new Error('relation "projects" does not exist'),
+            {
+                name: 'DatabaseError',
+                code: '42P01',
+                constraint: 'projects_pkey',
+                table: 'projects',
+                request: {
+                    headers: { authorization: `Bearer ${secret}` },
+                },
+                headers: { cookie: `session=${secret}` },
+                cookie: `session=${secret}`,
+                body: { password: secret },
+            }
+        )
+        const drizzle = Object.assign(
+            new Error(
+                `Failed query: select * from "projects"\nparams: [${secret}]`
+            ),
+            {
+                name: 'DrizzleQueryError',
+                cause: pg,
+                request: {
+                    headers: { authorization: `Bearer ${secret}` },
+                },
+                headers: { cookie: `session=${secret}` },
+                cookies: { session: secret },
+                body: { password: secret },
+            }
+        )
+        const consoleError = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        const consoleWarn = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        const consoleDebug = vi
+            .spyOn(console, 'debug')
+            .mockImplementation(() => undefined)
+        try {
+            const error = await run(
+                handle(vi.fn())(
+                    Effect.fail(new StorageFailure({ cause: drizzle }))
+                )
+            )
+            expect(error.code).toBe('FAILED_DEPENDENCY')
+            expect(JSON.stringify(error)).not.toContain(secret)
+            expect(consoleError).not.toHaveBeenCalled()
+            expect(consoleWarn).toHaveBeenCalledTimes(1)
+            const args = consoleWarn.mock.calls[0] ?? []
+            expect(args).toHaveLength(1)
+            expect(typeof args[0]).toBe('string')
+            const line = args[0] as string
+            expect(line).not.toContain('\n')
+            const event = JSON.parse(line) as {
+                ts: string
+                level: string
+                event: string
+                code: string
+                correlationId: string
+                cause: readonly Record<string, unknown>[]
+            }
+            expect(event).toMatchObject({
+                level: 'warn',
+                event: 'domain.failure',
+                code: 'StorageFailure',
+                correlationId: 'cid-1',
+            })
+            expect(new Date(event.ts).toISOString()).toBe(event.ts)
+            expect(line).not.toContain('stack')
+            expect(event.cause).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        name: 'DatabaseError',
+                        code: '42P01',
+                        constraint: 'projects_pkey',
+                        table: 'projects',
+                        message: 'relation "projects" does not exist',
+                    }),
+                ])
+            )
+            expect(line).not.toContain('Failed query')
+            expect(line).not.toContain('params:')
+            expect(line).not.toContain(secret)
+            expect(line).not.toContain('cookie')
+            expect(line).not.toContain('authorization')
+            expect(line).not.toContain('password')
+            expect(consoleDebug).toHaveBeenCalledTimes(1)
+            expect(consoleDebug.mock.calls[0]?.[0]).toBe(drizzle.stack)
+        } finally {
+            consoleError.mockRestore()
+            consoleWarn.mockRestore()
+            consoleDebug.mockRestore()
+        }
+    })
+
+    it('logs an expected downstream 401 / expired claim failure at warn, single line, stack only at debug', async () => {
+        class StorageFailure extends domainError(
+            'StorageFailure',
+            'dependency_missing'
+        )() {
+            override publicMessage() {
+                return 'The store is unavailable.'
+            }
+        }
+        const secret = 'hunter2-secret'
+        const unauthorized = Object.assign(
+            new ORPCError('UNAUTHORIZED', {
+                message: 'Invalid or expired system actor claim',
+            }),
+            {
+                headers: { cookie: `session=${secret}` },
+                cookie: `session=${secret}`,
+                body: { password: secret },
+            }
+        )
+        const consoleWarn = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        const consoleError = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        const consoleDebug = vi
+            .spyOn(console, 'debug')
+            .mockImplementation(() => undefined)
+        try {
+            const error = await run(
+                handle(vi.fn())(
+                    Effect.fail(new StorageFailure({ cause: unauthorized }))
+                )
+            )
+            expect(error.code).toBe('FAILED_DEPENDENCY')
+            expect(consoleError).not.toHaveBeenCalled()
+            expect(consoleWarn).toHaveBeenCalledTimes(1)
+            const args = consoleWarn.mock.calls[0] ?? []
+            expect(args).toHaveLength(1)
+            expect(typeof args[0]).toBe('string')
+            const line = args[0] as string
+            expect(line).not.toContain('\n')
+            const event = JSON.parse(line) as {
+                ts: string
+                level: string
+                event: string
+                code: string
+                correlationId: string
+                cause: readonly Record<string, unknown>[]
+            }
+            expect(event).toMatchObject({
+                level: 'warn',
+                event: 'domain.failure',
+                code: 'StorageFailure',
+                correlationId: 'cid-1',
+            })
+            expect(new Date(event.ts).toISOString()).toBe(event.ts)
+            expect(event.cause).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        code: 'UNAUTHORIZED',
+                        message: 'Invalid or expired system actor claim',
+                    }),
+                ])
+            )
+            expect(line).not.toContain(secret)
+            expect(line).not.toContain('cookie')
+            expect(line).not.toContain('password')
+            expect(consoleDebug).toHaveBeenCalledTimes(1)
+            expect(consoleDebug.mock.calls[0]?.[0]).toBe(unauthorized.stack)
+        } finally {
+            consoleWarn.mockRestore()
+            consoleError.mockRestore()
+            consoleDebug.mockRestore()
+        }
+    })
+
+    it('logs a chain carrying an Invalid or expired system actor claim message at warn', async () => {
+        const consoleWarn = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        const consoleError = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined)
+        try {
+            const error = await run(
+                handle(vi.fn())(
+                    Effect.fail(
+                        new Missing({
+                            cause: new Error(
+                                'Invalid or expired system actor claim'
+                            ),
+                        })
+                    )
+                )
+            )
+            expect(error.code).toBe('NOT_FOUND')
+            expect(consoleError).not.toHaveBeenCalled()
+            expect(consoleWarn).toHaveBeenCalledTimes(1)
+            const event = JSON.parse(
+                String(consoleWarn.mock.calls[0]?.[0])
+            ) as { level: string; code: string }
+            expect(event).toMatchObject({ level: 'warn', code: 'Missing' })
+        } finally {
+            consoleWarn.mockRestore()
+            consoleError.mockRestore()
+        }
+    })
+
+    it('classifies expected downstream causes purely and boundedly', () => {
+        expect(
+            isExpectedDownstreamCause(
+                new ORPCError('UNAUTHORIZED', { message: 'Unauthorized' })
+            )
+        ).toBe(true)
+        expect(isExpectedDownstreamCause(new Error('HTTP 401'))).toBe(true)
+        expect(isExpectedDownstreamCause({ status: 401 })).toBe(true)
+        expect(
+            isExpectedDownstreamCause(
+                new Error('Invalid or expired system actor claim')
+            )
+        ).toBe(true)
+        expect(
+            isExpectedDownstreamCause({
+                cause: new ORPCError('UNAUTHORIZED', {
+                    message: 'Unauthorized',
+                }),
+            })
+        ).toBe(true)
+        expect(isExpectedDownstreamCause(undefined, 'StorageFailure')).toBe(
+            true
+        )
+        expect(isExpectedDownstreamCause(new Error('db exploded'))).toBe(false)
+        expect(
+            isExpectedDownstreamCause(
+                Object.assign(new Error('DatabaseError'), { code: '42P01' })
+            )
+        ).toBe(false)
+
+        const cycle = new Error('a')
+        Object.assign(cycle, { cause: cycle })
+        expect(isExpectedDownstreamCause(cycle)).toBe(false)
+    })
+
     it('hides a defect behind the correlation id and logs the cause', async () => {
         const onDefect = vi.fn()
         const error = await run(
@@ -167,6 +460,59 @@ describe('handle with passThroughFailures', () => {
             handle(vi.fn(), options)(Effect.die(new Error('secret')))
         )
         expect(hidden.code).toBe('INTERNAL_SERVER_ERROR')
+    })
+})
+
+describe('describeCause', () => {
+    it('bounds deep chains and tolerates cycles', () => {
+        const cycle = new Error('a')
+        const other = new Error('b')
+        Object.assign(cycle, { cause: other })
+        Object.assign(other, { cause: cycle })
+        const cyclic = describeCause(cycle)
+        expect(cyclic).toHaveLength(2)
+        expect(cyclic.map((link) => link.message)).toEqual(['a', 'b'])
+
+        let deep = new Error('leaf')
+        for (let index = 0; index < 10; index += 1) {
+            const next = new Error(`hop-${index}`)
+            Object.assign(next, { cause: deep })
+            deep = next
+        }
+        const bounded = describeCause(deep)
+        expect(bounded).toHaveLength(6)
+        expect(bounded[0]?.message).toBe('hop-9')
+    })
+
+    it('keeps a generic StorageFailure public message and the deeper cause', () => {
+        class StorageFailure extends domainError(
+            'StorageFailure',
+            'dependency_missing'
+        )() {
+            override publicMessage() {
+                return 'The store is unavailable.'
+            }
+        }
+        const pg = Object.assign(
+            new Error('relation "projects" does not exist'),
+            {
+                name: 'DatabaseError',
+                code: '42P01',
+                constraint: 'projects_pkey',
+                table: 'projects',
+            }
+        )
+        const described = describeCause(new StorageFailure({ cause: pg }))
+        expect(described[0]).toMatchObject({
+            message: 'The store is unavailable.',
+        })
+        expect(described[1]).toMatchObject({
+            name: 'DatabaseError',
+            code: '42P01',
+            constraint: 'projects_pkey',
+            table: 'projects',
+            message: 'relation "projects" does not exist',
+        })
     })
 })
 

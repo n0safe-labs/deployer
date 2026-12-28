@@ -2,17 +2,19 @@ import { Context, Effect } from 'effect'
 
 import type {
     ProjectTransferConflictPolicy,
+    ProjectTransferDeploymentRule,
     ProjectTransferDocument,
     ProjectTransferImportInput,
     ProjectTransferRequiredSecret,
     ProjectTransferReport,
     ProjectTransferReportEntry,
+    ProjectTransferSchedule,
     ProjectTransferService as ProjectTransferServiceDocument,
 } from '@deployer/project-contracts/modules/project-transfer/index'
 import { PROJECT_TRANSFER_SECRET_PLACEHOLDER } from '@deployer/project-contracts/modules/project-transfer/index'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { ProjectDb } from '@project/core/database/project-db'
+import { projectTransaction } from '@project/core/database/project-db'
 
 import { projectRules } from '../project/domain/project/project.entity'
 import {
@@ -35,6 +37,10 @@ import {
     sealProjectTransferDocument,
     serializeProjectTransferDocument,
 } from './document'
+import {
+    importFleetDeploymentRules,
+    importRuntimeSchedules,
+} from './owned-writes.client'
 import {
     decideName,
     orderGroups,
@@ -442,7 +448,7 @@ function buildServiceCreate(input: {
 /**
  * Export, import, clone and move (FEAT-089).
  *
- * Import runs in ONE `ProjectDb` transaction. Project, environment and service
+ * Import runs in ONE `projectTransaction` transaction. Project, environment and service
  * rows go through the same stores the dashboard uses (`ProjectStore.create`,
  * `ProjectStore.createEnvironment`, `ServiceStore.create`), so their validation
  * and outbox rows are the real ones; the transaction adds the all-or-nothing
@@ -695,78 +701,75 @@ export class ProjectTransferServiceImpl {
                 })
                 return finish(draft)
             }
-            const database = yield* ProjectDb
             const draft = emptyDraft(targetProject.name)
             draft.projectId = targetProject.id
-            return yield* database
-                .transaction(
-                    Effect.gen({ self: this }, function* () {
-                        const targetEnvironments =
-                            yield* repository.listEnvironments(
-                                input.targetProjectId
-                            )
-                        yield* repository.setServicesProject(
-                            moving.map((row) => row.id),
+            return yield* projectTransaction(() =>
+                Effect.gen({ self: this }, function* () {
+                    const targetEnvironments =
+                        yield* repository.listEnvironments(
                             input.targetProjectId
                         )
+                    yield* repository.setServicesProject(
+                        moving.map((row) => row.id),
+                        input.targetProjectId
+                    )
+                    yield* repository.moveService({
+                        serviceId,
+                        projectId: input.targetProjectId,
+                        groupId: targetGroup.id,
+                        ...(decisions.rootName === service.name
+                            ? {}
+                            : { name: decisions.rootName }),
+                    })
+                    for (const row of moving) {
+                        if (row.id === serviceId) continue
+                        const name = decisions.names.get(row.id)
                         yield* repository.moveService({
-                            serviceId,
+                            serviceId: row.id,
                             projectId: input.targetProjectId,
                             groupId: targetGroup.id,
-                            ...(decisions.rootName === service.name
+                            ...(name === undefined || name === row.name
                                 ? {}
-                                : { name: decisions.rootName }),
+                                : { name }),
                         })
-                        for (const row of moving) {
-                            if (row.id === serviceId) continue
-                            const name = decisions.names.get(row.id)
-                            yield* repository.moveService({
-                                serviceId: row.id,
-                                projectId: input.targetProjectId,
-                                groupId: targetGroup.id,
-                                ...(name === undefined || name === row.name
-                                    ? {}
-                                    : { name }),
-                            })
-                        }
-                        yield* repository.remapServiceEnvironmentLinks(
-                            moving.map((row) => row.id),
-                            targetEnvironments
-                        )
-                        yield* repository.remapServiceEnvironmentVariables(
-                            moving.map((row) => row.id),
-                            targetEnvironments
-                        )
-                        yield* repository.pruneCrossProjectDependencies(
-                            moving.map((row) => row.id),
-                            input.targetProjectId
-                        )
-                        yield* repository.deleteServiceDomainMappings(
-                            moving.map((row) => row.id)
-                        )
-                        for (const row of moving) {
-                            record(draft, {
-                                kind: 'service',
-                                sourceKey: row.id,
-                                sourceName: row.name,
-                                targetId: row.id,
-                                targetName:
-                                    decisions.names.get(row.id) ?? row.name,
-                                action: decisions.renamed.has(row.id)
-                                    ? 'renamed'
-                                    : 'updated',
-                            })
-                        }
-                        return finish(draft)
-                    })
-                )
-                .pipe(
-                    Effect.catch((error) =>
-                        isDomainFailure(error)
-                            ? Effect.succeed(failedReport(draft, error))
-                            : Effect.fail(error)
+                    }
+                    yield* repository.remapServiceEnvironmentLinks(
+                        moving.map((row) => row.id),
+                        targetEnvironments
                     )
+                    yield* repository.remapServiceEnvironmentVariables(
+                        moving.map((row) => row.id),
+                        targetEnvironments
+                    )
+                    yield* repository.pruneCrossProjectDependencies(
+                        moving.map((row) => row.id),
+                        input.targetProjectId
+                    )
+                    yield* repository.deleteServiceDomainMappings(
+                        moving.map((row) => row.id)
+                    )
+                    for (const row of moving) {
+                        record(draft, {
+                            kind: 'service',
+                            sourceKey: row.id,
+                            sourceName: row.name,
+                            targetId: row.id,
+                            targetName:
+                                decisions.names.get(row.id) ?? row.name,
+                            action: decisions.renamed.has(row.id)
+                                ? 'renamed'
+                                : 'updated',
+                        })
+                    }
+                    return finish(draft)
+                })
+            ).pipe(
+                Effect.catch((error) =>
+                    isDomainFailure(error)
+                        ? Effect.succeed(failedReport(draft, error))
+                        : Effect.fail(error)
                 )
+            )
         })
     }
 
@@ -918,89 +921,86 @@ export class ProjectTransferServiceImpl {
                 })
                 return finish(draft)
             }
-            const database = yield* ProjectDb
             const draft = emptyDraft(targetProject.name)
             draft.projectId = targetProject.id
-            return yield* database
-                .transaction(
-                    Effect.gen({ self: this }, function* () {
-                        const targetEnvironments =
-                            yield* repository.listEnvironments(
-                                input.targetProjectId
-                            )
-                        if (groupDecision.action === 'rename') {
-                            yield* repository.updateGroupIdentity(group.id, {
-                                name: group.name,
-                                slug: groupDecision.slug,
-                            })
-                        }
-                        yield* repository.updateGroupParent(
-                            group.id,
-                            targetGroup.id
-                        )
-                        const serviceIds = servicesInTree.map((row) => row.id)
-                        yield* repository.setServicesProject(
-                            serviceIds,
+            return yield* projectTransaction(() =>
+                Effect.gen({ self: this }, function* () {
+                    const targetEnvironments =
+                        yield* repository.listEnvironments(
                             input.targetProjectId
                         )
-                        for (const row of servicesInTree) {
-                            const name = decisions.names.get(row.id)
-                            if (name !== undefined && name !== row.name) {
-                                yield* repository.updateServiceName(
-                                    row.id,
-                                    name
-                                )
-                            }
-                        }
-                        yield* repository.remapServiceEnvironmentLinks(
-                            serviceIds,
-                            targetEnvironments
-                        )
-                        yield* repository.remapServiceEnvironmentVariables(
-                            serviceIds,
-                            targetEnvironments
-                        )
-                        yield* repository.pruneCrossProjectDependencies(
-                            serviceIds,
-                            input.targetProjectId
-                        )
-                        yield* repository.deleteServiceDomainMappings(
-                            serviceIds
-                        )
-                        record(draft, {
-                            kind: 'group',
-                            sourceKey: group.id,
-                            sourceName: group.name,
-                            targetId: group.id,
-                            targetName: group.name,
-                            action:
-                                groupDecision.action === 'rename'
-                                    ? 'renamed'
-                                    : 'updated',
+                    if (groupDecision.action === 'rename') {
+                        yield* repository.updateGroupIdentity(group.id, {
+                            name: group.name,
+                            slug: groupDecision.slug,
                         })
-                        for (const row of servicesInTree) {
-                            record(draft, {
-                                kind: 'service',
-                                sourceKey: row.id,
-                                sourceName: row.name,
-                                targetId: row.id,
-                                targetName:
-                                    decisions.names.get(row.id) ?? row.name,
-                                action: decisions.renamed.has(row.id)
-                                    ? 'renamed'
-                                    : 'updated',
-                            })
-                        }
-                        return finish(draft)
-                    })
-                )
-                .pipe(
-                    Effect.catch((error) =>
-                        isDomainFailure(error)
-                            ? Effect.succeed(failedReport(draft, error))
-                            : Effect.fail(error)
+                    }
+                    yield* repository.updateGroupParent(
+                        group.id,
+                        targetGroup.id
                     )
+                    const serviceIds = servicesInTree.map((row) => row.id)
+                    yield* repository.setServicesProject(
+                        serviceIds,
+                        input.targetProjectId
+                    )
+                    for (const row of servicesInTree) {
+                        const name = decisions.names.get(row.id)
+                        if (name !== undefined && name !== row.name) {
+                            yield* repository.updateServiceName(
+                                row.id,
+                                name
+                            )
+                        }
+                    }
+                    yield* repository.remapServiceEnvironmentLinks(
+                        serviceIds,
+                        targetEnvironments
+                    )
+                    yield* repository.remapServiceEnvironmentVariables(
+                        serviceIds,
+                        targetEnvironments
+                    )
+                    yield* repository.pruneCrossProjectDependencies(
+                        serviceIds,
+                        input.targetProjectId
+                    )
+                    yield* repository.deleteServiceDomainMappings(
+                        serviceIds
+                    )
+                    record(draft, {
+                        kind: 'group',
+                        sourceKey: group.id,
+                        sourceName: group.name,
+                        targetId: group.id,
+                        targetName: group.name,
+                        action:
+                            groupDecision.action === 'rename'
+                                ? 'renamed'
+                                : 'updated',
+                    })
+                    for (const row of servicesInTree) {
+                        record(draft, {
+                            kind: 'service',
+                            sourceKey: row.id,
+                            sourceName: row.name,
+                            targetId: row.id,
+                            targetName:
+                                decisions.names.get(row.id) ?? row.name,
+                            action: decisions.renamed.has(row.id)
+                                ? 'renamed'
+                                : 'updated',
+                        })
+                    }
+                    return finish(draft)
+                })
+            ).pipe(
+                Effect.catch((error) =>
+                    isDomainFailure(error)
+                        ? Effect.succeed(failedReport(draft, error))
+                        : Effect.fail(error)
                 )
+            )
         })
     }
 
@@ -1043,739 +1043,783 @@ export class ProjectTransferServiceImpl {
         actorId: string
     ) {
         return Effect.gen({ self: this }, function* () {
-            const database = yield* ProjectDb
             const draft = emptyDraft(document.project.name)
             draft.projectId = options.targetProjectId ?? null
             for (const secret of document.requiredSecrets) {
                 addSecret(draft, secret)
             }
-            return yield* database
-                .transaction(
-                    Effect.gen({ self: this }, function* () {
-                        const repository = yield* ProjectTransferRepository
-                        const projects = yield* ProjectStore
-                        const services = yield* ServiceStore
-                        const variables = yield* EnvironmentVariableStore
+            const outcome = yield* projectTransaction(() =>
+                Effect.gen({ self: this }, function* () {
+                    const repository = yield* ProjectTransferRepository
+                    const projects = yield* ProjectStore
+                    const services = yield* ServiceStore
+                    const variables = yield* EnvironmentVariableStore
+                    const pendingSchedules: {
+                        serviceId: string
+                        schedules: ProjectTransferSchedule[]
+                    }[] = []
 
-                        let project:
-                            | {
-                                  id: string
-                                  name: string
-                                  ownerId: string
-                                  settings: unknown
-                              }
-                            | undefined
-                        if (options.targetProjectId !== undefined) {
-                            const row = yield* repository.projectById(
-                                options.targetProjectId
+                    let project:
+                        | {
+                              id: string
+                              name: string
+                              ownerId: string
+                              settings: unknown
+                          }
+                        | undefined
+                    if (options.targetProjectId !== undefined) {
+                        const row = yield* repository.projectById(
+                            options.targetProjectId
+                        )
+                        if (!row) {
+                            return yield* Effect.fail(
+                                new ResourceNotFound({
+                                    entity: 'Project',
+                                    id: options.targetProjectId,
+                                })
                             )
-                            if (!row) {
-                                return yield* Effect.fail(
-                                    new ResourceNotFound({
-                                        entity: 'Project',
-                                        id: options.targetProjectId,
-                                    })
-                                )
-                            }
-                            project = row
-                            record(draft, {
-                                kind: 'project',
-                                sourceKey: options.targetProjectId,
-                                sourceName: row.name,
-                                targetId: row.id,
-                                targetName: row.name,
-                                action: 'reused',
-                            })
+                        }
+                        project = row
+                        record(draft, {
+                            kind: 'project',
+                            sourceKey: options.targetProjectId,
+                            sourceName: row.name,
+                            targetId: row.id,
+                            targetName: row.name,
+                            action: 'reused',
+                        })
+                        record(draft, {
+                            kind: 'project-settings',
+                            sourceKey: null,
+                            sourceName: 'Project settings',
+                            targetId: row.id,
+                            targetName: row.name,
+                            action: 'skipped',
+                            reason: 'The existing project keeps its settings.',
+                        })
+                    } else {
+                        // A transfer installs a project for the target owner;
+                        // it inherits that owner's plan rather than silently
+                        // downgrading the account to free.
+                        const ownerPlanId =
+                            yield* projects.findOwnerPlanId(actorId)
+                        const created = yield* projects.create({
+                            name: document.project.name,
+                            description: document.project.description,
+                            baseDomain: document.project.baseDomain,
+                            network: document.project.network,
+                            planId: ownerPlanId ?? 'free',
+                            settings: document.project.settings,
+                            ownerId: actorId,
+                        })
+                        project = created
+                        draft.projectCreated = true
+                        draft.projectId = created.id
+                        record(draft, {
+                            kind: 'project',
+                            sourceKey: null,
+                            sourceName: created.name,
+                            targetId: created.id,
+                            targetName: created.name,
+                            action: 'created',
+                        })
+                        if (
+                            Object.keys(document.project.settings).length >
+                            0
+                        ) {
                             record(draft, {
                                 kind: 'project-settings',
                                 sourceKey: null,
                                 sourceName: 'Project settings',
-                                targetId: row.id,
-                                targetName: row.name,
-                                action: 'skipped',
-                                reason: 'The existing project keeps its settings.',
-                            })
-                        } else {
-                            // A transfer installs a project for the target owner;
-                            // it inherits that owner's plan rather than silently
-                            // downgrading the account to free.
-                            const ownerPlanId =
-                                yield* projects.findOwnerPlanId(actorId)
-                            const created = yield* projects.create({
-                                name: document.project.name,
-                                description: document.project.description,
-                                baseDomain: document.project.baseDomain,
-                                network: document.project.network,
-                                planId: ownerPlanId ?? 'free',
-                                settings: document.project.settings,
-                                ownerId: actorId,
-                            })
-                            project = created
-                            draft.projectCreated = true
-                            draft.projectId = created.id
-                            record(draft, {
-                                kind: 'project',
-                                sourceKey: null,
-                                sourceName: created.name,
                                 targetId: created.id,
                                 targetName: created.name,
                                 action: 'created',
                             })
-                            if (
-                                Object.keys(document.project.settings).length >
-                                0
-                            ) {
-                                record(draft, {
-                                    kind: 'project-settings',
-                                    sourceKey: null,
-                                    sourceName: 'Project settings',
-                                    targetId: created.id,
-                                    targetName: created.name,
-                                    action: 'created',
-                                })
-                            }
                         }
-                        draft.projectName = project.name
-                        draft.projectId = project.id
+                    }
+                    draft.projectName = project.name
+                    draft.projectId = project.id
 
-                        const projectGroup =
-                            yield* repository.ensureProjectGroup(
-                                project.id,
-                                project.ownerId,
-                                project.name
-                            )
-
-                        // ── Groups ───────────────────────────────────────
-                        const groupTargets = new Map<string, string>()
-                        const groupRoot = document.groups.find(
-                            (group) => group.projectRoot
+                    const projectGroup =
+                        yield* repository.ensureProjectGroup(
+                            project.id,
+                            project.ownerId,
+                            project.name
                         )
-                        for (const group of orderGroups(document)) {
-                            if (group.projectRoot) {
-                                groupTargets.set(group.key, projectGroup.id)
-                                record(draft, {
-                                    kind: 'group',
-                                    sourceKey: group.key,
-                                    sourceName: group.name,
-                                    targetId: projectGroup.id,
-                                    targetName: projectGroup.name,
-                                    action: 'reused',
-                                })
-                                if (draft.projectCreated) {
-                                    yield* repository.addGroupSettings(
-                                        projectGroup.id,
-                                        group.settings,
-                                        'skip'
-                                    )
-                                    yield* repository.addGroupAllows(
-                                        projectGroup.id,
-                                        group.allows
-                                    )
-                                }
-                                continue
-                            }
-                            const parentKey = group.parentKey
-                            const parentTarget =
-                                parentKey === null ||
-                                parentKey === groupRoot?.key
-                                    ? projectGroup.id
-                                    : (groupTargets.get(parentKey) ??
-                                      projectGroup.id)
-                            const taken =
-                                yield* repository.childGroupSlugs(parentTarget)
-                            const decision = decideName({
-                                desired: group.slug,
-                                taken,
-                                policy: options.conflictPolicy,
-                                reusable: true,
-                            })
-                            if (decision.action === 'fail') {
-                                return yield* Effect.fail(
-                                    new ProjectConflict({
-                                        reason: `A group named '${group.name}' already exists in the target.`,
-                                    })
-                                )
-                            }
-                            if (decision.action === 'reuse') {
-                                const existing =
-                                    yield* repository.childGroupBySlug(
-                                        parentTarget,
-                                        decision.slug
-                                    )
-                                if (!existing) {
-                                    return yield* Effect.fail(
-                                        new ProjectConflict({
-                                            reason: `The group '${group.name}' could not be resolved.`,
-                                        })
-                                    )
-                                }
-                                groupTargets.set(group.key, existing.id)
-                                record(draft, {
-                                    kind: 'group',
-                                    sourceKey: group.key,
-                                    sourceName: group.name,
-                                    targetId: existing.id,
-                                    targetName: existing.name,
-                                    action: 'reused',
-                                })
-                                continue
-                            }
-                            const created = yield* repository.createGroup({
-                                ownerId: project.ownerId,
-                                parentId: parentTarget,
-                                projectId: null,
-                                name: group.name,
-                                slug: decision.slug,
-                                description: group.description,
-                            })
-                            groupTargets.set(group.key, created.id)
-                            yield* repository.addGroupSettings(
-                                created.id,
-                                group.settings,
-                                'fail'
-                            )
-                            yield* repository.addGroupAllows(
-                                created.id,
-                                group.allows
-                            )
-                            yield* repository.addGroupEnvironments(
-                                created.id,
-                                group.environments
-                            )
-                            if (group.blueprint) {
-                                yield* repository.upsertGroupBlueprint(
-                                    created.id,
-                                    group.blueprint
-                                )
-                            }
+
+                    // ── Groups ───────────────────────────────────────
+                    const groupTargets = new Map<string, string>()
+                    const groupRoot = document.groups.find(
+                        (group) => group.projectRoot
+                    )
+                    for (const group of orderGroups(document)) {
+                        if (group.projectRoot) {
+                            groupTargets.set(group.key, projectGroup.id)
                             record(draft, {
                                 kind: 'group',
                                 sourceKey: group.key,
                                 sourceName: group.name,
+                                targetId: projectGroup.id,
+                                targetName: projectGroup.name,
+                                action: 'reused',
+                            })
+                            if (draft.projectCreated) {
+                                yield* repository.addGroupSettings(
+                                    projectGroup.id,
+                                    group.settings,
+                                    'skip'
+                                )
+                                yield* repository.addGroupAllows(
+                                    projectGroup.id,
+                                    group.allows
+                                )
+                            }
+                            continue
+                        }
+                        const parentKey = group.parentKey
+                        const parentTarget =
+                            parentKey === null ||
+                            parentKey === groupRoot?.key
+                                ? projectGroup.id
+                                : (groupTargets.get(parentKey) ??
+                                  projectGroup.id)
+                        const taken =
+                            yield* repository.childGroupSlugs(parentTarget)
+                        const decision = decideName({
+                            desired: group.slug,
+                            taken,
+                            policy: options.conflictPolicy,
+                            reusable: true,
+                        })
+                        if (decision.action === 'fail') {
+                            return yield* Effect.fail(
+                                new ProjectConflict({
+                                    reason: `A group named '${group.name}' already exists in the target.`,
+                                })
+                            )
+                        }
+                        if (decision.action === 'reuse') {
+                            const existing =
+                                yield* repository.childGroupBySlug(
+                                    parentTarget,
+                                    decision.slug
+                                )
+                            if (!existing) {
+                                return yield* Effect.fail(
+                                    new ProjectConflict({
+                                        reason: `The group '${group.name}' could not be resolved.`,
+                                    })
+                                )
+                            }
+                            groupTargets.set(group.key, existing.id)
+                            record(draft, {
+                                kind: 'group',
+                                sourceKey: group.key,
+                                sourceName: group.name,
+                                targetId: existing.id,
+                                targetName: existing.name,
+                                action: 'reused',
+                            })
+                            continue
+                        }
+                        const created = yield* repository.createGroup({
+                            ownerId: project.ownerId,
+                            parentId: parentTarget,
+                            projectId: null,
+                            name: group.name,
+                            slug: decision.slug,
+                            description: group.description,
+                        })
+                        groupTargets.set(group.key, created.id)
+                        yield* repository.addGroupSettings(
+                            created.id,
+                            group.settings,
+                            'fail'
+                        )
+                        yield* repository.addGroupAllows(
+                            created.id,
+                            group.allows
+                        )
+                        yield* repository.addGroupEnvironments(
+                            created.id,
+                            group.environments
+                        )
+                        if (group.blueprint) {
+                            yield* repository.upsertGroupBlueprint(
+                                created.id,
+                                group.blueprint
+                            )
+                        }
+                        record(draft, {
+                            kind: 'group',
+                            sourceKey: group.key,
+                            sourceName: group.name,
+                            targetId: created.id,
+                            targetName: created.name,
+                            action:
+                                decision.action === 'rename'
+                                    ? 'renamed'
+                                    : 'created',
+                        })
+                    }
+
+                    // ── Environments ────────────────────────────────
+                    const environmentRows =
+                        yield* repository.listEnvironments(project.id)
+                    const environmentByName = new Map<
+                        string,
+                        { id: string; name: string }
+                    >(
+                        environmentRows.map((environment) => [
+                            environment.name,
+                            {
+                                id: environment.id,
+                                name: environment.name,
+                            },
+                        ])
+                    )
+                    for (const environment of document.environments) {
+                        let row = environmentByName.get(environment.name)
+                        if (row === undefined) {
+                            const created =
+                                yield* projects.createEnvironment({
+                                    projectId: project.id,
+                                    name: environment.name,
+                                    kind: environment.kind,
+                                    // Legacy enum for back-compat readers.
+                                    type: legacyEnvironmentType(
+                                        environment.name,
+                                        environment.kind
+                                    ),
+                                    description: environment.description,
+                                    rules: environment.rules,
+                                    trigger: environment.trigger,
+                                    domainConfig: environment.domainConfig,
+                                    deploymentConfig:
+                                        environment.deploymentConfig,
+                                    metadata: environment.metadata,
+                                    requireApproval:
+                                        environment.requireApproval,
+                                    createdBy: actorId,
+                                })
+                            row = {
+                                id: created.id,
+                                name: created.name,
+                            }
+                            environmentByName.set(environment.name, row)
+                            record(draft, {
+                                kind: 'environment',
+                                sourceKey: environment.key,
+                                sourceName: environment.name,
                                 targetId: created.id,
                                 targetName: created.name,
-                                action:
-                                    decision.action === 'rename'
-                                        ? 'renamed'
-                                        : 'created',
+                                action: 'created',
                             })
-                        }
-
-                        // ── Environments ────────────────────────────────
-                        const environmentRows =
-                            yield* repository.listEnvironments(project.id)
-                        const environmentByName = new Map<
-                            string,
-                            { id: string; name: string }
-                        >(
-                            environmentRows.map((environment) => [
-                                environment.name,
-                                {
-                                    id: environment.id,
-                                    name: environment.name,
-                                },
-                            ])
-                        )
-                        for (const environment of document.environments) {
-                            let row = environmentByName.get(environment.name)
-                            if (row === undefined) {
-                                const created =
-                                    yield* projects.createEnvironment({
-                                        projectId: project.id,
-                                        name: environment.name,
-                                        kind: environment.kind,
-                                        // Legacy enum for back-compat readers.
-                                        type: legacyEnvironmentType(
-                                            environment.name,
-                                            environment.kind
-                                        ),
-                                        description: environment.description,
-                                        rules: environment.rules,
-                                        trigger: environment.trigger,
-                                        domainConfig: environment.domainConfig,
-                                        deploymentConfig:
-                                            environment.deploymentConfig,
-                                        metadata: environment.metadata,
-                                        requireApproval:
-                                            environment.requireApproval,
-                                        createdBy: actorId,
-                                    })
-                                row = {
-                                    id: created.id,
-                                    name: created.name,
-                                }
-                                environmentByName.set(environment.name, row)
-                                record(draft, {
-                                    kind: 'environment',
-                                    sourceKey: environment.key,
-                                    sourceName: environment.name,
-                                    targetId: created.id,
-                                    targetName: created.name,
-                                    action: 'created',
-                                })
-                            } else {
-                                if (draft.projectCreated) {
-                                    yield* repository.updateEnvironmentFromDocument(
-                                        row.id,
-                                        {
-                                            id: row.id,
-                                            kind: environment.kind,
-                                            description:
-                                                environment.description,
-                                            rules: environment.rules,
-                                            trigger: environment.trigger,
-                                            domainConfig:
-                                                environment.domainConfig,
-                                            deploymentConfig:
-                                                environment.deploymentConfig,
-                                            metadata:
-                                                environment.metadata ?? null,
-                                            requireApproval:
-                                                environment.requireApproval,
-                                        }
-                                    )
-                                }
-                                record(draft, {
-                                    kind: 'environment',
-                                    sourceKey: environment.key,
-                                    sourceName: environment.name,
-                                    targetId: row.id,
-                                    targetName: row.name,
-                                    action: 'reused',
-                                })
-                            }
-                            const existingKeys =
-                                yield* repository.existingEnvironmentVariables(
-                                    row.id
-                                )
-                            for (const [key, value] of Object.entries(
-                                environment.variables?.values ?? {}
-                            )) {
-                                if (existingKeys.has(key)) {
-                                    record(draft, {
-                                        kind: 'variable',
-                                        sourceKey: `${environment.key}.${key}`,
-                                        sourceName: key,
-                                        targetId: row.id,
-                                        targetName: key,
-                                        action: 'reused',
-                                    })
-                                    continue
-                                }
-                                if (
-                                    value.includes(
-                                        PROJECT_TRANSFER_SECRET_PLACEHOLDER
-                                    )
-                                ) {
-                                    addSecret(draft, {
-                                        resource: 'environment',
-                                        resourceKey: environment.key,
-                                        key,
-                                        value: PROJECT_TRANSFER_SECRET_PLACEHOLDER,
-                                    })
-                                    continue
-                                }
-                                yield* variables.create(
+                        } else {
+                            if (draft.projectCreated) {
+                                yield* repository.updateEnvironmentFromDocument(
                                     row.id,
                                     {
-                                        key,
-                                        value,
-                                        isSecret: false,
-                                        description: null,
-                                    },
-                                    actorId
+                                        id: row.id,
+                                        kind: environment.kind,
+                                        description:
+                                            environment.description,
+                                        rules: environment.rules,
+                                        trigger: environment.trigger,
+                                        domainConfig:
+                                            environment.domainConfig,
+                                        deploymentConfig:
+                                            environment.deploymentConfig,
+                                        metadata:
+                                            environment.metadata ?? null,
+                                        requireApproval:
+                                            environment.requireApproval,
+                                    }
                                 )
+                            }
+                            record(draft, {
+                                kind: 'environment',
+                                sourceKey: environment.key,
+                                sourceName: environment.name,
+                                targetId: row.id,
+                                targetName: row.name,
+                                action: 'reused',
+                            })
+                        }
+                        const existingKeys =
+                            yield* repository.existingEnvironmentVariables(
+                                row.id
+                            )
+                        for (const [key, value] of Object.entries(
+                            environment.variables?.values ?? {}
+                        )) {
+                            if (existingKeys.has(key)) {
                                 record(draft, {
                                     kind: 'variable',
                                     sourceKey: `${environment.key}.${key}`,
                                     sourceName: key,
                                     targetId: row.id,
                                     targetName: key,
-                                    action: 'created',
+                                    action: 'reused',
                                 })
+                                continue
                             }
-                            for (const secret of environment.variables
-                                ?.secrets ?? []) {
+                            if (
+                                value.includes(
+                                    PROJECT_TRANSFER_SECRET_PLACEHOLDER
+                                )
+                            ) {
                                 addSecret(draft, {
                                     resource: 'environment',
                                     resourceKey: environment.key,
-                                    key: secret.key,
-                                    value: secret.value,
-                                })
-                            }
-                        }
-
-                        // ── Quota ───────────────────────────────────────
-                        const existingCount = yield* repository.countServices(
-                            project.id
-                        )
-                        const policy = maxServices(project.settings)
-                        if (existingCount + document.services.length > policy) {
-                            return yield* Effect.fail(
-                                new ProjectInvalid({
-                                    reason: `Project service quota reached: ${String(existingCount)} of ${String(policy)} services exist and this import adds ${String(document.services.length)}.`,
-                                })
-                            )
-                        }
-
-                        // ── Services ────────────────────────────────────
-                        const serviceTargets = new Map<string, string>()
-                        const skippedServices = new Set<string>()
-                        const takenNames = yield* repository.listServiceNames(
-                            project.id
-                        )
-                        const groupedServiceNames = new Set(takenNames)
-                        for (const service of orderServices(document)) {
-                            if (
-                                service.parentKey !== null &&
-                                !serviceTargets.has(service.parentKey)
-                            ) {
-                                skippedServices.add(service.key)
-                                record(draft, {
-                                    kind: 'service',
-                                    sourceKey: service.key,
-                                    sourceName: service.name,
-                                    targetId: null,
-                                    targetName: service.name,
-                                    action: 'skipped',
-                                    reason: 'Its parent service was skipped or renamed out of the import.',
+                                    key,
+                                    value: PROJECT_TRANSFER_SECRET_PLACEHOLDER,
                                 })
                                 continue
                             }
-                            const decision = decideName({
-                                desired: service.name,
-                                taken: groupedServiceNames,
-                                policy: options.conflictPolicy,
-                                reusable: false,
-                            })
-                            if (decision.action === 'fail') {
-                                return yield* Effect.fail(
-                                    new ProjectConflict({
-                                        reason: `A service named '${service.name}' already exists in the target.`,
-                                    })
-                                )
-                            }
-                            if (decision.action === 'skip') {
-                                skippedServices.add(service.key)
-                                record(draft, {
-                                    kind: 'service',
-                                    sourceKey: service.key,
-                                    sourceName: service.name,
-                                    targetId: null,
-                                    targetName: service.name,
-                                    action: 'skipped',
-                                    reason: 'A service with this name already exists in the target.',
-                                })
-                                continue
-                            }
-                            const groupTarget =
-                                service.groupKey === null
-                                    ? projectGroup.id
-                                    : (groupTargets.get(service.groupKey) ??
-                                      projectGroup.id)
-                            if (
-                                service.runtime.traefikConfig !== null ||
-                                service.runtime.resourceLimits?.storage !==
-                                    undefined
-                            ) {
-                                return yield* Effect.fail(
-                                    new ProjectInvalid({
-                                        reason: `Service '${service.name}' carries traefikConfig or resourceLimits.storage, which no runner reads. Remove the field and export again.`,
-                                    })
-                                )
-                            }
-                            const parentId =
-                                service.parentKey === null
-                                    ? null
-                                    : (serviceTargets.get(service.parentKey) ??
-                                      null)
-                            const createInput = buildServiceCreate({
-                                document,
-                                service,
-                                projectId: project.id,
-                                name: decision.name,
-                                parentId,
-                            })
-                            const issues = serviceConfigIssues({
-                                providerId: createInput.providerId,
-                                providerConfig: createInput.providerConfig,
-                                builderId: createInput.builderId,
-                                builderConfig: createInput.builderConfig,
-                                processes: createInput.processes,
-                                portMappings: createInput.portMappings,
-                                sidecars: createInput.sidecars,
-                                configFiles: createInput.configFiles,
-                                patches: undefined,
-                                children: [],
-                            })
-                            if (issues.length > 0) {
-                                return yield* Effect.fail(
-                                    new ProjectInvalid({
-                                        reason: describeServiceConfigIssues(
-                                            issues
-                                        ),
-                                    })
-                                )
-                            }
-                            const created = yield* services.create(
-                                createInput,
+                            yield* variables.create(
+                                row.id,
+                                {
+                                    key,
+                                    value,
+                                    isSecret: false,
+                                    description: null,
+                                },
                                 actorId
                             )
-                            yield* repository.setServiceGroup(
-                                created.id,
-                                groupTarget
-                            )
-                            serviceTargets.set(service.key, created.id)
-                            groupedServiceNames.add(decision.name)
+                            record(draft, {
+                                kind: 'variable',
+                                sourceKey: `${environment.key}.${key}`,
+                                sourceName: key,
+                                targetId: row.id,
+                                targetName: key,
+                                action: 'created',
+                            })
+                        }
+                        for (const secret of environment.variables
+                            ?.secrets ?? []) {
+                            addSecret(draft, {
+                                resource: 'environment',
+                                resourceKey: environment.key,
+                                key: secret.key,
+                                value: secret.value,
+                            })
+                        }
+                    }
+
+                    // ── Quota ───────────────────────────────────────
+                    const existingCount = yield* repository.countServices(
+                        project.id
+                    )
+                    const policy = maxServices(project.settings)
+                    if (existingCount + document.services.length > policy) {
+                        return yield* Effect.fail(
+                            new ProjectInvalid({
+                                reason: `Project service quota reached: ${String(existingCount)} of ${String(policy)} services exist and this import adds ${String(document.services.length)}.`,
+                            })
+                        )
+                    }
+
+                    // ── Services ────────────────────────────────────
+                    const serviceTargets = new Map<string, string>()
+                    const skippedServices = new Set<string>()
+                    const takenNames = yield* repository.listServiceNames(
+                        project.id
+                    )
+                    const groupedServiceNames = new Set(takenNames)
+                    for (const service of orderServices(document)) {
+                        if (
+                            service.parentKey !== null &&
+                            !serviceTargets.has(service.parentKey)
+                        ) {
+                            skippedServices.add(service.key)
                             record(draft, {
                                 kind: 'service',
                                 sourceKey: service.key,
                                 sourceName: service.name,
-                                targetId: created.id,
-                                targetName: decision.name,
-                                action:
-                                    decision.action === 'rename'
-                                        ? 'renamed'
-                                        : 'created',
+                                targetId: null,
+                                targetName: service.name,
+                                action: 'skipped',
+                                reason: 'Its parent service was skipped or renamed out of the import.',
                             })
-
-                            // Schedules
-                            const scheduleNames =
-                                yield* repository.listScheduleNames(created.id)
-                            for (const schedule of service.schedules) {
-                                const scheduleDecision = decideName({
-                                    desired: schedule.name,
-                                    taken: scheduleNames,
-                                    policy: options.conflictPolicy,
-                                    reusable: false,
+                            continue
+                        }
+                        const decision = decideName({
+                            desired: service.name,
+                            taken: groupedServiceNames,
+                            policy: options.conflictPolicy,
+                            reusable: false,
+                        })
+                        if (decision.action === 'fail') {
+                            return yield* Effect.fail(
+                                new ProjectConflict({
+                                    reason: `A service named '${service.name}' already exists in the target.`,
                                 })
-                                if (scheduleDecision.action === 'fail') {
-                                    return yield* Effect.fail(
-                                        new ProjectConflict({
-                                            reason: `Service '${decision.name}' already has a schedule named '${schedule.name}'.`,
-                                        })
-                                    )
-                                }
-                                if (scheduleDecision.action === 'skip') {
-                                    record(draft, {
-                                        kind: 'schedule',
-                                        sourceKey: `${service.key}.${schedule.name}`,
-                                        sourceName: schedule.name,
-                                        targetId: null,
-                                        targetName: schedule.name,
-                                        action: 'skipped',
-                                        reason: 'The service already has this schedule.',
+                            )
+                        }
+                        if (decision.action === 'skip') {
+                            skippedServices.add(service.key)
+                            record(draft, {
+                                kind: 'service',
+                                sourceKey: service.key,
+                                sourceName: service.name,
+                                targetId: null,
+                                targetName: service.name,
+                                action: 'skipped',
+                                reason: 'A service with this name already exists in the target.',
+                            })
+                            continue
+                        }
+                        const groupTarget =
+                            service.groupKey === null
+                                ? projectGroup.id
+                                : (groupTargets.get(service.groupKey) ??
+                                  projectGroup.id)
+                        if (
+                            service.runtime.traefikConfig !== null ||
+                            service.runtime.resourceLimits?.storage !==
+                                undefined
+                        ) {
+                            return yield* Effect.fail(
+                                new ProjectInvalid({
+                                    reason: `Service '${service.name}' carries traefikConfig or resourceLimits.storage, which no runner reads. Remove the field and export again.`,
+                                })
+                            )
+                        }
+                        const parentId =
+                            service.parentKey === null
+                                ? null
+                                : (serviceTargets.get(service.parentKey) ??
+                                  null)
+                        const createInput = buildServiceCreate({
+                            document,
+                            service,
+                            projectId: project.id,
+                            name: decision.name,
+                            parentId,
+                        })
+                        const issues = serviceConfigIssues({
+                            providerId: createInput.providerId,
+                            providerConfig: createInput.providerConfig,
+                            builderId: createInput.builderId,
+                            builderConfig: createInput.builderConfig,
+                            processes: createInput.processes,
+                            portMappings: createInput.portMappings,
+                            sidecars: createInput.sidecars,
+                            configFiles: createInput.configFiles,
+                            patches: undefined,
+                            children: [],
+                        })
+                        if (issues.length > 0) {
+                            return yield* Effect.fail(
+                                new ProjectInvalid({
+                                    reason: describeServiceConfigIssues(
+                                        issues
+                                    ),
+                                })
+                            )
+                        }
+                        const created = yield* services.create(
+                            createInput,
+                            actorId
+                        )
+                        yield* repository.setServiceGroup(
+                            created.id,
+                            groupTarget
+                        )
+                        serviceTargets.set(service.key, created.id)
+                        groupedServiceNames.add(decision.name)
+                        record(draft, {
+                            kind: 'service',
+                            sourceKey: service.key,
+                            sourceName: service.name,
+                            targetId: created.id,
+                            targetName: decision.name,
+                            action:
+                                decision.action === 'rename'
+                                    ? 'renamed'
+                                    : 'created',
+                        })
+
+                        // Schedules
+                        const scheduleNames =
+                            yield* repository.listScheduleNames(created.id)
+                        const importedSchedules: ProjectTransferSchedule[] =
+                            []
+                        for (const schedule of service.schedules) {
+                            const scheduleDecision = decideName({
+                                desired: schedule.name,
+                                taken: scheduleNames,
+                                policy: options.conflictPolicy,
+                                reusable: false,
+                            })
+                            if (scheduleDecision.action === 'fail') {
+                                return yield* Effect.fail(
+                                    new ProjectConflict({
+                                        reason: `Service '${decision.name}' already has a schedule named '${schedule.name}'.`,
                                     })
-                                    continue
-                                }
-                                yield* repository.insertSchedules(created.id, [
-                                    {
-                                        ...schedule,
-                                        name: scheduleDecision.name,
-                                    },
-                                ])
-                                scheduleNames.add(scheduleDecision.name)
+                                )
+                            }
+                            if (scheduleDecision.action === 'skip') {
                                 record(draft, {
                                     kind: 'schedule',
                                     sourceKey: `${service.key}.${schedule.name}`,
                                     sourceName: schedule.name,
-                                    targetId: created.id,
-                                    targetName: scheduleDecision.name,
-                                    action:
-                                        scheduleDecision.action === 'rename'
-                                            ? 'renamed'
-                                            : 'created',
+                                    targetId: null,
+                                    targetName: schedule.name,
+                                    action: 'skipped',
+                                    reason: 'The service already has this schedule.',
                                 })
+                                continue
                             }
+                            importedSchedules.push({
+                                ...schedule,
+                                name: scheduleDecision.name,
+                            })
+                            scheduleNames.add(scheduleDecision.name)
+                            record(draft, {
+                                kind: 'schedule',
+                                sourceKey: `${service.key}.${schedule.name}`,
+                                sourceName: schedule.name,
+                                targetId: created.id,
+                                targetName: scheduleDecision.name,
+                                action:
+                                    scheduleDecision.action === 'rename'
+                                        ? 'renamed'
+                                        : 'created',
+                            })
+                        }
+                        if (importedSchedules.length > 0) {
+                            pendingSchedules.push({
+                                serviceId: created.id,
+                                schedules: importedSchedules,
+                            })
+                        }
 
-                            // Environment links
-                            for (const environmentName of service.environments) {
-                                const environment =
-                                    environmentByName.get(environmentName)
-                                if (environment === undefined) {
-                                    record(draft, {
-                                        kind: 'service-environment',
-                                        sourceKey: `${service.key}.${environmentName}`,
-                                        sourceName: environmentName,
-                                        targetId: null,
-                                        targetName: environmentName,
-                                        action: 'skipped',
-                                        reason: 'The target has no environment with this name.',
-                                    })
-                                    continue
-                                }
-                                yield* projects.upsertServiceEnvironmentLink({
-                                    serviceId: created.id,
-                                    environmentId: environment.id,
-                                    isEnabled: true,
-                                })
+                        // Environment links
+                        for (const environmentName of service.environments) {
+                            const environment =
+                                environmentByName.get(environmentName)
+                            if (environment === undefined) {
                                 record(draft, {
                                     kind: 'service-environment',
                                     sourceKey: `${service.key}.${environmentName}`,
                                     sourceName: environmentName,
-                                    targetId: created.id,
+                                    targetId: null,
                                     targetName: environmentName,
-                                    action: 'created',
+                                    action: 'skipped',
+                                    reason: 'The target has no environment with this name.',
                                 })
+                                continue
                             }
+                            yield* projects.upsertServiceEnvironmentLink({
+                                serviceId: created.id,
+                                environmentId: environment.id,
+                                isEnabled: true,
+                            })
+                            record(draft, {
+                                kind: 'service-environment',
+                                sourceKey: `${service.key}.${environmentName}`,
+                                sourceName: environmentName,
+                                targetId: created.id,
+                                targetName: environmentName,
+                                action: 'created',
+                            })
                         }
+                    }
 
-                        // ── Dependencies ───────────────────────────────
-                        for (const service of document.services) {
-                            const serviceId = serviceTargets.get(service.key)
-                            if (serviceId === undefined) continue
-                            for (const dependency of service.dependencies) {
-                                const dependsOn = serviceTargets.get(
-                                    dependency.serviceKey
-                                )
-                                if (dependsOn === undefined) {
-                                    record(draft, {
-                                        kind: 'dependency',
-                                        sourceKey: `${service.key}.${dependency.serviceKey}`,
-                                        sourceName: dependency.serviceKey,
-                                        targetId: null,
-                                        targetName: dependency.serviceKey,
-                                        action: 'skipped',
-                                        reason: 'The dependency target was skipped.',
-                                    })
-                                    continue
-                                }
-                                yield* repository.insertDependency(
-                                    serviceId,
-                                    dependsOn,
-                                    dependency.required
-                                )
+                    // ── Dependencies ───────────────────────────────
+                    for (const service of document.services) {
+                        const serviceId = serviceTargets.get(service.key)
+                        if (serviceId === undefined) continue
+                        for (const dependency of service.dependencies) {
+                            const dependsOn = serviceTargets.get(
+                                dependency.serviceKey
+                            )
+                            if (dependsOn === undefined) {
                                 record(draft, {
                                     kind: 'dependency',
                                     sourceKey: `${service.key}.${dependency.serviceKey}`,
                                     sourceName: dependency.serviceKey,
-                                    targetId: serviceId,
+                                    targetId: null,
                                     targetName: dependency.serviceKey,
-                                    action: 'created',
-                                })
-                            }
-                        }
-
-                        // ── Domains ────────────────────────────────────
-                        const existingDomains =
-                            yield* repository.listProjectDomains(project.id)
-                        const domainIds = new Map(
-                            existingDomains.map((row) => [row.domain, row.id])
-                        )
-                        for (const domain of document.projectDomains) {
-                            if (domainIds.has(domain.domain)) {
-                                if (options.conflictPolicy === 'fail') {
-                                    return yield* Effect.fail(
-                                        new ProjectConflict({
-                                            reason: `The domain '${domain.domain}' already exists in the target.`,
-                                        })
-                                    )
-                                }
-                                record(draft, {
-                                    kind: 'project-domain',
-                                    sourceKey: domain.domain,
-                                    sourceName: domain.domain,
-                                    targetId:
-                                        domainIds.get(domain.domain) ?? null,
-                                    targetName: domain.domain,
                                     action: 'skipped',
-                                    reason: 'The domain already exists in the target.',
+                                    reason: 'The dependency target was skipped.',
                                 })
                                 continue
                             }
-                            const created =
-                                yield* repository.insertProjectDomains(
-                                    project.id,
-                                    [
-                                        {
-                                            domain: domain.domain,
-                                            isPrimary: domain.isPrimary,
-                                            allowedSubdomains:
-                                                domain.allowedSubdomains,
-                                        },
-                                    ]
-                                )
-                            for (const row of created) {
-                                domainIds.set(row.domain, row.id)
-                                record(draft, {
-                                    kind: 'project-domain',
-                                    sourceKey: domain.domain,
-                                    sourceName: domain.domain,
-                                    targetId: row.id,
-                                    targetName: row.domain,
-                                    action: 'created',
-                                })
-                            }
+                            yield* repository.insertDependency(
+                                serviceId,
+                                dependsOn,
+                                dependency.required
+                            )
+                            record(draft, {
+                                kind: 'dependency',
+                                sourceKey: `${service.key}.${dependency.serviceKey}`,
+                                sourceName: dependency.serviceKey,
+                                targetId: serviceId,
+                                targetName: dependency.serviceKey,
+                                action: 'created',
+                            })
                         }
+                    }
 
-                        // ── Service domain mappings ────────────────────
-                        for (const service of document.services) {
-                            const serviceId = serviceTargets.get(service.key)
-                            if (serviceId === undefined) continue
-                            for (const domain of service.domains) {
-                                const domainId = domainIds.get(domain.domain)
-                                if (domainId === undefined) {
-                                    record(draft, {
-                                        kind: 'service-domain',
-                                        sourceKey: `${service.key}.${domain.domain}`,
-                                        sourceName: domain.domain,
-                                        targetId: null,
-                                        targetName: domain.domain,
-                                        action: 'skipped',
-                                        reason: 'The project domain was not imported.',
+                    // ── Domains ────────────────────────────────────
+                    const existingDomains =
+                        yield* repository.listProjectDomains(project.id)
+                    const domainIds = new Map(
+                        existingDomains.map((row) => [row.domain, row.id])
+                    )
+                    for (const domain of document.projectDomains) {
+                        if (domainIds.has(domain.domain)) {
+                            if (options.conflictPolicy === 'fail') {
+                                return yield* Effect.fail(
+                                    new ProjectConflict({
+                                        reason: `The domain '${domain.domain}' already exists in the target.`,
                                     })
-                                    continue
-                                }
-                                yield* repository.insertServiceDomains([
+                                )
+                            }
+                            record(draft, {
+                                kind: 'project-domain',
+                                sourceKey: domain.domain,
+                                sourceName: domain.domain,
+                                targetId:
+                                    domainIds.get(domain.domain) ?? null,
+                                targetName: domain.domain,
+                                action: 'skipped',
+                                reason: 'The domain already exists in the target.',
+                            })
+                            continue
+                        }
+                        const created =
+                            yield* repository.insertProjectDomains(
+                                project.id,
+                                [
                                     {
-                                        serviceId,
-                                        projectDomainId: domainId,
-                                        subdomain: domain.subdomain,
-                                        basePath: domain.basePath,
+                                        domain: domain.domain,
                                         isPrimary: domain.isPrimary,
-                                        sslEnabled: domain.sslEnabled,
-                                        sslProvider: domain.sslProvider,
+                                        allowedSubdomains:
+                                            domain.allowedSubdomains,
                                     },
-                                ])
+                                ]
+                            )
+                        for (const row of created) {
+                            domainIds.set(row.domain, row.id)
+                            record(draft, {
+                                kind: 'project-domain',
+                                sourceKey: domain.domain,
+                                sourceName: domain.domain,
+                                targetId: row.id,
+                                targetName: row.domain,
+                                action: 'created',
+                            })
+                        }
+                    }
+
+                    // ── Service domain mappings ────────────────────
+                    for (const service of document.services) {
+                        const serviceId = serviceTargets.get(service.key)
+                        if (serviceId === undefined) continue
+                        for (const domain of service.domains) {
+                            const domainId = domainIds.get(domain.domain)
+                            if (domainId === undefined) {
                                 record(draft, {
                                     kind: 'service-domain',
                                     sourceKey: `${service.key}.${domain.domain}`,
                                     sourceName: domain.domain,
-                                    targetId: serviceId,
+                                    targetId: null,
                                     targetName: domain.domain,
-                                    action: 'created',
+                                    action: 'skipped',
+                                    reason: 'The project domain was not imported.',
                                 })
+                                continue
                             }
+                            yield* repository.insertServiceDomains([
+                                {
+                                    serviceId,
+                                    projectDomainId: domainId,
+                                    subdomain: domain.subdomain,
+                                    basePath: domain.basePath,
+                                    isPrimary: domain.isPrimary,
+                                    sslEnabled: domain.sslEnabled,
+                                    sslProvider: domain.sslProvider,
+                                },
+                            ])
+                            record(draft, {
+                                kind: 'service-domain',
+                                sourceKey: `${service.key}.${domain.domain}`,
+                                sourceName: domain.domain,
+                                targetId: serviceId,
+                                targetName: domain.domain,
+                                action: 'created',
+                            })
                         }
+                    }
 
-                        // ── Deployment rules ───────────────────────────
-                        if (document.deploymentRules.length > 0) {
-                            yield* repository.insertDeploymentRules(
-                                project.id,
-                                document.deploymentRules
-                            )
-                            for (const rule of document.deploymentRules) {
-                                record(draft, {
-                                    kind: 'deployment-rule',
-                                    sourceKey: rule.name,
-                                    sourceName: rule.name,
-                                    targetId: project.id,
-                                    targetName: rule.name,
-                                    action: 'created',
-                                })
-                            }
+                    // ── Deployment rules ───────────────────────────
+                    const pendingRules:
+                        | {
+                              projectId: string
+                              rules: ProjectTransferDeploymentRule[]
+                          }
+                        | null =
+                        document.deploymentRules.length > 0
+                            ? {
+                                  projectId: project.id,
+                                  rules: [...document.deploymentRules],
+                              }
+                            : null
+                    if (pendingRules !== null) {
+                        for (const rule of pendingRules.rules) {
+                            record(draft, {
+                                kind: 'deployment-rule',
+                                sourceKey: rule.name,
+                                sourceName: rule.name,
+                                targetId: project.id,
+                                targetName: rule.name,
+                                action: 'created',
+                            })
                         }
+                    }
 
-                        return finish(draft)
-                    })
+                    return {
+                        failed: false as const,
+                        report: finish(draft),
+                        pendingSchedules,
+                        pendingRules,
+                    }
+                })
+            ).pipe(
+                Effect.catch((error) =>
+                    isDomainFailure(error)
+                        ? Effect.succeed({
+                              failed: true as const,
+                              report: failedReport(draft, error),
+                          })
+                        : Effect.fail(error)
                 )
-                .pipe(
-                    Effect.catch((error) =>
-                        isDomainFailure(error)
-                            ? Effect.succeed(failedReport(draft, error))
-                            : Effect.fail(error)
-                    )
+            )
+            if (outcome.failed) return outcome.report
+
+            // Cross-service saga boundary: the project and its services are
+            // committed before runtime/fleet write rows that FK to them, so
+            // the peer connections see the targets. There is no two-phase
+            // commit: a peer refusal or transport failure fails the whole
+            // import after this transaction committed, and is not converted
+            // into a rolled-back report.
+            for (const pending of outcome.pendingSchedules) {
+                yield* importRuntimeSchedules(
+                    pending.serviceId,
+                    pending.schedules
                 )
+            }
+            if (outcome.pendingRules !== null) {
+                yield* importFleetDeploymentRules(
+                    outcome.pendingRules.projectId,
+                    outcome.pendingRules.rules
+                )
+            }
+            return outcome.report
         })
     }
 

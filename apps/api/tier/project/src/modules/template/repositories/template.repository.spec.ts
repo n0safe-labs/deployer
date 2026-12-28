@@ -14,7 +14,6 @@ import {
 } from '@/modules/project/domain/project/project.errors'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStoreImpl } from './template.repository'
 
@@ -81,13 +80,9 @@ function installationRow(
 }
 
 function rowsChain<T>(value: T[]) {
-    return {
-        limit: () => Promise.resolve(value),
-        then: (
-            resolve: (result: T[]) => unknown,
-            reject?: (error: unknown) => unknown
-        ) => Promise.resolve(value).then(resolve, reject),
-    }
+    return Object.assign(Effect.succeed(value), {
+        limit: () => Effect.succeed(value),
+    })
 }
 
 type Write = { table: unknown; values: Record<string, unknown> }
@@ -130,7 +125,7 @@ function harness(options: {
                 return {
                     onConflictDoNothing: () => ({
                         returning: () =>
-                            Promise.resolve(options.insertReturning ?? []),
+                            Effect.succeed(options.insertReturning ?? []),
                     }),
                 }
             },
@@ -139,29 +134,23 @@ function harness(options: {
             set: (values: Record<string, unknown>) => {
                 writes.push({ table, values })
                 return {
-                    where: () => Promise.resolve([]),
+                    where: () => Effect.succeed([]),
                 }
             },
         }),
     }
-    const projectDb = {
-        use: (fn: (value: unknown, signal: AbortSignal) => Promise<unknown>) =>
-            Effect.tryPromise(() => fn(db, new AbortController().signal)),
-        transaction: (effect: Effect.Effect<unknown, unknown, unknown>) =>
-            effect,
+    const fakeDb = {
+        ...db,
+        transaction: <A, E, R>(
+            run: (tx: unknown) => Effect.Effect<A, E, R>
+        ) => run(db),
     }
-    return { writes, db, projectDb }
+    return { writes, db: fakeDb }
 }
 
-const run = <A, E>(
-    effect: Effect.Effect<A, E, ProjectDb | DatabasePort>,
-    projectDb: unknown
-) =>
+const run = <A, E>(effect: Effect.Effect<A, E, DatabasePort>, db: unknown) =>
     Effect.runPromise(
-        effect.pipe(
-            Effect.provideService(ProjectDb, projectDb as never),
-            Effect.provideService(DatabasePort, { db: {} as never })
-        )
+        effect.pipe(Effect.provideService(DatabasePort, { db } as never))
     )
 
 const input = {
@@ -177,17 +166,14 @@ describe('template migration persistence', () => {
     it('inserts the target row and re-points the installation without touching the source', async () => {
         const source = templateRow('1.0.0')
         const target = templateRow('2.0.0', { id: targetId })
-        const { writes, projectDb } = harness({
+        const { writes, db } = harness({
             source,
             target: null,
             installations: [installationRow()],
             insertReturning: [target],
         })
         const service = new TemplateStoreImpl()
-        const result = await run(
-            service.applyVersionMigration(input),
-            projectDb
-        )
+        const result = await run(service.applyVersionMigration(input), db)
 
         expect(result.template.id).toBe(targetId)
         expect(result.installationsUpdated).toBe(1)
@@ -233,14 +219,14 @@ describe('template migration persistence', () => {
 
     it('reuses an existing target row and inserts nothing', async () => {
         const target = templateRow('2.0.0', { id: targetId })
-        const { writes, projectDb } = harness({
+        const { writes, db } = harness({
             source: templateRow('1.0.0'),
             target,
             installations: [installationRow()],
         })
         const result = await run(
             new TemplateStoreImpl().applyVersionMigration(input),
-            projectDb
+            db
         )
 
         expect(result.template.id).toBe(targetId)
@@ -254,7 +240,7 @@ describe('template migration persistence', () => {
     })
 
     it('re-points every sibling installation when none is named', async () => {
-        const { writes, projectDb } = harness({
+        const { writes, db } = harness({
             source: templateRow('1.0.0'),
             target: templateRow('2.0.0', { id: targetId }),
             installations: [
@@ -267,7 +253,7 @@ describe('template migration persistence', () => {
                 ...input,
                 installationId: undefined,
             }),
-            projectDb
+            db
         )
 
         expect(result.installationsUpdated).toBe(2)
@@ -285,44 +271,44 @@ describe('template migration persistence', () => {
     })
 
     it('refuses a source row that moved away from the expected version', async () => {
-        const { writes, projectDb } = harness({
+        const { writes, db } = harness({
             source: templateRow('2.0.0'),
             installations: [installationRow()],
         })
         await expect(
-            run(new TemplateStoreImpl().applyVersionMigration(input), projectDb)
+            run(new TemplateStoreImpl().applyVersionMigration(input), db)
         ).rejects.toBeInstanceOf(ProjectConflict)
         expect(writes).toEqual([])
     })
 
     it('refuses an installation that does not exist', async () => {
-        const { projectDb } = harness({
+        const { db } = harness({
             source: templateRow('1.0.0'),
             installations: [],
         })
         await expect(
-            run(new TemplateStoreImpl().applyVersionMigration(input), projectDb)
+            run(new TemplateStoreImpl().applyVersionMigration(input), db)
         ).rejects.toBeInstanceOf(ResourceNotFound)
     })
 
     it('refuses an installation whose recorded version is not the source', async () => {
-        const { projectDb } = harness({
+        const { db } = harness({
             source: templateRow('1.0.0'),
             installations: [installationRow('0.9.0')],
         })
         await expect(
-            run(new TemplateStoreImpl().applyVersionMigration(input), projectDb)
+            run(new TemplateStoreImpl().applyVersionMigration(input), db)
         ).rejects.toBeInstanceOf(ProjectConflict)
     })
 
     it('refuses a target row of another kind', async () => {
-        const { projectDb } = harness({
+        const { db } = harness({
             source: templateRow('1.0.0'),
             target: templateRow('2.0.0', { id: targetId, kind: 'database' }),
             installations: [installationRow()],
         })
         await expect(
-            run(new TemplateStoreImpl().applyVersionMigration(input), projectDb)
+            run(new TemplateStoreImpl().applyVersionMigration(input), db)
         ).rejects.toBeInstanceOf(ProjectConflict)
     })
 })
@@ -338,19 +324,7 @@ describe('template key lookups', () => {
                     db: {
                         select: () => ({
                             from: () => ({
-                                where: () => ({
-                                    limit: () => Promise.resolve(rows),
-                                    then: (
-                                        resolve: (
-                                            value: DeploymentTemplate[]
-                                        ) => unknown,
-                                        reject?: (error: unknown) => unknown
-                                    ) =>
-                                        Promise.resolve(rows).then(
-                                            resolve,
-                                            reject
-                                        ),
-                                }),
+                                where: () => rowsChain(rows),
                             }),
                         }),
                     },
@@ -412,7 +386,7 @@ describe('catalogue reconciliation', () => {
         const db = {
             select: () => ({
                 from: () => ({
-                    where: () => Promise.resolve(existing),
+                    where: () => Effect.succeed(existing),
                 }),
             }),
             insert: (table: unknown) => ({
@@ -420,7 +394,7 @@ describe('catalogue reconciliation', () => {
                     if (table === templateCatalogueState) {
                         writes.state = values as Record<string, unknown>
                         return {
-                            onConflictDoUpdate: () => Promise.resolve([]),
+                            onConflictDoUpdate: () => Effect.succeed([]),
                         }
                     }
                     writes.inserts.push(
@@ -435,7 +409,7 @@ describe('catalogue reconciliation', () => {
                         : [{ id: 'inserted' }]
                     return {
                         onConflictDoNothing: () => ({
-                            returning: () => Promise.resolve(written),
+                            returning: () => Effect.succeed(written),
                         }),
                     }
                 },
@@ -444,7 +418,7 @@ describe('catalogue reconciliation', () => {
                 set: (values: Record<string, unknown>) => {
                     if (table === deploymentTemplates)
                         writes.updates.push(values)
-                    return { where: () => Promise.resolve([]) }
+                    return { where: () => Effect.succeed([]) }
                 },
             }),
         }
@@ -550,7 +524,7 @@ describe('template installation persistence', () => {
                     writes.push({ table, values })
                     return {
                         returning: () =>
-                            Promise.resolve([
+                            Effect.succeed([
                                 installationRow('2.0.0', {
                                     id: installationId,
                                 }),
@@ -558,11 +532,6 @@ describe('template installation persistence', () => {
                     }
                 },
             }),
-        }
-        const projectDb = {
-            use: (
-                fn: (value: unknown, signal: AbortSignal) => Promise<unknown>
-            ) => Effect.tryPromise(() => fn(db, new AbortController().signal)),
         }
 
         await run(
@@ -583,7 +552,7 @@ describe('template installation persistence', () => {
                 serviceId: null,
                 createdBy: 'user-1',
             }),
-            projectDb
+            db
         )
 
         expect(writes[0]?.values.metadata).toMatchObject({

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
+import { Cause, Context, Effect, Exit, Scope } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
@@ -8,7 +8,17 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { AdvisoryLockFailed } from '../database.errors'
 
-import type { Pool, PoolClient } from 'pg'
+import type { SqlConnection } from 'effect/sql'
+
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
+
+type HeldLease = {
+    readonly connection: SqlConnection.Connection
+    readonly scope: Scope.Closeable
+}
 
 /**
  * A named singleton duty.
@@ -125,19 +135,231 @@ function leaseObjectId(lease: ControlPlaneLease): number {
     return 2 + ((hash >>> 0) % 2_147_483_645)
 }
 
-/** A message from a failed recorder write, without leaking the cause object into the log line. */
-function causeMessage(cause: unknown): string {
-    if (cause instanceof Error) return cause.message
-    if (typeof cause === 'string') return cause
-    return 'unknown error'
+/** Recorder write failed because migration 0131's table is not visible yet. */
+export class LeaseStoreNotReadyError extends Error {
+    readonly _tag = 'LeaseStoreNotReadyError'
+
+    constructor() {
+        super(
+            'control_plane_leases is not ready (migration 0131 has not been applied)'
+        )
+        this.name = 'LeaseStoreNotReadyError'
+    }
+}
+
+export type ControlPlaneLeaderOptions = {
+    readonly now?: () => number
+    readonly random?: () => number
+    readonly baseBackoffMs?: number
+    readonly maxBackoffMs?: number
+}
+
+const MAX_CAUSE_HOPS = 8
+const MAX_CAUSE_TEXT_LENGTH = 500
+const SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/
+const GENERIC_CAUSE_MESSAGE = /^the store is unavailable\.?$/i
+const UNSAFE_CAUSE_TEXT_PATTERNS: ReadonlyArray<RegExp> = [
+    /failed query\s*:/i,
+    /params\s*:/i,
+    /\b(?:postgres(?:ql)?|mysql|redis|https?):\/\//i,
+    /\b(?:authorization|cookie|cookies|headers?)\s*[:=]/i,
+    /\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]/i,
+    /^\s*(?:select|insert|update|delete|create|alter|drop|truncate|with)\b/i,
+]
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null
+}
+
+function collapseCauseText(value: string): string {
+    return value.replace(/\s+/g, ' ').trim()
+}
+
+function unsafeCauseText(value: string): boolean {
+    return UNSAFE_CAUSE_TEXT_PATTERNS.some((pattern) => pattern.test(value))
+}
+
+function safeCauseMessage(
+    value: unknown
+): { readonly text: string; readonly generic: boolean } | null {
+    let raw: string | undefined
+    if (typeof value === 'string') {
+        raw = value
+    } else if (isObjectRecord(value)) {
+        try {
+            if (typeof value.message === 'string') raw = value.message
+        } catch {
+            raw = undefined
+        }
+    }
+    if (raw === undefined || unsafeCauseText(raw)) return null
+    const text = collapseCauseText(raw)
+    if (text === '') return null
+    return { text, generic: GENERIC_CAUSE_MESSAGE.test(text) }
+}
+
+function safeCauseField(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const text = collapseCauseText(value)
+    if (
+        text === '' ||
+        text.length > 128 ||
+        unsafeCauseText(text)
+    ) {
+        return null
+    }
+    return text
+}
+
+function truncateCauseText(value: string): string {
+    if (value.length <= MAX_CAUSE_TEXT_LENGTH) return value
+    return `${value.slice(0, MAX_CAUSE_TEXT_LENGTH - 3)}...`
+}
+
+/**
+ * A safe one-line description of a failed recorder write.
+ *
+ * Walks wrapped causes (Effect causes, `cause`/`reason` fields, StorageFailure,
+ * Drizzle and pg errors) with a hop bound and cycle guard, keeping only safe
+ * structured facts: a SQLSTATE, the outer tag/name chain, the deepest safe
+ * message (never Drizzle's SQL/params wrapper text), and pg table/schema/
+ * constraint names. The cause object itself never reaches a log line.
+ */
+export function describeRecorderCause(cause: unknown): string {
+    const seen = new Set<object>()
+    const queue: Array<{ readonly value: unknown; readonly hops: number }> = [
+        { value: cause, hops: 0 },
+    ]
+    const chain: string[] = []
+    const addLabel = (label: unknown): void => {
+        if (typeof label !== 'string' || chain.length >= 8) return
+        const text = collapseCauseText(label)
+        if (text === '' || unsafeCauseText(text) || chain.includes(text)) return
+        chain.push(text)
+    }
+    let sqlState: string | null = null
+    let schema: string | null = null
+    let table: string | null = null
+    let constraint: string | null = null
+    const bestMessage: {
+        specific: { readonly text: string; readonly hops: number } | null
+        generic: { readonly text: string; readonly hops: number } | null
+    } = { specific: null, generic: null }
+
+    const rememberMessage = (
+        candidate: { readonly text: string; readonly generic: boolean } | null,
+        hops: number
+    ): void => {
+        if (candidate === null) return
+        if (candidate.generic) {
+            if (
+                bestMessage.generic === null ||
+                hops >= bestMessage.generic.hops
+            ) {
+                bestMessage.generic = { text: candidate.text, hops }
+            }
+            return
+        }
+        if (
+            bestMessage.specific === null ||
+            hops >= bestMessage.specific.hops
+        ) {
+            bestMessage.specific = { text: candidate.text, hops }
+        }
+    }
+
+    for (let head = 0; head < queue.length; head += 1) {
+        const { value, hops } = queue[head]!
+        if (typeof value === 'string') {
+            rememberMessage(safeCauseMessage(value), hops)
+            continue
+        }
+        if (!isObjectRecord(value) || seen.has(value)) continue
+        seen.add(value)
+
+        try {
+            addLabel(value._tag)
+            if (value instanceof Error) {
+                addLabel(value.name)
+                addLabel(value.constructor?.name)
+            } else {
+                addLabel(value.name)
+            }
+        } catch {
+            // A hostile getter must not break the log-line builder.
+        }
+
+        rememberMessage(safeCauseMessage(value), hops)
+        try {
+            const rawCode =
+                typeof value.code === 'string'
+                    ? value.code
+                    : typeof value.sqlState === 'string'
+                      ? value.sqlState
+                      : null
+            if (
+                sqlState === null &&
+                rawCode !== null &&
+                SQLSTATE_PATTERN.test(rawCode)
+            ) {
+                sqlState = rawCode
+            }
+        } catch {
+            // Ignore throwing accessors on unknown wrappers.
+        }
+        try {
+            const nextSchema = safeCauseField(value.schema)
+            if (nextSchema !== null) schema = nextSchema
+            const nextTable = safeCauseField(value.table)
+            if (nextTable !== null) table = nextTable
+            const nextConstraint = safeCauseField(value.constraint)
+            if (nextConstraint !== null) constraint = nextConstraint
+        } catch {
+            // Ignore throwing accessors on unknown wrappers.
+        }
+
+        if (hops >= MAX_CAUSE_HOPS) continue
+        const enqueue = (next: unknown): void => {
+            queue.push({ value: next, hops: hops + 1 })
+        }
+        try {
+            if (Cause.isCause(value)) {
+                for (const reason of value.reasons) {
+                    if (Cause.isFailReason(reason)) enqueue(reason.error)
+                    else if (Cause.isDieReason(reason)) enqueue(reason.defect)
+                }
+                continue
+            }
+            if ('cause' in value) enqueue(value.cause)
+            if ('reason' in value) enqueue(value.reason)
+        } catch {
+            // Ignore throwing accessors on unknown wrappers.
+        }
+    }
+
+    const message =
+        bestMessage.specific?.text ??
+        bestMessage.generic?.text ??
+        'unknown error'
+    const details = [
+        schema === null ? null : `schema=${schema}`,
+        table === null ? null : `table=${table}`,
+        constraint === null ? null : `constraint=${constraint}`,
+    ].filter((entry): entry is string => entry !== null)
+    const codePrefix = sqlState === null ? '' : `[${sqlState}] `
+    const chainPrefix = chain.length === 0 ? '' : `${chain.join(' > ')}: `
+    const suffix = details.length === 0 ? '' : ` (${details.join(', ')})`
+    return truncateCauseText(
+        collapseCauseText(`${codePrefix}${chainPrefix}${message}${suffix}`)
+    )
 }
 
 /**
  * Leader election for the duties that must have exactly one owner.
  *
  * ── WHY A POSTGRES ADVISORY LOCK ────────────────────────────────────────────
- * The BFF runs the platform supervisors (and, through the boot lock, migrations and the default admin).
- * Those converge the SAME infrastructure from every replica: two BFF replicas would schedule the same
+ * The orchestrator runs the platform supervisors (and, through the boot lock, migrations and the default admin).
+ * Those converge the SAME infrastructure from every replica: two orchestrator replicas would schedule the same
  * swarm service twice, or both open the same alert. Only one replica may do it, and the database is the
  * one dependency the replicas already share — a lock there needs no new infrastructure (`ARCH-064`).
  *
@@ -174,7 +396,7 @@ export class ControlPlaneLeaderService extends Context.Service<
          * Advisory locks are session-scoped, so every lease keeps the connection it was
          * taken on until it is released or its liveness ping fails.
          */
-        private readonly holders = new Map<ControlPlaneLease, PoolClient>()
+        private readonly holders = new Map<ControlPlaneLease, HeldLease>()
 
         /**
          * The fencing counter per duty, kept after release so a later acquisition increments instead of
@@ -193,13 +415,35 @@ export class ControlPlaneLeaderService extends Context.Service<
             ControlPlaneLeaseAcquired
         >()
 
+        /** Per lease+operation failure state: dedupe warnings and throttle retries. */
+        private readonly failureStates = new Map<
+            string,
+            {
+                readonly signature: string
+                readonly failures: number
+                readonly suppressed: number
+                readonly nextAttemptAt: number
+                readonly deferred: boolean
+            }
+        >()
+
+        private readonly now: () => number
+        private readonly random: () => number
+        private readonly baseBackoffMs: number
+        private readonly maxBackoffMs: number
+
         readonly holderId: string
 
         constructor(
-            private readonly pool: Pool,
-            private readonly recorder?: ControlPlaneLeaseRecorder
+            private readonly client: PgClientShape,
+            private readonly recorder?: ControlPlaneLeaseRecorder,
+            options: ControlPlaneLeaderOptions = {}
         ) {
             this.holderId = randomUUID()
+            this.now = options.now ?? Date.now
+            this.random = options.random ?? Math.random
+            this.baseBackoffMs = options.baseBackoffMs ?? 5_000
+            this.maxBackoffMs = options.maxBackoffMs ?? 60_000
         }
 
         isLeader(lease: ControlPlaneLease = CONTROL_PLANE_LEASE): boolean {
@@ -210,32 +454,98 @@ export class ControlPlaneLeaderService extends Context.Service<
             return this.holders.has(lease) ? (this.epochs.get(lease) ?? 0) : 0
         }
 
+        private backoffMs(failures: number): number {
+            const exponent = Math.min(Math.max(failures - 1, 0), 30)
+            const capped = Math.min(
+                this.maxBackoffMs,
+                this.baseBackoffMs * 2 ** exponent
+            )
+            const sample = Math.min(1, Math.max(0, this.random()))
+            return Math.floor(capped / 2 + (sample * capped) / 2)
+        }
+
         /**
          * A recorder write, demoted to a warning.
          *
          * The call is an abortable boundary: a shutdown between statements stops before the next write instead of
          * starting one the interrupt cannot cancel. A synchronous throw and an async rejection both become the same
-         * warning; the caller's result — leadership — is never touched.
+         * warning; the caller's result — leadership — is never touched. Repeated identical failures are deduplicated
+         * and retried with capped exponential backoff; a missing lease table is a quiet deferral, not a warning.
          */
         private persist(
+            lease: ControlPlaneLease,
             operation: string,
             write: () => void | Promise<void>
         ): Effect.Effect<boolean> {
-            return fromAbortable(
-                async (signal) => {
-                    signal.throwIfAborted()
-                    await write()
-                    signal.throwIfAborted()
-                },
-                (cause) => cause
-            ).pipe(
-                Effect.as(true),
-                Effect.catch((cause: unknown) =>
-                    Effect.logWarning(
-                        `Control-plane lease recorder failed (${operation}): ${causeMessage(cause)}`
-                    ).pipe(Effect.as(false))
+            return Effect.gen({ self: this }, function* () {
+                const key = `${lease}\u0000${operation}`
+                const now = this.now()
+                const prior = this.failureStates.get(key)
+                if (prior !== undefined && now < prior.nextAttemptAt) return false
+
+                const outcome = yield* fromAbortable(
+                    async (signal) => {
+                        signal.throwIfAborted()
+                        await write()
+                        signal.throwIfAborted()
+                    },
+                    (cause) => cause
+                ).pipe(
+                    Effect.as({ ok: true as const }),
+                    Effect.catch((cause: unknown) =>
+                        Effect.succeed({ ok: false as const, cause })
+                    )
                 )
-            )
+
+                if (outcome.ok) {
+                    if (prior !== undefined) {
+                        this.failureStates.delete(key)
+                        if (prior.suppressed > 0) {
+                            yield* Effect.logInfo(
+                                `Control-plane lease recorder recovered (${operation}) after ${prior.suppressed} suppressed failure(s)`
+                            )
+                        }
+                    }
+                    return true
+                }
+
+                const message = describeRecorderCause(outcome.cause)
+                const deferred =
+                    outcome.cause instanceof LeaseStoreNotReadyError
+                const priorWithSameSignature =
+                    prior !== undefined && prior.signature === message
+                        ? prior
+                        : undefined
+                const sameSignature = priorWithSameSignature !== undefined
+                const failures =
+                    priorWithSameSignature === undefined
+                        ? 1
+                        : priorWithSameSignature.failures + 1
+                const suppressed =
+                    priorWithSameSignature === undefined
+                        ? 0
+                        : priorWithSameSignature.suppressed + 1
+                this.failureStates.set(key, {
+                    signature: message,
+                    failures,
+                    suppressed,
+                    nextAttemptAt: now + this.backoffMs(failures),
+                    deferred,
+                })
+
+                if (deferred) {
+                    if (prior === undefined || !prior.deferred) {
+                        yield* Effect.logInfo(
+                            `Control-plane lease recorder deferred (${operation}): ${message}`
+                        )
+                    }
+                } else if (!sameSignature || prior?.deferred === true) {
+                    yield* Effect.logWarning(
+                        `Control-plane lease recorder failed (${operation}): ${message}`
+                    )
+                }
+                return false
+            })
         }
 
         release(
@@ -245,29 +555,26 @@ export class ControlPlaneLeaderService extends Context.Service<
                 const leases =
                     lease === undefined ? [...this.holders.keys()] : [lease]
                 for (const key of leases) {
-                    const client = this.holders.get(key)
-                    if (client === undefined) continue
+                    const held = this.holders.get(key)
+                    if (held === undefined) continue
                     const epoch = this.epochs.get(key) ?? 0
                     this.holders.delete(key)
                     this.pendingAcquisitions.delete(key)
-                    yield* Effect.tryPromise(() =>
-                        client.query('SELECT pg_advisory_unlock($1, $2)', [
-                            CLASS_ID,
-                            leaseObjectId(key),
-                        ])
-                    ).pipe(
-                        Effect.catch((error: unknown) =>
-                            Effect.logWarning(
-                                `Control-plane lease '${key}' release failed: ${error instanceof Error ? error.message : String(error)}`
-                            )
-                        ),
-                        Effect.ensuring(
-                            Effect.sync(() => {
-                                client.release()
-                            })
+                    yield* held.connection
+                        .executeUnprepared(
+                            'SELECT pg_advisory_unlock($1, $2)',
+                            [CLASS_ID, leaseObjectId(key)],
+                            undefined
                         )
-                    )
-                    yield* this.persist('release', () =>
+                        .pipe(
+                            Effect.catch((error: unknown) =>
+                                Effect.logWarning(
+                                    `Control-plane lease '${key}' release failed: ${error instanceof Error ? error.message : String(error)}`
+                                )
+                            ),
+                            Effect.ensuring(Scope.close(held.scope, Exit.void))
+                        )
+                    yield* this.persist(key, 'release', () =>
                         this.recorder?.recordReleased({
                             lease: key,
                             holderId: this.holderId,
@@ -283,35 +590,28 @@ export class ControlPlaneLeaderService extends Context.Service<
             lease: ControlPlaneLease = CONTROL_PLANE_LEASE
         ): ReturnType<ControlPlaneLeaderShape['heartbeat']> {
             return Effect.gen({ self: this }, function* () {
-                const client = this.holders.get(lease)
-                if (client === undefined) return false
+                const held = this.holders.get(lease)
+                if (held === undefined) return false
 
-                const alive = yield* fromAbortable(
-                    async (signal) => {
-                        signal.throwIfAborted()
-                        await client.query('SELECT 1')
-                        signal.throwIfAborted()
-                    },
-                    (cause) => new AdvisoryLockFailed({ cause })
-                ).pipe(
-                    Effect.match({
-                        onFailure: () => false,
-                        onSuccess: () => true,
-                    })
-                )
+                const alive = yield* held.connection
+                    .executeUnprepared('SELECT 1', [], undefined)
+                    .pipe(
+                        Effect.match({
+                            onFailure: () => false,
+                            onSuccess: () => true,
+                        })
+                    )
                 if (!alive) {
                     // The session is gone. Drop it so the next tryAcquire elects instead of trusting a
                     // connection the database already closed.
                     this.holders.delete(lease)
                     this.pendingAcquisitions.delete(lease)
-                    yield* Effect.sync(() => {
-                        client.release()
-                    })
+                    yield* Scope.close(held.scope, Exit.void)
                     return false
                 }
 
                 const renewedAt = new Date()
-                yield* this.persist('renew', () =>
+                yield* this.persist(lease, 'renew', () =>
                     this.recorder?.recordRenewed({
                         lease,
                         holderId: this.holderId,
@@ -334,15 +634,14 @@ export class ControlPlaneLeaderService extends Context.Service<
                 // elect a new leader instead of trusting a connection the database already closed.
                 const held = this.holders.get(lease)
                 if (held !== undefined) {
-                    const alive = yield* Effect.tryPromise({
-                        try: () => held.query('SELECT 1'),
-                        catch: (cause) => new AdvisoryLockFailed({ cause }),
-                    }).pipe(
-                        Effect.match({
-                            onFailure: () => false,
-                            onSuccess: () => true,
-                        })
-                    )
+                    const alive = yield* held.connection
+                        .executeUnprepared('SELECT 1', [], undefined)
+                        .pipe(
+                            Effect.match({
+                                onFailure: () => false,
+                                onSuccess: () => true,
+                            })
+                        )
                     if (alive) {
                         // The tick that keeps this leader alive calls tryAcquire again, so the
                         // held branch is where renewal happens. A pending acquire record (the
@@ -351,6 +650,7 @@ export class ControlPlaneLeaderService extends Context.Service<
                         const pending = this.pendingAcquisitions.get(lease)
                         if (pending !== undefined) {
                             const recorded = yield* this.persist(
+                                lease,
                                 'acquire',
                                 () =>
                                     this.recorder?.recordAcquired({
@@ -365,7 +665,7 @@ export class ControlPlaneLeaderService extends Context.Service<
                             return true
                         }
                         const renewedAt = new Date()
-                        yield* this.persist('renew', () =>
+                        yield* this.persist(lease, 'renew', () =>
                             this.recorder?.recordRenewed({
                                 lease,
                                 holderId: this.holderId,
@@ -381,40 +681,51 @@ export class ControlPlaneLeaderService extends Context.Service<
                     }
                     this.holders.delete(lease)
                     this.pendingAcquisitions.delete(lease)
-                    yield* Effect.sync(() => {
-                        held.release()
-                    })
+                    yield* Scope.close(held.scope, Exit.void)
                 }
 
-                const client = yield* Effect.tryPromise({
-                    try: () => this.pool.connect(),
-                    catch: (cause) => new AdvisoryLockFailed({ cause }),
-                })
-                const locked = yield* fromAbortable(
-                    async (signal) => {
-                        // pg has no AbortSignal; stop at the call's boundaries.
-                        signal.throwIfAborted()
-                        const result = await client.query<{ locked: boolean }>(
-                            'SELECT pg_try_advisory_lock($1, $2) AS locked',
-                            [CLASS_ID, leaseObjectId(lease)]
+                const scope = yield* Scope.make()
+                const connection = yield* this.client.reserve.pipe(
+                    Effect.provideService(Scope.Scope, scope),
+                    Effect.mapError(
+                        (cause) => new AdvisoryLockFailed({ cause })
+                    ),
+                    Effect.catch((error) =>
+                        Scope.close(scope, Exit.void).pipe(
+                            Effect.andThen(Effect.fail(error))
                         )
-                        signal.throwIfAborted()
-                        return result
-                    },
-                    (cause) => new AdvisoryLockFailed({ cause })
-                ).pipe(
-                    Effect.tapError(() =>
-                        Effect.sync(() => {
-                            client.release()
-                        })
                     )
                 )
+                const locked = yield* connection
+                    .executeUnprepared(
+                        'SELECT pg_try_advisory_lock($1, $2) AS locked',
+                        [CLASS_ID, leaseObjectId(lease)],
+                        undefined
+                    )
+                    .pipe(
+                        Effect.map(
+                            (rows) =>
+                                (
+                                    rows[0] as
+                                        | { locked?: boolean }
+                                        | undefined
+                                )?.locked === true
+                        ),
+                        Effect.mapError(
+                            (cause) => new AdvisoryLockFailed({ cause })
+                        ),
+                        Effect.catch((error) =>
+                            Scope.close(scope, Exit.void).pipe(
+                                Effect.andThen(Effect.fail(error))
+                            )
+                        )
+                    )
 
-                if (locked.rows[0]?.locked !== true) {
-                    client.release()
+                if (!locked) {
+                    yield* Scope.close(scope, Exit.void)
                     return false
                 }
-                this.holders.set(lease, client)
+                this.holders.set(lease, { connection, scope })
                 // A record pending from an earlier hold belongs to an older epoch; the fresh
                 // acquisition supersedes it, and a failed write below stores the new one.
                 this.pendingAcquisitions.delete(lease)
@@ -430,7 +741,7 @@ export class ControlPlaneLeaderService extends Context.Service<
                         acquiredAt.getTime() + CONTROL_PLANE_LEASE_TTL_MS
                     ),
                 }
-                const recorded = yield* this.persist('acquire', () =>
+                const recorded = yield* this.persist(lease, 'acquire', () =>
                     this.recorder?.recordAcquired(record)
                 )
                 if (!recorded) this.pendingAcquisitions.set(lease, record)

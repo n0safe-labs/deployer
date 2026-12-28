@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { Effect } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
 
-import { sanitizeForPostgres } from './core-event-log.repository'
+import { PlatformControlStore } from '../../platform-control/platform-control.store'
+import {
+    CoreEventLogRepository,
+    sanitizeForPostgres,
+    type CoreEventLogPersistInput,
+    type CoreEventLogRecord,
+} from './core-event-log.repository'
+
+import type { PlatformControlStoreShape } from '../../platform-control/platform-control.store'
 
 /**
  * Postgres rejects U+0000 in `text` and `jsonb`, so a single NUL in one row
@@ -55,5 +64,135 @@ describe('sanitizeForPostgres', () => {
     it('handles deep nesting without losing structure', () => {
         const input = { a: [{ b: 'x\u0000y' }, 'z\u0000'] }
         expect(sanitizeForPostgres(input)).toEqual({ a: [{ b: 'xy' }, 'z'] })
+    })
+})
+
+function fakePlatformControlStore(rows: CoreEventLogRecord[] = []) {
+    const appendCoreEventLogs = vi.fn((logs: CoreEventLogPersistInput[]) =>
+        Effect.succeed({ appended: logs.length })
+    )
+    const findRecentCoreEventLogsByEventKey = vi.fn(() =>
+        Effect.succeed(rows)
+    )
+    const findRecentCoreEventLogsByEventName = vi.fn(() =>
+        Effect.succeed(rows)
+    )
+    const store = {
+        appendCoreEventLogs,
+        findRecentCoreEventLogsByEventKey,
+        findRecentCoreEventLogsByEventName,
+    } as unknown as PlatformControlStoreShape
+    return {
+        store,
+        appendCoreEventLogs,
+        findRecentCoreEventLogsByEventKey,
+        findRecentCoreEventLogsByEventName,
+    }
+}
+
+describe('CoreEventLogRepository over PlatformControlStore', () => {
+    it('sanitizes NUL characters before appending logs', async () => {
+        const { store, appendCoreEventLogs } = fakePlatformControlStore()
+        const repository = new CoreEventLogRepository.live()
+
+        await Effect.runPromise(
+            repository
+                .insertMany([
+                    {
+                        namespace: 'n\u0000s',
+                        eventName: 'ev\u0000ent',
+                        eventKey: 'k\u0000ey',
+                        sequence: 1,
+                        input: { stepId: 'provis\u0000ioning' },
+                        output: { log: 'a\u0000b' },
+                        emittedAt: new Date('2026-01-01T00:00:00.000Z'),
+                    },
+                ])
+                .pipe(Effect.provideService(PlatformControlStore, store))
+        )
+
+        expect(appendCoreEventLogs).toHaveBeenCalledWith([
+            {
+                namespace: 'ns',
+                eventName: 'event',
+                eventKey: 'key',
+                sequence: 1,
+                input: { stepId: 'provisioning' },
+                output: { log: 'ab' },
+                emittedAt: new Date('2026-01-01T00:00:00.000Z'),
+            },
+        ])
+    })
+
+    it('maps recent event-key rows returned by the control store', async () => {
+        const emittedAt = new Date('2026-01-01T00:00:00.000Z')
+        const row = {
+            namespace: 'ns',
+            eventName: 'event',
+            eventKey: 'key',
+            sequence: 1,
+            input: {},
+            output: {},
+            emittedAt,
+        }
+        const {
+            store,
+            findRecentCoreEventLogsByEventKey,
+        } = fakePlatformControlStore([row])
+        const repository = new CoreEventLogRepository.live()
+
+        const records = await Effect.runPromise(
+            repository
+                .findRecentByEventKey({
+                    namespace: 'ns',
+                    eventName: 'event',
+                    eventKey: 'key',
+                    limit: 10,
+                })
+                .pipe(Effect.provideService(PlatformControlStore, store))
+        )
+
+        expect(records).toEqual([row])
+        expect(findRecentCoreEventLogsByEventKey).toHaveBeenCalledWith({
+            namespace: 'ns',
+            eventName: 'event',
+            eventKey: 'key',
+            limit: 10,
+        })
+    })
+
+    it('maps recent event-name rows returned by the control store', async () => {
+        const emittedAt = new Date('2026-01-01T00:00:00.000Z')
+        const row = {
+            namespace: 'ns',
+            eventName: 'event',
+            eventKey: 'key',
+            sequence: 1,
+            input: {},
+            output: {},
+            emittedAt,
+        }
+        const {
+            store,
+            findRecentCoreEventLogsByEventName,
+        } = fakePlatformControlStore([row])
+        const repository = new CoreEventLogRepository.live()
+
+        const records = await Effect.runPromise(
+            repository
+                .findRecentByEventName({
+                    namespace: 'ns',
+                    eventName: 'event',
+                    limit: 10,
+                })
+                .pipe(Effect.provideService(PlatformControlStore, store))
+        )
+
+        expect(records).toEqual([row])
+        expect(findRecentCoreEventLogsByEventName).toHaveBeenCalledWith({
+            namespace: 'ns',
+            eventName: 'event',
+            limit: 10,
+        })
     })
 })

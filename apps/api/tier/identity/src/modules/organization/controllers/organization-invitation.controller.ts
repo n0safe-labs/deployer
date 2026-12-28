@@ -9,7 +9,7 @@ import {
     organizationInvitationsPreviewContract,
     organizationInvitationsRevokeContract,
 } from '@deployer/identity-contracts'
-import { accessDeferred, accessPublic, procedure } from '@deployer/nest-effect'
+import { accessPublic, accessSelf, procedure } from '@deployer/nest-effect'
 import {
     publicAccess,
     requireAuth,
@@ -17,8 +17,20 @@ import {
 
 import { OrganizationInvitationService } from '../services/organization-invitation.service'
 
-const MEMBERSHIP_REASON =
-    'the caller membership and the owner/admin ladder are checked in the organization invitation service before the invitation is read or written'
+const LIST_REASON =
+    'organization invitations list: caller membership of the named organization or platform administration is checked in the organization invitation service'
+
+const CREATE_REASON =
+    'organization invitation create: caller membership, the owner/admin ladder and the role-grant ceiling are checked in the organization invitation service'
+
+const REVOKE_REASON =
+    'organization invitation revoke: caller membership and the owner/admin ladder are checked in the organization invitation service'
+
+const ACCEPT_REASON =
+    'organization invitation accept: the signed-in account must match the invitation email and the single-use token is spent atomically in the organization invitation service'
+
+const DECLINE_REASON =
+    'organization invitation decline: the signed-in account must match the invitation email and the single-use token is transitioned atomically in the organization invitation service'
 
 /**
  * The organization invitation lifecycle.
@@ -26,6 +38,9 @@ const MEMBERSHIP_REASON =
  * `preview` is the only public route: the hashed, single-use, expiring token is
  * the credential. `accept` and `decline` are authenticated because the invitee
  * already has an account and the action attaches THAT account, verified by email.
+ * Every authenticated route declares `accessSelf`, while the organization
+ * invitation service enforces membership, the admin ladder and the email-bound
+ * single-use token.
  */
 @Controller()
 export class OrganizationInvitationController {
@@ -33,7 +48,7 @@ export class OrganizationInvitationController {
     list() {
         return procedure(organizationInvitationsListContract)
             .use(requireAuth())
-            .use(accessDeferred(MEMBERSHIP_REASON))
+            .use(accessSelf(LIST_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const invitations = yield* OrganizationInvitationService
                 const data = yield* invitations.list(
@@ -48,7 +63,7 @@ export class OrganizationInvitationController {
     create() {
         return procedure(organizationInvitationsCreateContract)
             .use(requireAuth())
-            .use(accessDeferred(MEMBERSHIP_REASON))
+            .use(accessSelf(CREATE_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const invitations = yield* OrganizationInvitationService
                 return yield* invitations.create(
@@ -62,7 +77,7 @@ export class OrganizationInvitationController {
     revoke() {
         return procedure(organizationInvitationsRevokeContract)
             .use(requireAuth())
-            .use(accessDeferred(MEMBERSHIP_REASON))
+            .use(accessSelf(REVOKE_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const invitations = yield* OrganizationInvitationService
                 yield* invitations.revoke(
@@ -100,11 +115,7 @@ export class OrganizationInvitationController {
     accept() {
         return procedure(organizationInvitationsAcceptContract)
             .use(requireAuth())
-            .use(
-                accessDeferred(
-                    'accepting attaches the signed-in account to the organization named by the token; the service verifies the account email matches and spends the token atomically'
-                )
-            )
+            .use(accessSelf(ACCEPT_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const invitations = yield* OrganizationInvitationService
                 return yield* invitations.accept(input.token)
@@ -115,11 +126,7 @@ export class OrganizationInvitationController {
     decline() {
         return procedure(organizationInvitationsDeclineContract)
             .use(requireAuth())
-            .use(
-                accessDeferred(
-                    'declining is bound to the signed-in account the invitation names; the service verifies the email and transitions the token atomically'
-                )
-            )
+            .use(accessSelf(DECLINE_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const invitations = yield* OrganizationInvitationService
                 yield* invitations.decline(input.token)

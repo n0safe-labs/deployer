@@ -1,4 +1,5 @@
 import { and, desc, eq, notInArray, sql } from 'drizzle-orm'
+import { Effect } from 'effect'
 
 import { buildArtifacts } from '@deployer/schema/global/runtime/build-artifact'
 import {
@@ -6,16 +7,24 @@ import {
     type BuildAttemptRow,
 } from '@deployer/schema/global/runtime/build-attempt'
 import { buildLogChunks } from '@deployer/schema/global/runtime/build-log-chunk'
-import { services } from '@deployer/schema/global/project/deployment'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    storage,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 /**
- * C05 — the build attempt ledger, as plain functions over a Drizzle handle.
+ * C05 — the build attempt ledger, as plain Effect functions over a Drizzle handle.
  *
  * ── WHY NO NEST/EFFECT SERVICE ────────────────────────────────────────────
  * Two very different callers write here: the artifact builder (an Effect
- * program already holding `RuntimeDb`) and the read API (a Nest controller).
- * A plain function taking the Drizzle client works inside `RuntimeDb.use(...)`
+ * program already holding `DatabasePort`) and the read API (a Nest controller).
+ * A plain function taking the Drizzle client works inside `storage(database, ...)`
  * in both, with no second DI wiring and no hidden state; the only thing that
  * is shared is the SQL rule.
  *
@@ -99,64 +108,73 @@ export function buildServerLabelOf(
 
 export function openBuildAttempt(
     db: GlobalDatabase,
-    input: OpenBuildAttemptInput
-): Promise<OpenedBuildAttempt> {
-    return (async () => {
+    input: OpenBuildAttemptInput,
+    peerReads?: PeerReads
+): Effect.Effect<OpenedBuildAttempt, StorageFailure> {
+    return Effect.gen(function* () {
         let projectId: string | null = null
         let buildServerLabel: string | null = null
-        if (input.serviceId !== null) {
-            const [service] = await db
-                .select({
-                    projectId: services.projectId,
-                    builderConfig: services.builderConfig,
-                })
-                .from(services)
-                .where(eq(services.id, input.serviceId))
-                .limit(1)
+        const serviceId = input.serviceId
+        if (serviceId !== null) {
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ ids: [serviceId] })
+            )
+            const service = services[0]
             if (service !== undefined) {
                 projectId = service.projectId
                 buildServerLabel = buildServerLabelOf(service.builderConfig)
             }
         }
 
-        // The queue job was already claimed when this runs, so the row is
-        // opened as `queued` and immediately moved to `running` in the same call:
-        // the enum keeps `queued` for a future ad-hoc/standalone build, while the
-        // executor's own row never lingers without a start time.
-        const now = new Date()
-        const [inserted] = await db
-            .insert(buildAttempts)
-            .values({
-                deploymentId: input.deploymentId,
-                serviceId: input.serviceId,
-                projectId,
-                builder: input.builderRequested ?? 'pending',
-                builderRequested: input.builderRequested,
-                state: 'queued',
-                sourceRef: input.sourceRef,
-                createdAt: now,
-                updatedAt: now,
+        return yield* storage({ db }, (db) =>
+            Effect.gen(function* () {
+                // The queue job was already claimed when this runs, so the row is
+                // opened as `queued` and immediately moved to `running` in the same call:
+                // the enum keeps `queued` for a future ad-hoc/standalone build, while the
+                // executor's own row never lingers without a start time.
+                const now = new Date()
+                const [inserted] = yield* db
+                    .insert(buildAttempts)
+                    .values({
+                        deploymentId: input.deploymentId,
+                        serviceId: input.serviceId,
+                        projectId,
+                        builder: input.builderRequested ?? 'pending',
+                        builderRequested: input.builderRequested,
+                        state: 'queued',
+                        sourceRef: input.sourceRef,
+                        createdAt: now,
+                        updatedAt: now,
+                    })
+                    .returning()
+                if (inserted === undefined) {
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'The build attempt could not be opened'
+                        ),
+                    })
+                }
+                const [running] = yield* db
+                    .update(buildAttempts)
+                    .set({ state: 'running', startedAt: now, updatedAt: now })
+                    .where(
+                        and(
+                            eq(buildAttempts.id, inserted.id),
+                            eq(buildAttempts.state, 'queued')
+                        )
+                    )
+                    .returning()
+                return {
+                    attempt: running ?? inserted,
+                    projectId,
+                    buildServerLabel,
+                }
             })
-            .returning()
-        if (inserted === undefined) {
-            throw new Error('The build attempt could not be opened')
-        }
-        const [running] = await db
-            .update(buildAttempts)
-            .set({ state: 'running', startedAt: now, updatedAt: now })
-            .where(
-                and(
-                    eq(buildAttempts.id, inserted.id),
-                    eq(buildAttempts.state, 'queued')
-                )
-            )
-            .returning()
-        return {
-            attempt: running ?? inserted,
-            projectId,
-            buildServerLabel,
-        }
-    })()
+        )
+    })
 }
 
 /** The "not finished yet" predicate every non-terminal write carries. */
@@ -164,7 +182,7 @@ export function buildAttemptNotTerminal() {
     return notInArray(buildAttempts.state, [...BUILD_ATTEMPT_TERMINAL_STATES])
 }
 
-export async function recordBuildDetection(
+export function recordBuildDetection(
     db: GlobalDatabase,
     attemptId: string,
     input: {
@@ -172,107 +190,161 @@ export async function recordBuildDetection(
         readonly builderRequested: string | null
         readonly builderReason: string | null
     }
-): Promise<BuildAttemptRow | null> {
-    const [row] = await db
-        .update(buildAttempts)
-        .set({
-            builder: input.builder,
-            builderRequested: input.builderRequested,
-            builderReason: input.builderReason,
-            updatedAt: new Date(),
+): Effect.Effect<BuildAttemptRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .update(buildAttempts)
+                .set({
+                    builder: input.builder,
+                    builderRequested: input.builderRequested,
+                    builderReason: input.builderReason,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(buildAttempts.id, attemptId),
+                        buildAttemptNotTerminal()
+                    )
+                )
+                .returning()
+            return row ?? null
         })
-        .where(and(eq(buildAttempts.id, attemptId), buildAttemptNotTerminal()))
-        .returning()
-    return row ?? null
+    )
 }
 
-export async function recordBuildRunner(
+export function recordBuildRunner(
     db: GlobalDatabase,
     attemptId: string,
     input: {
         readonly executionMode: 'local' | 'remote'
         readonly runnerName: string | null
     }
-): Promise<BuildAttemptRow | null> {
-    const [row] = await db
-        .update(buildAttempts)
-        .set({
-            executionMode: input.executionMode,
-            runnerName: input.runnerName,
-            updatedAt: new Date(),
+): Effect.Effect<BuildAttemptRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .update(buildAttempts)
+                .set({
+                    executionMode: input.executionMode,
+                    runnerName: input.runnerName,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(buildAttempts.id, attemptId),
+                        buildAttemptNotTerminal()
+                    )
+                )
+                .returning()
+            return row ?? null
         })
-        .where(and(eq(buildAttempts.id, attemptId), buildAttemptNotTerminal()))
-        .returning()
-    return row ?? null
+    )
 }
 
 /**
  * Records the image and digest the push produced, BEFORE the evidence steps,
  * so an SBOM/provenance failure still leaves the attempt naming its artifact.
  */
-export async function recordBuildImage(
+export function recordBuildImage(
     db: GlobalDatabase,
     attemptId: string,
     input: { readonly image: string; readonly digest: string | null }
-): Promise<BuildAttemptRow | null> {
-    const [row] = await db
-        .update(buildAttempts)
-        .set({
-            image: input.image,
-            imageDigest: input.digest,
-            updatedAt: new Date(),
+): Effect.Effect<BuildAttemptRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .update(buildAttempts)
+                .set({
+                    image: input.image,
+                    imageDigest: input.digest,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(buildAttempts.id, attemptId),
+                        buildAttemptNotTerminal()
+                    )
+                )
+                .returning()
+            return row ?? null
         })
-        .where(and(eq(buildAttempts.id, attemptId), buildAttemptNotTerminal()))
-        .returning()
-    return row ?? null
+    )
 }
 
-export async function recordBuildSourceRef(
+export function recordBuildSourceRef(
     db: GlobalDatabase,
     attemptId: string,
     sourceRef: string | null
-): Promise<BuildAttemptRow | null> {
-    if (sourceRef === null) return null
-    const [row] = await db
-        .update(buildAttempts)
-        .set({ sourceRef, updatedAt: new Date() })
-        .where(and(eq(buildAttempts.id, attemptId), buildAttemptNotTerminal()))
-        .returning()
-    return row ?? null
+): Effect.Effect<BuildAttemptRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            if (sourceRef === null) return null
+            const [row] = yield* db
+                .update(buildAttempts)
+                .set({ sourceRef, updatedAt: new Date() })
+                .where(
+                    and(
+                        eq(buildAttempts.id, attemptId),
+                        buildAttemptNotTerminal()
+                    )
+                )
+                .returning()
+            return row ?? null
+        })
+    )
 }
 
 /**
  * Raises the attempt's log cursor. A lower sequence never lowers it: chunks can
  * be written out of order when a slow flush races a newer one.
  */
-export async function recordBuildLogSeq(
+export function recordBuildLogSeq(
     db: GlobalDatabase,
     attemptId: string,
     seq: number
-): Promise<BuildAttemptRow | null> {
-    const [row] = await db
-        .update(buildAttempts)
-        .set({
-            lastLogSeq: sql`greatest(coalesce(${buildAttempts.lastLogSeq}, -1), ${seq})`,
-            updatedAt: new Date(),
+): Effect.Effect<BuildAttemptRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .update(buildAttempts)
+                .set({
+                    lastLogSeq: sql`greatest(coalesce(${buildAttempts.lastLogSeq}, -1), ${seq})`,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(buildAttempts.id, attemptId),
+                        buildAttemptNotTerminal()
+                    )
+                )
+                .returning()
+            return row ?? null
         })
-        .where(and(eq(buildAttempts.id, attemptId), buildAttemptNotTerminal()))
-        .returning()
-    return row ?? null
+    )
 }
 
 /** Records that the per-attempt capture budget was hit, so a bounded read is not read as complete. */
-export async function markBuildAttemptLogTruncated(
+export function markBuildAttemptLogTruncated(
     db: GlobalDatabase,
     attemptId: string
-): Promise<void> {
-    await db
-        .update(buildAttempts)
-        .set({
-            metadata: sql`coalesce(${buildAttempts.metadata}, '{}'::jsonb) || '{"logTruncated":true}'::jsonb`,
-            updatedAt: new Date(),
+): Effect.Effect<void, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            yield* db
+                .update(buildAttempts)
+                .set({
+                    metadata: sql`coalesce(${buildAttempts.metadata}, '{}'::jsonb) || '{"logTruncated":true}'::jsonb`,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(buildAttempts.id, attemptId),
+                        buildAttemptNotTerminal()
+                    )
+                )
         })
-        .where(and(eq(buildAttempts.id, attemptId), buildAttemptNotTerminal()))
+    )
 }
 
 export type FinishBuildAttemptInput = {
@@ -291,43 +363,52 @@ export type FinishBuildAttemptInput = {
 }
 
 /** The ONE terminal write. Returns null when the attempt had already finished. */
-export async function finishBuildAttempt(
+export function finishBuildAttempt(
     db: GlobalDatabase,
     attemptId: string,
     input: FinishBuildAttemptInput
-): Promise<BuildAttemptRow | null> {
-    const completedAt = input.completedAt ?? new Date()
-    const startedAtMs =
-        input.startedAt === null ? null : Date.parse(input.startedAt)
-    const durationMs =
-        startedAtMs === null || Number.isNaN(startedAtMs)
-            ? null
-            : Math.max(0, completedAt.getTime() - startedAtMs)
-    const [row] = await db
-        .update(buildAttempts)
-        .set({
-            state: input.state,
-            image: input.image,
-            imageDigest: input.imageDigest,
-            failureStage: input.failure?.stage ?? null,
-            failureExitCode: input.failure?.exitCode ?? null,
-            failureReason: input.failure?.reason ?? null,
-            failureLogTail: input.failure?.logTail ?? null,
-            ...(input.startedAt === null
-                ? {}
-                : { startedAt: new Date(input.startedAt) }),
-            completedAt,
-            durationMs,
-            ...(input.metadata === undefined || input.metadata === null
-                ? {}
-                : {
-                      metadata: sql`coalesce(${buildAttempts.metadata}, '{}'::jsonb) || ${JSON.stringify(input.metadata)}::jsonb`,
-                  }),
-            updatedAt: completedAt,
+): Effect.Effect<BuildAttemptRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const completedAt = input.completedAt ?? new Date()
+            const startedAtMs =
+                input.startedAt === null ? null : Date.parse(input.startedAt)
+            const durationMs =
+                startedAtMs === null || Number.isNaN(startedAtMs)
+                    ? null
+                    : Math.max(0, completedAt.getTime() - startedAtMs)
+            const [row] = yield* db
+                .update(buildAttempts)
+                .set({
+                    state: input.state,
+                    image: input.image,
+                    imageDigest: input.imageDigest,
+                    failureStage: input.failure?.stage ?? null,
+                    failureExitCode: input.failure?.exitCode ?? null,
+                    failureReason: input.failure?.reason ?? null,
+                    failureLogTail: input.failure?.logTail ?? null,
+                    ...(input.startedAt === null
+                        ? {}
+                        : { startedAt: new Date(input.startedAt) }),
+                    completedAt,
+                    durationMs,
+                    ...(input.metadata === undefined || input.metadata === null
+                        ? {}
+                        : {
+                              metadata: sql`coalesce(${buildAttempts.metadata}, '{}'::jsonb) || ${JSON.stringify(input.metadata)}::jsonb`,
+                          }),
+                    updatedAt: completedAt,
+                })
+                .where(
+                    and(
+                        eq(buildAttempts.id, attemptId),
+                        buildAttemptNotTerminal()
+                    )
+                )
+                .returning()
+            return row ?? null
         })
-        .where(and(eq(buildAttempts.id, attemptId), buildAttemptNotTerminal()))
-        .returning()
-    return row ?? null
+    )
 }
 
 export type BuildArtifactInsert = {
@@ -365,42 +446,47 @@ export type BuildArtifactInsert = {
 }
 
 /** One artifact per attempt: a duplicate write is a no-op, never an update. */
-export async function insertBuildArtifact(
+export function insertBuildArtifact(
     db: GlobalDatabase,
     input: BuildArtifactInsert
-) {
-    const [row] = await db
-        .insert(buildArtifacts)
-        .values({
-            attemptId: input.attemptId,
-            deploymentId: input.deploymentId,
-            serviceId: input.serviceId,
-            projectId: input.projectId,
-            image: input.image,
-            digest: input.digest,
-            digestState: input.digestState,
-            digestFailureReason: input.digestFailureReason,
-            sbomStatus: input.sbom.status,
-            sbomFormat: input.sbom.format,
-            sbomGenerator: input.sbom.generator,
-            sbomPackageCount: input.sbom.packageCount,
-            sbomDocumentSha256: input.sbom.documentSha256,
-            sbomReason: input.sbom.reason,
-            sbomManualCommand: input.sbom.manualCommand,
-            sbomDocument: input.sbom.document,
-            provenanceStatus: input.provenance.status,
-            provenancePredicateType: input.provenance.predicateType,
-            provenanceDocumentSha256: input.provenance.documentSha256,
-            provenanceBuilder: input.provenance.builder,
-            provenanceReason: input.provenance.reason,
-            provenanceManualCommand: input.provenance.manualCommand,
-            provenanceDocument: input.provenance.document,
-            signatureStatus: input.signature.status,
-            signatureDetail: input.signature.detail,
+): Effect.Effect<typeof buildArtifacts.$inferSelect | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .insert(buildArtifacts)
+                .values({
+                    attemptId: input.attemptId,
+                    deploymentId: input.deploymentId,
+                    serviceId: input.serviceId,
+                    projectId: input.projectId,
+                    image: input.image,
+                    digest: input.digest,
+                    digestState: input.digestState,
+                    digestFailureReason: input.digestFailureReason,
+                    sbomStatus: input.sbom.status,
+                    sbomFormat: input.sbom.format,
+                    sbomGenerator: input.sbom.generator,
+                    sbomPackageCount: input.sbom.packageCount,
+                    sbomDocumentSha256: input.sbom.documentSha256,
+                    sbomReason: input.sbom.reason,
+                    sbomManualCommand: input.sbom.manualCommand,
+                    sbomDocument: input.sbom.document,
+                    provenanceStatus: input.provenance.status,
+                    provenancePredicateType: input.provenance.predicateType,
+                    provenanceDocumentSha256:
+                        input.provenance.documentSha256,
+                    provenanceBuilder: input.provenance.builder,
+                    provenanceReason: input.provenance.reason,
+                    provenanceManualCommand: input.provenance.manualCommand,
+                    provenanceDocument: input.provenance.document,
+                    signatureStatus: input.signature.status,
+                    signatureDetail: input.signature.detail,
+                })
+                .onConflictDoNothing({ target: buildArtifacts.attemptId })
+                .returning()
+            return row ?? null
         })
-        .onConflictDoNothing({ target: buildArtifacts.attemptId })
-        .returning()
-    return row ?? null
+    )
 }
 
 export type BuildLogChunkAppend = {
@@ -420,42 +506,50 @@ export type BuildLogChunkAppend = {
  * Persists one bounded chunk and advances the attempt's cursor. A duplicate
  * `(attempt_id, seq)` is ignored: a retried flush must not duplicate lines.
  */
-export async function appendBuildLogChunk(
+export function appendBuildLogChunk(
     db: GlobalDatabase,
     input: BuildLogChunkAppend
-): Promise<void> {
-    await db
-        .insert(buildLogChunks)
-        .values({
-            attemptId: input.attemptId,
-            seq: input.seq,
-            lines: input.lines,
-            bytes: input.bytes,
+): Effect.Effect<void, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            yield* db
+                .insert(buildLogChunks)
+                .values({
+                    attemptId: input.attemptId,
+                    seq: input.seq,
+                    lines: input.lines,
+                    bytes: input.bytes,
+                })
+                .onConflictDoNothing({
+                    target: [buildLogChunks.attemptId, buildLogChunks.seq],
+                })
+            yield* recordBuildLogSeq(db, input.attemptId, input.seq)
         })
-        .onConflictDoNothing({
-            target: [buildLogChunks.attemptId, buildLogChunks.seq],
-        })
-    await recordBuildLogSeq(db, input.attemptId, input.seq)
+    )
 }
 
 /**
  * The digest of an image this platform already produced (cache reuse). Null
  * when no earlier artifact recorded one — the caller must not guess a tag.
  */
-export async function findRecordedDigestForImage(
+export function findRecordedDigestForImage(
     db: GlobalDatabase,
     image: string
-): Promise<string | null> {
-    const [row] = await db
-        .select({ digest: buildArtifacts.digest })
-        .from(buildArtifacts)
-        .where(
-            and(
-                eq(buildArtifacts.image, image),
-                eq(buildArtifacts.digestState, 'recorded')
-            )
-        )
-        .orderBy(desc(buildArtifacts.createdAt))
-        .limit(1)
-    return row?.digest ?? null
+): Effect.Effect<string | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .select({ digest: buildArtifacts.digest })
+                .from(buildArtifacts)
+                .where(
+                    and(
+                        eq(buildArtifacts.image, image),
+                        eq(buildArtifacts.digestState, 'recorded')
+                    )
+                )
+                .orderBy(desc(buildArtifacts.createdAt))
+                .limit(1)
+            return row?.digest ?? null
+        })
+    )
 }

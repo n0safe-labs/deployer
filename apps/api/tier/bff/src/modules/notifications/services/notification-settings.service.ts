@@ -6,30 +6,25 @@ import type {
     NotificationPreferencesView,
 } from '@deployer/bff-contracts/modules/notifications'
 import type { ApiEnv } from '@deployer/env'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
-import {
-    DEFAULT_NOTIFICATION_PREFERENCES,
-    EVENT_REGISTRY,
-    NOTIFIABLE_EVENT_TYPES,
-    TOGGLABLE_EVENT_TYPES,
-    NotificationControlRepository,
-    isPreferenceTimeZoneValid,
-    preferenceSettingsOf,
-    resolveSmtpConfig,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    NotificationPreferenceRow,
-    NotificationPreferencePatch,
-} from '@deployer/shared/core/modules/notifications/index'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
+import { DEFAULT_NOTIFICATION_PREFERENCES, isPreferenceTimeZoneValid } from '@deployer/shared/core/modules/notifications/preference-rules/preference-rules'
+import { EVENT_REGISTRY, NOTIFIABLE_EVENT_TYPES, TOGGLABLE_EVENT_TYPES } from '@deployer/shared/core/modules/notifications/events.registry'
+import { resolveSmtpConfig } from '@deployer/shared/core/modules/notifications/channels/smtp/smtp'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { NotificationSettingsInvalidError } from '../notifications.errors'
 import { NotificationEnvPort } from '../notifications.ports'
+import { NotificationControlRepository } from '../remote/control.repository'
+import { toPreferenceSettings } from '../remote/mappers'
+
+import type {
+    NotificationPreferencePatch,
+    NotificationPreferenceRow,
+} from '../remote/types'
 
 export type NotificationSettingsActor = {
     readonly userId: string
@@ -54,7 +49,7 @@ export type NotificationSettingsServiceShape = {
         | NotificationControlRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
     >
 }
 
@@ -64,7 +59,7 @@ const toPreference = (
     const settings =
         row === null
             ? DEFAULT_NOTIFICATION_PREFERENCES
-            : preferenceSettingsOf(row)
+            : toPreferenceSettings(row)
     return {
         enabled: settings.enabled,
         emailEnabled: settings.emailEnabled,

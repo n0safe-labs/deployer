@@ -12,7 +12,7 @@ import { defineConfig } from 'drizzle-kit'
 const service = process.env.DB_SERVICE
 if (service === undefined || service === '') {
     throw new Error(
-        'DB_SERVICE is required (identity | project | runtime | fleet | health)'
+        'DB_SERVICE is required (identity | project | runtime | fleet | health; platform has its own mandatory baseline/provisioning in platform_db and is not selected via DB_SERVICE)'
     )
 }
 

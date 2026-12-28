@@ -1,11 +1,11 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { DeploymentReleaseSetService } from '../services/deployment-release-set.service'
+import { DeploymentReleaseSetService } from '../services/deployment-release-set/deployment-release-set.service'
 
 import { callerId, platformRoleOf } from './requester'
 
@@ -26,7 +26,7 @@ export class DeploymentReleaseSetController {
     createReleaseSet() {
         return procedure(deploymentContract.createReleaseSet)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const sets = yield* DeploymentReleaseSetService
                 return yield* sets.create(
@@ -41,7 +41,7 @@ export class DeploymentReleaseSetController {
     getReleaseSet() {
         return procedure(deploymentContract.getReleaseSet)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const sets = yield* DeploymentReleaseSetService
                 return yield* sets.get(
@@ -56,7 +56,7 @@ export class DeploymentReleaseSetController {
     listReleaseSets() {
         return procedure(deploymentContract.listReleaseSets)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const sets = yield* DeploymentReleaseSetService
                 return yield* sets.list(

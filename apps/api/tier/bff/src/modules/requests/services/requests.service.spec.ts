@@ -77,7 +77,7 @@ function setup(options?: { read?: RequestsReadOutput; failure?: unknown }) {
             : Effect.fail(options.failure)
     )
     const port = {
-        effectFor: (name: string) =>
+        bindEffect: (name: string) =>
             name === 'runtime' ? { get: runtimeGet } : {},
     }
     const service = new RequestsService.live()

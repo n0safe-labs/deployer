@@ -22,7 +22,7 @@ function repository(
                 insert: () => ({
                     values: () => ({
                         returning: () =>
-                            Promise.resolve([
+                            Effect.succeed([
                                 { id: GRANT_ID, expiresAt: EXPIRES_AT },
                             ]),
                     }),

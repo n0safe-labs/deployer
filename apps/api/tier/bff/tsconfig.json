@@ -17,6 +17,6 @@
             "@/e2e-harness/*": ["../../shared/src/e2e-harness/*"]
         }
     },
-    "include": ["src/**/*.ts"],
+    "include": ["src/**/*.ts", "pkg-build.config.ts"],
     "exclude": ["node_modules", "dist"]
 }

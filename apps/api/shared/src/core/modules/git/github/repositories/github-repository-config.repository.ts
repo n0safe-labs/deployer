@@ -81,15 +81,15 @@ export class GithubRepositoryConfigRepository extends Context.Service<
             const { database } = this
             return Effect.logDebug(`Finding GitHub config by ID: ${id}`).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [config] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [config] = yield* db
                             .select()
                             .from(githubRepositoryConfigs)
                             .where(eq(githubRepositoryConfigs.id, id))
                             .limit(1)
 
                         return config ?? null
-                    })
+                    }))
                 )
             )
         }
@@ -103,8 +103,8 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                 `Finding GitHub config by repository ID: ${repositoryId}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [config] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [config] = yield* db
                             .select()
                             .from(githubRepositoryConfigs)
                             .where(
@@ -116,7 +116,7 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                             .limit(1)
 
                         return config ?? null
-                    })
+                    }))
                 )
             )
         }
@@ -130,8 +130,8 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                 `Finding GitHub config by full name: ${fullName}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [config] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [config] = yield* db
                             .select()
                             .from(githubRepositoryConfigs)
                             .where(
@@ -143,7 +143,7 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                             .limit(1)
 
                         return config ?? null
-                    })
+                    }))
                 )
             )
         }
@@ -158,7 +158,7 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                 `Finding GitHub config by ID or full name`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
+                    storage(database, (db) => Effect.gen(function* () {
                         if (!repositoryId && !fullName) {
                             return null
                         }
@@ -181,14 +181,14 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                             )
                         }
 
-                        const [config] = await db
+                        const [config] = yield* db
                             .select()
                             .from(githubRepositoryConfigs)
                             .where(or(...conditions))
                             .limit(1)
 
                         return config ?? null
-                    })
+                    }))
                 )
             )
         }
@@ -202,14 +202,14 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                 `Finding GitHub configs for project: ${projectId}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        return await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        return yield* db
                             .select()
                             .from(githubRepositoryConfigs)
                             .where(
                                 eq(githubRepositoryConfigs.projectId, projectId)
                             )
-                    })
+                    }))
                 )
             )
         }
@@ -224,8 +224,8 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                 `Finding GitHub config for project ${projectId} and repository ${repositoryId}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [config] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [config] = yield* db
                             .select()
                             .from(githubRepositoryConfigs)
                             .where(
@@ -243,7 +243,7 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                             .limit(1)
 
                         return config ?? null
-                    })
+                    }))
                 )
             )
         }
@@ -257,20 +257,18 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                 `Creating GitHub repository config for: ${data.repositoryFullName}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [config] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [config] = yield* db
                             .insert(githubRepositoryConfigs)
                             .values(data)
                             .returning()
 
                         if (!config) {
-                            throw new Error(
-                                'Failed to create GitHub repository config'
-                            )
+                            return yield* Effect.fail(new Error('Failed to create GitHub repository config'))
                         }
 
                         return config
-                    })
+                    }))
                 )
             )
         }
@@ -285,8 +283,8 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                 `Updating GitHub repository config: ${id}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [config] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [config] = yield* db
                             .update(githubRepositoryConfigs)
                             .set({
                                 ...data,
@@ -296,7 +294,7 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                             .returning()
 
                         return config ?? null
-                    })
+                    }))
                 )
             )
         }
@@ -308,13 +306,13 @@ export class GithubRepositoryConfigRepository extends Context.Service<
                 `Deleting GitHub repository config: ${id}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const result = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const result = yield* db
                             .delete(githubRepositoryConfigs)
                             .where(eq(githubRepositoryConfigs.id, id))
 
                         return result.rowCount ? result.rowCount > 0 : false
-                    })
+                    }))
                 )
             )
         }

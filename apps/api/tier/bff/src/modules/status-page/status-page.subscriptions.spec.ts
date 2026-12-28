@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
@@ -196,8 +197,18 @@ function projectPort() {
     }
 }
 
-const run = <A>(effect: Effect.Effect<A, unknown>) =>
-    Effect.runPromise(effect as Effect.Effect<A>)
+const run = <A>(
+    effect: Effect.Effect<A, unknown, ServiceClients | PlatformSecret>
+) =>
+    Effect.runPromise(
+        effect.pipe(
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
+        )
+    )
 
 describe('subscription tokens', () => {
     it('stores only the SHA-256 hash and compares it in constant time', () => {
@@ -227,7 +238,8 @@ describe('subscribe → confirm → unsubscribe', () => {
                             sent.push(mail)
                         }),
                 }),
-                Effect.provideService(DatabasePort, { db: {} as never })
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {} as never)
             )
         const answer = await run(program)
         expect(answer).toEqual({ subscribed: true, status: 'pending' })
@@ -252,13 +264,17 @@ describe('subscribe → confirm → unsubscribe', () => {
             effect: Effect.Effect<
                 A,
                 unknown,
-                StatusPageStorePort | DatabasePort
+                StatusPageStorePort | ServiceClients | PlatformSecret
             >
         ) =>
             run(
                 effect.pipe(
                     Effect.provideService(StatusPageStorePort, store),
-                    Effect.provideService(DatabasePort, { db: {} as never })
+                    Effect.provideService(ServiceClients, {} as never),
+                    Effect.provideService(PlatformSecret, {
+                        get: () => Effect.succeed('platform-secret'),
+                        accepted: () => Effect.succeed([]),
+                    } as never)
                 )
             )
 
@@ -301,8 +317,7 @@ describe('subscribe → confirm → unsubscribe', () => {
                 service
                     .confirmSubscription(token)
                     .pipe(
-                        Effect.provideService(StatusPageStorePort, store),
-                        Effect.provideService(DatabasePort, { db: {} as never })
+                        Effect.provideService(StatusPageStorePort, store)
                     ) as Effect.Effect<unknown, unknown>
             )
         ).rejects.toBeTruthy()
@@ -323,10 +338,7 @@ describe('subscribe → confirm → unsubscribe', () => {
                         Effect.provideService(
                             StatusPageProjectPort,
                             projectPort()
-                        ),
-                        Effect.provideService(DatabasePort, {
-                            db: {} as never,
-                        })
+                        )
                     ) as Effect.Effect<unknown, unknown>
             )
         ).rejects.toBeTruthy()
@@ -350,10 +362,7 @@ describe('incident writes verify the root in the caller tree', () => {
                             StatusPageProjectPort,
                             projectPort()
                         ),
-                        Effect.provideService(StatusPageStorePort, store),
-                        Effect.provideService(DatabasePort, {
-                            db: {} as never,
-                        })
+                        Effect.provideService(StatusPageStorePort, store)
                     ) as Effect.Effect<unknown, unknown>
             )
         ).rejects.toBeTruthy()
@@ -367,8 +376,7 @@ describe('incident writes verify the root in the caller tree', () => {
                     Effect.provideService(StatusPageStorePort, {
                         ...store,
                         findPublishedBySlug: () => Effect.succeed(null),
-                    }),
-                    Effect.provideService(DatabasePort, { db: {} as never })
+                    })
                 ) as Effect.Effect<{ ok: true }, unknown>
         )
         expect(ok).toEqual({ ok: true })
@@ -413,9 +421,8 @@ describe('incident writes verify the root in the caller tree', () => {
                 )
                 .pipe(
                     Effect.provideService(ProjectReadsPort, treePort([ROOT])),
-                    Effect.provideService(StatusPageStorePort, store),
-                    Effect.provideService(DatabasePort, { db: {} as never })
-                ) as Effect.Effect<{ id: string }, unknown>
+                    Effect.provideService(StatusPageStorePort, store)
+                )
         )
         expect(created.id).toBeTruthy()
 
@@ -438,9 +445,8 @@ describe('incident writes verify the root in the caller tree', () => {
                             Effect.sync(() => {
                                 sent.push(mail)
                             }),
-                    }),
-                    Effect.provideService(DatabasePort, { db: {} as never })
-                ) as Effect.Effect<{ body: string }, unknown>
+                    })
+                )
         )
         expect(update.body).toBe('Found the bad deploy.')
         expect(sent).toHaveLength(1)
@@ -526,7 +532,8 @@ describe('preview bounds components to the root subtree', () => {
                 } as never),
                 Effect.provideService(IncidentRepository, {} as never),
                 Effect.provideService(AttentionClientsPort, {} as never),
-                Effect.provideService(DatabasePort, { db: {} as never })
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {} as never)
             ) as Effect.Effect<
                 { view: { services: { name: string }[] } },
                 unknown

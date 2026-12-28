@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -170,7 +171,7 @@ describe('P-FAILCLOSED: a resolver that throws never allows (SEC-098)', () => {
     }
 
     const throwingStore = {
-        capabilities: () => Promise.reject(new Error('postgres down')),
+        capabilities: () => Effect.die(new Error('postgres down')),
     }
 
     it('stops the request with 503 in enforce mode and never calls the handler', async () => {

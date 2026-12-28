@@ -115,7 +115,9 @@ if [ -z "$DEPLOYER_MESH_ADVERTISE_URL" ]; then
   fi
   DEPLOYER_MESH_ADVERTISE_URL="ws://$PUBLIC_IP:$DEPLOYER_AGENT_PORT/mesh/ws"
 fi
-BIND_ADDRESS="\${PUBLIC_IP:-0.0.0.0}"
+# Production never accepts a plaintext peer door: unset binds loopback until the
+# node's WireGuard overlay address is configured. See docs/runbooks/firewall.md.
+BIND_ADDRESS="127.0.0.1"
 docker rm -f deployer-node-agent >/dev/null 2>&1 || true
 # The agent is a host-network container: it owns WireGuard and must exist before Swarm
 # schedules anything on this node. Its capability set is the minimum the overlay needs.
@@ -146,7 +148,7 @@ docker run -d \\
   -e MESH_WIREGUARD_PORT=51820 \\
   -e MESH_SEEDS="$DEPLOYER_MESH_SEEDS" \\
   -e MESH_ADVERTISE_URL="$DEPLOYER_MESH_ADVERTISE_URL" \\
-  -e NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true \\
+  -e NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=false \\
   -e NODE_AGENT_BIND_ADDRESS="$BIND_ADDRESS" \\
   "$DEPLOYER_NODE_AGENT_IMAGE"
 `

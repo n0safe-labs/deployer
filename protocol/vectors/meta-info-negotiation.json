@@ -1,0 +1,41 @@
+{
+  "name": "meta-info-negotiation",
+  "description": "meta.info reports protocol version 1 and its full supported min/max range plus advertised features.",
+  "procedure": "meta.info",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/meta",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-info.schema.json",
+    "json": {
+      "protocolVersion": 1,
+      "minProtocolVersion": 1,
+      "maxProtocolVersion": 1,
+      "features": [
+        "identity",
+        "discovery",
+        "config",
+        "flags",
+        "logs",
+        "metrics",
+        "jobs"
+      ]
+    }
+  }
+}

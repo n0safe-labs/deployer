@@ -8,14 +8,14 @@ import type {
     DatabaseBackupScheduleCreateInput,
 } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeInvalid, RuntimeNotFound } from '../../../core/runtime.errors'
+import { loadBackupKeys } from '../backup/backup-keys'
 import {
     backupChecksum,
     nextCronRun,
     planRetention,
-    sealBackup,
+    sealBackupWithKeys,
 } from '../backup/backup.rules'
 import { databaseDumpCommand } from '../managed-database/managed-database.rules'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
@@ -136,21 +136,19 @@ export class DatabaseBackupServiceImpl {
     private produce(databaseId: string, executionId: string) {
         return Effect.gen(function* () {
             const docker = yield* DockerEngine
-            const secretService = yield* PlatformSecret
+            const keys = yield* loadBackupKeys()
             const dbService = yield* ManagedDatabaseService
 
             const { database, containerId } =
                 yield* dbService.findRunningContainer(databaseId)
-            const secret = yield* secretService.get().pipe(
-                Effect.filterOrFail(
-                    (value): value is string =>
-                        value !== null && value.length > 0,
-                    () =>
-                        new RuntimeInvalid({
-                            reason: 'The platform secret is unavailable; refusing to write an unencrypted backup',
-                        })
+            const backupKey = keys.current
+            if (backupKey === null || backupKey.length === 0) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: 'The backup purpose secret is unavailable; refusing to write an unencrypted backup',
+                    })
                 )
-            )
+            }
 
             const dump = yield* docker.exec
                 .run(containerId, databaseDumpCommand(database.engine))
@@ -173,7 +171,7 @@ export class DatabaseBackupServiceImpl {
             }
 
             const sealed = yield* Effect.try({
-                try: () => sealBackup(plaintext, secret),
+                try: () => sealBackupWithKeys(plaintext, [backupKey]),
                 catch: (cause) =>
                     new RuntimeInvalid({
                         reason: `The artifact could not be sealed: ${reasonOf(cause)}`,

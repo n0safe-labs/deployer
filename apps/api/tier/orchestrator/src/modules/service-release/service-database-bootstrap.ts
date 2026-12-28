@@ -3,7 +3,6 @@ import { Effect, Result } from 'effect'
 
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
-
 import { deployedEnvSeed } from './deployed-release'
 
 import type { ServiceDatabaseProvisioner } from './service-database'
@@ -37,8 +36,8 @@ export type ServiceDatabaseBootstrapDecision =
           readonly run: false
           readonly code: ServiceDatabaseBootstrapCode
           /**
-           * A fatal skip means the node is configured for split databases but
-           * cannot converge them; booting anyway would let the gate open and
+           * A fatal skip means the node is configured but cannot converge its
+           * mandatory databases; booting anyway would let the gate open and
            * schedule services against schemas that do not exist.
            */
           readonly fatal?: boolean
@@ -47,7 +46,6 @@ export type ServiceDatabaseBootstrapDecision =
 
 export type ShouldBootstrapServiceDatabasesInput = {
     readonly setupState: string | null
-    readonly mode: 'shared' | 'split'
     readonly selectedServices: readonly string[]
     readonly adminDatabaseUrl: string | null
 }
@@ -55,9 +53,8 @@ export type ShouldBootstrapServiceDatabasesInput = {
 /**
  * Whether this boot may converge service databases. Rules apply in order: an
  * unconfigured node first (the wizard owns the first provisioning and a boot
- * must not crash-loop), then a shared-database install with nothing selected,
- * then a configured split install with no admin URL to create roles and
- * databases with.
+ * must not crash-loop), then a node with no database-owning services selected,
+ * then a configured node with no admin URL to create roles and databases with.
  */
 export const shouldBootstrapServiceDatabases = (
     input: ShouldBootstrapServiceDatabasesInput
@@ -72,18 +69,19 @@ export const shouldBootstrapServiceDatabases = (
         return {
             run: false,
             code: 'NO_SERVICE_DB_SPLIT',
-            reason: `service database bootstrap skipped: no service selected for split mode (${input.mode}); service databases are not in use`,
+            reason: 'service database bootstrap skipped: no database-owning services selected',
         }
     if (
         input.adminDatabaseUrl === null ||
         input.adminDatabaseUrl.trim().length === 0
-    )
+    ) {
         return {
             run: false,
             fatal: true,
             code: 'ADMIN_DATABASE_URL_MISSING',
-            reason: `service database bootstrap failed: setup is complete and services [${input.selectedServices.join(', ')}] are selected for split mode, but no admin database URL is configured (MANAGED_GLOBAL_DB_* or SETUP_DATABASE_URL)`,
+            reason: `service database bootstrap failed: setup is complete and services [${input.selectedServices.join(', ')}] and platform_db are selected for mandatory split databases, but no admin database URL is configured (MANAGED_GLOBAL_DB_* or SETUP_DATABASE_URL)`,
         }
+    }
     return { run: true }
 }
 
@@ -117,7 +115,6 @@ export class ServiceDatabaseBootstrap implements OnApplicationBootstrap {
         )
         const decision = shouldBootstrapServiceDatabases({
             setupState,
-            mode: selected.length > 0 ? 'split' : 'shared',
             selectedServices: selected,
             adminDatabaseUrl,
         })

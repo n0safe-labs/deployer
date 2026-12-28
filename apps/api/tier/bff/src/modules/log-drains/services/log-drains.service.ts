@@ -24,7 +24,7 @@ class LogDrainsServiceImpl {
     private runtime() {
         return Effect.gen(function* () {
             const clients = yield* LogDrainsClientsPort
-            return clients.effectFor('runtime', logDrainContract)
+            return clients.bindEffect('runtime', logDrainContract)
         })
     }
 

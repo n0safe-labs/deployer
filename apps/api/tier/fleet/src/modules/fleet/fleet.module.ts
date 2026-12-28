@@ -1,7 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
-import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
-import { GlobalDatabaseService } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetController } from './controllers/fleet.controller'
 import {
@@ -21,10 +20,10 @@ import { FleetService } from './services/fleet/fleet.service'
  * are plain pure classes with no consumer in this app yet, so nothing registers them.
  */
 export class FleetModule extends createModuleContext({
-    imports: [ConfigurationCoreModule, GlobalDatabaseModule],
+    imports: [ConfigurationCoreModule],
     controllers: [FleetController],
     providers: [
-        { provide: FleetDatabasePort, useExisting: GlobalDatabaseService },
+        { provide: FleetDatabasePort, useExisting: DatabasePort },
         { provide: FleetRepository, useClass: FleetRepository.live },
         // The service takes its repository as a constructor argument (see the class doc).
         {

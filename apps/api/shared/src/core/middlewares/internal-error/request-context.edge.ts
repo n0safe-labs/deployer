@@ -1,9 +1,7 @@
-import { randomUUID } from 'node:crypto'
-
 import { edgeUse, type HttpEdgeEntry } from '../../../server/http-edge/http-edge'
 
 import {
-    setInternalErrorRequestContext,
+    ensureInternalErrorRequestContext,
     type InternalErrorRequestContext,
 } from './internal-error-context'
 
@@ -17,22 +15,11 @@ import type { RequestHandler } from 'express'
  */
 export function requestContext(): RequestHandler {
     return (req, res, next) => {
-        const incoming = req.get('x-request-id')?.trim()
-        const requestId =
-            incoming !== undefined && incoming.length > 0
-                ? incoming
-                : randomUUID()
+        const context: InternalErrorRequestContext =
+            ensureInternalErrorRequestContext(req)
 
-        const context: InternalErrorRequestContext = {
-            requestId,
-            method: req.method,
-            path: req.originalUrl,
-            ip: req.ip,
-            userAgent: req.get('user-agent') ?? undefined,
-        }
-
-        setInternalErrorRequestContext(req, context)
-        res.setHeader('x-request-id', requestId)
+        res.setHeader('x-request-id', context.requestId)
+        res.setHeader('x-correlation-id', context.correlationId)
         next()
     }
 }

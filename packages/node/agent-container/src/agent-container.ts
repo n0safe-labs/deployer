@@ -79,6 +79,29 @@ export const NODE_AGENT_SANDBOX = 'root-netadmin-v1'
 export const NODE_AGENT_DATA_VOLUME = 'deployer-node-agent-data'
 /** Where the agent keeps its store inside its container. */
 export const NODE_AGENT_DATA_DIR = '/var/lib/deployer/node-agent'
+/** Named volume holding the agent-written secret projection (never the agent data volume). */
+export const NODE_AGENT_SECRETS_VOLUME = 'deployer-node-secrets'
+/** Where the agent writes the secret projection; tier apps mount the same volume read-only elsewhere. */
+export const NODE_AGENT_SECRETS_DIR = '/var/lib/deployer/node-secrets'
+/** Where the agent writes the per-app v3 projection files, one directory per projection app. */
+export const NODE_AGENT_SECRETS_APPS_DIR = `${NODE_AGENT_SECRETS_DIR}/apps`
+/** The tier apps that receive their own per-app projection volume (identity of each is its bare app name). */
+export const PROJECTION_APP_NAMES = [
+    'health',
+    'identity',
+    'project',
+    'bff',
+    'fleet',
+    'runtime',
+] as const
+/** Named volume each tier app mounts read-only for its own projection file. */
+export function projectionAppSecretsVolume(app: string): string {
+    return `deployer-node-secrets-${app}`
+}
+/** Directory inside the agent where one app's projection files live. */
+export function projectionAppSecretsDir(app: string): string {
+    return `${NODE_AGENT_SECRETS_APPS_DIR}/${app}`
+}
 /** The agent's in-container port; peers reach its websocket here. */
 export const NODE_AGENT_PORT = 3106
 /** The agent's websocket path, mirrored from `@deployer/node-agent-contracts`. */
@@ -328,9 +351,9 @@ export function nodeAgentContainerEnv(options: {
      */
     bindAddress?: string | null
     /**
-     * The explicit allow for a plaintext peer door (F-04). Defaults to on, because that is what today's deployment is:
-     * a pinned LAN address. A deployment that puts the door on the overlay address passes `false` so the agent keeps
-     * refusing anything off the tunnel.
+     * The explicit dev-only allow for a plaintext peer door (F-04). Defaults to off; only an explicit `true` with
+     * `NODE_ENV=development` emits the opt-in. Production binds the node's overlay address instead (the agent refuses
+     * plaintext outside the WireGuard overlay).
      */
     allowPlaintextPeerDoor?: boolean
     /**
@@ -352,9 +375,13 @@ export function nodeAgentContainerEnv(options: {
         options.advertiseUrl === undefined
             ? defaultAdvertiseUrl()
             : options.advertiseUrl
+    const nodeEnv = options.nodeEnv ?? process.env.NODE_ENV ?? 'development'
+    const allowPlaintextPeerDoor =
+        options.allowPlaintextPeerDoor === true && nodeEnv === 'development'
     return [
-        `NODE_ENV=${options.nodeEnv ?? process.env.NODE_ENV ?? 'development'}`,
+        `NODE_ENV=${nodeEnv}`,
         `NODE_AGENT_DATA_DIR=${options.dataDir ?? NODE_AGENT_DATA_DIR}`,
+        `NODE_AGENT_SECRETS_DIR=${NODE_AGENT_SECRETS_DIR}`,
         `NODE_AGENT_SOCKET=${options.socketPath ?? NODE_AGENT_SOCKET_PATH}`,
         `NODE_AGENT_ADMIN_SOCKET=${options.adminSocketPath ?? NODE_AGENT_ADMIN_SOCKET_PATH}`,
         // The socket's owner is the tier's user, not the agent's: a socket only root can open is a door the services
@@ -366,9 +393,9 @@ export function nodeAgentContainerEnv(options: {
         `HOME=${NODE_AGENT_TMPFS_DIR}`,
         ...(advertise === null ? [] : [`MESH_ADVERTISE_URL=${advertise}`]),
         ...(bind === '' ? [] : [`NODE_AGENT_BIND_ADDRESS=${bind}`]),
-        // F-04: the address above is plaintext on the node's LAN unless it is the overlay one, so the deployment states
-        // that it accepts it. Without this the agent refuses a non-loopback bind at boot instead of leaking silently.
-        `NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=${options.allowPlaintextPeerDoor === false ? 'false' : 'true'}`,
+        // F-04: plaintext outside the WireGuard overlay is a development-only explicit opt-in; default off so a
+        // production process never inherits a plaintext door from an omitted option.
+        `NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=${allowPlaintextPeerDoor ? 'true' : 'false'}`,
         // NET-057: the operator's declared public address is an endpoint candidate, not a discovery. Only a real IPv4
         // literal is emitted: a hostname cannot be dialled by WireGuard, and the agent would drop it again.
         ...(declared === null ? [] : [`MESH_DECLARED_ADDRESSES=${declared}`]),
@@ -417,7 +444,7 @@ export function nodeAgentContainerSpec(
             // `seccomp=<value>` as a profile JSON (or `unconfined`), so `seccomp=default` fails the container start with
             // "Decoding seccomp profile failed". Omitting it keeps the daemon's default profile, i.e. the syscall filter on.
             SecurityOpt: ['no-new-privileges=true'],
-            // The image and its code are immutable at runtime; only /tmp and the four volumes are writable.
+            // The image and its code are immutable at runtime; only /tmp and the mounted volumes are writable.
             ReadonlyRootfs: true,
             Tmpfs: {
                 [NODE_AGENT_TMPFS_DIR]: `rw,noexec,nosuid,nodev,size=${String(NODE_AGENT_TMPFS_SIZE_BYTES / 1024 / 1024)}m,mode=${NODE_AGENT_TMPFS_MODE.toString(8)}`,
@@ -439,6 +466,11 @@ export function nodeAgentContainerSpec(
             RestartPolicy: { Name: 'unless-stopped' },
             Binds: [
                 `${NODE_AGENT_DATA_VOLUME}:${dataDir}`,
+                `${NODE_AGENT_SECRETS_VOLUME}:${NODE_AGENT_SECRETS_DIR}`,
+                ...PROJECTION_APP_NAMES.map(
+                    (app) =>
+                        `${projectionAppSecretsVolume(app)}:${projectionAppSecretsDir(app)}`
+                ),
                 `${NODE_AGENT_RUN_VOLUME}:${NODE_AGENT_RUN_DIR}`,
                 `${NODE_AGENT_ADMIN_VOLUME}:${NODE_AGENT_ADMIN_RUN_DIR}`,
                 `${NODE_AGENT_RUNTIME_VOLUME}:${NODE_AGENT_RUNTIME_DIR}`,
@@ -604,6 +636,7 @@ function prepareAgentVolumes(): void {
         NODE_AGENT_RUN_DIR,
         NODE_AGENT_ADMIN_RUN_DIR,
         NODE_AGENT_DATA_DIR,
+        NODE_AGENT_SECRETS_DIR,
     ]) {
         try {
             chownTree(dir, NODE_AGENT_UID, NODE_AGENT_GID)

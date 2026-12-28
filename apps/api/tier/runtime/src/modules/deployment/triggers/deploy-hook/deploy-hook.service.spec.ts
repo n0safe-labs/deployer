@@ -6,10 +6,7 @@ import {
     hashDeployHookToken,
 } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     RuntimeForbidden,
     RuntimeInvalid,
@@ -21,17 +18,13 @@ import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
 import { DeploymentEventTriggerService } from '../deployment-event-trigger/deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
-    type TriggerSourceServices,
 } from '../deployment-trigger-registry/deployment-trigger-registry.service'
 import {
     DeployHookLookupPort,
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
 } from '../deployment-trigger.ports'
-import {
-    DeploymentTriggerEventStore,
-    type DeploymentTriggerEventStoreRequirements,
-} from '../trigger-event/trigger-event.store'
+import { DeploymentTriggerEventStore } from '../trigger-event/trigger-event.store'
 
 type Ports = {
     lookup: { findServiceDeployHook: ReturnType<typeof vi.fn> }
@@ -40,21 +33,11 @@ type Ports = {
 
 /** Run the dispatch with fake ports, rejecting with the ORIGINAL failure. */
 async function run(
-    effect: Effect.Effect<
-        DeployHookResult,
-        unknown,
-        | DeployHookLookupPort
-        | DeploymentEventTriggerService
-        | DeploymentTriggerRegistry
-        | TriggerSourceServices
-        | SystemDeploymentsPort
-        | DeploymentTriggerEventStore
-        | DeploymentTriggerEventStoreRequirements
-    >,
+    effect: Effect.Effect<DeployHookResult, unknown, unknown>,
     ports: Ports
 ): Promise<DeployHookResult> {
     const exit = await Effect.runPromiseExit(
-        effect.pipe(
+        (effect as unknown as Effect.Effect<DeployHookResult, unknown>).pipe(
             Effect.provideService(DeployHookLookupPort, ports.lookup as never),
             Effect.provideService(
                 DeploymentEventTriggerService,
@@ -66,8 +49,7 @@ async function run(
             Effect.provideService(TriggerServiceLinkPort, {} as never),
             Effect.provideService(SystemDeploymentsPort, {} as never),
             Effect.provideService(DeploymentTriggerEventStore, {} as never),
-            Effect.provideService(RuntimeDb, {} as never),
-            Effect.provideService(RuntimeDatabasePort, {} as never)
+            Effect.provideService(DatabasePort, {} as never)
         )
     )
     if (Exit.isSuccess(exit)) return exit.value
@@ -101,8 +83,8 @@ describe('DeployHookService', () => {
 
     beforeEach(() => {
         vi.clearAllMocks()
-        ports.lookup.findServiceDeployHook.mockResolvedValue(
-            rows(hashDeployHookToken(token))
+        ports.lookup.findServiceDeployHook.mockReturnValue(
+            Effect.succeed(rows(hashDeployHookToken(token)))
         )
         ports.trigger.dispatchAs.mockReturnValue(
             Effect.succeed({
@@ -145,7 +127,9 @@ describe('DeployHookService', () => {
     })
 
     it('refuses a REVOKED token: no stored hash means no token matches', async () => {
-        ports.lookup.findServiceDeployHook.mockResolvedValue(rows(null))
+        ports.lookup.findServiceDeployHook.mockReturnValue(
+            Effect.succeed(rows(null))
+        )
 
         await expect(run(call({}), ports)).rejects.toBeInstanceOf(
             RuntimeForbidden
@@ -160,7 +144,9 @@ describe('DeployHookService', () => {
     })
 
     it('answers not-found for a service that does not exist', async () => {
-        ports.lookup.findServiceDeployHook.mockResolvedValue(null)
+        ports.lookup.findServiceDeployHook.mockReturnValue(
+            Effect.succeed(null)
+        )
 
         await expect(run(call({}), ports)).rejects.toBeInstanceOf(
             RuntimeNotFound

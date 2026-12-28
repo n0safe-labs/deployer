@@ -6,21 +6,39 @@ import '@orpc/effect/extensions/effect'
 // code resolves. The package name would load a second copy.
 import '@deployer/shared/core/orpc/context'
 
+import { logger } from '@n0safe-labs/logger'
+
 import { apiServicePort } from '@deployer/env'
 import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet } from '@deployer/nest-effect'
 import { waitForGate } from '@deployer/orchestrator'
-import { projectServiceContract } from '@deployer/project-contracts'
+import {
+    projectInternalContract,
+    projectInternalReadsContract,
+    projectServiceContract,
+    projectWorkerTasksContract,
+} from '@deployer/project-contracts'
 import { tenantEdge } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
     DEPENDENCIES,
     DependencyNotReadyError,
     bootstrapApiServer,
+    createGateWaitLog,
+    getBootId,
 } from '@deployer/shared/server'
 
 import { ProjectServiceModule } from './app.module'
 
 import type { Server } from 'node:http'
+
+if (
+    process.env.DEPLOYER_PROCESS_ROLE === 'worker' ||
+    process.env.DEPLOYER_WORKER_SCOPE !== undefined
+) {
+    throw new Error(
+        'svc-project main.ts is API-only; run the reconciliation worker (@deployer/worker-reconciliation) instead.'
+    )
+}
 
 /**
  * The project service's process entry point.
@@ -32,6 +50,7 @@ import type { Server } from 'node:http'
  */
 const PORT = apiServicePort('project')
 const NAME = 'svc-project'
+const appLog = logger.scope(NAME)
 
 /**
  * Reads and writes the global Postgres.
@@ -56,7 +75,11 @@ void (
               // call without one falls back to the default organization.
               edge: [tenantEdge()],
           })
-        : waitForGate({ baseUrl: gateUrl, service: 'project' }).then(() =>
+        : waitForGate({
+              baseUrl: gateUrl,
+              service: 'project',
+              log: createGateWaitLog(NAME),
+          }).then(() =>
               bootstrapApiServer({
                   rootModule,
                   port: PORT,
@@ -72,7 +95,12 @@ void (
             service: 'project',
             port: PORT,
             server: app.getHttpServer() as Server,
-            contracts: [projectServiceContract] as never,
+            contracts: [
+                projectServiceContract,
+                projectInternalContract,
+                projectInternalReadsContract,
+                projectWorkerTasksContract,
+            ] as never,
         })
         ;(app.getHttpServer() as Server).once(
             'close',
@@ -83,10 +111,24 @@ void (
         // A missing dependency is a KNOWN, reportable condition — not an unhandled boot
         // crash. Exit 5 (the documented "dependency unavailable" code) so the
         // orchestrator and the swarm branch on it without parsing a stack trace.
+        const errorName = error instanceof Error ? error.name : typeof error
+        const errorMessage = (
+            error instanceof Error ? error.message : String(error)
+        ).slice(0, 500)
         if (error instanceof DependencyNotReadyError) {
-            console.error(error.message)
+            appLog.error(errorMessage, {
+                app: NAME,
+                bootId: getBootId(),
+                errorName,
+                errorMessage,
+            })
             process.exit(5)
         }
-        console.error(error)
+        appLog.error('boot failed', {
+            app: NAME,
+            bootId: getBootId(),
+            errorName,
+            errorMessage,
+        })
         process.exit(1)
     })

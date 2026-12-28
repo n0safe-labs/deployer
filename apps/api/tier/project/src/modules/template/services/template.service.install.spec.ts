@@ -5,7 +5,7 @@ import { HttpRequest } from '@n0safe-labs/effect-core'
 
 import type { DeploymentTemplate } from '@deployer/contracts-entities'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
-import { ServiceClient } from '@deployer/shared/server'
+import { ServiceClients } from '@deployer/shared/server'
 
 import {
     ProjectConflict,
@@ -18,7 +18,6 @@ import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../repositories/template.repository'
 import { TemplateInstallCompensationFailed } from '../template.errors'
@@ -85,22 +84,26 @@ const installation = {
 type RuntimeClient = {
     create: ReturnType<typeof vi.fn>
     list: ReturnType<typeof vi.fn>
+    deletePlan: ReturnType<typeof vi.fn>
     delete: ReturnType<typeof vi.fn>
     trigger: ReturnType<typeof vi.fn>
 }
 
 function runtimeClient(overrides: Partial<RuntimeClient> = {}): RuntimeClient {
     return {
-        create: vi.fn(() => Promise.resolve({ id: databaseId })),
+        create: vi.fn(() => Effect.succeed({ id: databaseId })),
         list: vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 data: [{ id: databaseId, serviceId }],
                 meta: {},
             })
         ),
-        delete: vi.fn(() => Promise.resolve({ success: true })),
+        deletePlan: vi.fn(() =>
+            Effect.succeed({ confirmationToken: 'delete-token' })
+        ),
+        delete: vi.fn(() => Effect.succeed({ success: true })),
         trigger: vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 deploymentId: '77777777-7777-4777-8777-777777777777',
             })
         ),
@@ -161,11 +164,14 @@ function harness(
     }
     const runtime = options.runtime ?? runtimeClient()
     const clients = {
-        clientForWithHeaders: vi.fn(() => runtime),
+        bindEffectWithHeaders: vi.fn(() => runtime),
     }
-    const projectDb = {
-        transaction: (effect: Effect.Effect<unknown, unknown, unknown>) =>
-            effect,
+    const database = {
+        db: {
+            transaction: <A, E, R>(
+                run: (tx: unknown) => Effect.Effect<A, E, R>
+            ) => run({}),
+        },
     }
 
     const provide = <A, E>(
@@ -178,9 +184,8 @@ function harness(
             Effect.provideService(ServiceService, serviceService as never),
             Effect.provideService(ProjectAccessService, access as never),
             Effect.provideService(ProjectService, projectService as never),
-            Effect.provideService(ServiceClient, clients as never),
-            Effect.provideService(ProjectDb, projectDb as never),
-            Effect.provideService(DatabasePort, { db: {} } as never),
+            Effect.provideService(ServiceClients, clients as never),
+            Effect.provideService(DatabasePort, database as never),
             Effect.provideService(HttpRequest, {
                 headers: new Headers(),
             } as never)
@@ -213,7 +218,7 @@ describe('TemplateService install peers', () => {
 
     it('times out a slow create, deletes the database, then the listing rows', async () => {
         const runtime = runtimeClient({
-            create: vi.fn(() => new Promise<never>(() => undefined)),
+            create: vi.fn(() => Effect.never),
         })
         const h = harness({ runtime })
         const service = new TemplateServiceImpl(0, 0)
@@ -223,10 +228,10 @@ describe('TemplateService install peers', () => {
         ).rejects.toBeInstanceOf(ProjectInvalid)
 
         expect(runtime.list).toHaveBeenCalled()
-        expect(runtime.delete).toHaveBeenCalledWith(
-            { params: { id: databaseId } },
-            expect.anything()
-        )
+        expect(runtime.delete).toHaveBeenCalledWith({
+            params: { id: databaseId },
+            body: { confirmationToken: 'delete-token', keepVolume: true },
+        })
         // Runtime first, rows second.
         const order = [
             runtime.delete.mock.invocationCallOrder[0],
@@ -241,7 +246,7 @@ describe('TemplateService install peers', () => {
 
     it('compensates a failed create with the runtime delete before removing rows', async () => {
         const runtime = runtimeClient({
-            create: vi.fn(() => Promise.reject(new Error('provision failed'))),
+            create: vi.fn(() => Effect.fail(new Error('provision failed'))),
         })
         const h = harness({ runtime })
         const service = new TemplateServiceImpl(100, 100)
@@ -250,10 +255,10 @@ describe('TemplateService install peers', () => {
             h.run(service.install(installInput, 'user-1'))
         ).rejects.toBeInstanceOf(ProjectInvalid)
 
-        expect(runtime.delete).toHaveBeenCalledWith(
-            { params: { id: databaseId } },
-            expect.anything()
-        )
+        expect(runtime.delete).toHaveBeenCalledWith({
+            params: { id: databaseId },
+            body: { confirmationToken: 'delete-token', keepVolume: true },
+        })
         expect(h.store.deleteInstallation).toHaveBeenCalledWith(installationId)
         expect(h.projects.delete).toHaveBeenCalledWith(projectId)
     })
@@ -264,10 +269,12 @@ describe('TemplateService install peers', () => {
             signalStarted = resolve
         })
         const runtime = runtimeClient({
-            create: vi.fn(() => {
-                signalStarted()
-                return new Promise<never>(() => undefined)
-            }),
+            create: vi.fn(() =>
+                Effect.suspend(() => {
+                    signalStarted()
+                    return Effect.never
+                })
+            ),
         })
         const h = harness({ runtime })
         const service = new TemplateServiceImpl(60_000, 60_000)
@@ -278,18 +285,18 @@ describe('TemplateService install peers', () => {
         await started
         await Effect.runPromise(Fiber.interrupt(fiber))
 
-        expect(runtime.delete).toHaveBeenCalledWith(
-            { params: { id: databaseId } },
-            expect.anything()
-        )
+        expect(runtime.delete).toHaveBeenCalledWith({
+            params: { id: databaseId },
+            body: { confirmationToken: 'delete-token', keepVolume: true },
+        })
         expect(h.services.delete).toHaveBeenCalledWith(serviceId)
         expect(h.store.deleteInstallation).toHaveBeenCalledWith(installationId)
     })
 
     it('keeps the rows and names the database when the compensation delete fails', async () => {
         const runtime = runtimeClient({
-            create: vi.fn(() => Promise.reject(new Error('provision failed'))),
-            delete: vi.fn(() => Promise.reject(new Error('delete failed'))),
+            create: vi.fn(() => Effect.fail(new Error('provision failed'))),
+            delete: vi.fn(() => Effect.fail(new Error('delete failed'))),
         })
         const h = harness({ runtime })
         const service = new TemplateServiceImpl(100, 100)
@@ -320,8 +327,8 @@ describe('TemplateService install peers', () => {
             code: 'NOT_FOUND',
         })
         const runtime = runtimeClient({
-            create: vi.fn(() => Promise.reject(new Error('provision failed'))),
-            delete: vi.fn(() => Promise.reject(notFound)),
+            create: vi.fn(() => Effect.fail(new Error('provision failed'))),
+            delete: vi.fn(() => Effect.fail(notFound)),
         })
         const h = harness({ runtime })
         const service = new TemplateServiceImpl(100, 100)
@@ -498,8 +505,7 @@ describe('TemplateService install peers', () => {
                 projectId,
                 serviceId,
                 engine: 'postgres',
-            }),
-            expect.anything()
+            })
         )
     })
 
@@ -539,8 +545,7 @@ describe('TemplateService install peers', () => {
             expect.objectContaining({ template: selectedVersion })
         )
         expect(h.runtime.create).toHaveBeenCalledWith(
-            expect.objectContaining({ serviceId }),
-            expect.anything()
+            expect.objectContaining({ serviceId })
         )
     })
 

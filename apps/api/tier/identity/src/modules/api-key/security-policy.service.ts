@@ -1,11 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    CurrentActor,
-    fromAbortable,
-    type Ambient,
-} from '@n0safe-labs/effect-core'
+import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
 import { isPlatformAdministrator } from '@deployer/auth/authz'
 import type {
@@ -15,7 +11,11 @@ import type {
 import { authMfaPolicy } from '@deployer/schema/global/identity/mfa-policy'
 import { roleExists } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
 
 import {
@@ -65,18 +65,22 @@ function toView(row: typeof authMfaPolicy.$inferSelect): MfaPolicyView {
     }
 }
 
-function attempt<T>(
-    operation: () => Promise<T>
-): Effect.Effect<T, SecurityPolicyUnavailable> {
-    return fromAbortable(
-        operation,
-        (cause) =>
-            new SecurityPolicyUnavailable({
+function mapStorageUnavailable<A, E, R>(
+    effect: Effect.Effect<A, E, R>
+): Effect.Effect<A, SecurityPolicyUnavailable, R> {
+    return effect.pipe(
+        Effect.mapError((error) => {
+            const cause =
+                error instanceof StorageFailure
+                    ? (error.cause ?? error)
+                    : error
+            return new SecurityPolicyUnavailable({
                 reason:
                     cause instanceof Error
                         ? cause.message
                         : 'the security policy row could not be read',
             })
+        })
     )
 }
 
@@ -94,13 +98,17 @@ export class SecurityPolicyService extends Context.Service<
     static readonly live = class SecurityPolicyServiceImpl implements SecurityPolicyServiceShape {
         getMfaPolicy(): ReturnType<SecurityPolicyServiceShape['getMfaPolicy']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
-                    db
-                        .select()
-                        .from(authMfaPolicy)
-                        .where(eq(authMfaPolicy.id, 'platform'))
-                        .limit(1)
+                const database = yield* DatabasePort
+                const rows = yield* mapStorageUnavailable(
+                    storage(database, (db) =>
+                        Effect.gen(function* () {
+                            return yield* db
+                                .select()
+                                .from(authMfaPolicy)
+                                .where(eq(authMfaPolicy.id, 'platform'))
+                                .limit(1)
+                        })
+                    )
                 )
                 const row = rows[0]
                 return row === undefined ? DEFAULT_POLICY : toView(row)
@@ -127,30 +135,34 @@ export class SecurityPolicyService extends Context.Service<
                     })
                 }
 
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
-                    db
-                        .insert(authMfaPolicy)
-                        .values({
-                            id: 'platform',
-                            enabled: input.enabled,
-                            factor: input.factor,
-                            roles: [...input.roles],
-                            projects: [...input.projects],
-                            updatedBy,
+                const database = yield* DatabasePort
+                const rows = yield* mapStorageUnavailable(
+                    storage(database, (db) =>
+                        Effect.gen(function* () {
+                            return yield* db
+                                .insert(authMfaPolicy)
+                                .values({
+                                    id: 'platform',
+                                    enabled: input.enabled,
+                                    factor: input.factor,
+                                    roles: [...input.roles],
+                                    projects: [...input.projects],
+                                    updatedBy,
+                                })
+                                .onConflictDoUpdate({
+                                    target: authMfaPolicy.id,
+                                    set: {
+                                        enabled: input.enabled,
+                                        factor: input.factor,
+                                        roles: [...input.roles],
+                                        projects: [...input.projects],
+                                        updatedBy,
+                                        updatedAt: new Date(),
+                                    },
+                                })
+                                .returning()
                         })
-                        .onConflictDoUpdate({
-                            target: authMfaPolicy.id,
-                            set: {
-                                enabled: input.enabled,
-                                factor: input.factor,
-                                roles: [...input.roles],
-                                projects: [...input.projects],
-                                updatedBy,
-                                updatedAt: new Date(),
-                            },
-                        })
-                        .returning()
+                    )
                 )
                 const row = rows[0]
                 if (row === undefined) {

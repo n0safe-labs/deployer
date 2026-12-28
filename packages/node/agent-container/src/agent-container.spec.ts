@@ -19,12 +19,18 @@ import {
     NODE_AGENT_RUN_VOLUME,
     NODE_AGENT_SANDBOX,
     NODE_AGENT_SANDBOX_ENV,
+    NODE_AGENT_SECRETS_APPS_DIR,
+    NODE_AGENT_SECRETS_DIR,
+    NODE_AGENT_SECRETS_VOLUME,
     NODE_AGENT_TMPFS_DIR,
     NODE_AGENT_USER,
     nodeAgentContainerEnv,
     nodeAgentContainerSpec,
     nodeAgentHealthcheck,
     primaryLanAddress,
+    PROJECTION_APP_NAMES,
+    projectionAppSecretsDir,
+    projectionAppSecretsVolume,
 } from './agent-container'
 
 it("advertises the host's LAN address, never the container's own name", () => {
@@ -58,7 +64,28 @@ describe('peer door binding (F-04)', () => {
         expect(
             env.some((entry) => entry.startsWith('NODE_AGENT_BIND_ADDRESS='))
         ).toBe(false)
-        expect(env).toContain('NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true')
+        expect(env).toContain('NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=false')
+    })
+
+    it('only enables plaintext with an explicit option in development', () => {
+        expect(
+            nodeAgentContainerEnv({
+                allowPlaintextPeerDoor: true,
+                nodeEnv: 'development',
+            })
+        ).toContain('NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true')
+        expect(
+            nodeAgentContainerEnv({
+                allowPlaintextPeerDoor: true,
+                nodeEnv: 'production',
+            })
+        ).toContain('NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=false')
+        expect(
+            nodeAgentContainerEnv({
+                allowPlaintextPeerDoor: true,
+                nodeEnv: 'test',
+            })
+        ).toContain('NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=false')
     })
 
     it('states the plaintext door explicitly, and forwards the address the deployment named', () => {
@@ -205,13 +232,40 @@ it("mounts the agent's own data volume and the shared run volume under the share
     }
     expect(spec.HostConfig.Binds).toEqual([
         `${NODE_AGENT_DATA_VOLUME}:/var/lib/deployer/node-agent`,
+        `${NODE_AGENT_SECRETS_VOLUME}:${NODE_AGENT_SECRETS_DIR}`,
+        `deployer-node-secrets-health:${NODE_AGENT_SECRETS_APPS_DIR}/health`,
+        `deployer-node-secrets-identity:${NODE_AGENT_SECRETS_APPS_DIR}/identity`,
+        `deployer-node-secrets-project:${NODE_AGENT_SECRETS_APPS_DIR}/project`,
+        `deployer-node-secrets-bff:${NODE_AGENT_SECRETS_APPS_DIR}/bff`,
+        `deployer-node-secrets-fleet:${NODE_AGENT_SECRETS_APPS_DIR}/fleet`,
+        `deployer-node-secrets-runtime:${NODE_AGENT_SECRETS_APPS_DIR}/runtime`,
         `${NODE_AGENT_RUN_VOLUME}:/run/deployer-node`,
         `${NODE_AGENT_ADMIN_VOLUME}:/run/deployer-node-admin`,
         `${NODE_AGENT_RUNTIME_VOLUME}:${NODE_AGENT_RUNTIME_DIR}`,
         '/var/run/docker.sock:/var/run/docker.sock',
     ])
+    expect(NODE_AGENT_SECRETS_VOLUME).toBe('deployer-node-secrets')
+    expect(NODE_AGENT_SECRETS_DIR).toBe('/var/lib/deployer/node-secrets')
+    expect(NODE_AGENT_SECRETS_APPS_DIR).toBe(
+        '/var/lib/deployer/node-secrets/apps'
+    )
+    expect([...PROJECTION_APP_NAMES]).toEqual([
+        'health',
+        'identity',
+        'project',
+        'bff',
+        'fleet',
+        'runtime',
+    ])
+    expect(projectionAppSecretsVolume('bff')).toBe('deployer-node-secrets-bff')
+    expect(projectionAppSecretsDir('bff')).toBe(
+        '/var/lib/deployer/node-secrets/apps/bff'
+    )
     expect(NODE_AGENT_RUNTIME_VOLUME).toBe('deployer-node-runtime')
     expect(NODE_AGENT_RUNTIME_DIR).toBe('/run/deployer-runtime')
+    expect(spec.Env).toContain(
+        `NODE_AGENT_SECRETS_DIR=${NODE_AGENT_SECRETS_DIR}`
+    )
     expect(spec.Env).toContain(
         'NODE_AGENT_SOCKET=/run/deployer-node/agent.sock'
     )

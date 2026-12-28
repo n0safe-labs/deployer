@@ -55,6 +55,7 @@ import {
     RELEASE_CHANNELS,
     canonicalJson,
     hashManifest,
+    isPlatformImageKey,
     manifestProblems,
     releaseManifestSchema,
     semverSchema,
@@ -84,6 +85,12 @@ const PLATFORM_REPOSITORIES: Readonly<Record<PlatformImageKey, string>> = {
     project: 'svc-project',
     fleet: 'svc-fleet',
     runtime: 'svc-runtime',
+    jobs: 'svc-jobs',
+    agent: 'svc-agent',
+    workerExecution: 'worker-execution',
+    workerDelivery: 'worker-delivery',
+    workerMaintenance: 'worker-maintenance',
+    workerReconciliation: 'worker-reconciliation',
     web: 'web',
     doc: 'doc',
     nodeAgent: 'svc-node-agent',
@@ -92,6 +99,8 @@ const PLATFORM_REPOSITORIES: Readonly<Record<PlatformImageKey, string>> = {
 
 type BuildDefinition = {
     readonly dockerfile: string
+    /** Optional Dockerfile target; the API tier picks scratch/git/tools per service. */
+    readonly target?: string
     /** Defaults to the product root. Scanner-runner builds from its own folder. */
     readonly context?: string
     readonly buildArgs?: Readonly<Record<string, string>>
@@ -100,6 +109,7 @@ type BuildDefinition = {
 const PLATFORM_BUILDS: Readonly<Record<PlatformImageKey, BuildDefinition>> = {
     orchestrator: {
         dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
         buildArgs: {
             PRUNE_SCOPE: '@deployer/svc-orchestrator',
             APP_DIR: 'apps/api/tier/orchestrator',
@@ -111,6 +121,7 @@ const PLATFORM_BUILDS: Readonly<Record<PlatformImageKey, BuildDefinition>> = {
     },
     bff: {
         dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
         buildArgs: {
             PRUNE_SCOPE: '@deployer/bff',
             APP_DIR: 'apps/api/tier/bff',
@@ -119,6 +130,7 @@ const PLATFORM_BUILDS: Readonly<Record<PlatformImageKey, BuildDefinition>> = {
     },
     health: {
         dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
         buildArgs: {
             PRUNE_SCOPE: '@deployer/svc-health',
             APP_DIR: 'apps/api/tier/health',
@@ -127,6 +139,7 @@ const PLATFORM_BUILDS: Readonly<Record<PlatformImageKey, BuildDefinition>> = {
     },
     identity: {
         dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
         buildArgs: {
             PRUNE_SCOPE: '@deployer/svc-identity',
             APP_DIR: 'apps/api/tier/identity',
@@ -135,6 +148,7 @@ const PLATFORM_BUILDS: Readonly<Record<PlatformImageKey, BuildDefinition>> = {
     },
     project: {
         dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-git',
         buildArgs: {
             PRUNE_SCOPE: '@deployer/svc-project',
             APP_DIR: 'apps/api/tier/project',
@@ -143,6 +157,7 @@ const PLATFORM_BUILDS: Readonly<Record<PlatformImageKey, BuildDefinition>> = {
     },
     fleet: {
         dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-git',
         buildArgs: {
             PRUNE_SCOPE: '@deployer/svc-fleet',
             APP_DIR: 'apps/api/tier/fleet',
@@ -151,17 +166,72 @@ const PLATFORM_BUILDS: Readonly<Record<PlatformImageKey, BuildDefinition>> = {
     },
     runtime: {
         dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner',
         buildArgs: {
             PRUNE_SCOPE: '@deployer/svc-runtime',
             APP_DIR: 'apps/api/tier/runtime',
             APP_PORT: '3105',
         },
     },
+    jobs: {
+        dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
+        buildArgs: {
+            PRUNE_SCOPE: '@deployer/svc-jobs',
+            APP_DIR: 'apps/api/tier/jobs',
+            APP_PORT: '3107',
+        },
+    },
+    agent: {
+        dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
+        buildArgs: {
+            PRUNE_SCOPE: '@deployer/svc-agent',
+            APP_DIR: 'apps/api/tier/agent',
+            APP_PORT: '3114',
+        },
+    },
+    workerExecution: {
+        dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner',
+        buildArgs: {
+            PRUNE_SCOPE: '@deployer/worker-execution',
+            APP_DIR: 'apps/workers/execution',
+            APP_PORT: '3108',
+        },
+    },
+    workerDelivery: {
+        dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
+        buildArgs: {
+            PRUNE_SCOPE: '@deployer/worker-delivery',
+            APP_DIR: 'apps/workers/delivery',
+            APP_PORT: '3109',
+        },
+    },
+    workerMaintenance: {
+        dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
+        buildArgs: {
+            PRUNE_SCOPE: '@deployer/worker-maintenance',
+            APP_DIR: 'apps/workers/maintenance',
+            APP_PORT: '3110',
+        },
+    },
+    workerReconciliation: {
+        dockerfile: 'infra/docker/builder/api/Dockerfile.api.prod',
+        target: 'runner-scratch',
+        buildArgs: {
+            PRUNE_SCOPE: '@deployer/worker-reconciliation',
+            APP_DIR: 'apps/workers/reconciliation',
+            APP_PORT: '3111',
+        },
+    },
     web: {
         dockerfile: 'infra/docker/builder/dashboard/Dockerfile.dashboard.prod',
     },
     doc: {
-        dockerfile: 'infra/docker/builder/doc/Dockerfile.doc.runtime.prod',
+        dockerfile: 'infra/docker/builder/doc/Dockerfile.doc.build-time.prod',
     },
     nodeAgent: {
         dockerfile: 'infra/docker/builder/node-agent/Dockerfile.svc-node-agent',
@@ -204,6 +274,8 @@ type CliOverrides = {
     outDir?: string
     platforms?: string
     digestsPath?: string
+    /** `--image-version <imageKey>=<semver>`; a later occurrence for a key wins. */
+    imageVersions?: Record<string, string>
     privateKeyFile?: string
     keyId?: string
     build: boolean
@@ -234,6 +306,8 @@ type ResolvedOptions = {
     readonly outDir: string
     readonly platforms: readonly ImagePlatform[]
     readonly digestsPath: string | undefined
+    /** Per-image version overrides; every other image runs the release version. */
+    readonly imageVersions: Readonly<Partial<Record<PlatformImageKey, string>>>
     readonly privateKeyFile: string | undefined
     readonly keyId: string
     readonly build: boolean
@@ -333,7 +407,7 @@ const gitSha = (): string => {
 }
 
 const latestLocalMigration = (): number => {
-    const directory = join(ROOT, 'packages/nest/schema/migrations/local')
+    const directory = join(ROOT, 'packages/schema/migrations/local')
     const numbers = readdirSync(directory)
         .map((name) => /^(\d+)_.*\.sql$/.exec(name)?.[1])
         .filter((value): value is string => value !== undefined)
@@ -343,7 +417,7 @@ const latestLocalMigration = (): number => {
 }
 
 const latestGlobalMigration = (): string => {
-    const directory = join(ROOT, 'packages/nest/schema/migrations/global')
+    const directory = join(ROOT, 'packages/schema/migrations/global')
     const directories = readdirSync(directory, { withFileTypes: true })
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name)
@@ -493,6 +567,20 @@ const parseArgs = (
             case 'digests':
                 options.digestsPath = take()
                 break
+            case 'image-version': {
+                const value = take()
+                const separator = value.indexOf('=')
+                if (separator === -1) {
+                    fail(
+                        `--image-version must be <imageKey>=<semver>, got '${value}'`
+                    )
+                }
+                options.imageVersions = {
+                    ...options.imageVersions,
+                    [value.slice(0, separator)]: value.slice(separator + 1),
+                }
+                break
+            }
             case 'private-key-file':
                 options.privateKeyFile = take()
                 break
@@ -575,6 +663,19 @@ const resolveOptions = (overrides: CliOverrides): ResolvedOptions => {
         fail(`previous version '${previousVersion}' is not semver`)
     }
 
+    const imageVersions: Partial<Record<PlatformImageKey, string>> = {}
+    for (const [key, value] of Object.entries(overrides.imageVersions ?? {})) {
+        if (!isPlatformImageKey(key)) {
+            fail(
+                `--image-version key '${key}' is not a platform image; expected one of ${PLATFORM_IMAGE_KEYS.join(', ')}`
+            )
+        }
+        if (!semverSchema.safeParse(value).success) {
+            fail(`--image-version for '${key}' is not semver: '${value}'`)
+        }
+        imageVersions[key] = value
+    }
+
     const protocolMin = overrides.protocolMin ?? protocol
     const protocolMax = overrides.protocolMax ?? protocolMin
     if (protocolMin <= 0 || protocolMax < protocolMin) {
@@ -635,6 +736,7 @@ const resolveOptions = (overrides: CliOverrides): ResolvedOptions => {
             overrides.digestsPath === undefined
                 ? undefined
                 : asAbsolute(overrides.digestsPath),
+        imageVersions,
         privateKeyFile:
             overrides.privateKeyFile ?? env.DEPLOYER_RELEASE_PRIVATE_KEY_FILE,
         keyId: overrides.keyId ?? env.DEPLOYER_RELEASE_KEY_ID ?? 'release',
@@ -656,6 +758,7 @@ Options:
   --channel <channel>           stable | next | nightly | dev (default: stable)
   --registry <host/path>        image repository prefix (required unless in env)
   --tag <tag>                   image tag to build (default: version)
+  --image-version <key>=<semver>  per-image version; repeatable, last wins (default: release version)
   --git-sha <sha>               source commit (default: git rev-parse HEAD)
   --platforms <list>            linux/amd64,linux/arm64 (default: both)
   --digests <file|dir>          consume digest JSON instead of building
@@ -678,6 +781,16 @@ Options:
   --skip-relay                  do not build/record the hosted relay image
   --dry-run                     print the plan; write nothing
   -h, --help                    this text
+
+Examples:
+  # every image inherits the release version (default):
+  bun --bun scripts/release-manifest.ts --digests dist/digests --version 1.4.2 \\
+    --registry ghcr.io/acme/deployer
+
+  # divergent service versions; a later --image-version for the same key wins:
+  bun --bun scripts/release-manifest.ts --build --version 1.4.2 \\
+    --registry ghcr.io/acme/deployer \\
+    --image-version bff=1.5.0 --image-version health=1.4.3
 
 Artifacts written:
   release-manifest.json         signed, digest-pinned ReleaseManifest
@@ -815,8 +928,14 @@ const IMAGE_KEY_ALIASES: Readonly<Record<string, string>> = {
     'svc-project': 'project',
     'svc-fleet': 'fleet',
     'svc-runtime': 'runtime',
+    'svc-jobs': 'jobs',
+    'svc-agent': 'agent',
     'svc-node-agent': 'nodeAgent',
     'scanner-runner': 'scannerRunner',
+    'worker-execution': 'workerExecution',
+    'worker-delivery': 'workerDelivery',
+    'worker-maintenance': 'workerMaintenance',
+    'worker-reconciliation': 'workerReconciliation',
 }
 
 const canonicalImageKey = (key: string): string => IMAGE_KEY_ALIASES[key] ?? key
@@ -936,6 +1055,7 @@ const dockerBuildArgs = (
     repository: string,
     definition: {
         readonly dockerfile: string
+        readonly target?: string
         readonly context?: string
     },
     buildArgs: Readonly<Record<string, string>>,
@@ -948,6 +1068,9 @@ const dockerBuildArgs = (
         '--push',
         '--file',
         definition.dockerfile,
+        ...(definition.target === undefined
+            ? []
+            : ['--target', definition.target]),
         '--tag',
         `${repository}:${options.tag}`,
         '--platform',
@@ -1143,6 +1266,12 @@ const writeArtifacts = (
     }
 }
 
+/** The version an image runs: its `--image-version` override, else the release version. */
+const resolvedImageVersion = (
+    options: ResolvedOptions,
+    key: PlatformImageKey
+): string => options.imageVersions[key] ?? options.version
+
 const main = (argv: readonly string[]): void => {
     const parsed = parseArgs(argv)
     if (parsed.help) {
@@ -1163,6 +1292,11 @@ const main = (argv: readonly string[]): void => {
         console.log(
             `  setup UI:   ${setupUi.version}/${setupUi.protocol} sha256:${setupUi.sha256}`
         )
+        for (const key of PLATFORM_IMAGE_KEYS) {
+            console.log(
+                `  ${key} version: ${resolvedImageVersion(options, key)}`
+            )
+        }
         if (options.digestsPath !== undefined) {
             const digests = loadDigests(options.digestsPath)
             for (const key of PLATFORM_IMAGE_KEYS) {
@@ -1215,6 +1349,7 @@ const main = (argv: readonly string[]): void => {
             key,
             repository,
             tag: options.tag,
+            version: resolvedImageVersion(options, key),
             digest: normalizeDigest(digest),
             ref: `${repository}@${normalizeDigest(digest)}`,
             source: 'registry',

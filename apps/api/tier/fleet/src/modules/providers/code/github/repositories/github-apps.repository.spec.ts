@@ -1,53 +1,90 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { PlatformDatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformControlStore } from '@deployer/shared/core/modules/platform-control/platform-control.store'
+
 import { FleetDb } from '@/core/database/fleet-db'
 
 import { GithubAppsStore } from './github-apps.repository'
 
 /**
- * A Drizzle stand-in: every builder call answers the same builder (recording its name), and awaiting
- * the builder answers the next queued result, or rejects when it is a failure.
+ * A Drizzle stand-in: every builder call answers the same builder (recording its name), and
+ * yielding the builder answers the next queued result, or fails when it is an Error.
  */
-function fakeDb(results: unknown[]) {
+function fakeHandle(results: unknown[]) {
     const calls: string[] = []
     const queue = [...results]
-    const builder: object = new Proxy(
-        {},
-        {
-            get(_target, key) {
-                if (key === 'then') {
-                    return (
-                        resolve: (value: unknown) => void,
-                        reject: (reason: unknown) => void
-                    ) => {
-                        const next = queue.shift()
-                        if (next instanceof Error) reject(next)
-                        else resolve(next)
-                    }
-                }
+    const builderFor = (result: unknown): object => {
+        const effect =
+            result instanceof Error ? Effect.fail(result) : Effect.succeed(result)
+        const builder: object = new Proxy(effect, {
+            get(target, key) {
+                if (key === 'then') return undefined
+                if (Reflect.has(target, key)) return Reflect.get(target, key)
                 return () => {
                     calls.push(typeof key === 'string' ? key : 'symbol')
                     return builder
                 }
             },
+        })
+        return builder
+    }
+    const db: object = new Proxy(
+        {},
+        {
+            get(target, key) {
+                if (Reflect.has(target, key)) return Reflect.get(target, key)
+                return () => {
+                    calls.push(typeof key === 'string' ? key : 'symbol')
+                    return builderFor(queue.shift())
+                }
+            },
         }
     )
-    const database = {
-        use: (run: (db: object) => Promise<unknown>) =>
-            Effect.tryPromise({
-                try: () => run(builder),
-                catch: (cause) => cause,
-            }),
-    }
-    /** The store, run over the fake database. */
-    const run = <A, E, R>(effect: Effect.Effect<A, E, R>): Promise<A> =>
-        Effect.runPromise(
-            effect.pipe(
-                Effect.provideService(FleetDb, database as never)
-            ) as Effect.Effect<A, E>
+    return { calls, database: { db: db as never } }
+}
+
+/**
+ * The store over distinct fleet and platform fakes (split mode), or one shared fake (shared mode).
+ * `PlatformControlStore` is provided when `store` is given.
+ */
+function fakeDb(
+    fleetResults: unknown[],
+    platformResults: unknown[] = [],
+    options: { shared?: boolean; store?: unknown } = {}
+) {
+    const fleet = fakeHandle(fleetResults)
+    const platform = options.shared ? fleet : fakeHandle(platformResults)
+    /** The store, run over the fake databases. */
+    const run = <A, E, R>(
+        effect: Effect.Effect<A, E, R>,
+        store = options.store
+    ): Promise<A> => {
+        const base = effect.pipe(
+            Effect.provideService(FleetDb, fleet.database as never),
+            Effect.provideService(
+                PlatformDatabasePort,
+                platform.database as never
+            )
+        ) as Effect.Effect<A, E>
+        return Effect.runPromise(
+            store === undefined
+                ? base
+                : (base.pipe(
+                      Effect.provideService(
+                          PlatformControlStore,
+                          store as never
+                      )
+                  ) as Effect.Effect<A, E>)
         )
-    return { run, calls }
+    }
+    return {
+        run,
+        calls: fleet.calls,
+        fleetCalls: fleet.calls,
+        platformCalls: platform.calls,
+    }
 }
 
 describe('GithubAppsStore', () => {
@@ -103,35 +140,66 @@ describe('GithubAppsStore', () => {
             )
         })
 
-        it('falls back to the legacy github_webhook config', async () => {
-            const { run } = fakeDb([
-                [],
+        it('falls back to the legacy github_webhook config on the platform database', async () => {
+            const { run, fleetCalls, platformCalls } = fakeDb(
+                [[]],
                 [
-                    {
-                        key: 'github_webhook',
-                        value: JSON.stringify({ webhookSecret: 's3cret' }),
-                    },
-                ],
-            ])
+                    [
+                        {
+                            key: 'github_webhook',
+                            value: JSON.stringify({ webhookSecret: 's3cret' }),
+                        },
+                    ],
+                ]
+            )
 
             expect(await run(GithubAppsStore.live.getWebhookSecret())).toBe(
                 's3cret'
+            )
+            expect(fleetCalls.filter((call) => call === 'select')).toHaveLength(
+                1
+            )
+            expect(
+                platformCalls.filter((call) => call === 'select')
+            ).toHaveLength(1)
+            expect(platformCalls).toEqual(
+                expect.arrayContaining(['select', 'from', 'where', 'limit'])
+            )
+        })
+
+        it('works when FleetDb and PlatformDatabasePort share one handle (shared mode)', async () => {
+            const { run } = fakeDb(
+                [
+                    [],
+                    [
+                        {
+                            key: 'github_webhook',
+                            value: JSON.stringify({ webhookSecret: 'shared' }),
+                        },
+                    ],
+                ],
+                [],
+                { shared: true }
+            )
+
+            expect(await run(GithubAppsStore.live.getWebhookSecret())).toBe(
+                'shared'
             )
         })
 
         it('is null when the config is absent, has no secret, or is not JSON', async () => {
             expect(
-                await fakeDb([[], []]).run(
+                await fakeDb([[]], [[]]).run(
                     GithubAppsStore.live.getWebhookSecret()
                 )
             ).toBeNull()
             expect(
-                await fakeDb([[], [{ value: JSON.stringify({}) }]]).run(
+                await fakeDb([[]], [[{ value: JSON.stringify({}) }]]).run(
                     GithubAppsStore.live.getWebhookSecret()
                 )
             ).toBeNull()
             expect(
-                await fakeDb([[], [{ value: '{not json' }]]).run(
+                await fakeDb([[]], [[{ value: '{not json' }]]).run(
                     GithubAppsStore.live.getWebhookSecret()
                 )
             ).toBeNull()
@@ -143,6 +211,138 @@ describe('GithubAppsStore', () => {
             expect(
                 await run(GithubAppsStore.live.getWebhookSecret())
             ).toBeNull()
+        })
+
+        it('is null when the platform database is not available', async () => {
+            const { run } = fakeDb(
+                [[]],
+                [new Error('platform connection refused')]
+            )
+
+            expect(
+                await run(GithubAppsStore.live.getWebhookSecret())
+            ).toBeNull()
+        })
+
+        it('prefers PlatformControlStore without touching the platform database', async () => {
+            const getConfig = vi.fn(() =>
+                Effect.succeed({
+                    key: 'github_webhook',
+                    value: JSON.stringify({ webhookSecret: 'from-store' }),
+                    updatedAt: new Date(),
+                    updatedBy: null,
+                })
+            )
+            const { run, platformCalls } = fakeDb([[]], [], {
+                store: { getConfig },
+            })
+
+            expect(await run(GithubAppsStore.live.getWebhookSecret())).toBe(
+                'from-store'
+            )
+            expect(getConfig).toHaveBeenCalledWith('github_webhook')
+            expect(platformCalls).toEqual([])
+        })
+    })
+
+    describe('manifest state', () => {
+        it('writes manifest state through PlatformDatabasePort, not FleetDb', async () => {
+            const { run, fleetCalls, platformCalls } = fakeDb([], [[]])
+
+            await run(
+                GithubAppsStore.live.putManifestState('tok', {
+                    userId: 'u1',
+                    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                })
+            )
+
+            expect(platformCalls).toEqual(
+                expect.arrayContaining([
+                    'insert',
+                    'values',
+                    'onConflictDoUpdate',
+                ])
+            )
+            expect(fleetCalls).toEqual([])
+        })
+
+        it('consumes manifest state through PlatformDatabasePort, not FleetDb', async () => {
+            const { run, fleetCalls, platformCalls } = fakeDb(
+                [],
+                [
+                    [
+                        {
+                            value: JSON.stringify({
+                                userId: 'u1',
+                                expiresAt: new Date(
+                                    Date.now() + 60_000
+                                ).toISOString(),
+                            }),
+                        },
+                    ],
+                ]
+            )
+
+            expect(
+                await run(
+                    GithubAppsStore.live.consumeManifestState('tok', 'u1')
+                )
+            ).toBe(true)
+            expect(platformCalls).toEqual(
+                expect.arrayContaining(['delete', 'where', 'returning'])
+            )
+            expect(fleetCalls).toEqual([])
+        })
+
+        it('answers false when the platform manifest row is absent', async () => {
+            const { run, fleetCalls, platformCalls } = fakeDb([], [[]])
+
+            expect(
+                await run(
+                    GithubAppsStore.live.consumeManifestState('tok', 'u1')
+                )
+            ).toBe(false)
+            expect(platformCalls).toContain('delete')
+            expect(fleetCalls).toEqual([])
+        })
+
+        it('prefers PlatformControlStore for manifest state without touching either database', async () => {
+            const upsertConfig = vi.fn(() => Effect.void)
+            const deleteConfig = vi.fn(() =>
+                Effect.succeed({
+                    value: JSON.stringify({
+                        userId: 'u1',
+                        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                    }),
+                })
+            )
+            const { run, fleetCalls, platformCalls } = fakeDb([], [], {
+                store: { upsertConfig, deleteConfig },
+            })
+
+            await run(
+                GithubAppsStore.live.putManifestState('tok', {
+                    userId: 'u1',
+                    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                })
+            )
+            expect(upsertConfig).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    key: 'github.manifest.state.tok',
+                    updatedBy: 'u1',
+                })
+            )
+
+            expect(
+                await run(
+                    GithubAppsStore.live.consumeManifestState('tok', 'u1')
+                )
+            ).toBe(true)
+            expect(deleteConfig).toHaveBeenCalledWith(
+                'github.manifest.state.tok'
+            )
+            expect(fleetCalls).toEqual([])
+            expect(platformCalls).toEqual([])
         })
     })
 

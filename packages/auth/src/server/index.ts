@@ -1,6 +1,6 @@
 // Export the auth factory
 export { maySignUp, betterAuthFactory } from './auth/auth'
-export type { SignUpAuthority } from './auth/auth'
+export type { BetterAuthDatabase, SignUpAuthority } from './auth/auth'
 
 // Server-side account creation for trusted paths (sign-up is disabled)
 export { provisionUserAccount } from './provision-user/provision-user'
@@ -38,6 +38,22 @@ export {
     type ServiceTokenSubject,
     type VerifyClaimOptions,
 } from './actor-claim'
+
+// The session token: Ed25519 projection of a Better Auth session, short-lived, domain-separated from actor claims
+export {
+    SESSION_TOKEN_AUDIENCE,
+    SESSION_TOKEN_COOKIE,
+    SESSION_TOKEN_HEADER,
+    SESSION_TOKEN_TTL_SECONDS,
+    sessionTokenClaimsSchema,
+    sessionTokenKeyPair,
+    sessionTokenRingKeys,
+    signSessionToken,
+    verifySessionToken,
+    type SessionTokenClaims,
+    type SessionTokenKeyPair,
+    type SessionTokenKeyRing,
+} from './session-token'
 
 // Credential verifiers: one credential per request, failure closed (`AUTH-054`, `AUTH-056`, `AUTH-059`)
 export {

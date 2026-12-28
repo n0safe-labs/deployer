@@ -1,5 +1,19 @@
-import { Effect } from 'effect'
+import { Effect, Logger } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
+
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
+import {
+    SYSTEM_ACTOR_HEADER,
+    verifySystemActorClaim,
+} from '@deployer/shared/core/modules/auth/system-actor/system-actor'
+import {
+    ACTIVE_ORGANIZATION_HEADER,
+    runWithTenant,
+} from '@deployer/shared/core/modules/tenant/tenant-context'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
@@ -8,6 +22,7 @@ import {
 } from '../../ports/deployment.ports'
 
 import { DeploymentImageAutoUpdate } from './deployment-image-auto-update.service'
+import { projectServiceMetadataContract } from './project-service-metadata.contract'
 import { RegistryImageDigest } from '../registry-image-digest/registry-image-digest.service'
 
 import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.repository'
@@ -15,6 +30,8 @@ import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.rep
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
 const OLD_DIGEST = `sha256:${'a'.repeat(64)}`
 const NEW_DIGEST = `sha256:${'b'.repeat(64)}`
+const PLATFORM_SECRET = 'platform-secret-for-test'
+const ORGANIZATION_ID = 'org-runtime-auto-update'
 
 function candidate(
     overrides: Partial<{
@@ -59,6 +76,8 @@ function harness(input: {
     freshCandidate?: ImageAutoUpdateCandidate | null
     digest?: string | Error
     latest?: Record<string, unknown> | null
+    mergeError?: Error
+    logger?: Logger.Logger<unknown, undefined>
 }) {
     const row = input.candidate ?? candidate()
     const digest = input.digest ?? NEW_DIGEST
@@ -69,14 +88,14 @@ function harness(input: {
         })
     )
     const repository = {
-        listImageAutoUpdateCandidates: vi.fn(() => Promise.resolve([row])),
+        listImageAutoUpdateCandidates: vi.fn(() => Effect.succeed([row])),
         findImageAutoUpdateCandidate: vi.fn(() =>
-            Promise.resolve(
+            Effect.succeed(
                 input.freshCandidate === undefined ? row : input.freshCandidate
             )
         ),
         findLatestDeploymentForServiceEnvironment: vi.fn(() =>
-            Promise.resolve(
+            Effect.succeed(
                 input.latest === undefined
                     ? {
                           id: 'deployment-1',
@@ -85,14 +104,31 @@ function harness(input: {
                     : input.latest
             )
         ),
-        mergeServiceMetadata: vi.fn(
-            (_id: string, _patch: Record<string, unknown>) =>
-                Promise.resolve(true)
-        ),
         mergeMetadata: vi.fn((_id: string, _patch: Record<string, unknown>) =>
-            Promise.resolve(null)
+            Effect.succeed(null)
         ),
-        recordReleaseArtifact: vi.fn(() => Promise.resolve()),
+        recordReleaseArtifact: vi.fn(() => Effect.void),
+    }
+    const mergeServiceMetadata = vi.fn(
+        (_input: {
+            readonly serviceId: string
+            readonly patch: Record<string, unknown>
+        }) =>
+            input.mergeError === undefined
+                ? Effect.succeed({ updated: true })
+                : Effect.fail(input.mergeError)
+    )
+    const bindEffectWithHeaders = vi.fn(
+        (
+            _service: string,
+            _contract: unknown,
+            _headers: () => Readonly<Record<string, string>>
+        ) => ({ mergeServiceMetadata })
+    )
+    const serviceClient = { bindEffectWithHeaders }
+    const platformSecret: PlatformSecretShape = {
+        get: () => Effect.succeed(PLATFORM_SECRET),
+        accepted: () => Effect.succeed([PLATFORM_SECRET]),
     }
     const deployments = {
         assertServiceWriteAccess: vi.fn(() => Effect.void),
@@ -113,9 +149,13 @@ function harness(input: {
         Effect.runPromise(effect)
     const service = new DeploymentImageAutoUpdate.live()
 
-    const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
-        provide(
-            effect.pipe(
+    const run = <A, E>(effect: Effect.Effect<A, E, unknown>) => {
+        const logged =
+            input.logger === undefined
+                ? effect
+                : effect.pipe(Effect.provide(Logger.layer([input.logger])))
+        return provide(
+            logged.pipe(
                 Effect.provideService(
                     DeploymentRepositoryPort,
                     repository as never
@@ -124,9 +164,15 @@ function harness(input: {
                     ImageAutoUpdateDeploymentsPort,
                     deployments as never
                 ),
-                Effect.provideService(RegistryImageDigest, registry as never)
+                Effect.provideService(RegistryImageDigest, registry as never),
+                Effect.provideService(
+                    PlatformSecret,
+                    platformSecret as never
+                ),
+                Effect.provideService(ServiceClients, serviceClient as never)
             ) as Effect.Effect<A, E>
         )
+    }
 
     return {
         service,
@@ -135,33 +181,71 @@ function harness(input: {
         deployments,
         registry,
         triggerDeploymentForAutoUpdate,
+        mergeServiceMetadata,
+        bindEffectWithHeaders,
+        serviceClient,
+        platformSecret,
     }
 }
 
 function savedStatus(
-    repository: ReturnType<typeof harness>['repository']
+    harnessed: ReturnType<typeof harness>
 ): Record<string, unknown> {
-    const call = repository.mergeServiceMetadata.mock.calls.at(-1)
-    const patch = call?.[1] as
-        { autoUpdate?: Record<string, unknown> } | undefined
-    return patch?.autoUpdate ?? {}
+    const call = harnessed.mergeServiceMetadata.mock.calls.at(-1)
+    const input = call?.[0] as
+        | {
+              readonly patch?: { autoUpdate?: Record<string, unknown> }
+          }
+        | undefined
+    return input?.patch?.autoUpdate ?? {}
 }
 
 describe('image auto-update sweep (FEAT-069)', () => {
     it('queues a normal deployment when the tag digest changed', async () => {
         const harnessed = harness({})
 
-        const checked = await harnessed.run(harnessed.service.sweep())
+        const checked = await runWithTenant(ORGANIZATION_ID, () =>
+            harnessed.run(harnessed.service.sweep())
+        )
 
         expect(checked).toBe(1)
         expect(harnessed.triggerDeploymentForAutoUpdate).toHaveBeenCalledWith({
             serviceId: SERVICE_ID,
             environment: 'production',
         })
-        expect(savedStatus(harnessed.repository)).toMatchObject({
+        expect(savedStatus(harnessed)).toMatchObject({
             lastAction: 'updated',
             lastDigest: NEW_DIGEST,
             pendingDeploymentId: 'deployment-2',
+        })
+        expect(harnessed.mergeServiceMetadata).toHaveBeenCalledWith({
+            serviceId: SERVICE_ID,
+            patch: {
+                autoUpdate: expect.objectContaining({
+                    lastAction: 'updated',
+                    lastDigest: NEW_DIGEST,
+                    pendingDeploymentId: 'deployment-2',
+                }),
+            },
+        })
+        expect(harnessed.bindEffectWithHeaders).toHaveBeenCalledWith(
+            'project',
+            projectServiceMetadataContract,
+            expect.any(Function)
+        )
+        const headersOf =
+            harnessed.bindEffectWithHeaders.mock.calls[0]?.[2]
+        const headers = headersOf?.() ?? {}
+        expect(headers[ACTIVE_ORGANIZATION_HEADER]).toBe(ORGANIZATION_ID)
+        expect(
+            verifySystemActorClaim(
+                headers[SYSTEM_ACTOR_HEADER] ?? '',
+                PLATFORM_SECRET,
+                'project'
+            )
+        ).toMatchObject({
+            source: 'svc-runtime',
+            aud: 'project',
         })
         // The checked release and the queued one both carry the status.
         expect(harnessed.repository.mergeMetadata).toHaveBeenCalledWith(
@@ -195,10 +279,35 @@ describe('image auto-update sweep (FEAT-069)', () => {
 
         expect(checked).toBe(1)
         expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
-        expect(savedStatus(harnessed.repository)).toMatchObject({
+        expect(savedStatus(harnessed)).toMatchObject({
             lastAction: 'unchanged',
             lastDigest: OLD_DIGEST,
         })
+    })
+
+    it('logs a warning and keeps going when the project metadata merge fails', async () => {
+        const warnings: string[] = []
+        const logger = Logger.make<unknown, undefined>(
+            ({ logLevel, message }) => {
+                if (logLevel === 'Warn') {
+                    const parts = Array.isArray(message) ? message : [message]
+                    warnings.push(parts.map(String).join(' '))
+                }
+                return undefined
+            }
+        )
+        const harnessed = harness({
+            mergeError: new Error('project unavailable'),
+            logger,
+        })
+
+        const checked = await harnessed.run(harnessed.service.sweep())
+
+        expect(checked).toBe(1)
+        expect(harnessed.mergeServiceMetadata).toHaveBeenCalled()
+        expect(warnings.join('\n')).toContain(
+            `Image auto-update status for ${SERVICE_ID} could not be saved: project unavailable`
+        )
     })
 
     it('does not check a service whose policy is disabled', async () => {
@@ -232,7 +341,7 @@ describe('image auto-update sweep (FEAT-069)', () => {
         expect(checked).toBe(1)
         expect(harnessed.registry.resolveDigest).not.toHaveBeenCalled()
         expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
-        expect(savedStatus(harnessed.repository)).toMatchObject({
+        expect(savedStatus(harnessed)).toMatchObject({
             lastAction: 'unsupported',
         })
     })
@@ -244,7 +353,7 @@ describe('image auto-update sweep (FEAT-069)', () => {
 
         await harnessed.run(harnessed.service.sweep())
 
-        const status = savedStatus(harnessed.repository)
+        const status = savedStatus(harnessed)
         expect(status).toMatchObject({
             lastAction: 'failed',
             failureCount: 1,
@@ -286,10 +395,10 @@ describe('image auto-update sweep (FEAT-069)', () => {
         await harnessed.run(harnessed.service.sweep())
 
         expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
-        expect(savedStatus(harnessed.repository)).toMatchObject({
+        expect(savedStatus(harnessed)).toMatchObject({
             lastAction: 'unchanged',
         })
-        expect(String(savedStatus(harnessed.repository).reason)).toContain(
+        expect(String(savedStatus(harnessed).reason)).toContain(
             'still building'
         )
     })
@@ -304,10 +413,10 @@ describe('image auto-update sweep (FEAT-069)', () => {
         await harnessed.run(harnessed.service.sweep())
 
         expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
-        expect(savedStatus(harnessed.repository)).toMatchObject({
+        expect(savedStatus(harnessed)).toMatchObject({
             lastAction: 'failed',
         })
-        expect(String(savedStatus(harnessed.repository).reason)).toContain(
+        expect(String(savedStatus(harnessed).reason)).toContain(
             'changed from'
         )
     })
@@ -330,7 +439,7 @@ describe('image auto-update sweep (FEAT-069)', () => {
         await harnessed.run(harnessed.service.sweep())
 
         expect(harnessed.triggerDeploymentForAutoUpdate).not.toHaveBeenCalled()
-        expect(savedStatus(harnessed.repository)).toMatchObject({
+        expect(savedStatus(harnessed)).toMatchObject({
             lastAction: 'failed',
             failureCount: 1,
         })

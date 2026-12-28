@@ -42,7 +42,7 @@ Facts below come from a survey of the code as it stands (imports across the tier
 |---|---|---|---|
 | Browser sessions, sign-in, cookie domain | **bff** | `AuthModule` from shared | Imported by every tier; only the BFF parses a *browser* session. Stays with the edge. |
 | Dashboard screens | **bff** | one contract per screen | Replaces `bff-contracts` + generated delegation. |
-| Global DB migrations on boot | **svc-orchestrator** | `BootstrapModule` (done) | The orchestrator imports it; the BFF no longer does. Migrations take an advisory lock, so both may run during a transition. |
+| Global ops DB baseline on boot | **svc-orchestrator** | `BootstrapModule` (done) | The orchestrator applies the global ops baseline and no longer leaves it to the BFF. Migrations take an advisory lock, so both may run during a transition. |
 | Default admin bootstrap | **svc-orchestrator** | with migrations (done) | Same module. |
 | Postgres / Redis / Traefik / managed-web supervisors | **svc-orchestrator** | `BootstrapModule` → `SupervisorsPlatformModule` (done) | The orchestrator now imports the supervisors; leader election already exists (`ControlPlaneLeaderService`). |
 | Traefik route source (HTTP provider) | **svc-orchestrator** | `TraefikCoreModule` + platform-ingress | Read by fleet/project/runtime helpers; the *served* endpoint moves, helpers stay shared. |

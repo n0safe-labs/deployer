@@ -119,13 +119,13 @@ function fakeClient(overrides: Record<string, unknown> = {}) {
 }
 
 function harness(client = fakeClient()) {
-    const effectFor = vi.fn(() => client as never)
-    const port = { effectFor } as never
+    const bindEffect = vi.fn(() => client as never)
+    const port = { bindEffect } as never
     const run = <A, E>(effect: Effect.Effect<A, E, DeclarativeClientsPort>) =>
         Effect.runPromise(
             effect.pipe(Effect.provideService(DeclarativeClientsPort, port))
         )
-    return { client, effectFor, run }
+    return { client, bindEffect, run }
 }
 
 describe('BFF declarative delegation', () => {
@@ -140,7 +140,7 @@ describe('BFF declarative delegation', () => {
         const result = await h.run(service.plan(input))
 
         expect(result).toEqual(planResult)
-        expect(h.effectFor).toHaveBeenCalledWith(
+        expect(h.bindEffect).toHaveBeenCalledWith(
             'project',
             projectDeclarativeContract
         )
@@ -417,7 +417,7 @@ describe('BFF declarative delegation', () => {
         )
 
         expect(result).toEqual(promoteResult)
-        expect(h.effectFor).toHaveBeenCalledWith('runtime', deploymentContract)
+        expect(h.bindEffect).toHaveBeenCalledWith('runtime', deploymentContract)
         expect(h.client.promote).toHaveBeenCalledWith({
             params: { id: deploymentId },
             body: { environmentId, reason: 'ship it' },

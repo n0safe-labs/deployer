@@ -1,6 +1,9 @@
 import { Context, Effect } from 'effect'
 
-import type { PlatformOperationalSummary } from '@deployer/bff-contracts'
+import type {
+    PlatformMetricSource,
+    PlatformOperationalSummary,
+} from '@deployer/bff-contracts'
 import {
     clusterContract,
     nodesContract,
@@ -8,13 +11,15 @@ import {
 } from '@deployer/fleet-contracts'
 import { apiKeyContract } from '@deployer/identity-contracts'
 import { platformDbBackupContract } from '@deployer/runtime-contracts'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import {
     backgroundApiKey,
+    backgroundCredentialState,
     isBackgroundFiber,
-} from '@/clients/service-auth-context'
+} from '@deployer/shared/core/modules/auth/service-auth/service-auth-context'
+import type { ServiceClients } from '@deployer/shared/server'
 
+import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     ALERT_DEPLOYMENT_WINDOW,
     derivePlatformAlerts,
@@ -32,11 +37,11 @@ import {
     type RawRecentDeployment,
     type RawRegistryServer,
 } from '../../domain/platform-metrics.model'
-import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import {
     attemptSource,
     newPlatformMetricOutcomes,
     skippedSource,
+    type PlatformMetricFailure,
 } from '../../domain/platform-metrics.read-outcome'
 import { PlatformMetricsRepository } from '../../repositories/platform-metrics.repository'
 
@@ -50,6 +55,68 @@ import { PlatformMetricsRepository } from '../../repositories/platform-metrics.r
  */
 export const BACKGROUND_CREDENTIAL_MISSING =
     'OBSERVABILITY_BACKGROUND_API_KEY is not set: the alert evaluator has no background identity, so the platform metric reads (nodes, engine, backups, certificates, apiTokens) are skipped as notChecked until it is provisioned by scripts/provision-observability-key.ts'
+
+/** The warning prefix when a configured background key is rejected by a service. */
+export const BACKGROUND_CREDENTIAL_REFUSED =
+    'OBSERVABILITY_BACKGROUND_API_KEY is set but invalid/refused'
+
+const SERVICE_METRIC_SOURCES: ReadonlySet<PlatformMetricSource> = new Set([
+    'nodes',
+    'engine',
+    'backups',
+    'certificates',
+    'apiTokens',
+])
+
+function redact(text: string): string {
+    const key = backgroundApiKey()
+    return key === undefined || key === ''
+        ? text
+        : text.replaceAll(key, '[redacted]')
+}
+
+function summarizeFailures(
+    failures: readonly PlatformMetricFailure[]
+): string {
+    return failures
+        .map((failure) => `${failure.source} (${redact(failure.reason)})`)
+        .join('; ')
+}
+
+function missingCredentialWarning(
+    failures: readonly PlatformMetricFailure[]
+): string {
+    if (failures.length === 0) return BACKGROUND_CREDENTIAL_MISSING
+    return `${BACKGROUND_CREDENTIAL_MISSING}; also failed: ${summarizeFailures(failures)}`
+}
+
+function refusedCredentialWarning(
+    refusals: readonly PlatformMetricFailure[],
+    failures: readonly PlatformMetricFailure[]
+): string {
+    const sources = [...new Set(refusals.map((failure) => failure.source))].join(
+        ', '
+    )
+    const reasons = summarizeFailures(refusals)
+    const otherFailures = failures.filter(
+        (failure) =>
+            !failure.credentialRefusal ||
+            !SERVICE_METRIC_SOURCES.has(failure.source)
+    )
+    const other =
+        otherFailures.length === 0
+            ? ''
+            : `; other failed sources: ${summarizeFailures(otherFailures)}`
+    return `${BACKGROUND_CREDENTIAL_REFUSED}: ${sources} rejected the key (${reasons}). Provision or rotate a valid key with scripts/provision-observability-key.ts, update .env.local and recreate the BFF${other}`
+}
+
+function sourceFailuresWarning(
+    failures: readonly PlatformMetricFailure[]
+): string {
+    return `Platform metric sources not read: ${summarizeFailures(failures)}. If this is a background credential failure, provision or rotate OBSERVABILITY_BACKGROUND_API_KEY with scripts/provision-observability-key.ts.`
+}
+
+type CredentialWarningState = 'ok' | 'missing' | `refused:${string}`
 
 /**
  * Composes the platform's operational snapshot.
@@ -68,7 +135,10 @@ export const BACKGROUND_CREDENTIAL_MISSING =
  * named `notChecked`/`denied` source and a `null` block, never a zero.
  */
 class PlatformMetricsServiceImpl {
-    constructor(private warned = false) {}
+    constructor(
+        private credentialState: CredentialWarningState = 'ok',
+        private failureSignature = ''
+    ) {}
 
     /**
      * Compose one snapshot. `nowMs` is injectable so a test can state an
@@ -79,7 +149,10 @@ class PlatformMetricsServiceImpl {
     ): Effect.Effect<
         PlatformOperationalSummary,
         never,
-        PlatformMetricsClientsPort | PlatformMetricsRepository | DatabasePort
+        | PlatformMetricsClientsPort
+        | PlatformMetricsRepository
+        | PlatformSecret
+        | ServiceClients
     > {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* PlatformMetricsClientsPort
@@ -89,12 +162,12 @@ class PlatformMetricsServiceImpl {
             // scrape) still fans out as the caller even with no background
             // key. Only a true background fiber has no identity to use, and
             // only that case degrades: never an anonymous request.
-            const degraded =
-                isBackgroundFiber() && backgroundApiKey() === undefined
-            if (degraded && !this.warned) {
-                this.warned = true
-                yield* Effect.logWarning(BACKGROUND_CREDENTIAL_MISSING)
-            }
+            const background = isBackgroundFiber()
+            const credentialState = backgroundCredentialState()
+            const keyConfigured = credentialState !== 'unset'
+            const backgroundCredential = background && keyConfigured
+            const degraded = background && !keyConfigured
+            const serviceSourceOptions = { backgroundCredential }
 
             const outcomes = newPlatformMetricOutcomes()
             const [
@@ -132,8 +205,9 @@ class PlatformMetricsServiceImpl {
                               outcomes,
                               'nodes',
                               clients
-                                  .effectFor('fleet', nodesContract)
-                                  .listServers({})
+                                  .bindEffect('fleet', nodesContract)
+                                  .listServers({}),
+                              serviceSourceOptions
                           ),
                     degraded
                         ? skippedSource(outcomes, 'engine')
@@ -141,8 +215,9 @@ class PlatformMetricsServiceImpl {
                               outcomes,
                               'engine',
                               clients
-                                  .effectFor('fleet', clusterContract)
-                                  .listNodes({ includeDown: true })
+                                  .bindEffect('fleet', clusterContract)
+                                  .listNodes({ includeDown: true }),
+                              serviceSourceOptions
                           ),
                     degraded
                         ? skippedSource(outcomes, 'backups')
@@ -150,11 +225,12 @@ class PlatformMetricsServiceImpl {
                               outcomes,
                               'backups',
                               clients
-                                  .effectFor(
+                                  .bindEffect(
                                       'runtime',
                                       platformDbBackupContract
                                   )
-                                  .list({})
+                                  .list({}),
+                              serviceSourceOptions
                           ),
                     degraded
                         ? skippedSource(outcomes, 'certificates')
@@ -162,8 +238,9 @@ class PlatformMetricsServiceImpl {
                               outcomes,
                               'certificates',
                               clients
-                                  .effectFor('fleet', reachabilityContract)
-                                  .listCertificates({})
+                                  .bindEffect('fleet', reachabilityContract)
+                                  .listCertificates({}),
+                              serviceSourceOptions
                           ),
                     degraded
                         ? skippedSource(outcomes, 'apiTokens')
@@ -171,8 +248,9 @@ class PlatformMetricsServiceImpl {
                               outcomes,
                               'apiTokens',
                               clients
-                                  .effectFor('identity', apiKeyContract)
-                                  .list({})
+                                  .bindEffect('identity', apiKeyContract)
+                                  .list({}),
+                              serviceSourceOptions
                           ),
                     attemptSource(
                         outcomes,
@@ -198,6 +276,55 @@ class PlatformMetricsServiceImpl {
                 ] as const,
                 { concurrency: 6 }
             )
+
+            const failures = outcomes.failures
+            const refusalFailures = backgroundCredential
+                ? failures.filter(
+                      (failure) =>
+                          failure.credentialRefusal &&
+                          SERVICE_METRIC_SOURCES.has(failure.source)
+                  )
+                : []
+            const credentialRefused = refusalFailures.length > 0
+            const failureSignature = failures
+                .map(
+                    (failure) =>
+                        `${failure.source}:${String(failure.denied)}:${String(failure.credentialRefusal)}`
+                )
+                .sort()
+                .join(',')
+            let warning: string | null = null
+            if (background) {
+                const nextCredential: CredentialWarningState = degraded
+                    ? 'missing'
+                    : credentialRefused
+                      ? `refused:${credentialState.slice('set:'.length)}`
+                      : 'ok'
+                const changed = nextCredential !== this.credentialState
+                if (changed && nextCredential !== 'ok') {
+                    warning =
+                        nextCredential === 'missing'
+                            ? missingCredentialWarning(failures)
+                            : refusedCredentialWarning(
+                                  refusalFailures,
+                                  failures
+                              )
+                } else if (
+                    nextCredential === 'ok' &&
+                    failures.length > 0 &&
+                    failureSignature !== this.failureSignature
+                ) {
+                    warning = sourceFailuresWarning(failures)
+                }
+                this.credentialState = nextCredential
+            } else if (
+                failures.length > 0 &&
+                failureSignature !== this.failureSignature
+            ) {
+                warning = sourceFailuresWarning(failures)
+            }
+            this.failureSignature = failureSignature
+            if (warning !== null) yield* Effect.logWarning(warning)
 
             const now = nowMs
             const registryRows: readonly RawRegistryServer[] | null =

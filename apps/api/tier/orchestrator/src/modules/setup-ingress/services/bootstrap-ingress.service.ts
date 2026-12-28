@@ -13,7 +13,10 @@ import {
     type DockerEngineShape,
 } from '@deployer/docker'
 import { DockerNotFound, platformNetworkName } from '@deployer/docker'
-import { TRAEFIK_ACCESS_LOG_ARGS } from '@deployer/platform-supervisors/traefik/schemas'
+import {
+    TRAEFIK_ACCESS_LOG_ARGS,
+    traefikEncodedCharacterArgs,
+} from '@deployer/platform-supervisors/traefik/schemas'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 import type { ManagedServicesShape } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 
@@ -774,6 +777,9 @@ class BootstrapIngressServiceImpl {
             `--providers.file.directory=${BootstrapIngressServiceImpl.CONFIG_MOUNT}`,
             '--providers.file.watch=true',
             '--entrypoints.web.address=:80',
+            // DL-099: reject encoded separators/control characters on the
+            // bootstrap entrypoint too (same reject-all policy as the swarm).
+            ...traefikEncodedCharacterArgs(['web']),
         ]
     }
 

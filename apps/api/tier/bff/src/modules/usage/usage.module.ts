@@ -1,7 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
 import { InboxModule } from '../inbox/inbox.module'
 import { PlatformMetricsModule } from '../platform-metrics/platform-metrics.module'
@@ -23,8 +22,9 @@ import { UsageClientsPort } from './usage.clients.port'
  * reads need.
  *
  * The reader is declared here, like every module in this tier. The clients are not:
- * the port is bound to the one `@Global()` registry with `useExisting`. The database
- * is named because the operational reports are rows this module writes.
+ * the port is bound to the one `@Global()` registry with `useExisting`. Identity
+ * owns the stored operational-report rows; this module reaches them through its
+ * internal contract.
  */
 export class UsageModule extends createModuleContext(
     {
@@ -39,5 +39,6 @@ export class UsageModule extends createModuleContext(
             { provide: UsageService, useClass: UsageService.live },
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

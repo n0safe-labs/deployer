@@ -4,11 +4,23 @@ import {
     effectHostProvider,
 } from '@deployer/nest-effect'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
-
-import { RuntimeDatabaseModule } from '../../core/database/database.module'
-import { RuntimeDb } from '../../core/database/runtime-db'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import { RuntimeProjectAccessModule } from '../../core/project-access/runtime-project-access.module'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+    isWorkerProcess,
+} from '@deployer/shared/server'
 
 import { ProjectRegistryController } from './controllers/project-registry.controller'
 import { RegistryController } from './controllers/registry.controller'
@@ -36,26 +48,31 @@ import {
  * credentials, and the project image list/inspect/delete/GC that talks to a real
  * registry through `ProjectRegistryOciClient`.
  *
- * `ProjectCoreModule` supplies `ProjectAccessService`: every project-scoped
+ * `RuntimeProjectAccessModule` supplies `ProjectAccessService`: every project-scoped
  * procedure resolves the caller's role beside the data (`SEC-010`). `EnvModule`
  * and `CoreDockerModule` are the embedded service's requirements, and
- * `RuntimeDatabaseModule` is the global database every store reads.
+ * `DatabaseModule` supplies the shared database port every store reads.
  */
 export class RegistryDomainModule extends createModuleContext({
     imports: [
         CoreDockerModule,
         EnvModule,
-        ProjectCoreModule,
-        RuntimeDatabaseModule,
+        RuntimeProjectAccessModule,
+        DatabaseModule,
     ],
     controllers: [RegistryController, ProjectRegistryController],
     providers: [
-        // The stores yield these tags when a method runs, so the module must bind
-        // them in its own scope; the context is not app-wide.
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
+        // The stores yield `DatabasePort` when a method runs; the context is not app-wide.
         {
             provide: EmbeddedRegistryStore,
-            useClass: EmbeddedRegistryStore.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new EmbeddedRegistryStore.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: RegistryGcStore,
@@ -67,7 +84,14 @@ export class RegistryDomainModule extends createModuleContext({
         },
         {
             provide: ProjectRegistryImageLedger,
-            useClass: ProjectRegistryImageLedger.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new ProjectRegistryImageLedger.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: ProjectRegistryScanStore,
@@ -81,7 +105,14 @@ export class RegistryDomainModule extends createModuleContext({
         },
         {
             provide: ProjectRegistryCredentials,
-            useClass: ProjectRegistryCredentials.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new ProjectRegistryCredentials.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: ProjectRegistryImages,
@@ -92,10 +123,15 @@ export class RegistryDomainModule extends createModuleContext({
             useClass: RegistryGarbageCollection.live,
         },
         effectHostProvider(),
-        {
-            provide: REGISTRY_GARBAGE_COLLECTION,
-            useFactory: startRegistryGarbageCollection,
-            inject: [EffectHost],
-        },
+        // Registry garbage collection scheduling runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [
+                  {
+                      provide: REGISTRY_GARBAGE_COLLECTION,
+                      useFactory: startRegistryGarbageCollection,
+                      inject: [EffectHost],
+                  },
+              ]
+            : []),
     ],
-}) {}
+}, DatabasePort, PlatformDatabasePort) {}

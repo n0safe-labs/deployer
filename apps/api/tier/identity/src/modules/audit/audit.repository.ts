@@ -4,7 +4,11 @@ import { Context, Effect } from 'effect'
 import type { AuthAuditAction } from '@deployer/auth/audit'
 import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import type { PlatformAuditAction } from './platform-audit-events/platform-audit-events'
 
@@ -55,6 +59,14 @@ export type NewAuditEvent = {
     readonly detail?: Record<string, unknown> | undefined
 }
 
+/** One peer-supplied audit row: identity stores exactly these fields and adds nothing. */
+export type NewExactAuditEvent = {
+    readonly action: string
+    readonly actorId: string
+    readonly targetId: string
+    readonly detail: Record<string, unknown>
+}
+
 export type AuditRepositoryShape = {
     readonly list: (
         query: AuditQuery
@@ -71,6 +83,15 @@ export type AuditRepositoryShape = {
     readonly append: (
         event: NewAuditEvent
     ) => Effect.Effect<void, never, DatabasePort>
+    /**
+     * Append one exact peer event and return its id.
+     *
+     * Unlike `append`, this adds no request IP/user-agent and no `detail.result`;
+     * a failure is a typed `StorageFailure` that reaches the caller.
+     */
+    readonly appendExact: (
+        event: NewExactAuditEvent
+    ) => Effect.Effect<number, StorageFailure, DatabasePort>
 }
 
 /**
@@ -89,8 +110,8 @@ export class AuditRepository extends Context.Service<
         ): ReturnType<AuditRepositoryShape['append']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    await database.db.insert(authAuditEvents).values({
+                return yield* storage(database, (db) =>
+                    db.insert(authAuditEvents).values({
                         action: event.action,
                         actorId: event.actorId ?? null,
                         targetId: event.targetId ?? null,
@@ -103,43 +124,79 @@ export class AuditRepository extends Context.Service<
                             result: event.result ?? 'success',
                         },
                     })
-                })
+                ).pipe(Effect.asVoid, Effect.orDie)
+            })
+        }
+
+        appendExact(
+            event: NewExactAuditEvent
+        ): ReturnType<AuditRepositoryShape['appendExact']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .insert(authAuditEvents)
+                            .values({
+                                action: event.action,
+                                actorId: event.actorId,
+                                targetId: event.targetId,
+                                detail: event.detail,
+                            })
+                            .returning({ id: authAuditEvents.id })
+                        if (row === undefined) {
+                            return yield* new StorageFailure({
+                                cause: new Error(
+                                    'audit row insert returned no row'
+                                ),
+                            })
+                        }
+                        return row.id
+                    })
+                )
             })
         }
 
         list(query: AuditQuery): ReturnType<AuditRepositoryShape['list']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const conditions = [
-                        ...(query.action === undefined
-                            ? []
-                            : [eq(authAuditEvents.action, query.action)]),
-                        ...(query.actorId === undefined
-                            ? []
-                            : [eq(authAuditEvents.actorId, query.actorId)]),
-                        ...(query.targetId === undefined
-                            ? []
-                            : [eq(authAuditEvents.targetId, query.targetId)]),
-                        ...(query.beforeId === undefined
-                            ? []
-                            : [lt(authAuditEvents.id, query.beforeId)]),
-                    ]
-                    const rows = await database.db
-                        .select()
-                        .from(authAuditEvents)
-                        .where(
-                            conditions.length === 0
-                                ? undefined
-                                : and(...conditions)
-                        )
-                        .orderBy(desc(authAuditEvents.id))
-                        .limit(query.limit + 1)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const conditions = [
+                            ...(query.action === undefined
+                                ? []
+                                : [eq(authAuditEvents.action, query.action)]),
+                            ...(query.actorId === undefined
+                                ? []
+                                : [eq(authAuditEvents.actorId, query.actorId)]),
+                            ...(query.targetId === undefined
+                                ? []
+                                : [
+                                      eq(
+                                          authAuditEvents.targetId,
+                                          query.targetId
+                                      ),
+                                  ]),
+                            ...(query.beforeId === undefined
+                                ? []
+                                : [lt(authAuditEvents.id, query.beforeId)]),
+                        ]
+                        const rows = yield* db
+                            .select()
+                            .from(authAuditEvents)
+                            .where(
+                                conditions.length === 0
+                                    ? undefined
+                                    : and(...conditions)
+                            )
+                            .orderBy(desc(authAuditEvents.id))
+                            .limit(query.limit + 1)
 
-                    const hasMore = rows.length > query.limit
-                    return {
-                        data: (hasMore ? rows.slice(0, query.limit) : rows).map(
-                            (row) => ({
+                        const hasMore = rows.length > query.limit
+                        return {
+                            data: (
+                                hasMore ? rows.slice(0, query.limit) : rows
+                            ).map((row) => ({
                                 id: row.id,
                                 action: row.action,
                                 actorId: row.actorId,
@@ -149,11 +206,11 @@ export class AuditRepository extends Context.Service<
                                 userAgent: row.userAgent,
                                 detail: row.detail,
                                 createdAt: row.createdAt,
-                            })
-                        ),
-                        meta: { limit: query.limit, hasMore },
-                    }
-                })
+                            })),
+                            meta: { limit: query.limit, hasMore },
+                        }
+                    })
+                ).pipe(Effect.orDie)
             })
         }
 

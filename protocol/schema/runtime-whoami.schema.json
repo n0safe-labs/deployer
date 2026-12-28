@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "deploymentId": {
+      "type": "string"
+    },
+    "environment": {
+      "type": "string"
+    },
+    "node": {
+      "type": "string"
+    },
+    "projectId": {
+      "type": "string"
+    },
+    "protocolVersion": {
+      "const": 1,
+      "type": "number"
+    },
+    "scopes": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "serviceId": {
+      "type": "string"
+    },
+    "workloadId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "workloadId",
+    "serviceId",
+    "deploymentId",
+    "projectId",
+    "environment",
+    "node",
+    "scopes",
+    "protocolVersion"
+  ],
+  "type": "object"
+}

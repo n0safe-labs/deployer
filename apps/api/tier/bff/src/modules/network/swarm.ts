@@ -4,7 +4,6 @@ import type {
     NetworkSwarmData,
     NetworkSwarmDataKind,
 } from '@deployer/bff-contracts'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../platform-audit/services/platform-audit.metadata'
@@ -149,7 +148,7 @@ export function recordSwarmAudit(
 ): Effect.Effect<
     void,
     never,
-    PlatformAuditService | PlatformAuditRepository | DatabasePort
+    PlatformAuditService | PlatformAuditRepository
 > {
     return Effect.gen(function* () {
         const audit = yield* PlatformAuditService

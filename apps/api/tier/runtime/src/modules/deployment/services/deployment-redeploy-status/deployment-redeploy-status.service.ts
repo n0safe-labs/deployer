@@ -17,7 +17,6 @@ import type { PlatformRole } from '@deployer/auth'
 import type { RedeployStatus } from '@deployer/runtime-contracts/modules/deployment/redeploy'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeNotFound } from '../../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
@@ -28,7 +27,7 @@ import {
     resolveDeploymentRequest,
 } from '../deployment-request-resolution/deployment-request-resolution'
 import { evaluateDeploymentTriggerPolicy } from '../deployment-trigger/deployment-trigger.policy'
-import { DeploymentService } from '../deployment/deployment.service'
+import { DeploymentService, type DeploymentServiceShape } from '../deployment/deployment.service'
 import { applySettingsToSavedService } from '../settings-to-service-config/settings-to-service-config'
 
 export type DeploymentRedeployStatusInput = {
@@ -39,6 +38,9 @@ export type DeploymentRedeployStatusInput = {
     requesterPlatformRole: PlatformRole | null
 }
 
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
+
 export type DeploymentRedeployStatusShape = {
     readonly redeployStatus: (
         input: DeploymentRedeployStatusInput
@@ -48,6 +50,9 @@ export type DeploymentRedeployStatusShape = {
         | DeploymentService
         | DeploymentRepositoryPort
         | RuntimeConfigurationAccessorService
+        | RequirementsOf<
+              ReturnType<DeploymentServiceShape['assertReadAccess']>
+          >
     >
 }
 
@@ -84,7 +89,7 @@ export class DeploymentRedeployStatusService extends Context.Service<
         redeployStatus(
             input: DeploymentRedeployStatusInput
         ): ReturnType<DeploymentRedeployStatusShape['redeployStatus']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
                     { serviceId: input.serviceId },
@@ -93,8 +98,8 @@ export class DeploymentRedeployStatusService extends Context.Service<
                 )
 
                 const repository = yield* DeploymentRepositoryPort
-                const seed = yield* attempt(() =>
-                    repository.getRuntimeConfigurationSeed(input.serviceId)
+                const seed = yield* repository.getRuntimeConfigurationSeed(
+                    input.serviceId
                 )
                 if (!seed) {
                     return yield* new RuntimeNotFound({
@@ -102,11 +107,9 @@ export class DeploymentRedeployStatusService extends Context.Service<
                     })
                 }
 
-                const environment = yield* attempt(() =>
-                    repository.resolveEnvironment(
-                        input.serviceId,
-                        input.environment
-                    )
+                const environment = yield* repository.resolveEnvironment(
+                    input.serviceId,
+                    input.environment
                 )
                 if (!environment) {
                     return yield* new RuntimeNotFound({
@@ -114,11 +117,12 @@ export class DeploymentRedeployStatusService extends Context.Service<
                     })
                 }
 
-                const latest = yield* attempt(() =>
-                    repository.findLatestSuccessfulDeployment(input.serviceId, {
+                const latest = yield* repository.findLatestSuccessfulDeployment(
+                    input.serviceId,
+                    {
                         id: environment.id,
                         name: environment.name,
-                    })
+                    }
                 )
                 const base = {
                     serviceId: input.serviceId,
@@ -176,11 +180,9 @@ export class DeploymentRedeployStatusService extends Context.Service<
 
                 // The trigger merges the environment link's overrides into the plan it
                 // seals; resolve them the same way or a link change would never settle.
-                const enforcement = yield* attempt(() =>
-                    repository.getDeploymentEnforcementSeed(
-                        input.serviceId,
-                        environment.id
-                    )
+                const enforcement = yield* repository.getDeploymentEnforcementSeed(
+                    input.serviceId,
+                    environment.id
                 )
                 const decision = evaluateDeploymentTriggerPolicy({
                     origin: 'manual',

@@ -11,6 +11,8 @@ import { RuntimeInvalid, RuntimeNotFound } from '../../core/runtime.errors'
 import { WebhookNotFoundError } from './webhooks.errors'
 import { WebhookService, type WebhookServiceStore } from './webhooks.service'
 
+import type { WebhookDispatcherShape } from './webhooks.dispatcher'
+
 import type {
     WebhookDeliveryAttemptRecord,
     WebhookDeliveryRecord,
@@ -96,12 +98,12 @@ class FakeStore implements WebhookServiceStore {
         this.deliveries = deliveries
     }
 
-    list(): Promise<WebhookSubscription[]> {
-        return Promise.resolve(this.subscriptions)
+    list(): Effect.Effect<WebhookSubscription[]> {
+        return Effect.succeed(this.subscriptions)
     }
 
-    findById(id: string): Promise<WebhookSubscription | null> {
-        return Promise.resolve(
+    findById(id: string): Effect.Effect<WebhookSubscription | null> {
+        return Effect.succeed(
             this.subscriptions.find((candidate) => candidate.id === id) ?? null
         )
     }
@@ -116,7 +118,7 @@ class FakeStore implements WebhookServiceStore {
         secret: string
         timeoutMs: number
         retry: WebhookSubscription['retry']
-    }): Promise<WebhookSubscription> {
+    }): Effect.Effect<WebhookSubscription> {
         this.next += 1
         const row = subscription({
             ...input,
@@ -127,7 +129,7 @@ class FakeStore implements WebhookServiceStore {
             updatedAt: NOW,
         })
         this.subscriptions.push(row)
-        return Promise.resolve(row)
+        return Effect.succeed(row)
     }
 
     update(
@@ -144,11 +146,11 @@ class FakeStore implements WebhookServiceStore {
             timeoutMs?: number
             retry?: WebhookSubscription['retry']
         }
-    ): Promise<WebhookSubscription | null> {
+    ): Effect.Effect<WebhookSubscription | null> {
         const index = this.subscriptions.findIndex(
             (candidate) => candidate.id === id
         )
-        if (index < 0) return Promise.resolve(null)
+        if (index < 0) return Effect.succeed(null)
         const current = this.subscriptions[index]!
         const updated: WebhookSubscription = {
             ...current,
@@ -171,25 +173,25 @@ class FakeStore implements WebhookServiceStore {
             updatedAt: NOW,
         }
         this.subscriptions[index] = updated
-        return Promise.resolve(updated)
+        return Effect.succeed(updated)
     }
 
-    remove(id: string): Promise<boolean> {
+    remove(id: string): Effect.Effect<boolean> {
         const index = this.subscriptions.findIndex(
             (candidate) => candidate.id === id
         )
-        if (index < 0) return Promise.resolve(false)
+        if (index < 0) return Effect.succeed(false)
         this.subscriptions.splice(index, 1)
-        return Promise.resolve(true)
+        return Effect.succeed(true)
     }
 
-    latestDeliveryBySubscription(): Promise<
+    latestDeliveryBySubscription(): Effect.Effect<
         Map<string, WebhookDeliveryRecord>
     > {
         const map = new Map<string, WebhookDeliveryRecord>()
         for (const row of this.deliveries)
             if (!map.has(row.subscriptionId)) map.set(row.subscriptionId, row)
-        return Promise.resolve(map)
+        return Effect.succeed(map)
     }
 
     listDeliveries(input: {
@@ -198,8 +200,8 @@ class FakeStore implements WebhookServiceStore {
         cursor?: string
         search?: string
         limit?: number
-    }): Promise<WebhookDeliveryRecord[]> {
-        return Promise.resolve(
+    }): Effect.Effect<WebhookDeliveryRecord[]> {
+        return Effect.succeed(
             this.deliveries
                 .filter(
                     (row) =>
@@ -212,14 +214,16 @@ class FakeStore implements WebhookServiceStore {
         )
     }
 
-    findDelivery(id: string): Promise<WebhookDeliveryRecord | null> {
-        return Promise.resolve(
+    findDelivery(id: string): Effect.Effect<WebhookDeliveryRecord | null> {
+        return Effect.succeed(
             this.deliveries.find((row) => row.id === id) ?? null
         )
     }
 
-    listAttempts(deliveryId: string): Promise<WebhookDeliveryAttemptRecord[]> {
-        return Promise.resolve(
+    listAttempts(
+        deliveryId: string
+    ): Effect.Effect<WebhookDeliveryAttemptRecord[]> {
+        return Effect.succeed(
             this.attempts.filter((row) => row.deliveryId === deliveryId)
         )
     }
@@ -247,14 +251,8 @@ const makeService = (
     store: FakeStore,
     options: {
         resolve?: typeof publicResolver
-        test?: (id: string) => Promise<{
-            delivered: boolean
-            statusCode: number | null
-            error: string | null
-            eventId: string
-            at: string
-        }>
-        redeliver?: (id: string) => Promise<WebhookDeliveryRecord>
+        test?: WebhookDispatcherShape['test']
+        redeliver?: WebhookDispatcherShape['redeliver']
     } = {}
 ) =>
     new WebhookService.live(
@@ -263,7 +261,7 @@ const makeService = (
             test:
                 options.test ??
                 (() =>
-                    Promise.resolve({
+                    Effect.succeed({
                         delivered: true,
                         statusCode: 202,
                         error: null,
@@ -273,7 +271,7 @@ const makeService = (
             redeliver:
                 options.redeliver ??
                 (() =>
-                    Promise.resolve(
+                    Effect.succeed(
                         delivery({
                             id: 'delivery-2',
                             eventId: '77777777-7777-4777-8777-777777777777',
@@ -464,7 +462,7 @@ describe('WebhookService', () => {
 
     it('redelivers through the dispatcher and returns the new delivery', async () => {
         const redeliver = vi.fn((_id: string) =>
-            Promise.resolve(
+            Effect.succeed(
                 delivery({
                     id: 'delivery-2',
                     eventId: '77777777-7777-4777-8777-777777777777',
@@ -514,7 +512,7 @@ describe('WebhookService', () => {
 
     it('forwards the live test and maps a missing hook', async () => {
         const test = vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 delivered: false,
                 statusCode: 500,
                 error: 'HTTP 500',
@@ -528,7 +526,7 @@ describe('WebhookService', () => {
         expect(result).toMatchObject({ delivered: false, statusCode: 500 })
 
         const missing = makeService(new FakeStore(), {
-            test: () => Promise.reject(new WebhookNotFoundError('missing')),
+            test: () => Effect.fail(new WebhookNotFoundError('missing')),
         })
         expect(
             await Effect.runPromise(Effect.flip(missing.test('missing')))

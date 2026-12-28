@@ -11,10 +11,12 @@ import type {
 } from '@deployer/bff-contracts'
 import type {
     AuditLegalHoldRow,
+    LegalHoldScope,
     RetentionEnforcementRunRow,
     RetentionPolicyRow,
 } from '@deployer/schema/global/platform/retention'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { PlatformAuditLegalHoldReleasedError } from '../platform-audit.legal-hold-released.error'
 import { PlatformAuditPruneUnconfirmedError } from '../platform-audit.prune-unconfirmed.error'
@@ -28,14 +30,17 @@ import {
 } from '../repositories/platform-audit-retention.repository'
 import {
     PlatformAuditRepository,
+    type PlatformAuditAppendInput,
     type PlatformAuditCheckpointRow,
     type PlatformAuditRepositoryShape,
     type PlatformAuditRow,
-    type NewPlatformAuditRow,
     type PruneInput,
 } from '../repositories/platform-audit.repository'
 
-import { hashPlatformAuditCheckpoint } from './platform-audit.hash'
+import {
+    hashPlatformAuditCheckpoint,
+    hashPlatformAuditEvent,
+} from './platform-audit.hash'
 import { holdCoversEvent } from './platform-audit.holds'
 import {
     PLATFORM_AUDIT_RETENTION_ENV,
@@ -55,28 +60,19 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
     private nextCheckpointId = 1
 
     append(
-        build: (prevHash: string | null) => NewPlatformAuditRow
+        input: PlatformAuditAppendInput
     ): ReturnType<PlatformAuditRepositoryShape['append']> {
         return Effect.sync(() => {
             const previous = this.rows[this.rows.length - 1]
-            const next = build(previous?.hash ?? null)
-            const row = {
+            const event = {
+                ...input,
+                prevHash: previous?.hash ?? null,
+            }
+            const row: PlatformAuditRow = {
                 id: (previous?.id ?? 0) + 1,
-                occurredAt: next.occurredAt ?? new Date(),
-                actorUserId: next.actorUserId ?? null,
-                actorLabel: next.actorLabel,
-                action: next.action,
-                resourceType: next.resourceType,
-                resourceId: next.resourceId ?? null,
-                projectId: next.projectId ?? null,
-                serviceId: next.serviceId ?? null,
-                summary: next.summary,
-                metadata: next.metadata ?? {},
-                ip: next.ip ?? null,
-                userAgent: next.userAgent ?? null,
-                prevHash: next.prevHash ?? null,
-                hash: typeof next.hash === 'string' ? next.hash : '',
-            } satisfies PlatformAuditRow
+                ...event,
+                hash: hashPlatformAuditEvent(event),
+            }
             this.rows.push(row)
             return row
         })
@@ -293,16 +289,23 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
                 this.checkpointRows[this.checkpointRows.length - 1]
                     ?.checkpointHash ?? null
             const last = batch[batch.length - 1]
-            const draft =
+            const facts =
                 last === undefined
                     ? null
-                    : input.buildCheckpoint({
+                    : {
                           cutoff: input.cutoff,
                           lastPrunedId: last.id,
                           lastPrunedHash: last.hash,
                           prunedCount: batch.length,
                           previousCheckpointHash,
-                      })
+                      }
+            const draft =
+                facts === null
+                    ? null
+                    : {
+                          ...facts,
+                          checkpointHash: hashPlatformAuditCheckpoint(facts),
+                      }
 
             if (input.dryRun) {
                 return {
@@ -461,6 +464,7 @@ class MemoryPlatformAuditRetentionRepository implements PlatformAuditRetentionRe
         readonly id: string
         readonly releasedBy: string
         readonly releasedAt: Date
+        readonly scope: LegalHoldScope
     }): ReturnType<PlatformAuditRetentionRepositoryShape['releaseHold']> {
         return Effect.sync(() => {
             const row = this.holds.find(
@@ -552,7 +556,8 @@ function harness(pruneRowCap?: number) {
             E,
             | PlatformAuditRepository
             | PlatformAuditRetentionRepository
-            | DatabasePort
+            | ServiceClients
+            | PlatformSecret
         >
     ) =>
         run(
@@ -562,9 +567,11 @@ function harness(pruneRowCap?: number) {
                     PlatformAuditRetentionRepository,
                     retention
                 ),
-                Effect.provideService(DatabasePort, {
-                    db: null as never,
-                })
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
             )
         )
     return { repository, retention, service, provide }

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
-import { ServiceClients } from '@/clients/service-clients'
+import { ServiceClients } from '@deployer/shared/server'
+
 import {
     IdentityReadsPort,
     ProjectReadsPort,

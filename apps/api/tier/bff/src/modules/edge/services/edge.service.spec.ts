@@ -17,7 +17,7 @@ function makeService(runtime: Record<string, ReturnType<typeof vi.fn>>) {
             Effect.runPromise(
                 effect.pipe(
                     Effect.provideService(EdgeClientsPort, {
-                        effectFor: () => runtime,
+                        bindEffect: () => runtime,
                     } as never)
                 )
             ),

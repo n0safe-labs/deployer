@@ -27,8 +27,9 @@ import {
 
 import {
     DatabasePort,
+    databaseTransaction,
     storage,
-    type StorageFailure,
+    StorageFailure,
 } from '../../database/storage'
 import { USER_EMAIL_CHANNEL_PREFIX } from '../channel-config'
 
@@ -392,22 +393,26 @@ export class OnCallRepository extends Context.Service<
         listSchedulesWithMembers(): ReturnType<
             OnCallRepositoryShape['listSchedulesWithMembers']
         > {
-            return storage(this.database, async () => {
-                const schedules = await this.database.db
-                    .select()
-                    .from(onCallSchedules)
-                    .orderBy(asc(onCallSchedules.name))
+            return Effect.gen({ self: this }, function* () {
+                const schedules = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(onCallSchedules)
+                        .orderBy(asc(onCallSchedules.name))
+                )
                 if (schedules.length === 0) return []
-                const members = await this.database.db
-                    .select()
-                    .from(onCallScheduleMembers)
-                    .where(
-                        inArray(
-                            onCallScheduleMembers.scheduleId,
-                            schedules.map((schedule) => schedule.id)
+                const members = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(onCallScheduleMembers)
+                        .where(
+                            inArray(
+                                onCallScheduleMembers.scheduleId,
+                                schedules.map((schedule) => schedule.id)
+                            )
                         )
-                    )
-                    .orderBy(asc(onCallScheduleMembers.position))
+                        .orderBy(asc(onCallScheduleMembers.position))
+                )
                 const bySchedule = new Map<string, OnCallMemberRow[]>()
                 for (const member of members) {
                     const list = bySchedule.get(member.scheduleId) ?? []
@@ -424,18 +429,22 @@ export class OnCallRepository extends Context.Service<
         findScheduleWithMembers(
             id: string
         ): ReturnType<OnCallRepositoryShape['findScheduleWithMembers']> {
-            return storage(this.database, async () => {
-                const [schedule] = await this.database.db
-                    .select()
-                    .from(onCallSchedules)
-                    .where(eq(onCallSchedules.id, id))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [schedule] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(onCallSchedules)
+                        .where(eq(onCallSchedules.id, id))
+                        .limit(1)
+                )
                 if (schedule === undefined) return null
-                const members = await this.database.db
-                    .select()
-                    .from(onCallScheduleMembers)
-                    .where(eq(onCallScheduleMembers.scheduleId, id))
-                    .orderBy(asc(onCallScheduleMembers.position))
+                const members = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(onCallScheduleMembers)
+                        .where(eq(onCallScheduleMembers.scheduleId, id))
+                        .orderBy(asc(onCallScheduleMembers.position))
+                )
                 return { schedule, members }
             })
         }
@@ -443,9 +452,9 @@ export class OnCallRepository extends Context.Service<
         createSchedule(
             input: CreateScheduleInput
         ): ReturnType<OnCallRepositoryShape['createSchedule']> {
-            return storage(this.database, async () =>
-                this.database.db.transaction(async (tx) => {
-                    const [row] = await tx
+            return databaseTransaction(this.database, (tx) =>
+                Effect.gen(function* () {
+                    const [row] = yield* tx
                         .insert(onCallSchedules)
                         .values({
                             name: input.name,
@@ -457,11 +466,13 @@ export class OnCallRepository extends Context.Service<
                         })
                         .returning()
                     if (row === undefined)
-                        throw new Error(
-                            'on-call schedule insert returned no row'
-                        )
+                        return yield* new StorageFailure({
+                            cause: new Error(
+                                'on-call schedule insert returned no row'
+                            ),
+                        })
                     if (input.memberIds.length > 0) {
-                        await tx.insert(onCallScheduleMembers).values(
+                        yield* tx.insert(onCallScheduleMembers).values(
                             input.memberIds.map((userId, position) => ({
                                 scheduleId: row.id,
                                 userId,
@@ -478,10 +489,11 @@ export class OnCallRepository extends Context.Service<
             id: string,
             input: UpdateScheduleInput
         ): ReturnType<OnCallRepositoryShape['updateSchedule']> {
-            return storage(this.database, async () =>
-                this.database.db.transaction(async (tx) => {
-                    const values: Partial<typeof onCallSchedules.$inferInsert> =
-                        { updatedAt: new Date() }
+            return databaseTransaction(this.database, (tx) =>
+                Effect.gen(function* () {
+                    const values: Partial<
+                        typeof onCallSchedules.$inferInsert
+                    > = { updatedAt: new Date() }
                     if (input.name !== undefined) values.name = input.name
                     if (input.timezone !== undefined)
                         values.timezone = input.timezone
@@ -493,18 +505,18 @@ export class OnCallRepository extends Context.Service<
                         values.handoffWeekday = input.handoffWeekday
                     if (input.handoffTime !== undefined)
                         values.handoffTime = input.handoffTime
-                    const [row] = await tx
+                    const [row] = yield* tx
                         .update(onCallSchedules)
                         .set(values)
                         .where(eq(onCallSchedules.id, id))
                         .returning()
                     if (row === undefined) return null
                     if (input.memberIds !== undefined) {
-                        await tx
+                        yield* tx
                             .delete(onCallScheduleMembers)
                             .where(eq(onCallScheduleMembers.scheduleId, id))
                         if (input.memberIds.length > 0) {
-                            await tx.insert(onCallScheduleMembers).values(
+                            yield* tx.insert(onCallScheduleMembers).values(
                                 input.memberIds.map((userId, position) => ({
                                     scheduleId: id,
                                     userId,
@@ -521,11 +533,13 @@ export class OnCallRepository extends Context.Service<
         deleteSchedule(
             id: string
         ): ReturnType<OnCallRepositoryShape['deleteSchedule']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .delete(onCallSchedules)
-                    .where(eq(onCallSchedules.id, id))
-                    .returning({ id: onCallSchedules.id })
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .delete(onCallSchedules)
+                        .where(eq(onCallSchedules.id, id))
+                        .returning({ id: onCallSchedules.id })
+                )
                 return rows.length > 0
             })
         }
@@ -549,20 +563,26 @@ export class OnCallRepository extends Context.Service<
         createOverride(
             input: CreateOverrideInput
         ): ReturnType<OnCallRepositoryShape['createOverride']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .insert(onCallOverrides)
-                    .values({
-                        scheduleId: input.scheduleId,
-                        userId: input.userId,
-                        startsAt: input.startsAt,
-                        endsAt: input.endsAt,
-                        reason: input.reason,
-                        createdBy: input.createdBy,
-                    })
-                    .returning()
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(onCallOverrides)
+                        .values({
+                            scheduleId: input.scheduleId,
+                            userId: input.userId,
+                            startsAt: input.startsAt,
+                            endsAt: input.endsAt,
+                            reason: input.reason,
+                            createdBy: input.createdBy,
+                        })
+                        .returning()
+                )
                 if (row === undefined)
-                    throw new Error('on-call override insert returned no row')
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'on-call override insert returned no row'
+                        ),
+                    })
                 return row
             })
         }
@@ -570,11 +590,13 @@ export class OnCallRepository extends Context.Service<
         deleteOverride(
             id: string
         ): ReturnType<OnCallRepositoryShape['deleteOverride']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .delete(onCallOverrides)
-                    .where(eq(onCallOverrides.id, id))
-                    .returning({ id: onCallOverrides.id })
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .delete(onCallOverrides)
+                        .where(eq(onCallOverrides.id, id))
+                        .returning({ id: onCallOverrides.id })
+                )
                 return rows.length > 0
             })
         }
@@ -582,28 +604,32 @@ export class OnCallRepository extends Context.Service<
         listPoliciesWithSteps(): ReturnType<
             OnCallRepositoryShape['listPoliciesWithSteps']
         > {
-            return storage(this.database, async () => {
-                const policies = await this.database.db
-                    .select()
-                    .from(notificationEscalationPolicies)
-                    .orderBy(
-                        desc(notificationEscalationPolicies.isDefault),
-                        asc(notificationEscalationPolicies.name)
-                    )
-                if (policies.length === 0) return []
-                const steps = await this.database.db
-                    .select()
-                    .from(notificationEscalationSteps)
-                    .where(
-                        inArray(
-                            notificationEscalationSteps.policyId,
-                            policies.map((policy) => policy.id)
+            return Effect.gen({ self: this }, function* () {
+                const policies = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationEscalationPolicies)
+                        .orderBy(
+                            desc(notificationEscalationPolicies.isDefault),
+                            asc(notificationEscalationPolicies.name)
                         )
-                    )
-                    .orderBy(
-                        asc(notificationEscalationSteps.policyId),
-                        asc(notificationEscalationSteps.position)
-                    )
+                )
+                if (policies.length === 0) return []
+                const steps = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationEscalationSteps)
+                        .where(
+                            inArray(
+                                notificationEscalationSteps.policyId,
+                                policies.map((policy) => policy.id)
+                            )
+                        )
+                        .orderBy(
+                            asc(notificationEscalationSteps.policyId),
+                            asc(notificationEscalationSteps.position)
+                        )
+                )
                 return groupSteps(policies, steps)
             })
         }
@@ -611,18 +637,24 @@ export class OnCallRepository extends Context.Service<
         findPolicyWithSteps(
             id: string
         ): ReturnType<OnCallRepositoryShape['findPolicyWithSteps']> {
-            return storage(this.database, async () => {
-                const [policy] = await this.database.db
-                    .select()
-                    .from(notificationEscalationPolicies)
-                    .where(eq(notificationEscalationPolicies.id, id))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [policy] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationEscalationPolicies)
+                        .where(eq(notificationEscalationPolicies.id, id))
+                        .limit(1)
+                )
                 if (policy === undefined) return null
-                const steps = await this.database.db
-                    .select()
-                    .from(notificationEscalationSteps)
-                    .where(eq(notificationEscalationSteps.policyId, id))
-                    .orderBy(asc(notificationEscalationSteps.position))
+                const steps = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationEscalationSteps)
+                        .where(
+                            eq(notificationEscalationSteps.policyId, id)
+                        )
+                        .orderBy(asc(notificationEscalationSteps.position))
+                )
                 return { policy, steps }
             })
         }
@@ -630,23 +662,35 @@ export class OnCallRepository extends Context.Service<
         findDefaultPolicyWithSteps(): ReturnType<
             OnCallRepositoryShape['findDefaultPolicyWithSteps']
         > {
-            return storage(this.database, async () => {
-                const [policy] = await this.database.db
-                    .select()
-                    .from(notificationEscalationPolicies)
-                    .where(
-                        and(
-                            eq(notificationEscalationPolicies.isDefault, true),
-                            eq(notificationEscalationPolicies.enabled, true)
+            return Effect.gen({ self: this }, function* () {
+                const [policy] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationEscalationPolicies)
+                        .where(
+                            and(
+                                eq(
+                                    notificationEscalationPolicies.isDefault,
+                                    true
+                                ),
+                                eq(
+                                    notificationEscalationPolicies.enabled,
+                                    true
+                                )
+                            )
                         )
-                    )
-                    .limit(1)
+                        .limit(1)
+                )
                 if (policy === undefined) return null
-                const steps = await this.database.db
-                    .select()
-                    .from(notificationEscalationSteps)
-                    .where(eq(notificationEscalationSteps.policyId, policy.id))
-                    .orderBy(asc(notificationEscalationSteps.position))
+                const steps = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationEscalationSteps)
+                        .where(
+                            eq(notificationEscalationSteps.policyId, policy.id)
+                        )
+                        .orderBy(asc(notificationEscalationSteps.position))
+                )
                 return { policy, steps }
             })
         }
@@ -656,28 +700,33 @@ export class OnCallRepository extends Context.Service<
         ): ReturnType<
             OnCallRepositoryShape['findRuleEscalationPolicyForIncident']
         > {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select({
-                        policyId:
-                            alertRuleEscalationBindings.escalationPolicyId,
-                    })
-                    .from(notificationDeliveries)
-                    .innerJoin(
-                        alertRuleEscalationBindings,
-                        eq(
-                            alertRuleEscalationBindings.ruleId,
-                            notificationDeliveries.ruleId
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            policyId:
+                                alertRuleEscalationBindings.escalationPolicyId,
+                        })
+                        .from(notificationDeliveries)
+                        .innerJoin(
+                            alertRuleEscalationBindings,
+                            eq(
+                                alertRuleEscalationBindings.ruleId,
+                                notificationDeliveries.ruleId
+                            )
                         )
-                    )
-                    .where(
-                        and(
-                            eq(notificationDeliveries.incidentId, incidentId),
-                            isNotNull(notificationDeliveries.ruleId)
+                        .where(
+                            and(
+                                eq(
+                                    notificationDeliveries.incidentId,
+                                    incidentId
+                                ),
+                                isNotNull(notificationDeliveries.ruleId)
+                            )
                         )
-                    )
-                    .orderBy(desc(notificationDeliveries.createdAt))
-                    .limit(1)
+                        .orderBy(desc(notificationDeliveries.createdAt))
+                        .limit(1)
+                )
                 return row?.policyId ?? null
             })
         }
@@ -685,10 +734,10 @@ export class OnCallRepository extends Context.Service<
         createPolicy(
             input: CreatePolicyInput
         ): ReturnType<OnCallRepositoryShape['createPolicy']> {
-            return storage(this.database, async () =>
-                this.database.db.transaction(async (tx) => {
+            return databaseTransaction(this.database, (tx) =>
+                Effect.gen(function* () {
                     if (input.isDefault) {
-                        await tx
+                        yield* tx
                             .update(notificationEscalationPolicies)
                             .set({ isDefault: false, updatedAt: new Date() })
                             .where(
@@ -698,7 +747,7 @@ export class OnCallRepository extends Context.Service<
                                 )
                             )
                     }
-                    const [row] = await tx
+                    const [row] = yield* tx
                         .insert(notificationEscalationPolicies)
                         .values({
                             name: input.name,
@@ -711,11 +760,13 @@ export class OnCallRepository extends Context.Service<
                         })
                         .returning()
                     if (row === undefined)
-                        throw new Error(
-                            'escalation policy insert returned no row'
-                        )
+                        return yield* new StorageFailure({
+                            cause: new Error(
+                                'escalation policy insert returned no row'
+                            ),
+                        })
                     if (input.steps.length > 0) {
-                        await tx.insert(notificationEscalationSteps).values(
+                        yield* tx.insert(notificationEscalationSteps).values(
                             input.steps.map((step, position) => ({
                                 policyId: row.id,
                                 position,
@@ -734,10 +785,10 @@ export class OnCallRepository extends Context.Service<
             id: string,
             input: UpdatePolicyInput
         ): ReturnType<OnCallRepositoryShape['updatePolicy']> {
-            return storage(this.database, async () =>
-                this.database.db.transaction(async (tx) => {
+            return databaseTransaction(this.database, (tx) =>
+                Effect.gen(function* () {
                     if (input.isDefault === true) {
-                        await tx
+                        yield* tx
                             .update(notificationEscalationPolicies)
                             .set({ isDefault: false, updatedAt: new Date() })
                             .where(
@@ -763,26 +814,33 @@ export class OnCallRepository extends Context.Service<
                         values.repeatCount = input.repeatCount
                     if (input.repeatAfterMinutes !== undefined)
                         values.repeatAfterMinutes = input.repeatAfterMinutes
-                    const [row] = await tx
+                    const [row] = yield* tx
                         .update(notificationEscalationPolicies)
                         .set(values)
                         .where(eq(notificationEscalationPolicies.id, id))
                         .returning()
                     if (row === undefined) return null
                     if (input.steps !== undefined) {
-                        await tx
+                        yield* tx
                             .delete(notificationEscalationSteps)
-                            .where(eq(notificationEscalationSteps.policyId, id))
-                        if (input.steps.length > 0) {
-                            await tx.insert(notificationEscalationSteps).values(
-                                input.steps.map((step, position) => ({
-                                    policyId: id,
-                                    position,
-                                    afterMinutes: step.afterMinutes,
-                                    channelIds: [...step.channelIds],
-                                    userIds: [...step.userIds],
-                                }))
+                            .where(
+                                eq(
+                                    notificationEscalationSteps.policyId,
+                                    id
+                                )
                             )
+                        if (input.steps.length > 0) {
+                            yield* tx
+                                .insert(notificationEscalationSteps)
+                                .values(
+                                    input.steps.map((step, position) => ({
+                                        policyId: id,
+                                        position,
+                                        afterMinutes: step.afterMinutes,
+                                        channelIds: [...step.channelIds],
+                                        userIds: [...step.userIds],
+                                    }))
+                                )
                         }
                     }
                     return row
@@ -793,11 +851,13 @@ export class OnCallRepository extends Context.Service<
         deletePolicy(
             id: string
         ): ReturnType<OnCallRepositoryShape['deletePolicy']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .delete(notificationEscalationPolicies)
-                    .where(eq(notificationEscalationPolicies.id, id))
-                    .returning({ id: notificationEscalationPolicies.id })
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .delete(notificationEscalationPolicies)
+                        .where(eq(notificationEscalationPolicies.id, id))
+                        .returning({ id: notificationEscalationPolicies.id })
+                )
                 return rows.length > 0
             })
         }
@@ -856,35 +916,41 @@ export class OnCallRepository extends Context.Service<
         findScheduleForResolution(
             id: string
         ): ReturnType<OnCallRepositoryShape['findScheduleForResolution']> {
-            return storage(this.database, async () => {
-                const [schedule] = await this.database.db
-                    .select()
-                    .from(onCallSchedules)
-                    .where(eq(onCallSchedules.id, id))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [schedule] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(onCallSchedules)
+                        .where(eq(onCallSchedules.id, id))
+                        .limit(1)
+                )
                 if (schedule === undefined) return null
-                const [members, overrides] = await Promise.all([
-                    this.database.db
-                        .select({
-                            userId: onCallScheduleMembers.userId,
-                            position: onCallScheduleMembers.position,
-                        })
-                        .from(onCallScheduleMembers)
-                        .where(eq(onCallScheduleMembers.scheduleId, id))
-                        .orderBy(asc(onCallScheduleMembers.position)),
-                    this.database.db
-                        .select({
-                            id: onCallOverrides.id,
-                            userId: onCallOverrides.userId,
-                            startsAt: onCallOverrides.startsAt,
-                            endsAt: onCallOverrides.endsAt,
-                            createdAt: onCallOverrides.createdAt,
-                            reason: onCallOverrides.reason,
-                        })
-                        .from(onCallOverrides)
-                        .where(eq(onCallOverrides.scheduleId, id))
-                        .orderBy(desc(onCallOverrides.startsAt))
-                        .limit(1000),
+                const [members, overrides] = yield* Effect.all([
+                    storage(this.database, (db) =>
+                        db
+                            .select({
+                                userId: onCallScheduleMembers.userId,
+                                position: onCallScheduleMembers.position,
+                            })
+                            .from(onCallScheduleMembers)
+                            .where(eq(onCallScheduleMembers.scheduleId, id))
+                            .orderBy(asc(onCallScheduleMembers.position))
+                    ),
+                    storage(this.database, (db) =>
+                        db
+                            .select({
+                                id: onCallOverrides.id,
+                                userId: onCallOverrides.userId,
+                                startsAt: onCallOverrides.startsAt,
+                                endsAt: onCallOverrides.endsAt,
+                                createdAt: onCallOverrides.createdAt,
+                                reason: onCallOverrides.reason,
+                            })
+                            .from(onCallOverrides)
+                            .where(eq(onCallOverrides.scheduleId, id))
+                            .orderBy(desc(onCallOverrides.startsAt))
+                            .limit(1000)
+                    ),
                 ])
                 return {
                     schedule: toScheduleDefinition(schedule),
@@ -897,21 +963,23 @@ export class OnCallRepository extends Context.Service<
         listOpenIncidentAnchors(): ReturnType<
             OnCallRepositoryShape['listOpenIncidentAnchors']
         > {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .select({
-                        incidentId: notificationIncidents.id,
-                        resourceKey: notificationIncidents.resourceKey,
-                        eventType: notificationIncidents.eventType,
-                        openedAt: notificationIncidents.createdAt,
-                    })
-                    .from(notificationIncidents)
-                    .where(eq(notificationIncidents.state, 'open'))
-                    .orderBy(
-                        asc(notificationIncidents.createdAt),
-                        asc(notificationIncidents.id)
-                    )
-                    .limit(2000)
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            incidentId: notificationIncidents.id,
+                            resourceKey: notificationIncidents.resourceKey,
+                            eventType: notificationIncidents.eventType,
+                            openedAt: notificationIncidents.createdAt,
+                        })
+                        .from(notificationIncidents)
+                        .where(eq(notificationIncidents.state, 'open'))
+                        .orderBy(
+                            asc(notificationIncidents.createdAt),
+                            asc(notificationIncidents.id)
+                        )
+                        .limit(2000)
+                )
                 const byResource = new Map<string, OpenIncidentAnchor>()
                 for (const row of rows) {
                     // One campaign = one escalation. The oldest open row is the
@@ -928,17 +996,19 @@ export class OnCallRepository extends Context.Service<
         findEscalationByIncidentId(
             incidentId: string
         ): ReturnType<OnCallRepositoryShape['findEscalationByIncidentId']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(notificationIncidentEscalations)
-                    .where(
-                        eq(
-                            notificationIncidentEscalations.notificationIncidentId,
-                            incidentId
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationIncidentEscalations)
+                        .where(
+                            eq(
+                                notificationIncidentEscalations.notificationIncidentId,
+                                incidentId
+                            )
                         )
-                    )
-                    .limit(1)
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -946,23 +1016,25 @@ export class OnCallRepository extends Context.Service<
         findOpenEscalationForResource(
             resourceKey: string
         ): ReturnType<OnCallRepositoryShape['findOpenEscalationForResource']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(notificationIncidentEscalations)
-                    .where(
-                        and(
-                            eq(
-                                notificationIncidentEscalations.resourceKey,
-                                resourceKey
-                            ),
-                            inArray(notificationIncidentEscalations.status, [
-                                'active',
-                                'acknowledged',
-                            ])
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationIncidentEscalations)
+                        .where(
+                            and(
+                                eq(
+                                    notificationIncidentEscalations.resourceKey,
+                                    resourceKey
+                                ),
+                                inArray(
+                                    notificationIncidentEscalations.status,
+                                    ['active', 'acknowledged']
+                                )
+                            )
                         )
-                    )
-                    .limit(1)
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -970,19 +1042,21 @@ export class OnCallRepository extends Context.Service<
         listEscalationsAwaitingResolution(): ReturnType<
             OnCallRepositoryShape['listEscalationsAwaitingResolution']
         > {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .select({
-                        escalation: notificationIncidentEscalations,
-                    })
-                    .from(notificationIncidentEscalations)
-                    .where(
-                        inArray(notificationIncidentEscalations.status, [
-                            'active',
-                            'acknowledged',
-                        ])
-                    )
-                    .limit(2000)
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            escalation: notificationIncidentEscalations,
+                        })
+                        .from(notificationIncidentEscalations)
+                        .where(
+                            inArray(notificationIncidentEscalations.status, [
+                                'active',
+                                'acknowledged',
+                            ])
+                        )
+                        .limit(2000)
+                )
                 if (rows.length === 0) return []
                 const resourceKeys = [
                     ...new Set(rows.map((row) => row.escalation.resourceKey)),
@@ -990,18 +1064,22 @@ export class OnCallRepository extends Context.Service<
                 // The anchor is ONE channel's row. Another channel for the same
                 // resource may still be open, which means the outage is not
                 // recovered; only when every row is resolved does escalation stop.
-                const open = await this.database.db
-                    .select({ resourceKey: notificationIncidents.resourceKey })
-                    .from(notificationIncidents)
-                    .where(
-                        and(
-                            eq(notificationIncidents.state, 'open'),
-                            inArray(
-                                notificationIncidents.resourceKey,
-                                resourceKeys
+                const open = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            resourceKey: notificationIncidents.resourceKey,
+                        })
+                        .from(notificationIncidents)
+                        .where(
+                            and(
+                                eq(notificationIncidents.state, 'open'),
+                                inArray(
+                                    notificationIncidents.resourceKey,
+                                    resourceKeys
+                                )
                             )
                         )
-                    )
+                )
                 const openKeys = new Set(open.map((row) => row.resourceKey))
                 return rows.map((row) => ({
                     escalation: row.escalation,
@@ -1013,32 +1091,41 @@ export class OnCallRepository extends Context.Service<
         createEscalation(
             input: Parameters<OnCallRepositoryShape['createEscalation']>[0]
         ): ReturnType<OnCallRepositoryShape['createEscalation']> {
-            return storage(this.database, async () => {
-                const [inserted] = await this.database.db
-                    .insert(notificationIncidentEscalations)
-                    .values({
-                        notificationIncidentId: input.notificationIncidentId,
-                        resourceKey: input.resourceKey,
-                        eventType: input.eventType,
-                        policyId: input.policyId,
-                        scheduleId: input.scheduleId,
-                        cycleStartedAt: input.cycleStartedAt,
-                    })
-                    .onConflictDoNothing()
-                    .returning()
+            return Effect.gen({ self: this }, function* () {
+                const [inserted] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(notificationIncidentEscalations)
+                        .values({
+                            notificationIncidentId:
+                                input.notificationIncidentId,
+                            resourceKey: input.resourceKey,
+                            eventType: input.eventType,
+                            policyId: input.policyId,
+                            scheduleId: input.scheduleId,
+                            cycleStartedAt: input.cycleStartedAt,
+                        })
+                        .onConflictDoNothing()
+                        .returning()
+                )
                 if (inserted !== undefined) return inserted
-                const [existing] = await this.database.db
-                    .select()
-                    .from(notificationIncidentEscalations)
-                    .where(
-                        eq(
-                            notificationIncidentEscalations.notificationIncidentId,
-                            input.notificationIncidentId
+                const [existing] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationIncidentEscalations)
+                        .where(
+                            eq(
+                                notificationIncidentEscalations.notificationIncidentId,
+                                input.notificationIncidentId
+                            )
                         )
-                    )
-                    .limit(1)
+                        .limit(1)
+                )
                 if (existing === undefined)
-                    throw new Error('escalation disappeared after conflict')
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'escalation disappeared after conflict'
+                        ),
+                    })
                 return existing
             })
         }
@@ -1047,7 +1134,7 @@ export class OnCallRepository extends Context.Service<
             id: string,
             patch: EscalationUpdate
         ): ReturnType<OnCallRepositoryShape['updateEscalation']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 const values: Partial<
                     typeof notificationIncidentEscalations.$inferInsert
                 > = { updatedAt: new Date() }
@@ -1069,29 +1156,33 @@ export class OnCallRepository extends Context.Service<
                     values.stoppedAt = patch.stoppedAt
                 if (patch.stopReason !== undefined)
                     values.stopReason = patch.stopReason
-                await this.database.db
-                    .update(notificationIncidentEscalations)
-                    .set(values)
-                    .where(eq(notificationIncidentEscalations.id, id))
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationIncidentEscalations)
+                        .set(values)
+                        .where(eq(notificationIncidentEscalations.id, id))
+                )
             })
         }
 
         listStepAttempts(
             escalationId: string
         ): ReturnType<OnCallRepositoryShape['listStepAttempts']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .select({
-                        stepId: notificationEscalationEvents.stepId,
-                        cycle: notificationEscalationEvents.cycle,
-                    })
-                    .from(notificationEscalationEvents)
-                    .where(
-                        eq(
-                            notificationEscalationEvents.escalationId,
-                            escalationId
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            stepId: notificationEscalationEvents.stepId,
+                            cycle: notificationEscalationEvents.cycle,
+                        })
+                        .from(notificationEscalationEvents)
+                        .where(
+                            eq(
+                                notificationEscalationEvents.escalationId,
+                                escalationId
+                            )
                         )
-                    )
+                )
                 return rows.flatMap((row) =>
                     row.stepId === null
                         ? []
@@ -1103,21 +1194,23 @@ export class OnCallRepository extends Context.Service<
         claimEscalationEvent(
             input: EscalationEventClaim
         ): ReturnType<OnCallRepositoryShape['claimEscalationEvent']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .insert(notificationEscalationEvents)
-                    .values({
-                        escalationId: input.escalationId,
-                        stepId: input.stepId,
-                        stepPosition: input.stepPosition,
-                        cycle: input.cycle,
-                        status: 'delivering',
-                        scheduledFor: input.scheduledFor,
-                        channelIds: [...input.channelIds],
-                        userIds: [...input.userIds],
-                    })
-                    .onConflictDoNothing()
-                    .returning({ id: notificationEscalationEvents.id })
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(notificationEscalationEvents)
+                        .values({
+                            escalationId: input.escalationId,
+                            stepId: input.stepId,
+                            stepPosition: input.stepPosition,
+                            cycle: input.cycle,
+                            status: 'delivering',
+                            scheduledFor: input.scheduledFor,
+                            channelIds: [...input.channelIds],
+                            userIds: [...input.userIds],
+                        })
+                        .onConflictDoNothing()
+                        .returning({ id: notificationEscalationEvents.id })
+                )
                 return row ?? null
             })
         }
@@ -1126,47 +1219,51 @@ export class OnCallRepository extends Context.Service<
             id: string,
             result: EscalationEventResult
         ): ReturnType<OnCallRepositoryShape['finishEscalationEvent']> {
-            return storage(this.database, async () => {
-                await this.database.db
-                    .update(notificationEscalationEvents)
-                    .set({
-                        status: result.status,
-                        attemptedAt: new Date(),
-                        error: result.error,
-                        channelIds: [...result.channelIds],
-                        userIds: [...result.userIds],
-                    })
-                    .where(eq(notificationEscalationEvents.id, id))
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationEscalationEvents)
+                        .set({
+                            status: result.status,
+                            attemptedAt: new Date(),
+                            error: result.error,
+                            channelIds: [...result.channelIds],
+                            userIds: [...result.userIds],
+                        })
+                        .where(eq(notificationEscalationEvents.id, id))
+                )
             })
         }
 
         listEscalationStates(
             limit: number
         ): ReturnType<OnCallRepositoryShape['listEscalationStates']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .select({
-                        escalation: notificationIncidentEscalations,
-                        policyName: notificationEscalationPolicies.name,
-                        scheduleName: onCallSchedules.name,
-                    })
-                    .from(notificationIncidentEscalations)
-                    .leftJoin(
-                        notificationEscalationPolicies,
-                        eq(
-                            notificationEscalationPolicies.id,
-                            notificationIncidentEscalations.policyId
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            escalation: notificationIncidentEscalations,
+                            policyName: notificationEscalationPolicies.name,
+                            scheduleName: onCallSchedules.name,
+                        })
+                        .from(notificationIncidentEscalations)
+                        .leftJoin(
+                            notificationEscalationPolicies,
+                            eq(
+                                notificationEscalationPolicies.id,
+                                notificationIncidentEscalations.policyId
+                            )
                         )
-                    )
-                    .leftJoin(
-                        onCallSchedules,
-                        eq(
-                            onCallSchedules.id,
-                            notificationIncidentEscalations.scheduleId
+                        .leftJoin(
+                            onCallSchedules,
+                            eq(
+                                onCallSchedules.id,
+                                notificationIncidentEscalations.scheduleId
+                            )
                         )
-                    )
-                    .orderBy(desc(notificationIncidentEscalations.createdAt))
-                    .limit(limit)
+                        .orderBy(desc(notificationIncidentEscalations.createdAt))
+                        .limit(limit)
+                )
                 return rows
             })
         }
@@ -1174,32 +1271,35 @@ export class OnCallRepository extends Context.Service<
         listEscalationEvents(
             limit: number
         ): ReturnType<OnCallRepositoryShape['listEscalationEvents']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .select({
-                        event: notificationEscalationEvents,
-                        resourceKey:
-                            notificationIncidentEscalations.resourceKey,
-                        eventType: notificationIncidentEscalations.eventType,
-                        policyName: notificationEscalationPolicies.name,
-                    })
-                    .from(notificationEscalationEvents)
-                    .innerJoin(
-                        notificationIncidentEscalations,
-                        eq(
-                            notificationIncidentEscalations.id,
-                            notificationEscalationEvents.escalationId
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            event: notificationEscalationEvents,
+                            resourceKey:
+                                notificationIncidentEscalations.resourceKey,
+                            eventType:
+                                notificationIncidentEscalations.eventType,
+                            policyName: notificationEscalationPolicies.name,
+                        })
+                        .from(notificationEscalationEvents)
+                        .innerJoin(
+                            notificationIncidentEscalations,
+                            eq(
+                                notificationIncidentEscalations.id,
+                                notificationEscalationEvents.escalationId
+                            )
                         )
-                    )
-                    .leftJoin(
-                        notificationEscalationPolicies,
-                        eq(
-                            notificationEscalationPolicies.id,
-                            notificationIncidentEscalations.policyId
+                        .leftJoin(
+                            notificationEscalationPolicies,
+                            eq(
+                                notificationEscalationPolicies.id,
+                                notificationIncidentEscalations.policyId
+                            )
                         )
-                    )
-                    .orderBy(desc(notificationEscalationEvents.createdAt))
-                    .limit(limit)
+                        .orderBy(desc(notificationEscalationEvents.createdAt))
+                        .limit(limit)
+                )
                 return rows
             })
         }
@@ -1211,28 +1311,33 @@ export class OnCallRepository extends Context.Service<
         ): ReturnType<
             OnCallRepositoryShape['acknowledgeEscalationsForResource']
         > {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .update(notificationIncidentEscalations)
-                    .set({
-                        status: 'acknowledged',
-                        acknowledgedAt: at,
-                        acknowledgedBy: userId,
-                        nextDueAt: null,
-                        updatedAt: at,
-                    })
-                    .where(
-                        and(
-                            eq(
-                                notificationIncidentEscalations.resourceKey,
-                                resourceKey
-                            ),
-                            eq(notificationIncidentEscalations.status, 'active')
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationIncidentEscalations)
+                        .set({
+                            status: 'acknowledged',
+                            acknowledgedAt: at,
+                            acknowledgedBy: userId,
+                            nextDueAt: null,
+                            updatedAt: at,
+                        })
+                        .where(
+                            and(
+                                eq(
+                                    notificationIncidentEscalations.resourceKey,
+                                    resourceKey
+                                ),
+                                eq(
+                                    notificationIncidentEscalations.status,
+                                    'active'
+                                )
+                            )
                         )
-                    )
-                    .returning({
-                        id: notificationIncidentEscalations.id,
-                    })
+                        .returning({
+                            id: notificationIncidentEscalations.id,
+                        })
+                )
                 return rows.length
             })
         }
@@ -1241,30 +1346,32 @@ export class OnCallRepository extends Context.Service<
             resourceKey: string,
             at: Date
         ): ReturnType<OnCallRepositoryShape['resolveEscalationsForResource']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .update(notificationIncidentEscalations)
-                    .set({
-                        status: 'resolved',
-                        resolvedAt: at,
-                        nextDueAt: null,
-                        updatedAt: at,
-                    })
-                    .where(
-                        and(
-                            eq(
-                                notificationIncidentEscalations.resourceKey,
-                                resourceKey
-                            ),
-                            inArray(notificationIncidentEscalations.status, [
-                                'active',
-                                'acknowledged',
-                            ])
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationIncidentEscalations)
+                        .set({
+                            status: 'resolved',
+                            resolvedAt: at,
+                            nextDueAt: null,
+                            updatedAt: at,
+                        })
+                        .where(
+                            and(
+                                eq(
+                                    notificationIncidentEscalations.resourceKey,
+                                    resourceKey
+                                ),
+                                inArray(
+                                    notificationIncidentEscalations.status,
+                                    ['active', 'acknowledged']
+                                )
+                            )
                         )
-                    )
-                    .returning({
-                        id: notificationIncidentEscalations.id,
-                    })
+                        .returning({
+                            id: notificationIncidentEscalations.id,
+                        })
+                )
                 return rows.length
             })
         }
@@ -1272,13 +1379,17 @@ export class OnCallRepository extends Context.Service<
         pruneEscalationEvents(
             before: Date
         ): ReturnType<OnCallRepositoryShape['pruneEscalationEvents']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .delete(notificationEscalationEvents)
-                    .where(lt(notificationEscalationEvents.createdAt, before))
-                    .returning({
-                        id: notificationEscalationEvents.id,
-                    })
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .delete(notificationEscalationEvents)
+                        .where(
+                            lt(notificationEscalationEvents.createdAt, before)
+                        )
+                        .returning({
+                            id: notificationEscalationEvents.id,
+                        })
+                )
                 return rows.length
             })
         }

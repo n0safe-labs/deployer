@@ -2,14 +2,14 @@
  * The project service's own Postgres schema.
  *
  * This barrel names, by table, exactly what project owns: the tables whose
- * `TABLE_OWNERSHIP` entry is `project`, plus the ones it WRITES in `SHARED_TABLES`
- * (a writer is an owner; readers get no table here). The tables are re-exported from
- * wherever they are declared under `global/`, because the schema package is still one
- * package.
+ * `TABLE_OWNERSHIP` entry is `project` (a writer is an owner; readers get no table
+ * here). The tables are re-exported from wherever they are declared under `global/`,
+ * because the schema package is still one package.
  *
- * It exists so a future per-service `drizzle-kit generate` can take ONE folder as input
- * and emit the baseline for that service's database — one folder per database. Nothing
- * consumes it yet: project has no baseline, and no service is split. The exports are
+ * It exists so a per-service `drizzle-kit generate` can take ONE folder as input
+ * and emit the baseline for that service's database — one folder per database. The
+ * database split is mandatory: project has a committed baseline in
+ * `migrations/services/project` covering exactly these tables. The exports are
  * read-only: named table symbols only, so no types or schemas leak in.
  */
 export { configRevisions } from '../../global/project/config-revision'

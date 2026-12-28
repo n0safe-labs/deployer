@@ -7,8 +7,10 @@
 # the only shape phase 1 promises.
 #
 # DESTRUCTIVE BY DESIGN: every volume in the snapshot is emptied and replaced,
-# and the global database is recreated from the logical dump. `--yes` is
-# required; `--verify-only` checks integrity without touching anything.
+# the cluster roles are restored from the roles dump, and every recorded
+# database is recreated from its logical dump. Supports multi-database
+# snapshots and legacy single-database manifests. `--yes` is required;
+# `--verify-only` checks integrity without touching anything.
 # =====================================================================
 set -euo pipefail
 
@@ -34,8 +36,8 @@ usage() {
     cat <<'EOF'
 Usage: scripts/restore.sh <snapshot-dir> [--yes] [--verify-only] [--stop]
 
-  --yes          required for a real restore (replaces volumes and the database)
-  --verify-only  validate SHA256SUMS and print the manifest, change nothing
+  --yes          required for a real restore (replaces volumes, roles and every recorded database)
+  --verify-only  validate SHA256SUMS and the manifest, change nothing
   --stop         stop the compose stack first (one-command disaster recovery)
 
 Without --stop, stop the platform before restoring:
@@ -75,19 +77,46 @@ log "Verifying checksums in ${SNAPSHOT}"
 
 manifest_get() { sed -n "s/^$1=//p" "${SNAPSHOT}/manifest.env" | tail -1; }
 PG_DATABASE=$(manifest_get PG_DATABASE)
+PG_DATABASES=$(manifest_get PG_DATABASES)
 PG_USER=$(manifest_get PG_USER)
 PG_DUMP=$(manifest_get PG_DUMP)
+PG_ROLES_DUMP=$(manifest_get PG_ROLES_DUMP)
 PG_IMAGE=$(manifest_get PG_IMAGE)
 PG_VOLUME=$(manifest_get PG_VOLUME)
 VOLUMES=$(manifest_get VOLUMES)
 [ -n "$PG_VOLUME" ] || PG_VOLUME=deployer_postgres_data
 [ -n "$PG_DATABASE" ] && [ -n "$PG_USER" ] && [ -n "$PG_DUMP" ] ||
     die "manifest.env is incomplete (PG_DATABASE/PG_USER/PG_DUMP)"
+# Legacy snapshots only recorded the single global database; new snapshots
+# always carry PG_DATABASES (possibly empty only for an explicit partial).
+if ! grep -q '^PG_DATABASES=' "${SNAPSHOT}/manifest.env"; then
+    PG_DATABASES="$PG_DATABASE"
+fi
+
+dump_file_for() {
+    if [ "$1" = "$PG_DATABASE" ]; then
+        printf '%s' "$PG_DUMP"
+    else
+        printf 'postgres-%s.dump' "$1"
+    fi
+}
+
+for db in $PG_DATABASES; do
+    dump=$(dump_file_for "$db")
+    [ -f "${SNAPSHOT}/${dump}" ] ||
+        die "dump missing for database ${db}: ${SNAPSHOT}/${dump}"
+done
+if [ -n "$PG_ROLES_DUMP" ]; then
+    [ -f "${SNAPSHOT}/${PG_ROLES_DUMP}" ] ||
+        die "roles dump missing: ${SNAPSHOT}/${PG_ROLES_DUMP}"
+fi
 
 cat <<EOF
 Snapshot : ${SNAPSHOT}
 Taken    : $(manifest_get CREATED_AT) on $(manifest_get HOSTNAME)
 Database : ${PG_DATABASE} (user ${PG_USER}, image ${PG_IMAGE:-unknown})
+Databases: ${PG_DATABASES:-none}
+Roles    : ${PG_ROLES_DUMP:-none}
 Volumes  : ${VOLUMES:-none}
 Secrets  : $(manifest_get SECRETS_VOLUME)
 Roster   : $(manifest_get MESH_ROSTER_VOLUME)
@@ -132,8 +161,7 @@ for volume in $VOLUMES; do
         die "could not restore volume ${volume}"
 done
 
-# ── Global database ────────────────────────────────────────────────────────
-[ -f "${SNAPSHOT}/${PG_DUMP}" ] || die "dump missing: ${SNAPSHOT}/${PG_DUMP}"
+# ── Roles + databases ──────────────────────────────────────────────────────
 [ -n "$PG_IMAGE" ] || PG_IMAGE=postgres:16-alpine
 
 if docker volume inspect "$PG_VOLUME" >/dev/null 2>&1 &&
@@ -141,18 +169,35 @@ if docker volume inspect "$PG_VOLUME" >/dev/null 2>&1 &&
     die "volume ${PG_VOLUME} already holds a database — restore onto a fresh node, or remove that volume deliberately"
 fi
 
-log "Restoring ${PG_DATABASE} from ${PG_DUMP}"
+sql_ident() {
+    local escaped
+    escaped=$(printf '%s' "$1" | sed 's/"/""/g')
+    printf '"%s"' "$escaped"
+}
+
+db_owner() {
+    case "$1" in
+        identity_db) printf '%s' identity ;;
+        project_db) printf '%s' project ;;
+        runtime_db) printf '%s' runtime ;;
+        fleet_db) printf '%s' fleet ;;
+        health_db) printf '%s' health ;;
+        platform_db) printf '%s' platform ;;
+        *) printf '%s' "$PG_USER" ;;
+    esac
+}
+
 docker volume create "$PG_VOLUME" >/dev/null
 docker run -d --name "$TEMP_CONTAINER" \
     -e POSTGRES_USER="$PG_USER" \
     -e POSTGRES_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '\n')" \
-    -e POSTGRES_DB="$PG_DATABASE" \
+    -e POSTGRES_DB=postgres \
     -v "${PG_VOLUME}:/var/lib/postgresql/data" \
     "$PG_IMAGE" >/dev/null
 
 ready=0
 for _ in $(seq 1 90); do
-    if docker exec "$TEMP_CONTAINER" pg_isready -U "$PG_USER" -d "$PG_DATABASE" >/dev/null 2>&1; then
+    if docker exec "$TEMP_CONTAINER" pg_isready -U "$PG_USER" -d postgres >/dev/null 2>&1; then
         ready=1
         break
     fi
@@ -160,9 +205,50 @@ for _ in $(seq 1 90); do
 done
 [ "$ready" -eq 1 ] || die "the temporary Postgres did not become ready"
 
-docker exec -i -u postgres "$TEMP_CONTAINER" \
-    pg_restore -U "$PG_USER" -d "$PG_DATABASE" --clean --if-exists \
-    <"${SNAPSHOT}/${PG_DUMP}" || die "pg_restore failed — the snapshot is intact; inspect the output above"
+if [ -n "$PG_ROLES_DUMP" ]; then
+    log "Restoring roles from ${PG_ROLES_DUMP}"
+    # The temporary cluster already has the bootstrap superuser. Drop only its
+    # CREATE ROLE statement from pg_dumpall's stream so ALTER ROLE/GRANTs apply
+    # and every other role is created normally.
+    if ! ROLE="$PG_USER" awk '
+        BEGIN {
+            role = ENVIRON["ROLE"]
+            qrole = "\"" role "\""
+            gsub(/"/, "\"\"", qrole)
+        }
+        $0 == "CREATE ROLE " role ";" || $0 == "CREATE ROLE " qrole ";" ||
+        index($0, "CREATE ROLE " role " WITH ") == 1 ||
+        index($0, "CREATE ROLE " qrole " WITH ") == 1 { next }
+        { print }
+    ' <"${SNAPSHOT}/${PG_ROLES_DUMP}" |
+        docker exec -i -u postgres "$TEMP_CONTAINER" \
+            psql -X -v ON_ERROR_STOP=1 -U "$PG_USER" -d postgres >/dev/null; then
+        die "role restore failed — the snapshot is intact; inspect the output above"
+    fi
+else
+    log "WARNING: snapshot has no roles dump; roles/password hashes are not restored"
+fi
+
+case " $PG_DATABASES " in
+    *" $PG_DATABASE "*) ;;
+    *) log "WARNING: global database ${PG_DATABASE} is absent from this partial snapshot" ;;
+esac
+
+for db in $PG_DATABASES; do
+    dump=$(dump_file_for "$db")
+    archive="${SNAPSHOT}/${dump}"
+    [ -f "$archive" ] || die "dump missing for database ${db}: ${archive}"
+    owner=$(db_owner "$db")
+    log "Restoring ${db} from ${dump}"
+    docker exec -u postgres "$TEMP_CONTAINER" \
+        psql -X -v ON_ERROR_STOP=1 -U "$PG_USER" -d postgres \
+        -c "CREATE DATABASE $(sql_ident "$db") OWNER $(sql_ident "$owner")" ||
+        die "could not create database ${db} — the snapshot is intact; inspect the output above"
+    docker exec -i -u postgres "$TEMP_CONTAINER" \
+        pg_restore -U "$PG_USER" -d "$db" --clean --if-exists \
+        <"$archive" ||
+        die "pg_restore failed for database ${db} — the snapshot is intact; inspect the output above"
+done
 
 cleanup
 log "Restore complete"

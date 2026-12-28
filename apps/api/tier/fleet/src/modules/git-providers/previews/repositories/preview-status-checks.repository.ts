@@ -16,6 +16,10 @@ import {
     type PreviewStatusCheckRow,
     type PreviewStatusCheckState,
 } from '@deployer/schema/global/platform/preview-status-check'
+import {
+    StorageFailure,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { FleetDb } from '@/core/database/fleet-db'
@@ -55,54 +59,66 @@ export class PreviewStatusChecksStoreImpl {
     upsert(input: UpsertPreviewStatusCheckInput) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [previous] = await db
-                    .select()
-                    .from(previewStatusChecks)
-                    .where(
-                        and(
-                            eq(previewStatusChecks.previewId, input.previewId),
-                            eq(previewStatusChecks.commitSha, input.commitSha)
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [previous] = yield* db
+                        .select()
+                        .from(previewStatusChecks)
+                        .where(
+                            and(
+                                eq(
+                                    previewStatusChecks.previewId,
+                                    input.previewId
+                                ),
+                                eq(
+                                    previewStatusChecks.commitSha,
+                                    input.commitSha
+                                )
+                            )
                         )
-                    )
-                    .limit(1)
+                        .limit(1)
 
-                const now = new Date()
-                const values = {
-                    previewId: input.previewId,
-                    provider: input.provider,
-                    repositoryFullName: input.repositoryFullName,
-                    commitSha: input.commitSha,
-                    state: input.state,
-                    context: input.context,
-                    targetUrl: input.targetUrl,
-                    externalCheckId:
-                        input.externalCheckId ??
-                        previous?.externalCheckId ??
-                        null,
-                    deliveryId: input.deliveryId,
-                    lastDeliveryId: input.deliveryId,
-                    refusalReason: input.refusalReason,
-                    updatedAt: now,
-                }
-                const [row] = await db
-                    .insert(previewStatusChecks)
-                    .values({ ...values, createdAt: now })
-                    .onConflictDoUpdate({
-                        target: [
-                            previewStatusChecks.previewId,
-                            previewStatusChecks.commitSha,
-                        ],
-                        set: values,
-                    })
-                    .returning()
-                if (row === undefined) {
-                    throw new Error(
-                        'preview_status_checks upsert returned no row'
-                    )
-                }
-                return { previous: previous ?? null, row }
-            })
+                    const now = new Date()
+                    const values = {
+                        previewId: input.previewId,
+                        provider: input.provider,
+                        repositoryFullName: input.repositoryFullName,
+                        commitSha: input.commitSha,
+                        state: input.state,
+                        context: input.context,
+                        targetUrl: input.targetUrl,
+                        externalCheckId:
+                            input.externalCheckId ??
+                            previous?.externalCheckId ??
+                            null,
+                        deliveryId: input.deliveryId,
+                        lastDeliveryId: input.deliveryId,
+                        refusalReason: input.refusalReason,
+                        updatedAt: now,
+                    }
+                    const [row] = yield* db
+                        .insert(previewStatusChecks)
+                        .values({ ...values, createdAt: now })
+                        .onConflictDoUpdate({
+                            target: [
+                                previewStatusChecks.previewId,
+                                previewStatusChecks.commitSha,
+                            ],
+                            set: values,
+                        })
+                        .returning()
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
+                                    'preview_status_checks upsert returned no row'
+                                ),
+                            })
+                        )
+                    }
+                    return { previous: previous ?? null, row }
+                })
+            )
         })
     }
 
@@ -110,37 +126,41 @@ export class PreviewStatusChecksStoreImpl {
     findForPreview(previewId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(previewStatusChecks)
-                    .where(eq(previewStatusChecks.previewId, previewId))
-                    .orderBy(
-                        desc(previewStatusChecks.createdAt),
-                        desc(previewStatusChecks.id)
-                    )
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(previewStatusChecks)
+                        .where(eq(previewStatusChecks.previewId, previewId))
+                        .orderBy(
+                            desc(previewStatusChecks.createdAt),
+                            desc(previewStatusChecks.id)
+                        )
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
     findByPreviewAndSha(previewId: string, commitSha: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(previewStatusChecks)
-                    .where(
-                        and(
-                            eq(previewStatusChecks.previewId, previewId),
-                            eq(previewStatusChecks.commitSha, commitSha)
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(previewStatusChecks)
+                        .where(
+                            and(
+                                eq(previewStatusChecks.previewId, previewId),
+                                eq(previewStatusChecks.commitSha, commitSha)
+                            )
                         )
-                    )
-                    .limit(1)
-                return row ?? null
-            })
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -148,14 +168,16 @@ export class PreviewStatusChecksStoreImpl {
     markExternalId(id: string, externalCheckId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .update(previewStatusChecks)
-                    .set({ externalCheckId, updatedAt: new Date() })
-                    .where(eq(previewStatusChecks.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(previewStatusChecks)
+                        .set({ externalCheckId, updatedAt: new Date() })
+                        .where(eq(previewStatusChecks.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -163,14 +185,16 @@ export class PreviewStatusChecksStoreImpl {
     markRefusal(id: string, reason: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .update(previewStatusChecks)
-                    .set({ refusalReason: reason, updatedAt: new Date() })
-                    .where(eq(previewStatusChecks.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(previewStatusChecks)
+                        .set({ refusalReason: reason, updatedAt: new Date() })
+                        .where(eq(previewStatusChecks.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -179,15 +203,12 @@ export class PreviewStatusChecksStoreImpl {
         if (ids.length === 0) return Effect.succeed([])
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use((db) => latestChecks(db, ids))
+            return yield* storage(database, (db) => latestChecks(db, ids))
         })
     }
 }
 
-async function latestChecks(
-    db: GlobalDatabase,
-    ids: readonly string[]
-): Promise<PreviewStatusCheckRow[]> {
+function latestChecks(db: GlobalDatabase, ids: readonly string[]) {
     return db
         .selectDistinctOn([previewStatusChecks.previewId])
         .from(previewStatusChecks)
@@ -200,8 +221,7 @@ async function latestChecks(
 
 /**
  * The store's public surface is exactly the implementation's methods, so the
- * requirement channel (`FleetDb | DatabasePort`, from `FleetDb.use`) is
- * inferred instead of re-spelled by hand.
+ * requirement channel (`FleetDb`) is inferred instead of re-spelled by hand.
  */
 export type PreviewStatusChecksStoreShape = PreviewStatusChecksStoreImpl
 

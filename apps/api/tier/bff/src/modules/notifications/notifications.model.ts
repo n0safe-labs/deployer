@@ -7,14 +7,10 @@ import type {
     NotificationRouteSeverity,
 } from '@deployer/bff-contracts/modules/notifications'
 import type { AlertRuleScope } from '@deployer/schema/global/platform/notifications'
-import {
-    NOTIFIABLE_EVENT_TYPES,
-    channelReadiness,
-    eventDefinition,
-    parseChannelSecrets,
-} from '@deployer/shared/core/modules/notifications/index'
-import type { NotificationChannelRow } from '@deployer/shared/core/modules/notifications/index'
-import type { AlertRuleWrite } from '@deployer/shared/core/modules/notifications/index'
+import { NOTIFIABLE_EVENT_TYPES, eventDefinition } from '@deployer/shared/core/modules/notifications/events.registry'
+import { channelReadiness, parseChannelSecrets } from '@deployer/shared/core/modules/notifications/channel-config'
+import type { AlertRuleWrite } from '../alerts/remote/types'
+import type { NotificationChannelRow } from './remote/types'
 
 /**
  * The pure half of notification routing.

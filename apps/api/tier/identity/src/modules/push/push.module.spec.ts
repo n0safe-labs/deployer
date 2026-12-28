@@ -69,7 +69,7 @@ const stubRegistry = {
 const fakeDatabase = {
     db: {
         update: () => ({
-            set: () => ({ where: () => Promise.resolve([]) }),
+            set: () => ({ where: () => Effect.succeed([]) }),
         }),
     },
 } as unknown as DatabaseShape
@@ -108,6 +108,10 @@ describe('PushDomainModule wiring', () => {
         })
             .overrideProvider(ChannelAdapterRegistry)
             .useValue(stubRegistry)
+            // `DatabaseModule` also provides `DatabasePort`; override it here so the
+            // use case runs against the fake instead of a real unconfigured pool.
+            .overrideProvider(DatabasePort)
+            .useValue(fakeDatabase)
             // The event outbox lives in the shared database module, but THIS spec has no
             // use for a node-local SQLite file: the host is a handle nobody queries here.
             .overrideProvider(Symbol.for('shared/LocalDatabaseHost'))

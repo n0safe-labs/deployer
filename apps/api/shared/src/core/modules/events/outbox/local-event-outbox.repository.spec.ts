@@ -22,7 +22,7 @@ function captureRetry(random: () => number) {
                 sets.push(values)
                 return {
                     where: () => ({
-                        returning: () => Promise.resolve([{ id: 'outbox-1' }]),
+                        returning: () => Effect.succeed([{ id: 'outbox-1' }]),
                     }),
                 }
             },

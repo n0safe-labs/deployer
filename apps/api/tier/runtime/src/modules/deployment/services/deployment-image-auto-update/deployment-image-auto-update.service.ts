@@ -12,6 +12,8 @@ import {
 } from '@deployer/contracts-entities'
 import { imageDigestFromReference } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { RuntimeNotFound } from '../../../../core/runtime.errors'
 import {
@@ -21,6 +23,9 @@ import {
 
 import { RegistryImageDigest } from '../registry-image-digest/registry-image-digest.service'
 
+import { mergeProjectServiceMetadata } from './project-service-metadata.client'
+
+import type { DeploymentServiceShape } from '../deployment/deployment.service'
 import type { RegistryImageDigestRequirements } from '../registry-image-digest/registry-image-digest.service'
 import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.repository'
 
@@ -44,9 +49,10 @@ import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.rep
  *    failure on the next pass and backs off before trying again, so a broken
  *    image cannot tight-loop.
  *
- * Status lives in `services.metadata.autoUpdate` and is mirrored onto the
- * deployment that was checked / queued, so the screen and the release history
- * agree.
+ * Status lives in the project's `services.metadata.autoUpdate` (merged through
+ * project's internal peer contract, never written directly by runtime) and is
+ * mirrored onto the deployment that was checked / queued, so the screen and
+ * the release history agree.
  */
 
 const FAILURE_BACKOFF_CAP_SECONDS = 6 * 60 * 60
@@ -173,11 +179,22 @@ function failureMessage(cause: unknown): string {
     return cause instanceof Error ? cause.message : String(cause)
 }
 
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
+
 export type DeploymentImageAutoUpdateRequirements =
     | DeploymentRepositoryPort
     | ImageAutoUpdateDeploymentsPort
     | RegistryImageDigest
     | RegistryImageDigestRequirements
+    | PlatformSecret
+    | ServiceClients
+    | RequirementsOf<
+          ReturnType<DeploymentServiceShape['assertServiceWriteAccess']>
+      >
+    | RequirementsOf<
+          ReturnType<DeploymentServiceShape['triggerDeploymentForAutoUpdate']>
+      >
 
 export type DeploymentImageAutoUpdateShape =
     ServiceLifecycleShape<DeploymentImageAutoUpdateRequirements> & {
@@ -237,16 +254,15 @@ export class DeploymentImageAutoUpdate extends Context.Service<
         sweep(): ReturnType<DeploymentImageAutoUpdateShape['sweep']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* DeploymentRepositoryPort
-                const candidates = yield* Effect.tryPromise({
-                    try: () => repository.listImageAutoUpdateCandidates(),
-                    catch: (cause) => cause,
-                }).pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Image auto-update sweep could not read candidates: ${failureMessage(error)}`
-                        ).pipe(Effect.as([] as ImageAutoUpdateCandidate[]))
+                const candidates = yield* repository
+                    .listImageAutoUpdateCandidates()
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Image auto-update sweep could not read candidates: ${failureMessage(error)}`
+                            ).pipe(Effect.as([] as ImageAutoUpdateCandidate[]))
+                        )
                     )
-                )
                 const now = new Date()
                 let checked = 0
 
@@ -282,18 +298,16 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                 )
 
                 const repository = yield* DeploymentRepositoryPort
-                const candidate = yield* Effect.tryPromise({
-                    try: () =>
-                        repository.findImageAutoUpdateCandidate(serviceId),
-                    catch: (cause) => cause,
-                }).pipe(
-                    Effect.mapError(
-                        (cause) =>
-                            new RuntimeNotFound({
-                                reason: `Service '${serviceId}' could not be read: ${failureMessage(cause)}`,
-                            })
+                const candidate = yield* repository
+                    .findImageAutoUpdateCandidate(serviceId)
+                    .pipe(
+                        Effect.mapError(
+                            (cause) =>
+                                new RuntimeNotFound({
+                                    reason: `Service '${serviceId}' could not be read: ${failureMessage(cause)}`,
+                                })
+                        )
                     )
-                )
                 if (candidate === null) {
                     return yield* new RuntimeNotFound({
                         reason: `Service '${serviceId}' not found`,
@@ -333,7 +347,11 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                 nextCheckAt: string | null
                 pendingDeploymentId: string | null
             }
-        ): Effect.Effect<StoredAutoUpdate, never, DeploymentRepositoryPort> {
+        ): Effect.Effect<
+            StoredAutoUpdate,
+            never,
+            DeploymentRepositoryPort | PlatformSecret | ServiceClients
+        > {
             return Effect.gen(function* () {
                 const repository = yield* DeploymentRepositoryPort
                 const status: StoredAutoUpdate = {
@@ -341,12 +359,9 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                     ...patch,
                     ...next,
                 }
-                yield* Effect.tryPromise({
-                    try: () =>
-                        repository.mergeServiceMetadata(candidate.serviceId, {
-                            autoUpdate: status,
-                        }),
-                    catch: (cause) => cause,
+                yield* mergeProjectServiceMetadata({
+                    serviceId: candidate.serviceId,
+                    patch: { autoUpdate: status },
                 }).pipe(
                     Effect.catch((error) =>
                         Effect.logWarning(
@@ -356,19 +371,17 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                 )
                 if (candidate.deployment !== null) {
                     const deploymentId = candidate.deployment.id
-                    yield* Effect.tryPromise({
-                        try: () =>
-                            repository.mergeMetadata(deploymentId, {
-                                autoUpdate: publicStatus(status),
-                            }),
-                        catch: (cause) => cause,
-                    }).pipe(
-                        Effect.catch((error) =>
-                            Effect.logWarning(
-                                `Image auto-update status for deployment ${deploymentId} could not be saved: ${failureMessage(error)}`
+                    yield* repository
+                        .mergeMetadata(deploymentId, {
+                            autoUpdate: publicStatus(status),
+                        })
+                        .pipe(
+                            Effect.catch((error) =>
+                                Effect.logWarning(
+                                    `Image auto-update status for deployment ${deploymentId} could not be saved: ${failureMessage(error)}`
+                                )
                             )
                         )
-                    )
                 }
                 yield* Effect.logInfo(
                     `Image auto-update ${candidate.serviceId}: ${patch.lastAction} (${patch.reason})`
@@ -505,21 +518,19 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                     )
                 }
 
-                const latest = yield* Effect.tryPromise({
-                    try: () =>
-                        repository.findLatestDeploymentForServiceEnvironment(
-                            candidate.serviceId,
-                            deployment.environment
-                        ),
-                    catch: (cause) => cause,
-                }).pipe(
-                    Effect.catch((error) => {
-                        // The check itself succeeded; a read failure must not become "changed".
-                        return Effect.logWarning(
-                            `Image auto-update could not read the latest deployment of ${candidate.serviceId}: ${failureMessage(error)}`
-                        ).pipe(Effect.as(null))
-                    })
-                )
+                const latest = yield* repository
+                    .findLatestDeploymentForServiceEnvironment(
+                        candidate.serviceId,
+                        deployment.environment
+                    )
+                    .pipe(
+                        Effect.catch((error) => {
+                            // The check itself succeeded; a read failure must not become "changed".
+                            return Effect.logWarning(
+                                `Image auto-update could not read the latest deployment of ${candidate.serviceId}: ${failureMessage(error)}`
+                            ).pipe(Effect.as(null))
+                        })
+                    )
 
                 if (latest !== null && !isTerminal(latest.status)) {
                     return yield* this.persist(
@@ -555,13 +566,9 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                 // saved a different tag meanwhile. Re-read it so this check can never queue
                 // a teardown/deploy of an image it did not compare.
                 const fresh = yield* Effect.result(
-                    Effect.tryPromise({
-                        try: () =>
-                            repository.findImageAutoUpdateCandidate(
-                                candidate.serviceId
-                            ),
-                        catch: (cause) => cause,
-                    })
+                    repository.findImageAutoUpdateCandidate(
+                        candidate.serviceId
+                    )
                 )
                 if (Result.isFailure(fresh)) {
                     return yield* failed(
@@ -597,21 +604,19 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                 // The queued release records the digest the tag resolved to, so the
                 // NEXT check can compare against `image_digest` even when the runner
                 // addresses a swarm service by tag and cannot inspect the pulled image.
-                yield* Effect.tryPromise({
-                    try: () =>
-                        repository.recordReleaseArtifact(queued.success.id, {
-                            image,
-                            digest,
-                            recordedAt: checkedAt,
-                        }),
-                    catch: (cause) => cause,
-                }).pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Image auto-update could not record the digest on deployment ${queued.success.id}: ${failureMessage(error)}`
+                yield* repository
+                    .recordReleaseArtifact(queued.success.id, {
+                        image,
+                        digest,
+                        recordedAt: checkedAt,
+                    })
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Image auto-update could not record the digest on deployment ${queued.success.id}: ${failureMessage(error)}`
+                            )
                         )
                     )
-                )
 
                 const status = yield* this.persist(
                     candidate,
@@ -630,19 +635,17 @@ export class DeploymentImageAutoUpdate extends Context.Service<
                 )
 
                 // Make the queued release itself say why it exists.
-                yield* Effect.tryPromise({
-                    try: () =>
-                        repository.mergeMetadata(queued.success.id, {
-                            autoUpdate: publicStatus(status),
-                        }),
-                    catch: (cause) => cause,
-                }).pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Image auto-update status for the queued deployment ${queued.success.id} could not be saved: ${failureMessage(error)}`
+                yield* repository
+                    .mergeMetadata(queued.success.id, {
+                        autoUpdate: publicStatus(status),
+                    })
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Image auto-update status for the queued deployment ${queued.success.id} could not be saved: ${failureMessage(error)}`
+                            )
                         )
                     )
-                )
                 return status
             })
         }

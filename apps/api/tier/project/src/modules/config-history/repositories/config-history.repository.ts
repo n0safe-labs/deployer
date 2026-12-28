@@ -5,7 +5,7 @@ import { configRevisions } from '@deployer/schema/global/project/config-revision
 import { projects, services } from '@deployer/schema/global/project/deployment'
 import { environments } from '@deployer/schema/global/project/environment'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { projectStorage } from '@project/core/database/project-db'
 
 import { redactedPaths, restoreWithRedaction } from '../domain/config-snapshot'
 import {
@@ -57,9 +57,8 @@ class ConfigRevisionStoreImpl {
     /** The current config snapshot of a resource, or null when it is gone. */
     capture(resourceType: ConfigResourceType, resourceId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
             if (resourceType === 'project') {
-                const [row] = yield* Effect.promise(() =>
+                const [row] = yield* projectStorage((db) =>
                     db
                         .select()
                         .from(projects)
@@ -69,7 +68,7 @@ class ConfigRevisionStoreImpl {
                 return row ? snapshotProject(row) : null
             }
             if (resourceType === 'service') {
-                const [row] = yield* Effect.promise(() =>
+                const [row] = yield* projectStorage((db) =>
                     db
                         .select()
                         .from(services)
@@ -78,7 +77,7 @@ class ConfigRevisionStoreImpl {
                 )
                 return row ? snapshotService(row) : null
             }
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environments)
@@ -91,8 +90,7 @@ class ConfigRevisionStoreImpl {
 
     append(input: ConfigRevisionAppend) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .insert(configRevisions)
                     .values({
@@ -117,8 +115,7 @@ class ConfigRevisionStoreImpl {
 
     findById(id: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(configRevisions)
@@ -132,8 +129,7 @@ class ConfigRevisionStoreImpl {
     /** The newest revision of one resource — the chain head. */
     latestFor(resourceType: ConfigResourceType, resourceId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(configRevisions)
@@ -157,8 +153,7 @@ class ConfigRevisionStoreImpl {
         limit: number
     ) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* Effect.promise(() =>
+            return yield* projectStorage((db) =>
                 db
                     .select()
                     .from(configRevisions)
@@ -185,11 +180,10 @@ class ConfigRevisionStoreImpl {
         snapshot: Record<string, unknown>
     ) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
             const skipped = redactedPaths(snapshot)
 
             if (resourceType === 'project') {
-                const [row] = yield* Effect.promise(() =>
+                const [row] = yield* projectStorage((db) =>
                     db
                         .select()
                         .from(projects)
@@ -197,7 +191,7 @@ class ConfigRevisionStoreImpl {
                         .limit(1)
                 )
                 if (!row) return null
-                yield* Effect.promise(() =>
+                yield* projectStorage((db) =>
                     db
                         .update(projects)
                         .set({
@@ -226,7 +220,7 @@ class ConfigRevisionStoreImpl {
             }
 
             if (resourceType === 'service') {
-                const [row] = yield* Effect.promise(() =>
+                const [row] = yield* projectStorage((db) =>
                     db
                         .select()
                         .from(services)
@@ -234,7 +228,7 @@ class ConfigRevisionStoreImpl {
                         .limit(1)
                 )
                 if (!row) return null
-                yield* Effect.promise(() =>
+                yield* projectStorage((db) =>
                     db
                         .update(services)
                         .set({
@@ -307,7 +301,7 @@ class ConfigRevisionStoreImpl {
                 return { skipped } satisfies ConfigRestoreOutcome
             }
 
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environments)
@@ -315,7 +309,7 @@ class ConfigRevisionStoreImpl {
                     .limit(1)
             )
             if (!row) return null
-            yield* Effect.promise(() =>
+            yield* projectStorage((db) =>
                 db
                     .update(environments)
                     .set({

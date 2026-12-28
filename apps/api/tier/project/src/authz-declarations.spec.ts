@@ -20,6 +20,7 @@ import { GroupController } from './modules/group/controllers/group.controller'
 import { ManifestController } from './modules/manifest/controllers/manifest.controller'
 import { ProjectController } from './modules/project/controllers/project.controller'
 import { ProjectTransferController } from './modules/project-transfer/project-transfer.controller'
+import { WorkloadConfigController } from './modules/project/controllers/workload-config.controller'
 import { ServiceController } from './modules/service/controllers/service.controller'
 import { TemplateController } from './modules/template/controllers/template.controller'
 
@@ -35,6 +36,10 @@ const configRepo = auditController(new ConfigRepoController(), 'configRepo')
 const group = auditController(new GroupController(), 'group')
 const groupAccess = auditController(new GroupAccessController(), 'groupAccess')
 const project = auditController(new ProjectController(), 'project')
+const workloadConfig = auditController(
+    new WorkloadConfigController(),
+    'workloadConfig'
+)
 const projectTransfer = auditController(
     new ProjectTransferController(),
     'projectTransfer'
@@ -70,6 +75,7 @@ const audited = new Map<string, AccessAudit>([
     ['project', project],
     ['projectTransfer', projectTransfer],
     ['service', service],
+    ['workloadConfig', workloadConfig],
 ])
 
 describe('project authz declarations', () => {
@@ -99,6 +105,7 @@ describe('project authz declarations', () => {
             ['project', 61],
             ['projectTransfer', 6],
             ['service', 27],
+            ['workloadConfig', 1],
         ])
     })
 
@@ -108,31 +115,42 @@ describe('project authz declarations', () => {
         ).toEqual([])
     })
 
-    it('keeps the four caller-scoped routes deferred, each naming why', () => {
-        // A list or stream has no single project id; the handler read-checks every project it can emit.
+    it('keeps no deferred routes: caller-scoped routes are self-checked and name why', () => {
+        // A list, stream, revision lookup, or project-wide config route has no single project id at declaration time.
+        // It declares `accessSelf` with a reason; the service still checks membership/operator access.
         expect(
-            [...audited.values()].flatMap((audit) => audit.deferred)
-        ).toEqual([
-            'configRepo.status',
-            'configRepo.plan',
-            'configRepo.apply',
-            'configRepo.rollback',
-            'configRepo.drift',
-            'configRepo.history',
-            'configRepo.revisions',
-            'configRepo.diff',
-            'configRepo.restore',
-            'configRepo.managed',
-            'configRepo.sync',
-            'configRepo.publishPreview',
-            'configRepo.publish',
-            'domain.checkSubdomainAvailability',
-            'project.list',
-            'project.streamQuery',
-            'service.list',
-            'service.catalog',
-            'service.streamQuery',
-        ])
+            [...audited.values(), template].flatMap((audit) => audit.deferred)
+        ).toEqual([])
+    })
+
+    it('names a reason on every deferred, self, public, and delegated declaration', () => {
+        const controllers = [
+            new ConfigRepoController(),
+            new DeclarativeController(),
+            new ProjectDomainController(),
+            new ServiceDomainController(),
+            new GroupAccessController(),
+            new GroupController(),
+            new ManifestController(),
+            new ProjectController(),
+            new ProjectTransferController(),
+            new WorkloadConfigController(),
+            new ServiceController(),
+            new TemplateController(),
+        ]
+        const declarations = controllers.flatMap((controller) =>
+            controllerDeclarations(controller, '')
+        )
+        const reasons = declarations.flatMap(({ descriptor }) =>
+            descriptor.kind === 'required' ? [] : [descriptor.reason]
+        )
+        const selfReasons = declarations.flatMap(({ descriptor }) =>
+            descriptor.kind === 'self' ? [descriptor.reason] : []
+        )
+        expect(reasons.every((reason) => reason.trim().length > 0)).toBe(
+            true
+        )
+        expect(selfReasons.length).toBeGreaterThan(0)
     })
 
     it('gates a preview of a destructive action as a read', () => {

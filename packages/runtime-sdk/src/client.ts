@@ -22,6 +22,8 @@ import {
 
 import { unixSocketFetch } from './transport/unix-fetch'
 
+import type { RuntimeLogsPage } from '@deployer/runtime-app-contracts'
+
 import type { RuntimeAppClient } from './contract'
 import type { FetchLike } from './fetch'
 import type { ResolvedRuntimeOptions, RuntimeClientOptions } from './options'
@@ -35,6 +37,50 @@ export type RuntimeWhoami = Awaited<
     ReturnType<RuntimeAppClient['meta']['whoami']>
 >
 export type RuntimeInfo = Awaited<ReturnType<RuntimeAppClient['meta']['info']>>
+
+/** The resolved configuration snapshot returned by `config.get`. */
+export type RuntimeConfigSnapshot = Awaited<
+    ReturnType<RuntimeAppClient['config']['get']>
+>
+
+/** The evaluated flags returned by `flags.evaluate`. */
+export type RuntimeFlagsEvaluations = Awaited<
+    ReturnType<RuntimeAppClient['flags']['evaluate']>
+>
+
+/** One job schedule row returned by `jobs.list`. */
+export type RuntimeJobSchedule = Awaited<
+    ReturnType<RuntimeAppClient['jobs']['list']>
+>['jobs'][number]
+
+/** One job execution row returned by `jobs.listRuns`. */
+export type RuntimeJobRun = Awaited<
+    ReturnType<RuntimeAppClient['jobs']['listRuns']>
+>['runs'][number]
+
+/** One durable app job returned by `jobs.enqueue` and `jobs.get`. */
+export type RuntimeAppJob = Awaited<
+    ReturnType<RuntimeAppClient['jobs']['enqueue']>
+>
+
+/** The enqueue body accepted by `jobs.enqueue`. */
+export type RuntimeJobEnqueueInput = Parameters<
+    RuntimeAppClient['jobs']['enqueue']
+>[0]
+
+/** One followed log line: the same shape a `logs.query` page carries. */
+export type RuntimeLogLine = RuntimeLogsPage['lines'][number]
+
+/** The input a followed log read accepts (tail is required at the wire, defaulted by the contract). */
+export type RuntimeLogStreamInput = Parameters<
+    RuntimeAppClient['logs']['stream']
+>[0]
+
+/** Per-call options of a followed read; `signal` cancels the stream. */
+export type RuntimeLogStreamOptions = Exclude<
+    Parameters<RuntimeAppClient['logs']['stream']>[1],
+    undefined
+>
 
 /** The one transport shape with a lifetime the SDK can end. */
 type ClosableFetch = FetchLike & { readonly close: () => void }
@@ -58,6 +104,36 @@ function isUnixSocket(path: string): boolean {
 }
 
 /**
+ * The iterator an SSE call resolves to: opening the response happens on the
+ * call, then `next()` pulls one line. Spelled directly instead of derived from
+ * `ContractRouterClient`, whose event-iterator return type resolves to an
+ * error type under the type-aware linter.
+ */
+type RuntimeLogStreamIterator = AsyncIterator<RuntimeLogLine>
+
+/**
+ * An `eventIterator` procedure answers a promise of an iterator (the SSE
+ * response is opened by the call), while a caller wants an iterable it can
+ * `for await`. Deferring the call to the first `next()` keeps an unused stream
+ * from opening a socket, and `return()` closes the SSE body when the consumer
+ * stops early.
+ */
+async function* linesOf(
+    open: () => Promise<RuntimeLogStreamIterator>
+): AsyncGenerator<RuntimeLogLine> {
+    const iterator = await open()
+    try {
+        for (;;) {
+            const step = await iterator.next()
+            if (step.done === true) return
+            yield step.value
+        }
+    } finally {
+        await iterator.return?.()
+    }
+}
+
+/**
  * The typed client for the Runtime API: oRPC `OpenAPILink` over a Unix socket.
  *
  * The constructor never touches the platform. A process may import this module
@@ -69,12 +145,27 @@ function isUnixSocket(path: string): boolean {
 export class RuntimeClient {
     /** The socket this client targets (the configured path, or the default). */
     readonly socketPath: string
-    /** The deadline for one unary call in milliseconds; `0` means none. */
+    /** The response-headers deadline in milliseconds; `0` means none. */
     readonly timeoutMs: number
     /** The contract's meta procedures, typed from the shared contract. */
     readonly meta: RuntimeAppClient['meta']
     /** The contract's discovery procedures, typed from the shared contract. */
     readonly discovery: RuntimeAppClient['discovery']
+    /** The contract's config procedures, typed from the shared contract. */
+    readonly config: RuntimeAppClient['config']
+    /** The contract's flags procedures, typed from the shared contract. */
+    readonly flags: RuntimeAppClient['flags']
+    /** The contract's jobs procedures (schedules, runs, durable enqueue/get). */
+    readonly jobs: RuntimeAppClient['jobs']
+    /** `query` is one bounded page; `stream` follows the same line shape as an iterable. */
+    readonly logs: Omit<RuntimeAppClient['logs'], 'stream'> & {
+        readonly stream: (
+            input: RuntimeLogStreamInput,
+            options?: RuntimeLogStreamOptions
+        ) => AsyncIterable<RuntimeLogLine>
+    }
+    /** The contract's metrics procedures, typed from the shared contract. */
+    readonly metrics: RuntimeAppClient['metrics']
 
     private readonly resolved: ResolvedRuntimeOptions
     private readonly transport: FetchLike
@@ -147,6 +238,16 @@ export class RuntimeClient {
         const api = createORPCClient<RuntimeAppClient>(link)
         this.meta = api.meta
         this.discovery = api.discovery
+        this.config = api.config
+        this.flags = api.flags
+        this.jobs = api.jobs
+        const logs = api.logs
+        this.logs = {
+            query: logs.query,
+            stream: (input, options) =>
+                linesOf(() => logs.stream(input, options)),
+        }
+        this.metrics = api.metrics
     }
 
     /** Who the runtime is serving; the only call that returns scopes. */

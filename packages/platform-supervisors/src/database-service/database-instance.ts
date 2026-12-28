@@ -23,6 +23,7 @@ import {
 } from '@deployer/supervision'
 
 import {
+    describeDockerFailure,
     SupervisedResourceMissing,
     SupervisedResourceUnavailable,
 } from '../errors'
@@ -206,16 +207,26 @@ export function makeDatabaseInstance(
         DockerError
     > = Effect.gen(function* () {
         const startedAt = Date.now()
-        const health = yield* ops
-            .serviceHealth(serviceName)
-            .pipe(Effect.orElseSucceed(() => null))
-        const running = (health?.runningTasks ?? 0) > 0
+        let failure: string | null = null
+        const health = yield* ops.serviceHealth(serviceName).pipe(
+            Effect.catchTag('DockerNotFound', () => Effect.succeed(null)),
+            Effect.catch((error) =>
+                Effect.sync(() => {
+                    failure = describeDockerFailure(error)
+                    return null
+                })
+            )
+        )
+        const running = failure === null && (health?.runningTasks ?? 0) > 0
         return {
             healthy: running,
             ...(running
                 ? {}
                 : {
-                      detail: `Database instance '${instanceName}' is not running`,
+                      detail:
+                          failure !== null
+                              ? `Database instance '${instanceName}' probe failed: ${failure}`
+                              : `Database instance '${instanceName}' is not running`,
                   }),
             payload: {
                 checkedAt: new Date().toISOString(),

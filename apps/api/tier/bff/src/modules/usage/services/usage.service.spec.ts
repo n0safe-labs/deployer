@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { OperationalReportRepository } from '../repositories/operational-report.repository'
 import { UsageClientsPort } from '../usage.clients.port'
@@ -80,7 +81,7 @@ function makeService(sampleCount: number) {
         ),
     }
     const port = {
-        effectFor: (name: string) =>
+        bindEffect: (name: string) =>
             name === 'identity'
                 ? analytics
                 : name === 'runtime'
@@ -95,7 +96,10 @@ function makeService(sampleCount: number) {
         effect: Effect.Effect<
             A,
             E,
-            UsageClientsPort | OperationalReportRepository | DatabasePort
+            UsageClientsPort
+            | OperationalReportRepository
+            | ServiceClients
+            | PlatformSecret
         >
     ) =>
         Effect.runPromise(
@@ -105,7 +109,11 @@ function makeService(sampleCount: number) {
                     OperationalReportRepository,
                     operational as never
                 ),
-                Effect.provideService(DatabasePort, { db: {} } as never)
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
             )
         )
     return { service, run }

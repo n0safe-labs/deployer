@@ -8,7 +8,7 @@ import type {
     SetupPostSetupVerification,
     SetupProbeDbResult,
 } from '@deployer/contracts-entities'
-import { procedure } from '@deployer/nest-effect'
+import { accessPublic, procedure } from '@deployer/nest-effect'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 import {
     resolveSetupClaimToken,
@@ -22,12 +22,12 @@ import {
     isRunInFlight,
     SETUP_ALREADY_RUNNING,
 } from '@/modules/setup-health/setup-run/setup-run'
-import { installRunsInOrchestrator } from '@/modules/setup-install/install-job/install-job.config'
 import { localInstallPayloadOf } from '@/modules/setup-install/install-job/install-job.payload'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { MeshOnboardingService } from './mesh-onboarding/mesh-onboarding.service'
 import { SetupGateService } from './setup-gate/setup-gate.service'
+import { SetupInitializationService } from './setup-initialization/setup-initialization.service'
 import { WizardStateService } from './wizard-state/wizard-state.service'
 import { WizardStreamService } from './wizard-stream.service'
 import { WizardUpstreamService } from './wizard-upstream.service'
@@ -40,6 +40,12 @@ import { WizardUpstreamService } from './wizard-upstream.service'
  * a field the API adds is visible here, and one it removes is a compile error.
  */
 type ProbeDbBody = SetupProbeDbResult
+
+const CLAIM_VERIFIED_REASON =
+    'pre-account setup wizard; no account/session exists; this handler verifies the x-setup-claim token before answering'
+
+const SETUP_EDGE_REASON =
+    'pre-account setup wizard; no account/session exists; reached directly by the setup edge/BFF and no server-side session or claim verification is enforced on this procedure today'
 
 /**
  * Why a trigger payload cannot produce a working install, or `null` when it can.
@@ -146,23 +152,25 @@ export class WizardController {
         @Inject(SetupPreflightService)
         private readonly preflight: SetupPreflightService['Service'],
         @Inject(EnvService)
-        private readonly env: EnvService
+        private readonly env: EnvService,
+        @Inject(SetupInitializationService)
+        private readonly initialization: SetupInitializationService['Service']
     ) {}
 
     // ─── State (answered LOCALLY — the API does not exist yet) ──────────────
 
     @Implement(setupAppContract.getState)
     getState() {
-        return procedure(setupAppContract.getState).handler(() =>
-            this.state.getState()
-        )
+        return procedure(setupAppContract.getState)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(() => this.state.getState())
     }
 
     @Implement(setupAppContract.getNodeStatus)
     getNodeStatus() {
-        return procedure(setupAppContract.getNodeStatus).handler(() =>
-            this.state.getNodeStatus()
-        )
+        return procedure(setupAppContract.getNodeStatus)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(() => this.state.getNodeStatus())
     }
 
     /**
@@ -174,15 +182,15 @@ export class WizardController {
      */
     @Implement(setupAppContract.getPreflight)
     getPreflight() {
-        return procedure(setupAppContract.getPreflight).handler(
-            async ({ context }) => {
+        return procedure(setupAppContract.getPreflight)
+            .use(accessPublic(CLAIM_VERIFIED_REASON))
+            .handler(async ({ context }) => {
                 // Claim only: a bookmarked setup host must still be able to SHOW
                 // the `already-installed` row (and its fix), which a 409 would
                 // replace with a bare error.
                 this.assertClaim(Reflect.get(context, 'request'))
                 return await this.preflight.run()
-            }
-        )
+            })
     }
 
     // ─── Mesh onboarding (answered LOCALLY, through the node door) ──────────
@@ -190,41 +198,42 @@ export class WizardController {
     /** This node's mesh state. The agent's socket is local, so the API is not involved. */
     @Implement(setupAppContract.getMeshStatus)
     getMeshStatus() {
-        return procedure(setupAppContract.getMeshStatus).handler(() =>
-            this.mesh.getStatus()
-        )
+        return procedure(setupAppContract.getMeshStatus)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(() => this.mesh.getStatus())
     }
 
     /** Redeem an invite token. A refusal is an answer, not an error. */
     @Implement(setupAppContract.joinMesh)
     joinMesh() {
-        return procedure(setupAppContract.joinMesh).handler(
-            async ({ input }) => ({
+        return procedure(setupAppContract.joinMesh)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(async ({ input }) => ({
                 status: 201 as const,
                 headers: {},
                 body: await this.mesh.join(input),
-            })
-        )
+            }))
     }
 
     /** Issue a one-time invite for another node. */
     @Implement(setupAppContract.issueMeshToken)
     issueMeshToken() {
-        return procedure(setupAppContract.issueMeshToken).handler(
-            async ({ input }) => ({
+        return procedure(setupAppContract.issueMeshToken)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(async ({ input }) => ({
                 status: 201 as const,
                 headers: {},
                 body: await this.mesh.issueToken(input),
-            })
-        )
+            }))
     }
 
     // ─── Probes (forwarded — they need the API) ─────────────────────────────
 
     @Implement(setupAppContract.probeDatabase)
     probeDatabase() {
-        return procedure(setupAppContract.probeDatabase).handler(
-            async ({ input }) => ({
+        return procedure(setupAppContract.probeDatabase)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(async ({ input }) => ({
                 status: 201 as const,
                 headers: {},
                 body: await this.forwardJson<ProbeDbBody>(
@@ -232,8 +241,7 @@ export class WizardController {
                     'POST',
                     input
                 ),
-            })
-        )
+            }))
     }
 
     // ─── Trigger (OPENS THE GATE, then forwards) ────────────────────────────
@@ -271,11 +279,16 @@ export class WizardController {
      *
      * The gate has ALREADY opened at this point, so the response is truthful:
      * `accepted: true` means the choices were taken, not that the API has them.
+     *
+     * Local installs are provisioned in-process by the orchestrator handover:
+     * they open the gate, never start `SetupInitializationService`, and are never
+     * forwarded. Remote joins still start that runner and forward best-effort.
      */
     @Implement(setupAppContract.triggerInitialize)
     triggerInitialize() {
-        return procedure(setupAppContract.triggerInitialize).handler(
-            async ({ input, context }) => {
+        return procedure(setupAppContract.triggerInitialize)
+            .use(accessPublic(CLAIM_VERIFIED_REASON))
+            .handler(async ({ input, context }) => {
                 // SEC-012 / SETUP-002 — this surface is anonymous, so it must stop
                 // being a mutation surface once the node has a platform. The API
                 // refuses the forwarded trigger too, but that is too late for the
@@ -309,6 +322,11 @@ export class WizardController {
                     throw new ORPCError('BAD_REQUEST', { message: refusal })
                 }
                 await this.gate.open(input)
+                // Local installs are provisioned by the handover; only remote
+                // joins run the initialization flow here.
+                if (!this.runsLocalInstallInOrchestrator(input)) {
+                    this.initialization.trigger(input)
+                }
                 const delivered = await this.tryForwardTrigger(input)
                 return {
                     status: 201 as const,
@@ -364,14 +382,14 @@ export class WizardController {
         }
     }
 
+    private runsLocalInstallInOrchestrator(input: unknown): boolean {
+        return localInstallPayloadOf(input) !== null
+    }
+
     private async tryForwardTrigger(input: unknown): Promise<boolean> {
-        // ORCHESTRATOR_RUNS_INSTALL: the orchestrator installs a local platform
-        // itself (the handover runs the one-shot job), so there is nothing to
-        // forward. A remote join still goes the old way.
-        if (
-            installRunsInOrchestrator() &&
-            localInstallPayloadOf(input) !== null
-        ) {
+        // Local installs are provisioned by the orchestrator's handover in-process,
+        // so there is nothing to forward. A remote join still goes to the API.
+        if (this.runsLocalInstallInOrchestrator(input)) {
             this.logger.log(
                 'Setup trigger accepted; the orchestrator runs the install itself — nothing is forwarded to the API'
             )
@@ -414,33 +432,34 @@ export class WizardController {
      */
     @Implement(setupAppContract.getInitializeStream)
     getInitializeStream() {
-        return procedure(setupAppContract.getInitializeStream).handler(() =>
-            this.stream.orchestratedStream(this.orchestration)
-        )
+        return procedure(setupAppContract.getInitializeStream)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(() => this.stream.orchestratedStream(this.orchestration))
     }
 
-    // ─── Post-setup hints (forwarded) ───────────────────────────────────────
+    // ─── Post-setup hints ───────────────────────────────────────────────────
 
     @Implement(setupAppContract.listPostSetupHints)
     listPostSetupHints() {
-        return procedure(setupAppContract.listPostSetupHints).handler(() =>
-            this.forwardJson('/setup/post-setup/hints', 'GET', undefined)
-        )
+        return procedure(setupAppContract.listPostSetupHints)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(() =>
+                this.forwardJson('/setup/post-setup/hints', 'GET', undefined)
+            )
     }
 
     @Implement(setupAppContract.dismissPostSetupHint)
     dismissPostSetupHint() {
-        return procedure(setupAppContract.dismissPostSetupHint).handler(
-            async ({ input }) => ({
-                status: 201 as const,
-                headers: {},
-                body: await this.forwardJson<{ ok: boolean }>(
-                    '/setup/post-setup/hints/dismiss',
-                    'POST',
-                    input
-                ),
+        return procedure(setupAppContract.dismissPostSetupHint)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(async ({ input }) => {
+                await this.gate.dismissPostSetupHint(input.hintId)
+                return {
+                    status: 201 as const,
+                    headers: {},
+                    body: { ok: true },
+                }
             })
-        )
     }
 
     // ─── Where the operator goes next (forwarded) ───────────────────────────
@@ -459,8 +478,9 @@ export class WizardController {
      */
     @Implement(setupAppContract.getPostSetupDestination)
     getPostSetupDestination() {
-        return procedure(setupAppContract.getPostSetupDestination).handler(
-            async () => {
+        return procedure(setupAppContract.getPostSetupDestination)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(async () => {
                 try {
                     return await this.forwardJson<SetupPostSetupDestination>(
                         '/setup/post-setup/destination',
@@ -479,8 +499,7 @@ export class WizardController {
                         managedWebEnabled: false,
                     }
                 }
-            }
-        )
+            })
     }
 
     // ─── Proof that the platform really answers (forwarded) ─────────────────
@@ -498,14 +517,16 @@ export class WizardController {
      */
     @Implement(setupAppContract.getPostSetupVerification)
     getPostSetupVerification() {
-        return procedure(setupAppContract.getPostSetupVerification).handler(
-            async () =>
-                await this.forwardJson<SetupPostSetupVerification>(
-                    '/setup/post-setup/verification',
-                    'GET',
-                    undefined
-                )
-        )
+        return procedure(setupAppContract.getPostSetupVerification)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(
+                async () =>
+                    await this.forwardJson<SetupPostSetupVerification>(
+                        '/setup/post-setup/verification',
+                        'GET',
+                        undefined
+                    )
+            )
     }
 
     // ─── Recovery ───────────────────────────────────────────────────────────
@@ -523,55 +544,57 @@ export class WizardController {
      */
     @Implement(setupAppContract.retryHandover)
     retryHandover() {
-        return procedure(setupAppContract.retryHandover).handler(async () => {
-            const current = this.phase.current()
-            if (current.phase !== 'failed') {
-                return {
-                    status: 201 as const,
-                    headers: {},
-                    body: { accepted: false },
+        return procedure(setupAppContract.retryHandover)
+            .use(accessPublic(SETUP_EDGE_REASON))
+            .handler(async () => {
+                const current = this.phase.current()
+                if (current.phase !== 'failed') {
+                    return {
+                        status: 201 as const,
+                        headers: {},
+                        body: { accepted: false },
+                    }
                 }
-            }
 
-            const failedPhase = current.failedPhase
-            this.logger.log(
-                `Operator asked to retry failed setup (failed phase: ${failedPhase ?? 'unknown'})`
-            )
-            this.orchestration.clearFailure()
-            this.phase.reset()
+                const failedPhase = current.failedPhase
+                this.logger.log(
+                    `Operator asked to retry failed setup (failed phase: ${failedPhase ?? 'unknown'})`
+                )
+                this.orchestration.clearFailure()
+                this.phase.reset()
 
-            // ── PHASE-AWARE RETRY ────────────────────────────────────────
-            // A failure before the gate belongs to the cluster bootstrap:
-            // re-entering `launching` there would start a handover for a
-            // swarm that was never founded. Re-open the gate instead, which
-            // re-runs the same cluster branch the first apply used.
-            if (
-                failedPhase === null ||
-                failedPhase === 'clustering' ||
-                failedPhase === 'collecting' ||
-                failedPhase === 'awaiting'
-            ) {
-                await this.gate.open(this.gate.triggerPayload())
+                // ── PHASE-AWARE RETRY ────────────────────────────────────────
+                // A failure before the gate belongs to the cluster bootstrap:
+                // re-entering `launching` there would start a handover for a
+                // swarm that was never founded. Re-open the gate instead, which
+                // re-runs the same cluster branch the first apply used.
+                if (
+                    failedPhase === null ||
+                    failedPhase === 'clustering' ||
+                    failedPhase === 'collecting' ||
+                    failedPhase === 'awaiting'
+                ) {
+                    await this.gate.open(this.gate.triggerPayload())
+                    return {
+                        status: 201 as const,
+                        headers: {},
+                        body: { accepted: true },
+                    }
+                }
+
+                // Everything after the gate re-enters the handover pipeline. It
+                // records `provisioning`/`handover` itself; `launching` is the
+                // edge it subscribes to, so retrying is ONE way to run it.
+                this.phase.record(
+                    'launching',
+                    `Retrying setup after the ${failedPhase} phase failed`
+                )
                 return {
                     status: 201 as const,
                     headers: {},
                     body: { accepted: true },
                 }
-            }
-
-            // Everything after the gate re-enters the handover pipeline. It
-            // records `provisioning`/`handover` itself; `launching` is the
-            // edge it subscribes to, so retrying is ONE way to run it.
-            this.phase.record(
-                'launching',
-                `Retrying setup after the ${failedPhase} phase failed`
-            )
-            return {
-                status: 201 as const,
-                headers: {},
-                body: { accepted: true },
-            }
-        })
+            })
     }
 
     // ─── Forwarding helper ──────────────────────────────────────────────────

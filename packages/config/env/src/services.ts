@@ -48,6 +48,16 @@ export const API_SERVICES = {
         description:
             'One per node: the service directory, pooled links, locality routing and redirects.',
     },
+    jobs: {
+        defaultPort: 3107,
+        description:
+            'Platform-owned durable job queue, schedules and dead letters.',
+    },
+    agent: {
+        defaultPort: 3114,
+        description:
+            'Agent API: allowlisted capability discovery, invocation and cross-service workflows for LLM agents and the MCP server.',
+    },
 } as const
 
 /** The name of a service (also its contract namespace / bus address). */
@@ -92,4 +102,85 @@ export function apiServiceName(name: string, prefix?: string | null): string {
     return prefix === undefined || prefix === null || prefix === ''
         ? `svc-${name}`
         : `svc-${name}-${prefix}`
+}
+
+/**
+ * The worker scopes the platform runs. Each scope is a standalone worker app,
+ * package and image (never a base tier image in worker role).
+ */
+export const WORKER_SCOPES = [
+    'execution',
+    'delivery',
+    'maintenance',
+    'reconciliation',
+] as const
+
+export type WorkerScopeName = (typeof WORKER_SCOPES)[number]
+
+/**
+ * The per-scope worker services. Each worker owns its own package and image;
+ * `imageKey` names its release manifest key and `imageEnv` the Compose image
+ * variable the orchestrator reads.
+ */
+export const WORKER_SERVICES = {
+    'execution-worker': {
+        defaultPort: 3108,
+        scope: 'execution',
+        packageName: '@deployer/worker-execution',
+        imageKey: 'workerExecution',
+        imageEnv: 'DEPLOYER_WORKER_EXECUTION_IMAGE',
+        versionEnv: 'DEPLOYER_WORKER_EXECUTION_VERSION',
+        description:
+            'Execution worker: runtime and engine queue jobs.',
+    },
+    'delivery-worker': {
+        defaultPort: 3109,
+        scope: 'delivery',
+        packageName: '@deployer/worker-delivery',
+        imageKey: 'workerDelivery',
+        imageEnv: 'DEPLOYER_WORKER_DELIVERY_IMAGE',
+        versionEnv: 'DEPLOYER_WORKER_DELIVERY_VERSION',
+        description: 'Delivery worker: user-facing delivery jobs.',
+    },
+    'maintenance-worker': {
+        defaultPort: 3110,
+        scope: 'maintenance',
+        packageName: '@deployer/worker-maintenance',
+        imageKey: 'workerMaintenance',
+        imageEnv: 'DEPLOYER_WORKER_MAINTENANCE_IMAGE',
+        versionEnv: 'DEPLOYER_WORKER_MAINTENANCE_VERSION',
+        description:
+            'Maintenance worker: platform maintenance, health and backup jobs.',
+    },
+    'reconciliation-worker': {
+        defaultPort: 3111,
+        scope: 'reconciliation',
+        packageName: '@deployer/worker-reconciliation',
+        imageKey: 'workerReconciliation',
+        imageEnv: 'DEPLOYER_WORKER_RECONCILIATION_IMAGE',
+        versionEnv: 'DEPLOYER_WORKER_RECONCILIATION_VERSION',
+        description:
+            'Reconciliation worker: fleet, node and ingress reconciliation.',
+    },
+} as const
+
+export type WorkerServiceName = keyof typeof WORKER_SERVICES
+
+/** The port the worker for a scope binds. */
+export function workerServicePort(scope: WorkerScopeName): number {
+    const entry = Object.values(WORKER_SERVICES).find(
+        (service) => service.scope === scope
+    )
+    if (entry === undefined) {
+        throw new Error(`Unknown worker scope '${scope}'`)
+    }
+    return entry.defaultPort
+}
+
+/** The swarm/compose service name for a scope's worker (`svc-<scope>-worker[-prefix]`). */
+export function workerServiceName(
+    scope: WorkerScopeName,
+    prefix?: string | null
+): string {
+    return apiServiceName(`${scope}-worker`, prefix)
 }

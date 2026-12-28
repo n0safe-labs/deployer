@@ -37,7 +37,7 @@ class ReleasePreviewsServiceImpl {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
-            const previews = clients.effectFor('fleet', previewsContract)
+            const previews = clients.bindEffect('fleet', previewsContract)
             const sections: Section[] = []
 
             let projects: { id: string; name: string }[] | null
@@ -128,7 +128,7 @@ class ReleasePreviewsServiceImpl {
     extend(id: string, hours: number) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const previews = clients.effectFor('fleet', previewsContract)
+            const previews = clients.bindEffect('fleet', previewsContract)
             const done = yield* previews.extendPreview({
                 params: { previewId: id },
                 body: { hours },
@@ -147,7 +147,7 @@ class ReleasePreviewsServiceImpl {
     destroy(id: string, reason: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const previews = clients.effectFor('fleet', previewsContract)
+            const previews = clients.bindEffect('fleet', previewsContract)
             const done = yield* previews.destroyPreview({
                 params: { previewId: id },
                 body: {

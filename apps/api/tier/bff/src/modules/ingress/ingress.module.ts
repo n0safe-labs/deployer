@@ -1,7 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
-import { ServiceClientRegistry } from '@/clients/service-registry'
-
+import { IngressConfigController } from './controllers/ingress-config.controller'
 import { IngressController } from './controllers/ingress.controller'
 import { IngressClientsPort } from './ingress.clients.port'
 import { IngressService } from './services/ingress.service'
@@ -10,7 +10,7 @@ import { IngressService } from './services/ingress.service'
  * Ingress — the console's middleware configuration section (fleet-owned rules, forwarded).
  */
 export class IngressModule extends createModuleContext({
-    controllers: [IngressController],
+    controllers: [IngressController, IngressConfigController],
     providers: [
         {
             provide: IngressClientsPort,

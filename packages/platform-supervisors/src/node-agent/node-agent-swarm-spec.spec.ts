@@ -7,6 +7,9 @@ import {
     NODE_AGENT_MEMORY_BYTES,
     NODE_AGENT_NANO_CPUS,
     NODE_AGENT_PIDS_LIMIT,
+    NODE_AGENT_RUNTIME_DIR,
+    NODE_AGENT_RUNTIME_VOLUME,
+    NODE_AGENT_SECRETS_DIR,
     NODE_AGENT_TMPFS_DIR,
     NODE_AGENT_TMPFS_MODE,
     NODE_AGENT_TMPFS_SIZE_BYTES,
@@ -75,6 +78,48 @@ describe('nodeAgentSwarmSpec', () => {
             },
             {
                 type: 'volume',
+                source: 'deployer-node-secrets',
+                target: NODE_AGENT_SECRETS_DIR,
+                readOnly: false,
+            },
+            {
+                type: 'volume',
+                source: 'deployer-node-secrets-health',
+                target: `${NODE_AGENT_SECRETS_DIR}/apps/health`,
+                readOnly: false,
+            },
+            {
+                type: 'volume',
+                source: 'deployer-node-secrets-identity',
+                target: `${NODE_AGENT_SECRETS_DIR}/apps/identity`,
+                readOnly: false,
+            },
+            {
+                type: 'volume',
+                source: 'deployer-node-secrets-project',
+                target: `${NODE_AGENT_SECRETS_DIR}/apps/project`,
+                readOnly: false,
+            },
+            {
+                type: 'volume',
+                source: 'deployer-node-secrets-bff',
+                target: `${NODE_AGENT_SECRETS_DIR}/apps/bff`,
+                readOnly: false,
+            },
+            {
+                type: 'volume',
+                source: 'deployer-node-secrets-fleet',
+                target: `${NODE_AGENT_SECRETS_DIR}/apps/fleet`,
+                readOnly: false,
+            },
+            {
+                type: 'volume',
+                source: 'deployer-node-secrets-runtime',
+                target: `${NODE_AGENT_SECRETS_DIR}/apps/runtime`,
+                readOnly: false,
+            },
+            {
+                type: 'volume',
                 source: 'deployer-node-agent-run',
                 target: '/run/deployer-node',
                 readOnly: false,
@@ -83,6 +128,12 @@ describe('nodeAgentSwarmSpec', () => {
                 type: 'volume',
                 source: 'deployer-node-agent-admin',
                 target: '/run/deployer-node-admin',
+                readOnly: false,
+            },
+            {
+                type: 'volume',
+                source: NODE_AGENT_RUNTIME_VOLUME,
+                target: NODE_AGENT_RUNTIME_DIR,
                 readOnly: false,
             },
             {
@@ -116,6 +167,7 @@ describe('nodeAgentSwarmSpec', () => {
         expect(spec().env).toEqual(
             expect.arrayContaining([
                 `NODE_AGENT_DATA_DIR=${NODE_AGENT_DATA_DIR}`,
+                `NODE_AGENT_SECRETS_DIR=${NODE_AGENT_SECRETS_DIR}`,
                 'NODE_AGENT_SOCKET=/run/deployer-node/agent.sock',
                 'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock',
                 'NODE_AGENT_SOCKET_UID=1001',
@@ -208,8 +260,10 @@ describe('nodeAgentSwarmSpec', () => {
         expect(HostConfig.NanoCpus).toBe(task.resourcesLimits.nanoCpus)
         expect(HostConfig.PidsLimit).toBe(task.resourcesLimits.pids)
         // The host shape's `Tmpfs` map and the task's tmpfs mount are the same filesystem, mounted the same way.
+        const tmpfsMount = task.mounts.find((mount) => mount.type === 'tmpfs')
+        expect(tmpfsMount?.target).toBe(NODE_AGENT_TMPFS_DIR)
         expect(HostConfig.Tmpfs).toEqual({
-            [task.mounts[4]?.target ?? '']: expect.any(String),
+            [tmpfsMount?.target ?? '']: expect.any(String),
         })
     })
 })

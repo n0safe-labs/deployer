@@ -6,11 +6,13 @@
  * single source of truth for user/account creation and password hashing —
  * then promote to superAdmin + mark email verified.
  *
- * Difference vs. the wizard path: this is used by the orchestrator AFTER
- * global migrations, gated by the ProvisioningPolicy admin decision (see
- * OrchestratorService.bootstrapSeededAdmin and provisioning-policy.ts):
- *   - compose_managed / explicit_url → admin ensured on every boot
- *   - managed / manual               → admin seeded by the wizard on an empty DB
+ * Difference vs. the wizard path: this is used on the restart path after the
+ * global ops migrations, gated by the ADMIN_BOOTSTRAP decision (see
+ * BootstrapOrchestratorService.bootstrapSeededAdmin and admin-bootstrap-policy.ts).
+ * The supplied database URL is `identity_db` (the Better Auth/auth schema), never
+ * the global ops database:
+ *   - ADMIN_BOOTSTRAP=true → admin ensured on boot
+ *   - otherwise            → admin seeded by the wizard or the CLI
  *
  * NON-SILENT: the function NEVER swallows errors — every call returns a
  * discriminated outcome (created | existed | failed). Callers decide the
@@ -24,15 +26,15 @@
  * an admin grants it explicitly.
  */
 
-import { eq, defineRelations } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { Pool } from 'pg'
+import { Effect } from 'effect'
 
 import { provisionUserAccount } from '@deployer/auth/server'
-import * as globalSchema from '@deployer/schema/global'
-import { user } from '@deployer/schema/global/identity/auth'
 
 import { createBetterAuth, provisioningSecret } from '../../config/auth/auth'
+import {
+    findAuthUserIdByEmail,
+    withAuthDatabase,
+} from './auth-database'
 
 export type EnsureDefaultAdminResult =
     | { outcome: 'created'; userId: string }
@@ -77,52 +79,62 @@ export async function ensureDefaultAdmin(
         }
     }
 
-    const pool = new Pool({ connectionString: databaseUrl, max: 1 })
     try {
-        const db = drizzle({
-            client: pool,
-            relations: defineRelations(globalSchema),
-        })
-
         // Existing user → report it and stop. Never promote by email: a row whose
         // address happens to match a configured variable is not evidence that the
         // operator wants that account to become a super-admin. Elevation is an
         // explicit grant (admin plugin `setRole`), never a side effect of a boot.
-        const existing = await db
-            .select({ id: user.id })
-            .from(user)
-            .where(eq(user.email, email))
-            .limit(1)
+        const existingId = await Effect.runPromise(
+            findAuthUserIdByEmail(databaseUrl, email)
+        )
 
-        if (existing[0]) {
-            return { outcome: 'existed', userId: existing[0].id }
+        if (existingId !== null) {
+            return { outcome: 'existed', userId: existingId }
         }
 
         // Created through Better Auth's internal adapter (NOT `signUpEmail`: public
         // sign-up is disabled, and that endpoint is the public door). The adapter is
         // still the single source of truth for the credential account + password
         // hash, and the role is written at creation, so the account never exists in
-        // an unprivileged state.
-        const { auth } = createBetterAuth(
-            db,
-            {
-                DEV_AUTH_KEY: process.env.DEV_AUTH_KEY,
-                DEFAULT_ADMIN_EMAIL: email,
-                NODE_ENV: process.env.NODE_ENV ?? 'development',
-                BASE_URL: process.env.NEXT_PUBLIC_API_URL,
-                APP_URL: process.env.APP_URL,
-                NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
-                AUTH_BASE_DOMAIN: process.env.AUTH_BASE_DOMAIN,
-            },
-            provisioningSecret()
-        )
+        // an unprivileged state. `withAuthDatabase` is the explicit Promise-adapter
+        // boundary for Better Auth's Drizzle adapter.
+        const userId = await Effect.runPromise(
+            withAuthDatabase(databaseUrl, (db) =>
+                Effect.gen(function* () {
+                    const { auth } = yield* Effect.try({
+                        try: () =>
+                            createBetterAuth(
+                                db,
+                                {
+                                    DEV_AUTH_KEY: process.env.DEV_AUTH_KEY,
+                                    DEFAULT_ADMIN_EMAIL: email,
+                                    NODE_ENV:
+                                        process.env.NODE_ENV ?? 'development',
+                                    BASE_URL: process.env.NEXT_PUBLIC_API_URL,
+                                    APP_URL: process.env.APP_URL,
+                                    NEXT_PUBLIC_APP_URL:
+                                        process.env.NEXT_PUBLIC_APP_URL,
+                                    AUTH_BASE_DOMAIN:
+                                        process.env.AUTH_BASE_DOMAIN,
+                                },
+                                provisioningSecret()
+                            ),
+                        catch: (cause) => cause,
+                    })
 
-        const userId = await provisionUserAccount(auth, {
-            email,
-            name: options?.name ?? 'Default Admin',
-            password,
-            role: 'superAdmin',
-        })
+                    return yield* Effect.tryPromise({
+                        try: () =>
+                            provisionUserAccount(auth, {
+                                email,
+                                name: options?.name ?? 'Default Admin',
+                                password,
+                                role: 'superAdmin',
+                            }),
+                        catch: (cause) => cause,
+                    })
+                })
+            )
+        )
 
         return { outcome: 'created', userId }
     } catch (error) {
@@ -132,7 +144,5 @@ export async function ensureDefaultAdmin(
             outcome: 'failed',
             error: error instanceof Error ? error.message : String(error),
         }
-    } finally {
-        await pool.end().catch(() => undefined)
     }
 }

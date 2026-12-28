@@ -1,0 +1,32 @@
+{
+  "name": "error-flags-subject-id-too-long",
+  "description": "flags.evaluate rejects subjectId longer than 256 characters with 400 BAD_REQUEST.",
+  "procedure": "flags.evaluate",
+  "category": "error",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/flags",
+    "query": {
+      "subjectId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 400,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "BAD_REQUEST"
+    }
+  }
+}

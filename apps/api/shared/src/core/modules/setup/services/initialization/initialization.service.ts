@@ -1,10 +1,18 @@
-import { lookup } from 'node:dns/promises'
-
+import {
+    layer as pgClientLayer,
+    PgClient as PgClientTag,
+} from '@effect/sql-pg/PgClient'
 import { Logger } from '@nestjs/common'
-import { Context, Deferred, Effect, Schedule, Stream } from 'effect'
-import { Pool } from 'pg'
+import {
+    Cause,
+    Context,
+    Deferred,
+    Effect,
+    Redacted,
+    Schedule,
+    Stream,
+} from 'effect'
 
-import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import type { AppLifecycleShape } from '@n0safe-labs/lifecycle'
 
 import type {
@@ -12,11 +20,6 @@ import type {
     SetupStreamEvent,
     SetupStateSnapshot,
 } from '@deployer/contracts-entities'
-import {
-    classifyAddress,
-    isIpLiteral,
-    stripBrackets,
-} from '@deployer/effect-infra'
 import type {
     EffectHostShape,
     ServiceLifecycleShape,
@@ -26,11 +29,29 @@ import type {
     NodeConfigRow,
 } from '@deployer/node-state'
 
-import { DatabaseProbeRefused, SetupAlreadyComplete } from '../../setup.errors'
+import type { EnvService } from '../../../../../config/env/env.module'
+import type { ManagedServicesShape } from '../../../managed-services'
+import {
+    databaseEnvOf,
+    resolveIdentityDatabaseUrl,
+} from '../local-initialization/service-databases'
+
+import {
+    DatabaseProbeRefused,
+    SetupAlreadyComplete,
+    SetupInitializationFailed,
+} from '../../setup.errors'
+import { assertDatabaseProbeAllowed } from '../../database-probe-policy'
 import { SetupStepTracker } from '../../utils/setup-runner.utils'
 
-import type { LocalInitializationServiceShape } from '../local-initialization/local-initialization.service'
-import type { RemoteInitializationServiceShape } from '../remote-initialization/remote-initialization.service'
+import type {
+    LocalInitializationPorts,
+    LocalInitializationServiceShape,
+} from '../local-initialization/local-initialization.service'
+import type {
+    RemoteInitializationPorts,
+    RemoteInitializationServiceShape,
+} from '../remote-initialization/remote-initialization.service'
 import type { SetupEventService } from '../setup-event.service'
 import type { EmitEvent } from '../../utils/setup-runner.utils'
 
@@ -52,63 +73,7 @@ const isSetupComplete = (
 ): config is NodeConfigRow & { configuredAt: string } =>
     Boolean(config?.configuredAt && config.databaseUrl?.trim())
 
-/** Hostnames that always mean "this machine" or the cloud metadata service, whatever they resolve to. */
-const LOCAL_HOSTNAMES = new Set([
-    'localhost',
-    'metadata',
-    'metadata.google.internal',
-])
-
-/**
- * Why a wizard-supplied PostgreSQL URL must not be dialled, or null when it may.
- *
- * The setup probe is PRE-AUTH, so it must not double as a port scanner
- * (SEC-012): only public addresses are reachable, plus the platform's OWN
- * database — which legitimately lives on a loopback/private address inside the
- * cluster. The egress `operatorTarget` policy makes the same call for HTTP
- * probes; PostgreSQL has no HTTP policy, so this is its equivalent.
- */
-export const databaseProbeRefusal = (
-    databaseUrl: string,
-    platformDatabaseUrl: string | null
-): string | null => {
-    let url: URL
-    try {
-        url = new URL(databaseUrl)
-    } catch {
-        return `"${databaseUrl}" is not a valid database URL.`
-    }
-    if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
-        return `The database URL must start with postgres:// or postgresql:// (got ${url.protocol}).`
-    }
-    if (
-        platformDatabaseUrl !== null &&
-        sameDatabaseServer(url, platformDatabaseUrl)
-    )
-        return null
-
-    const host = stripBrackets(url.hostname).toLowerCase()
-    if (host === '') return 'The database URL has no host.'
-    if (LOCAL_HOSTNAMES.has(host) || host.endsWith('.localhost')) {
-        return `"${host}" is this machine or the cloud metadata service — the setup probe refuses those. Use the database's reachable address.`
-    }
-    if (!isIpLiteral(host)) return null
-    const klass = classifyAddress(host)
-    return klass === 'public'
-        ? null
-        : `${host} is a ${klass} address — the setup probe only reaches public database addresses, or this platform's own database.`
-}
-
-const sameDatabaseServer = (url: URL, platformDatabaseUrl: string): boolean => {
-    try {
-        return serverKey(url) === serverKey(new URL(platformDatabaseUrl))
-    } catch {
-        return false
-    }
-}
-
-const serverKey = (url: URL): string =>
-    `${stripBrackets(url.hostname).toLowerCase()}:${url.port || '5432'}`
+export { databaseProbeRefusal } from '../../database-probe-policy'
 
 type NodeConfigReadFailure = Effect.Error<
     ReturnType<NodeConfigRepositoryShape['find']>
@@ -198,6 +163,8 @@ export class InitializationService extends Context.Service<
             'markDatabaseProbeNow' | 'markMeshConnectedNow' | 'markReadyNow'
         >
         private readonly host: EffectHostShape
+        private readonly env?: EnvService
+        private readonly managed?: ManagedServicesShape
 
         constructor(deps: {
             readonly nodeConfigRepository: NodeConfigRepositoryShape
@@ -212,6 +179,8 @@ export class InitializationService extends Context.Service<
                 'markDatabaseProbeNow' | 'markMeshConnectedNow' | 'markReadyNow'
             >
             readonly host: EffectHostShape
+            readonly env?: EnvService
+            readonly managed?: ManagedServicesShape
         }) {
             this.nodeConfigRepository = deps.nodeConfigRepository
             this.localInitializationService = deps.localInitializationService
@@ -219,27 +188,28 @@ export class InitializationService extends Context.Service<
             this.setupEventService = deps.setupEventService
             this.lifecycle = deps.lifecycle
             this.host = deps.host
+            this.env = deps.env
+            this.managed = deps.managed
         }
 
         private readonly logger = new Logger('InitializationService')
-        private readonly completed = Effect.runSync(
-            Deferred.make<SetupCompletionStatus>()
-        )
+        private readonly completed =
+            Deferred.makeUnsafe<SetupCompletionStatus>()
 
-        /** Track whether an initialization is currently running. */
-        private initializationPromise: Promise<void> | null = null
+        /** Track whether an initialization fiber is currently running. */
+        private initializationInProgress = false
 
         /**
-         * Cached knowledge of whether the global DB actually contains users.
+         * Cached knowledge of whether identity_db actually contains users.
          *
          * hasUsers in the snapshot is NOT derived from the config row (that was a hardcoded guess). It is refreshed by a cheap,
-         * cached background probe of the "user" table whenever the node is configured, and set to true the moment a setup
-         * completes (local seeding or remote join). Between boot and the probe landing the value stays optimistically true for
-         * a configured node (the common case) — never a false negative that would block sign-in.
+         * cached background probe of the "user" table in identity_db whenever the node is configured, and set to true the
+         * moment a setup completes (local seeding or remote join). Between boot and the probe landing the value stays
+         * optimistically true for a configured node (the common case) — never a false negative that would block sign-in.
          */
         private usersPresence: { known: boolean; checkedAt: number } | null =
             null
-        private usersProbePromise: Promise<void> | null = null
+        private usersProbe: Deferred.Deferred<void> | null = null
 
         private readonly readConfig = () => this.nodeConfigRepository.find()
 
@@ -325,39 +295,17 @@ export class InitializationService extends Context.Service<
 
         readonly assertDatabaseProbeAllowed: InitializationServiceShape['assertDatabaseProbeAllowed'] =
             (databaseUrl) =>
-                Effect.gen({ self: this }, function* () {
-                    const config = yield* this.readConfig()
-                    const stored = config?.databaseUrl?.trim()
-                    // An empty stored URL is not a URL: `||` was doing that job, spelled out here so the types stay honest.
-                    const refusal = databaseProbeRefusal(
-                        databaseUrl,
-                        stored === undefined || stored === '' ? null : stored
-                    )
-                    if (refusal !== null)
-                        return yield* new DatabaseProbeRefused({
-                            reason: refusal,
-                        })
-
-                    const host = stripBrackets(new URL(databaseUrl).hostname)
-                    if (isIpLiteral(host)) return
-                    // A lookup failure is not a refusal: the pool will report the same name-resolution error with a message the
-                    // operator can act on.
-                    const answers = yield* Effect.promise(() =>
-                        lookup(host, { all: true, verbatim: true }).catch(
-                            () => []
+                this.readConfig().pipe(
+                    Effect.flatMap((config) => {
+                        const stored = config?.databaseUrl?.trim()
+                        return assertDatabaseProbeAllowed(
+                            databaseUrl,
+                            stored === undefined || stored === ''
+                                ? null
+                                : stored
                         )
-                    )
-                    if (
-                        answers.some(
-                            (answer) =>
-                                classifyAddress(answer.address) !== 'public'
-                        )
-                    ) {
-                        return yield* new DatabaseProbeRefused({
-                            reason: `"${host}" resolves to a private address, which the setup probe does not reach. Use the database's public address.`,
-                        })
-                    }
-                })
+                    })
+                )
 
         // ─── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -374,27 +322,39 @@ export class InitializationService extends Context.Service<
          * global database is mandatory. Such rows are treated as needing setup so
          * the wizard can re-provision from scratch.
          */
-        private async runCheckConfig(): Promise<void> {
-            try {
-                const config = await runPromiseUnwrapped(
+        private runCheckConfig(): Effect.Effect<void> {
+            return Effect.gen({ self: this }, function* () {
+                const result = yield* Effect.result(
                     this.nodeConfigRepository.find()
                 )
+                if (result._tag === 'Failure') {
+                    this.logger.error(
+                        'Failed to read node config:',
+                        result.failure
+                    )
+                    return
+                }
+
+                const config = result.success
                 const storedUrl = config?.databaseUrl?.trim() ?? ''
                 if (config?.configuredAt && storedUrl.length > 0) {
                     this.logger.log(
                         '✅ Node already configured — unblocking dependent modules'
                     )
-                    this.emitCompleted({
+                    yield* this.emitCompleted({
                         nodeId: config.nodeId,
                         connectedAt: new Date(config.configuredAt),
                         databaseUrl: storedUrl,
                         strategy: config.strategy,
                     })
                     // Refresh the real user-presence answer in the background so
-                    // hasUsers on /setup/state is truthful shortly after boot.
-                    void this.refreshUserPresence(storedUrl).catch(
-                        () => undefined
-                    )
+                    // hasUsers on /setup/state is truthful shortly after boot. A probe
+                    // failure is swallowed: it only keeps the optimistic answer.
+                    yield* Effect.forkDetach(
+                        this.refreshUserPresence().pipe(
+                            Effect.catchCause(() => Effect.void)
+                        )
+                    ).pipe(Effect.asVoid)
                 } else if (config?.configuredAt) {
                     this.logger.warn(
                         '⚠️ Node config has configuredAt but NO database URL — treating as unconfigured (global DB is mandatory)'
@@ -404,9 +364,7 @@ export class InitializationService extends Context.Service<
                         '⏳ No config found — setup wizard required'
                     )
                 }
-            } catch (err: unknown) {
-                this.logger.error('Failed to read node config:', err)
-            }
+            })
         }
 
         // ─── Public API ───────────────────────────────────────────────────────────
@@ -433,7 +391,7 @@ export class InitializationService extends Context.Service<
             accepted: boolean
             delivered: boolean
         } {
-            if (this.initializationPromise) {
+            if (this.initializationInProgress) {
                 this.logger.warn(
                     'this.startInitialize called but initialization already in progress'
                 )
@@ -472,20 +430,35 @@ export class InitializationService extends Context.Service<
                 this.setupEventService.emit('progress', {}, event)
             }
 
-            this.initializationPromise = this.runInitialize(
-                input,
-                tracker,
-                emit
+            const run = this.runInitialize(input, tracker, emit).pipe(
+                Effect.catchCause((cause) => {
+                    if (Cause.hasInterruptsOnly(cause)) return Effect.void
+                    return Effect.sync(() => {
+                        const err = Cause.squash(cause)
+                        const message =
+                            err instanceof Error ? err.message : String(err)
+                        this.logger.error(
+                            `❌ Initialization failed: ${message}`
+                        )
+                        emit(tracker.abortEvent(message))
+                    })
+                }),
+                Effect.ensuring(
+                    Effect.sync(() => {
+                        this.initializationInProgress = false
+                    })
+                )
             )
-                .catch((err: unknown) => {
-                    const message =
-                        err instanceof Error ? err.message : String(err)
-                    this.logger.error(`❌ Initialization failed: ${message}`)
-                    emit(tracker.abortEvent(message))
-                })
-                .finally(() => {
-                    this.initializationPromise = null
-                })
+
+            this.initializationInProgress = true
+            // The local/remote flows yield their ports, so they run on the app runtime
+            // through the host-owned background fiber rather than the caller's context.
+            // Yield once first so a synchronously-failing flow cannot complete before
+            // this synchronous trigger returns (the in-progress guard must still hold).
+            this.host.fork(
+                'setup/initialize',
+                Effect.yieldNow.pipe(Effect.andThen(run))
+            )
 
             return { accepted: true, delivered: true }
         }
@@ -538,72 +511,71 @@ export class InitializationService extends Context.Service<
          * 2. Dispatches to the local or remote execution path.
          * 3. Emits the terminal `this.completed` event.
          *
-         * Step `step_detail` events are emitted automatically by `runStep()`
+         * Step `step_detail` events are emitted automatically by `runStepEffect()`
          * inside each service, so the UI learns about every step dynamically —
          * no hardcoded templates or config-based flow files needed.
          */
-        private async runInitialize(
+        private runInitialize(
             input: SetupInitializeInput,
             tracker: SetupStepTracker,
             emit: EmitEvent
-        ): Promise<void> {
-            const finish =
-                input.strategy === 'remote'
-                    ? await this.runRemoteFlow(input, tracker, emit)
-                    : await this.runLocalFlow(input, tracker, emit)
+        ): Effect.Effect<
+            void,
+            SetupInitializationFailed | NodeConfigReadFailure,
+            LocalInitializationPorts | RemoteInitializationPorts
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const finish =
+                    input.strategy === 'remote'
+                        ? yield* this.runRemoteFlow(input, tracker, emit)
+                        : yield* this.runLocalFlow(input, tracker, emit)
 
-            // Always emit the terminal this.completed event.
-            emit(
-                tracker.finishEvent({
-                    nodeId: finish.nodeId,
-                    strategy: input.strategy,
-                    databaseUrl: finish.databaseUrl,
-                })
-            )
+                // Always emit the terminal this.completed event.
+                emit(
+                    tracker.finishEvent({
+                        nodeId: finish.nodeId,
+                        strategy: input.strategy,
+                        databaseUrl: finish.databaseUrl,
+                    })
+                )
 
-            const config = await runPromiseUnwrapped(
-                this.nodeConfigRepository.find()
-            )
-            if (config) {
-                this.emitCompleted({
-                    nodeId: config.nodeId,
-                    connectedAt: config.configuredAt
-                        ? new Date(config.configuredAt)
-                        : null,
-                    databaseUrl: config.databaseUrl,
-                    strategy: input.strategy,
-                })
-            }
+                const config = yield* this.nodeConfigRepository.find()
+                if (config) {
+                    yield* this.emitCompleted({
+                        nodeId: config.nodeId,
+                        connectedAt: config.configuredAt
+                            ? new Date(config.configuredAt)
+                            : null,
+                        databaseUrl: config.databaseUrl,
+                        strategy: input.strategy,
+                    })
+                }
+            })
         }
 
-        private async runRemoteFlow(
+        private runRemoteFlow(
             input: Extract<SetupInitializeInput, { strategy: 'remote' }>,
             tracker: SetupStepTracker,
             emit: EmitEvent
-        ): Promise<{ nodeId: string; databaseUrl: string }> {
-            // The remote flow YIELDS its ports, so it needs the app runtime's context — the same
-            // reason the local flow does.
-            return await this.host.runUnwrapped(
-                this.remoteInitializationService.initialize(
-                    input,
-                    tracker,
-                    emit
-                )
+        ): ReturnType<RemoteInitializationServiceShape['initialize']> {
+            // The remote flow yields its ports, so it runs on the app runtime via the host fiber.
+            return this.remoteInitializationService.initialize(
+                input,
+                tracker,
+                emit
             )
         }
 
-        private async runLocalFlow(
+        private runLocalFlow(
             input: Extract<SetupInitializeInput, { strategy: 'local' }>,
             tracker: SetupStepTracker,
             emit: EmitEvent
-        ): Promise<{ nodeId: string; databaseUrl: string }> {
-            return await this.host.runUnwrapped(
-                this.localInitializationService.initialize(input, tracker, emit)
+        ): ReturnType<LocalInitializationServiceShape['initialize']> {
+            return this.localInitializationService.initialize(
+                input,
+                tracker,
+                emit
             )
-        }
-
-        private awaitSetup(): Promise<SetupCompletionStatus> {
-            return Effect.runPromise(Deferred.await(this.completed))
         }
 
         // ─── Helpers ──────────────────────────────────────────────────────────────
@@ -612,99 +584,142 @@ export class InitializationService extends Context.Service<
          * Refresh the cached user-presence answer for a configured node.
          * Cheap (SELECT EXISTS … LIMIT 1), cached for HAS_USERS_CACHE_TTL_MS,
          * never throws. On probe failure the previous answer is kept (unknown).
+         * The auth tables live in identity_db; the global ops database is never probed.
          */
-        private async refreshUserPresence(databaseUrl: string): Promise<void> {
-            const now = Date.now()
-            if (
-                this.usersPresence &&
-                now - this.usersPresence.checkedAt < HAS_USERS_CACHE_TTL_MS
-            ) {
-                return
-            }
-            if (this.usersProbePromise) {
-                await this.usersProbePromise
-                return
-            }
-            this.usersProbePromise = (async () => {
-                const found = await this.probeUsersExist(databaseUrl)
-                if (found !== null) {
-                    this.usersPresence = { known: found, checkedAt: Date.now() }
+        private refreshUserPresence(): Effect.Effect<void> {
+            return Effect.gen({ self: this }, function* () {
+                const identityDatabaseUrl = this.resolveIdentityUrl()
+                if (identityDatabaseUrl === null) return
+                const now = Date.now()
+                if (
+                    this.usersPresence &&
+                    now - this.usersPresence.checkedAt < HAS_USERS_CACHE_TTL_MS
+                ) {
+                    return
                 }
-            })().finally(() => {
-                this.usersProbePromise = null
+                const active = this.usersProbe
+                if (active !== null) {
+                    yield* Deferred.await(active)
+                    return
+                }
+                const gate = Deferred.makeUnsafe<void>()
+                this.usersProbe = gate
+                yield* this.probeUsersExist(identityDatabaseUrl).pipe(
+                    Effect.tap((found) =>
+                        Effect.sync(() => {
+                            if (found !== null) {
+                                this.usersPresence = {
+                                    known: found,
+                                    checkedAt: Date.now(),
+                                }
+                            }
+                        })
+                    ),
+                    Effect.ensuring(
+                        Effect.suspend(() => {
+                            if (this.usersProbe === gate) this.usersProbe = null
+                            return Deferred.succeed(gate, undefined)
+                        }).pipe(Effect.asVoid)
+                    )
+                )
             })
-            await this.usersProbePromise
+        }
+
+        private resolveIdentityUrl(): string | null {
+            if (this.env === undefined || this.managed === undefined) return null
+            try {
+                return resolveIdentityDatabaseUrl(
+                    databaseEnvOf(this.env),
+                    this.managed
+                )
+            } catch {
+                return null
+            }
         }
 
         /**
-         * SELECT EXISTS … on the "user" table. Returns true/false when the DB
+         * SELECT EXISTS … on the "user" table in identity_db. Returns true/false when the DB
          * answers, null when the DB is unreachable (keep the previous answer).
+         *
+         * Explicit admin-probe boundary: this runs before the global database pool
+         * exists, so it opens a scoped one-connection Effect `PgClient` layer; the
+         * scope closes it on success, failure or interruption.
          */
-        private async probeUsersExist(
+        private probeUsersExist(
             databaseUrl: string
-        ): Promise<boolean | null> {
-            const pool = new Pool({
-                connectionString: databaseUrl,
-                max: 1,
-                connectionTimeoutMillis: HAS_USERS_PROBE_TIMEOUT_MS,
-            })
-            try {
-                const res = await pool.query<{ exists: boolean }>(
-                    'SELECT EXISTS (SELECT 1 FROM "user" LIMIT 1) AS exists'
+        ): Effect.Effect<boolean | null> {
+            return Effect.scoped(
+                Effect.gen(function* () {
+                    const client = yield* PgClientTag
+                    const rows = yield* client.unsafe<{ exists: boolean }>(
+                        'SELECT EXISTS (SELECT 1 FROM "user" LIMIT 1) AS exists'
+                    )
+                    return Boolean(rows[0]?.exists)
+                }).pipe(
+                    Effect.provide(
+                        pgClientLayer({
+                            url: Redacted.make(databaseUrl),
+                            maxConnections: 1,
+                            minConnections: 0,
+                            connectTimeout: HAS_USERS_PROBE_TIMEOUT_MS,
+                            acquireTimeout: HAS_USERS_PROBE_TIMEOUT_MS,
+                        })
+                    )
                 )
-                return Boolean(res.rows[0]?.exists)
-            } catch {
-                return null
-            } finally {
-                await pool.end().catch(() => undefined)
-            }
+            ).pipe(
+                Effect.catch(() => Effect.succeed(null)),
+                Effect.catchDefect(() => Effect.succeed(null))
+            )
         }
 
-        private emitCompleted(status: SetupCompletionStatus): void {
-            // A this.completed setup always seeded/joined a DB that has the admin user.
-            this.usersPresence = { known: true, checkedAt: Date.now() }
-            this.logger.log(
-                `🚀 Setup complete — strategy=${status.strategy} nodeId=${status.nodeId}`
-            )
+        private emitCompleted(
+            status: SetupCompletionStatus
+        ): Effect.Effect<void> {
+            return Effect.gen({ self: this }, function* () {
+                // A this.completed setup always seeded/joined a DB that has the admin user.
+                this.usersPresence = { known: true, checkedAt: Date.now() }
+                this.logger.log(
+                    `🚀 Setup complete — strategy=${status.strategy} nodeId=${status.nodeId}`
+                )
 
-            // ── ADVANCE THE LIFECYCLE: THIS IS WHAT LETS READINESS GO GREEN ────────
-            // `BootstrapOrchestratorService.onApplicationBootstrap` runs BEFORE the
-            // wizard finishes, so on a FIRST install it sees
-            // `setupState !== "setup_done"`, logs "the boot pipeline will run on the
-            // next start" and returns early. Nothing re-ran it, so the phase stayed
-            // `initialized` forever and TWO readiness indicators failed permanently:
-            //
-            //   swarm    (setup is not complete — this.lifecycle phase is initialized)
-            //   database (no database configured yet)
-            //
-            // `/health/ready` therefore never returned 200, setup's handover timed
-            // out after 300s, and the platform never converged on a first install —
-            // which is exactly why a RESTART appeared to fix it (the second boot
-            // finds `setup_done` and runs the full pipeline).
-            //
-            // Publishing both facts here also covers the RESTART path, where setup
-            // is already complete and `this.emitCompleted` is what runs first.
-            this.lifecycle.markDatabaseProbeNow(
-                status.databaseUrl ?? '',
-                status.databaseUrl !== null
-            )
-            // The mesh is SETTLED once onboarding is done, even with no peers: a
-            // single-node cluster is legitimately "connected" (see the `mesh`
-            // indicator). This is the writer that was lost when the old
-            // orchestrator was deleted — without it `meshConnected` stayed null and
-            // the indicator reported `down` forever.
-            this.lifecycle.markMeshConnectedNow(true)
-            this.lifecycle.markReadyNow()
+                // ── ADVANCE THE LIFECYCLE: THIS IS WHAT LETS READINESS GO GREEN ────────
+                // `BootstrapOrchestratorService.onApplicationBootstrap` runs BEFORE the
+                // wizard finishes, so on a FIRST install it sees
+                // `setupState !== "setup_done"`, logs "the boot pipeline will run on the
+                // next start" and returns early. Nothing re-ran it, so the phase stayed
+                // `initialized` forever and TWO readiness indicators failed permanently:
+                //
+                //   swarm    (setup is not complete — this.lifecycle phase is initialized)
+                //   database (no database configured yet)
+                //
+                // `/health/ready` therefore never returned 200, setup's handover timed
+                // out after 300s, and the platform never converged on a first install —
+                // which is exactly why a RESTART appeared to fix it (the second boot
+                // finds `setup_done` and runs the full pipeline).
+                //
+                // Publishing both facts here also covers the RESTART path, where setup
+                // is already complete and `this.emitCompleted` is what runs first.
+                this.lifecycle.markDatabaseProbeNow(
+                    status.databaseUrl ?? '',
+                    status.databaseUrl !== null
+                )
+                // The mesh is SETTLED once onboarding is done, even with no peers: a
+                // single-node cluster is legitimately "connected" (see the `mesh`
+                // indicator). This is the writer that was lost when the old
+                // orchestrator was deleted — without it `meshConnected` stayed null and
+                // the indicator reported `down` forever.
+                this.lifecycle.markMeshConnectedNow(true)
+                this.lifecycle.markReadyNow()
 
-            // A Deferred settles once: the second call is a no-op, which is what `complete()` gave us.
-            Effect.runSync(Deferred.succeed(this.completed, status))
+                // A Deferred settles once: the second call is a no-op, which is what `complete()` gave us.
+                yield* Deferred.succeed(this.completed, status)
+            })
         }
 
-        readonly onModuleInit = (): Effect.Effect<void> =>
-            Effect.promise(() => this.runCheckConfig())
+        readonly onModuleInit = (): Effect.Effect<void> => this.runCheckConfig()
 
         readonly checkConfigAndEmit = (): Effect.Effect<void> =>
-            Effect.promise(() => this.runCheckConfig())
+            this.runCheckConfig()
 
         readonly triggerInitialize = (
             input: SetupInitializeInput
@@ -715,6 +730,6 @@ export class InitializationService extends Context.Service<
             this.buildInitializeStream()
 
         readonly waitForSetup = (): Effect.Effect<SetupCompletionStatus> =>
-            Effect.promise(() => this.awaitSetup())
+            Deferred.await(this.completed)
     }
 }

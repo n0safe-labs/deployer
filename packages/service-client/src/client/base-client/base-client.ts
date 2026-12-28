@@ -1,11 +1,11 @@
 import { collectContractLeaves, resolveAtPath } from '../contract-leaves/contract-leaves'
-import { ServiceClientBinder } from '../types'
 
+import type { ServiceClientBinder } from '../types'
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
 import type { EffectClient } from '@orpc/effect'
 
 /**
- * A service client whose procedures are callable at the ROOT.
+ * A service client whose procedures are callable at the ROOT and return lazy `Effect`s.
  *
  * ── WHAT A SUBCLASS DECLARES ────────────────────────────────────────────────
  * The contract, and nothing else:
@@ -19,13 +19,13 @@ import type { EffectClient } from '@orpc/effect'
  * }
  * ```
  *
- * Every procedure reaching it is then callable under its own name:
+ * Every procedure reaching it is then callable under its own name and returns an Effect:
  *
  * ```ts
- * await this.identity.findById({ params: { id } });   // routes through user.findById
+ * yield* this.identity.findById({ params: { id } });   // routes through user.findById
  * ```
  *
- * ...and the namespaced path stays available (`this.identity.user.findById(...)`),
+ * ...and the namespaced path stays available (`this.identity.raw.user.findById(...)`),
  * so the flattening ADDS a short form rather than hiding the real tree.
  *
  * ── WHY THE PROCEDURES ARE COPIED ONTO THE INSTANCE ─────────────────────────
@@ -34,16 +34,24 @@ import type { EffectClient } from '@orpc/effect'
  * `this`. The alternative — a class-level Proxy — would make a missing procedure
  * surface as an `undefined` deep inside a handler instead of at the call site, and
  * would break the `instanceof` checks DI and the exception filters rely on.
+ *
+ * ── WHY BINDING GOES THROUGH `bindEffect` ONLY ──────────────────────────────
+ * Effect clients are canonical: interruption and typed failures only survive when the
+ * procedure stays an Effect. `bind` is a deprecated Promise boundary for legacy
+ * non-Effect callers and `BaseClient` never uses it.
  */
-export abstract class BaseClient<T extends RouterContract = RouterContract> {
+export abstract class BaseClient<
+    T extends RouterContract = RouterContract,
+    ServiceName extends string = string,
+> {
     /** The service this client reaches — for diagnostics and error messages. */
-    public readonly service: string
+    public readonly service: ServiceName
 
     /** The contract as declared — the flattening source, kept for introspection. */
     public readonly contract: T
 
     /**
-     * The namespaced client, and the FLATTENED procedures.
+     * The namespaced Effect client, and the FLATTENED procedures.
      *
      * ── WHY THE DECLARATION IS MERGED THIS WAY ─────────────────────────────
      * The constructor copies each procedure onto the instance, so at RUNTIME
@@ -56,35 +64,28 @@ export abstract class BaseClient<T extends RouterContract = RouterContract> {
      * compiler the property exists without emitting an assignment that would
      * overwrite what the constructor already defined.
      */
-    declare readonly raw: ContractRouterClient<T>
+    public readonly raw: EffectClient<ContractRouterClient<T>>
 
     /**
-     * The same procedures, returning `Effect`s instead of Promises.
+     * The same cached Effect raw client as `raw`.
      *
-     * ── WHY THIS LIVES ON THE BASE ──────────────────────────────────────────────
-     * Every subclass would otherwise re-derive it (`createEffectClient(this.raw)`),
-     * and each derivation is a place to pass the wrong client. One accessor here means
-     * `identity.effect.findById(...)` for every client, typed by the same contract as
-     * `identity.raw` — and the binder caches the pair, so the accessor costs nothing
-     * per read.
+     * Kept as an explicit accessor for callers that read the namespaced Effect client
+     * (`identity.effect.user.findById(...)`); the binder caches one client per
+     * (service, contract), so reading it costs nothing.
      */
     get effect(): EffectClient<ContractRouterClient<T>> {
-        return this.binder.bindEffect(this.service, this.contract)
+        return this.raw
     }
 
     protected constructor(
-        private readonly binder: ServiceClientBinder,
-        options: { service: string; contract: T }
+        binder: ServiceClientBinder<ServiceName>,
+        options: { service: ServiceName; contract: T }
     ) {
         this.service = options.service
         this.contract = options.contract
 
-        const bound = binder.bind(options.service, options.contract)
-        // `binder.bind` is typed as the flattened client; `raw` is its namespaced form.
-        // The assignment goes through the SAME type the interface declares, so no
-        // assertion is needed here — the union direction is handled by the type itself.
-        // `raw` is typed as a `declare` field above; the value is bound here.
-        ;(this as { raw: unknown }).raw = bound.raw
+        const bound = binder.bindEffect(options.service, options.contract)
+        this.raw = bound
 
         // ── WHY `defineProperty` AND NOT AN ASSIGNMENT ──────────────────────────
         // Non-enumerable and non-writable. A client is injected into services that get

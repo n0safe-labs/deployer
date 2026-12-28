@@ -2,8 +2,8 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import {
-    accessDeferred,
     accessRequired,
+    accessSelf,
     procedure,
 } from '@deployer/nest-effect'
 import {
@@ -46,8 +46,9 @@ export class ServiceController {
         return procedure(serviceContract.crud.list)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    "the list is narrowed to the caller's projects in SQL; every returned service's project is read-checked"
+                accessSelf(
+                    "the list is narrowed to the caller's projects in SQL; every returned service's project is read-checked",
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input, context }) {
@@ -68,8 +69,9 @@ export class ServiceController {
         return procedure(serviceContract.catalog)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    "the catalog is narrowed to the caller's projects in SQL; every returned service's project is read-checked"
+                accessSelf(
+                    "the catalog is narrowed to the caller's projects in SQL; every returned service's project is read-checked",
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input, context }) {
@@ -410,8 +412,9 @@ export class ServiceController {
         return procedure(serviceContract.streams.query)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    "the stream is narrowed to the caller's projects; every service it can emit is read-checked"
+                accessSelf(
+                    "the stream is narrowed to the caller's projects; every service it can emit is read-checked",
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input, context }) {

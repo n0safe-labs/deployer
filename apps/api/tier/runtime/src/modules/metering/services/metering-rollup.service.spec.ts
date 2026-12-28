@@ -41,8 +41,8 @@ function fakeRepository(samples: MeteringSample[]) {
     const stored = new Map<string, MeteringRollup>()
     const deleted: string[] = []
     const repository: MeteringRepositoryShape = {
-        recordSamples: vi.fn(() => Promise.resolve(samples.length)),
-        listSamples: vi.fn(() => Promise.resolve(samples)),
+        recordSamples: vi.fn(() => Effect.succeed(samples.length)),
+        listSamples: vi.fn(() => Effect.succeed(samples)),
         upsertRollups: vi.fn((rollups: readonly MeteringRollup[]) => {
             for (const rollup of rollups) {
                 stored.set(
@@ -50,19 +50,19 @@ function fakeRepository(samples: MeteringSample[]) {
                     rollup
                 )
             }
-            return Promise.resolve(rollups.length)
+            return Effect.succeed(rollups.length)
         }),
-        listRollups: vi.fn(() => Promise.resolve([])),
+        listRollups: vi.fn(() => Effect.succeed([])),
         deleteSamplesBefore: vi.fn(() => {
             deleted.push('samples')
-            return Promise.resolve(0)
+            return Effect.succeed(0)
         }),
         deleteRollupsBefore: vi.fn((resolution) => {
             deleted.push(resolution)
-            return Promise.resolve(0)
+            return Effect.succeed(0)
         }),
-        getProjectStorageBytes: vi.fn(() => Promise.resolve(null)),
-        getRegistryReclaimedBytes: vi.fn(() => Promise.resolve(0)),
+        getProjectStorageBytes: vi.fn(() => Effect.succeed(null)),
+        getRegistryReclaimedBytes: vi.fn(() => Effect.succeed(0)),
     }
     return { repository, stored, deleted }
 }

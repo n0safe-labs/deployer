@@ -1,8 +1,6 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
-import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     edgeFunctionDeployments,
     edgeFunctionVersions,
@@ -17,14 +15,21 @@ import {
     type EdgeFunctionVersionRow,
 } from '@deployer/schema/global/runtime/edge-function'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+    DatabasePort,
+    StorageFailure,
+    databaseTransaction,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+
 import { snapshotOf } from '../edge.rules'
 
-export type EdgeFunctionRepositoryRequirements = RuntimeDb | RuntimeDatabasePort
+export type EdgeFunctionRepositoryRequirements = DatabasePort
 
 export type EdgeFunctionCreateInput = {
     readonly organizationId: string
@@ -70,7 +75,7 @@ export type EdgeFunctionRepositoryShape = {
         readonly limit: number
     }) => Effect.Effect<
         EdgeFunctionRow[],
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly find: (
@@ -78,7 +83,7 @@ export type EdgeFunctionRepositoryShape = {
         organizationId: string
     ) => Effect.Effect<
         EdgeFunctionRow | null,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly findBySlug: (
@@ -86,28 +91,28 @@ export type EdgeFunctionRepositoryShape = {
         slug: string
     ) => Effect.Effect<
         EdgeFunctionRow | null,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly findProjectScope: (
         projectId: string
     ) => Effect.Effect<
         { readonly organizationId: string } | null,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly findServiceScope: (
         serviceId: string
     ) => Effect.Effect<
         { readonly projectId: string; readonly organizationId: string } | null,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly create: (
         input: EdgeFunctionCreateInput
     ) => Effect.Effect<
         EdgeFunctionRow,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     /** Null when the row is gone or its `rowVersion` is not the expected one. */
@@ -118,18 +123,18 @@ export type EdgeFunctionRepositoryShape = {
         bumpVersion: boolean
     ) => Effect.Effect<
         EdgeFunctionRow | null,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly remove: (
         id: string,
         organizationId: string
-    ) => Effect.Effect<boolean, DbError, EdgeFunctionRepositoryRequirements>
+    ) => Effect.Effect<boolean, StorageFailure, EdgeFunctionRepositoryRequirements>
     readonly listVersions: (
         functionId: string
     ) => Effect.Effect<
         EdgeFunctionVersionRow[],
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly findVersion: (
@@ -137,21 +142,21 @@ export type EdgeFunctionRepositoryShape = {
         version: number
     ) => Effect.Effect<
         EdgeFunctionVersionRow | null,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly deployedVersions: (
         functionId: string
     ) => Effect.Effect<
         ReadonlySet<number>,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly createDeployment: (
         input: EdgeFunctionDeploymentCreateInput
     ) => Effect.Effect<
         EdgeFunctionDeploymentRow,
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     readonly listDeployments: (
@@ -159,7 +164,7 @@ export type EdgeFunctionRepositoryShape = {
         limit: number
     ) => Effect.Effect<
         EdgeFunctionDeploymentRow[],
-        DbError,
+        StorageFailure,
         EdgeFunctionRepositoryRequirements
     >
     /** Only a confirmed deploy advances the pointer. */
@@ -167,207 +172,164 @@ export type EdgeFunctionRepositoryShape = {
         id: string,
         version: number,
         at: Date
-    ) => Effect.Effect<void, DbError, EdgeFunctionRepositoryRequirements>
+    ) => Effect.Effect<void, StorageFailure, EdgeFunctionRepositoryRequirements>
 }
 
 export class EdgeFunctionRepositoryImpl implements EdgeFunctionRepositoryShape {
-    private use<A>(
-        run: (db: GlobalDatabase) => Promise<A>
-    ): Effect.Effect<A, DbError, EdgeFunctionRepositoryRequirements> {
+    constructor(private readonly peer?: PeerReads) {}
+
+    private use<A, E>(
+        run: (db: GlobalDatabase) => Effect.Effect<A, E>
+    ): Effect.Effect<A, StorageFailure, DatabasePort> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(run)
+            const database = yield* DatabasePort
+            return yield* storage(database, run)
         })
     }
 
     list(
         filter: Parameters<EdgeFunctionRepositoryShape['list']>[0]
     ): ReturnType<EdgeFunctionRepositoryShape['list']> {
-        return this.use(async (db) => {
-            const conditions = [
-                eq(edgeFunctions.organizationId, filter.organizationId),
-                ...(filter.projectId === undefined
-                    ? []
-                    : [eq(edgeFunctions.projectId, filter.projectId)]),
-                ...(filter.serviceId === undefined
-                    ? []
-                    : [eq(edgeFunctions.serviceId, filter.serviceId)]),
-            ]
-            return db
-                .select()
-                .from(edgeFunctions)
-                .where(and(...conditions))
-                .orderBy(desc(edgeFunctions.createdAt))
-                .limit(filter.limit)
-        })
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const conditions = [
+                    eq(edgeFunctions.organizationId, filter.organizationId),
+                    ...(filter.projectId === undefined
+                        ? []
+                        : [eq(edgeFunctions.projectId, filter.projectId)]),
+                    ...(filter.serviceId === undefined
+                        ? []
+                        : [eq(edgeFunctions.serviceId, filter.serviceId)]),
+                ]
+                return yield* db
+                    .select()
+                    .from(edgeFunctions)
+                    .where(and(...conditions))
+                    .orderBy(desc(edgeFunctions.createdAt))
+                    .limit(filter.limit)
+            })
+        )
     }
 
     find(
         id: string,
         organizationId: string
     ): ReturnType<EdgeFunctionRepositoryShape['find']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select()
-                .from(edgeFunctions)
-                .where(
-                    and(
-                        eq(edgeFunctions.id, id),
-                        eq(edgeFunctions.organizationId, organizationId)
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(edgeFunctions)
+                    .where(
+                        and(
+                            eq(edgeFunctions.id, id),
+                            eq(edgeFunctions.organizationId, organizationId)
+                        )
                     )
-                )
-                .limit(1)
-            return row ?? null
-        })
+                    .limit(1)
+                return row ?? null
+            })
+        )
     }
 
     findBySlug(
         projectId: string,
         slug: string
     ): ReturnType<EdgeFunctionRepositoryShape['findBySlug']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select()
-                .from(edgeFunctions)
-                .where(
-                    and(
-                        eq(edgeFunctions.projectId, projectId),
-                        eq(edgeFunctions.slug, slug)
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(edgeFunctions)
+                    .where(
+                        and(
+                            eq(edgeFunctions.projectId, projectId),
+                            eq(edgeFunctions.slug, slug)
+                        )
                     )
-                )
-                .limit(1)
-            return row ?? null
-        })
+                    .limit(1)
+                return row ?? null
+            })
+        )
     }
 
     findProjectScope(
         projectId: string
     ): ReturnType<EdgeFunctionRepositoryShape['findProjectScope']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select({ organizationId: projects.organizationId })
-                .from(projects)
-                .where(eq(projects.id, projectId))
-                .limit(1)
-            return row ?? null
+        const peerReads = this.peer
+        return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
+            const { projects } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectRefs({ ids: [projectId] })
+            )
+            const project = projects[0]
+            return project === undefined
+                ? null
+                : { organizationId: project.organizationId }
         })
     }
 
     findServiceScope(
         serviceId: string
     ): ReturnType<EdgeFunctionRepositoryShape['findServiceScope']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select({
-                    projectId: services.projectId,
-                    organizationId: services.organizationId,
-                })
-                .from(services)
-                .where(eq(services.id, serviceId))
-                .limit(1)
-            return row ?? null
+        const peerReads = this.peer
+        return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ ids: [serviceId] })
+            )
+            const service = services[0]
+            return service === undefined
+                ? null
+                : {
+                      projectId: service.projectId,
+                      organizationId: service.organizationId,
+                  }
         })
     }
 
     create(
         input: EdgeFunctionCreateInput
     ): ReturnType<EdgeFunctionRepositoryShape['create']> {
-        return this.use((db) =>
-            db.transaction(async (tx) => {
-                const [row] = await tx
-                    .insert(edgeFunctions)
-                    .values({
-                        organizationId: input.organizationId,
-                        projectId: input.projectId,
-                        serviceId: input.serviceId,
-                        name: input.name,
-                        slug: input.slug,
-                        runtime: input.runtime,
-                        route: input.route,
-                        domain: input.domain,
-                        sourceKind: input.sourceKind,
-                        source: input.source,
-                        envRefs: [...input.envRefs],
-                        createdBy: input.createdBy,
-                        updatedBy: input.createdBy,
-                    })
-                    .returning()
-                if (row === undefined) {
-                    throw new Error('edge function write returned no row')
-                }
-                // Version 1 exists before the first deploy so a later rollback
-                // can always name the definition the function was created with.
-                const snapshot = snapshotOf(row)
-                await tx.insert(edgeFunctionVersions).values({
-                    functionId: row.id,
-                    version: row.version,
-                    runtime: snapshot.runtime,
-                    route: snapshot.route,
-                    domain: snapshot.domain,
-                    sourceKind: snapshot.sourceKind,
-                    source: snapshot.source,
-                    envRefs: [...snapshot.envRefs],
-                    createdBy: input.createdBy,
-                })
-                return row
-            })
-        )
-    }
-
-    update(
-        id: string,
-        expectedRowVersion: number,
-        patch: EdgeFunctionUpdateInput,
-        bumpVersion: boolean
-    ): ReturnType<EdgeFunctionRepositoryShape['update']> {
-        return this.use((db) =>
-            db.transaction(async (tx) => {
-                const [row] = await tx
-                    .update(edgeFunctions)
-                    .set({
-                        ...(patch.name === undefined
-                            ? {}
-                            : { name: patch.name }),
-                        ...(patch.runtime === undefined
-                            ? {}
-                            : { runtime: patch.runtime }),
-                        ...(patch.route === undefined
-                            ? {}
-                            : { route: patch.route }),
-                        ...(patch.domain === undefined
-                            ? {}
-                            : { domain: patch.domain }),
-                        ...(patch.sourceKind === undefined
-                            ? {}
-                            : { sourceKind: patch.sourceKind }),
-                        ...(patch.source === undefined
-                            ? {}
-                            : { source: patch.source }),
-                        ...(patch.envRefs === undefined
-                            ? {}
-                            : { envRefs: [...patch.envRefs] }),
-                        ...(patch.updatedBy === undefined
-                            ? {}
-                            : { updatedBy: patch.updatedBy }),
-                        ...(bumpVersion
-                            ? {
-                                  version: sql`${edgeFunctions.version} + 1`,
-                              }
-                            : {}),
-                        rowVersion: expectedRowVersion + 1,
-                        updatedAt: new Date(),
-                    })
-                    .where(
-                        and(
-                            eq(edgeFunctions.id, id),
-                            eq(edgeFunctions.rowVersion, expectedRowVersion)
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* databaseTransaction(database, (tx) =>
+                Effect.gen(function* () {
+                    const [row] = yield* tx
+                        .insert(edgeFunctions)
+                        .values({
+                            organizationId: input.organizationId,
+                            projectId: input.projectId,
+                            serviceId: input.serviceId,
+                            name: input.name,
+                            slug: input.slug,
+                            runtime: input.runtime,
+                            route: input.route,
+                            domain: input.domain,
+                            sourceKind: input.sourceKind,
+                            source: input.source,
+                            envRefs: [...input.envRefs],
+                            createdBy: input.createdBy,
+                            updatedBy: input.createdBy,
+                        })
+                        .returning()
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
+                                    'edge function write returned no row'
+                                ),
+                            })
                         )
-                    )
-                    .returning()
-                if (row === undefined) return null
-                if (bumpVersion) {
+                    }
+                    // Version 1 exists before the first deploy so a later rollback
+                    // can always name the definition the function was created with.
                     const snapshot = snapshotOf(row)
-                    await tx.insert(edgeFunctionVersions).values({
+                    yield* tx.insert(edgeFunctionVersions).values({
                         functionId: row.id,
                         version: row.version,
                         runtime: snapshot.runtime,
@@ -376,30 +338,108 @@ export class EdgeFunctionRepositoryImpl implements EdgeFunctionRepositoryShape {
                         sourceKind: snapshot.sourceKind,
                         source: snapshot.source,
                         envRefs: [...snapshot.envRefs],
-                        createdBy: patch.updatedBy ?? null,
+                        createdBy: input.createdBy,
                     })
-                }
-                return row
-            })
-        )
+                    return row
+                })
+            )
+        })
+    }
+
+    update(
+        id: string,
+        expectedRowVersion: number,
+        patch: EdgeFunctionUpdateInput,
+        bumpVersion: boolean
+    ): ReturnType<EdgeFunctionRepositoryShape['update']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* databaseTransaction(database, (tx) =>
+                Effect.gen(function* () {
+                    const [row] = yield* tx
+                        .update(edgeFunctions)
+                        .set({
+                            ...(patch.name === undefined
+                                ? {}
+                                : { name: patch.name }),
+                            ...(patch.runtime === undefined
+                                ? {}
+                                : { runtime: patch.runtime }),
+                            ...(patch.route === undefined
+                                ? {}
+                                : { route: patch.route }),
+                            ...(patch.domain === undefined
+                                ? {}
+                                : { domain: patch.domain }),
+                            ...(patch.sourceKind === undefined
+                                ? {}
+                                : { sourceKind: patch.sourceKind }),
+                            ...(patch.source === undefined
+                                ? {}
+                                : { source: patch.source }),
+                            ...(patch.envRefs === undefined
+                                ? {}
+                                : { envRefs: [...patch.envRefs] }),
+                            ...(patch.updatedBy === undefined
+                                ? {}
+                                : { updatedBy: patch.updatedBy }),
+                            ...(bumpVersion
+                                ? {
+                                      version: sql`${edgeFunctions.version} + 1`,
+                                  }
+                                : {}),
+                            rowVersion: expectedRowVersion + 1,
+                            updatedAt: new Date(),
+                        })
+                        .where(
+                            and(
+                                eq(edgeFunctions.id, id),
+                                eq(
+                                    edgeFunctions.rowVersion,
+                                    expectedRowVersion
+                                )
+                            )
+                        )
+                        .returning()
+                    if (row === undefined) return null
+                    if (bumpVersion) {
+                        const snapshot = snapshotOf(row)
+                        yield* tx.insert(edgeFunctionVersions).values({
+                            functionId: row.id,
+                            version: row.version,
+                            runtime: snapshot.runtime,
+                            route: snapshot.route,
+                            domain: snapshot.domain,
+                            sourceKind: snapshot.sourceKind,
+                            source: snapshot.source,
+                            envRefs: [...snapshot.envRefs],
+                            createdBy: patch.updatedBy ?? null,
+                        })
+                    }
+                    return row
+                })
+            )
+        })
     }
 
     remove(
         id: string,
         organizationId: string
     ): ReturnType<EdgeFunctionRepositoryShape['remove']> {
-        return this.use(async (db) => {
-            const rows = await db
-                .delete(edgeFunctions)
-                .where(
-                    and(
-                        eq(edgeFunctions.id, id),
-                        eq(edgeFunctions.organizationId, organizationId)
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
+                    .delete(edgeFunctions)
+                    .where(
+                        and(
+                            eq(edgeFunctions.id, id),
+                            eq(edgeFunctions.organizationId, organizationId)
+                        )
                     )
-                )
-                .returning({ id: edgeFunctions.id })
-            return rows.length > 0
-        })
+                    .returning({ id: edgeFunctions.id })
+                return rows.length > 0
+            })
+        )
     }
 
     listVersions(
@@ -418,61 +458,74 @@ export class EdgeFunctionRepositoryImpl implements EdgeFunctionRepositoryShape {
         functionId: string,
         version: number
     ): ReturnType<EdgeFunctionRepositoryShape['findVersion']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select()
-                .from(edgeFunctionVersions)
-                .where(
-                    and(
-                        eq(edgeFunctionVersions.functionId, functionId),
-                        eq(edgeFunctionVersions.version, version)
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(edgeFunctionVersions)
+                    .where(
+                        and(
+                            eq(edgeFunctionVersions.functionId, functionId),
+                            eq(edgeFunctionVersions.version, version)
+                        )
                     )
-                )
-                .limit(1)
-            return row ?? null
-        })
+                    .limit(1)
+                return row ?? null
+            })
+        )
     }
 
     deployedVersions(
         functionId: string
     ): ReturnType<EdgeFunctionRepositoryShape['deployedVersions']> {
-        return this.use(async (db) => {
-            const rows = await db
-                .select({ version: edgeFunctionDeployments.version })
-                .from(edgeFunctionDeployments)
-                .where(
-                    and(
-                        eq(edgeFunctionDeployments.functionId, functionId),
-                        eq(edgeFunctionDeployments.outcome, 'deployed')
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
+                    .select({ version: edgeFunctionDeployments.version })
+                    .from(edgeFunctionDeployments)
+                    .where(
+                        and(
+                            eq(
+                                edgeFunctionDeployments.functionId,
+                                functionId
+                            ),
+                            eq(edgeFunctionDeployments.outcome, 'deployed')
+                        )
                     )
-                )
-            return new Set(rows.map((row) => row.version))
-        })
+                return new Set(rows.map((row) => row.version))
+            })
+        )
     }
 
     createDeployment(
         input: EdgeFunctionDeploymentCreateInput
     ): ReturnType<EdgeFunctionRepositoryShape['createDeployment']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .insert(edgeFunctionDeployments)
-                .values({
-                    functionId: input.functionId,
-                    version: input.version,
-                    action: input.action,
-                    outcome: input.outcome,
-                    reasonCode: input.reasonCode,
-                    detail: input.detail,
-                    actor: input.actor,
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error(
-                    'edge function deployment write returned no row'
-                )
-            }
-            return row
-        })
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .insert(edgeFunctionDeployments)
+                    .values({
+                        functionId: input.functionId,
+                        version: input.version,
+                        action: input.action,
+                        outcome: input.outcome,
+                        reasonCode: input.reasonCode,
+                        detail: input.detail,
+                        actor: input.actor,
+                    })
+                    .returning()
+                if (row === undefined) {
+                    return yield* Effect.fail(
+                        new StorageFailure({
+                            cause: new Error(
+                                'edge function deployment write returned no row'
+                            ),
+                        })
+                    )
+                }
+                return row
+            })
+        )
     }
 
     listDeployments(
@@ -494,16 +547,18 @@ export class EdgeFunctionRepositoryImpl implements EdgeFunctionRepositoryShape {
         version: number,
         at: Date
     ): ReturnType<EdgeFunctionRepositoryShape['markDeployed']> {
-        return this.use(async (db) => {
-            await db
-                .update(edgeFunctions)
-                .set({
-                    deployedVersion: version,
-                    deployedAt: at,
-                    updatedAt: at,
-                })
-                .where(eq(edgeFunctions.id, id))
-        })
+        return this.use((db) =>
+            Effect.gen(function* () {
+                yield* db
+                    .update(edgeFunctions)
+                    .set({
+                        deployedVersion: version,
+                        deployedAt: at,
+                        updatedAt: at,
+                    })
+                    .where(eq(edgeFunctions.id, id))
+            })
+        )
     }
 }
 

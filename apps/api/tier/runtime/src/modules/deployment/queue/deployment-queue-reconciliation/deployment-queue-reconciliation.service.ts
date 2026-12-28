@@ -5,8 +5,6 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { GitServiceShape } from '@deployer/shared/core/modules/git/services/git.service'
 import type { SwarmClusterShape } from '@deployer/swarm'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
-
 import type { DeploymentQueueLifecycleShape } from '../deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 import type { OrphanedDeploymentsPort } from '../../ports/deployment.ports'
 import type { DeploymentRow } from '../../repositories/deployment.repository'
@@ -147,17 +145,15 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
         return Effect.gen({ self: this }, function* () {
             const rows: DeploymentRow[] = []
             for (const status of NON_TERMINAL_STATUSES) {
-                const page = yield* attempt(() =>
-                    this.deployments.findMany({
-                        limit: ORPHAN_SCAN_LIMIT,
-                        offset: 0,
-                        sortBy: 'createdAt',
-                        sortDirection: 'asc',
-                        filter: {
-                            status: { operator: 'eq', value: status },
-                        },
-                    })
-                )
+                const page = yield* this.deployments.findMany({
+                    limit: ORPHAN_SCAN_LIMIT,
+                    offset: 0,
+                    sortBy: 'createdAt',
+                    sortDirection: 'asc',
+                    filter: {
+                        status: { operator: 'eq', value: status },
+                    },
+                })
                 rows.push(...(page.data as unknown as DeploymentRow[]))
             }
             return rows
@@ -198,35 +194,31 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                 // job, not the service), but only after the health gate passes.
                 if (yield* this.hasLiveSwarmService(deployment.id)) {
                     if (yield* probesHealthy(deployment.healthCheckUrl)) {
-                        yield* attempt(() =>
-                            this.deployments.updateStatus(
-                                deployment.id,
-                                'success',
-                                {
-                                    ...(deployment.metadata ?? {}),
-                                    swarmAdoptedAt: new Date().toISOString(),
-                                    swarmAdoptedReason:
-                                        'Swarm service discovered alive and healthy after restart; deployment adopted rather than failed.',
-                                }
-                            )
+                        yield* this.deployments.updateStatus(
+                            deployment.id,
+                            'success',
+                            {
+                                ...(deployment.metadata ?? {}),
+                                swarmAdoptedAt: new Date().toISOString(),
+                                swarmAdoptedReason:
+                                    'Swarm service discovered alive and healthy after restart; deployment adopted rather than failed.',
+                            }
                         )
 
-                        yield* attempt(() =>
-                            this.deployments.insertLog(deployment.id, {
-                                level: 'info',
-                                message:
-                                    'Deployment adopted: Swarm service still running and healthy after restart; engine owns the convergence.',
-                                phase: 'success',
-                                step: 'startup_reconcile',
-                                stage: 'deploy',
-                                correlationId: deployment.id,
-                                metadata: {
-                                    structured: true,
-                                    reason: 'startup_reconcile_adopt',
-                                    healthCheckUrl: deployment.healthCheckUrl,
-                                },
-                            })
-                        )
+                        yield* this.deployments.insertLog(deployment.id, {
+                            level: 'info',
+                            message:
+                                'Deployment adopted: Swarm service still running and healthy after restart; engine owns the convergence.',
+                            phase: 'success',
+                            step: 'startup_reconcile',
+                            stage: 'deploy',
+                            correlationId: deployment.id,
+                            metadata: {
+                                structured: true,
+                                reason: 'startup_reconcile_adopt',
+                                healthCheckUrl: deployment.healthCheckUrl,
+                            },
+                        })
 
                         yield* Effect.logInfo(
                             `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → success, swarm service alive and healthy)`
@@ -236,31 +228,31 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                         continue
                     }
 
-                    yield* attempt(() =>
-                        this.deployments.updateStatus(deployment.id, 'failed', {
+                    yield* this.deployments.updateStatus(
+                        deployment.id,
+                        'failed',
+                        {
                             ...(deployment.metadata ?? {}),
                             crashReconciledAt: new Date().toISOString(),
                             crashReconciledReason:
                                 'Swarm service survived the restart but failed its health gate; not adopted.',
-                        })
+                        }
                     )
 
-                    yield* attempt(() =>
-                        this.deployments.insertLog(deployment.id, {
-                            level: 'error',
-                            message:
-                                'Deployment reconciled as failed: its Swarm service survived the restart but did not pass the health gate.',
-                            phase: 'failed',
-                            step: 'startup_reconcile',
-                            stage: 'health',
-                            correlationId: deployment.id,
-                            metadata: {
-                                structured: true,
-                                reason: 'startup_reconcile_unhealthy',
-                                healthCheckUrl: deployment.healthCheckUrl,
-                            },
-                        })
-                    )
+                    yield* this.deployments.insertLog(deployment.id, {
+                        level: 'error',
+                        message:
+                            'Deployment reconciled as failed: its Swarm service survived the restart but did not pass the health gate.',
+                        phase: 'failed',
+                        step: 'startup_reconcile',
+                        stage: 'health',
+                        correlationId: deployment.id,
+                        metadata: {
+                            structured: true,
+                            reason: 'startup_reconcile_unhealthy',
+                            healthCheckUrl: deployment.healthCheckUrl,
+                        },
+                    })
 
                     yield* Effect.logWarning(
                         `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → failed, swarm service alive but unhealthy)`
@@ -276,33 +268,29 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                         ? `API restarted while the deployment was '${deployment.status}' and no queue job exists for it; there is no persisted plan left to re-enqueue. Retry to re-run with a complete payload.`
                         : `API restarted while the deployment was '${deployment.status}'; the in-flight execution was lost. Use retry to re-run with a complete payload.`
 
-                yield* attempt(() =>
-                    this.deployments.updateStatus(deployment.id, 'failed', {
-                        ...(deployment.metadata ?? {}),
-                        crashReconciledAt: new Date().toISOString(),
-                        crashReconciledReason: reason,
-                    })
-                )
+                yield* this.deployments.updateStatus(deployment.id, 'failed', {
+                    ...(deployment.metadata ?? {}),
+                    crashReconciledAt: new Date().toISOString(),
+                    crashReconciledReason: reason,
+                })
 
-                yield* attempt(() =>
-                    this.deployments.insertLog(deployment.id, {
-                        level: 'error',
-                        message: `Deployment reconciled as failed: ${reason}`,
-                        phase: 'failed',
-                        step: 'startup_reconcile',
-                        stage:
-                            deployment.status === 'queued' ||
-                            deployment.status === 'pending'
-                                ? 'queue'
-                                : 'deploy',
-                        correlationId: deployment.id,
-                        metadata: {
-                            structured: true,
-                            reason: 'startup_reconcile_crash',
-                            reconciledStatus: deployment.status,
-                        },
-                    })
-                )
+                yield* this.deployments.insertLog(deployment.id, {
+                    level: 'error',
+                    message: `Deployment reconciled as failed: ${reason}`,
+                    phase: 'failed',
+                    step: 'startup_reconcile',
+                    stage:
+                        deployment.status === 'queued' ||
+                        deployment.status === 'pending'
+                            ? 'queue'
+                            : 'deploy',
+                    correlationId: deployment.id,
+                    metadata: {
+                        structured: true,
+                        reason: 'startup_reconcile_crash',
+                        reconciledStatus: deployment.status,
+                    },
+                })
 
                 yield* Effect.logWarning(
                     `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → failed after crash)`

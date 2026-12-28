@@ -54,10 +54,16 @@ export async function fetchFlyLiveImport(
         )
     }
 
-    const [machinesPayload, secretsPayload] = await Promise.all([
-        requestJson(ctx, `${API}/apps/${encodeURIComponent(name)}/machines`),
-        requestJson(ctx, `${API}/apps/${encodeURIComponent(name)}/secrets`),
-    ])
+    const { machinesPayload, secretsPayload } = await Promise.allKeyed({
+        machinesPayload: requestJson(
+            ctx,
+            `${API}/apps/${encodeURIComponent(name)}/machines`
+        ),
+        secretsPayload: requestJson(
+            ctx,
+            `${API}/apps/${encodeURIComponent(name)}/secrets`
+        ),
+    })
     const machines = records(machinesPayload, 'machines')
     const first = machines[0]
     const config =

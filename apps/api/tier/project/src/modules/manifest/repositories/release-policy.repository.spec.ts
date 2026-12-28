@@ -44,12 +44,12 @@ function harness(options: {
                 where: () => ({
                     limit: () => {
                         if (table === services) {
-                            return Promise.resolve(
+                            return Effect.succeed(
                                 options.service ? [options.service] : []
                             )
                         }
                         if (table === serviceReleasePolicies) {
-                            return Promise.resolve(
+                            return Effect.succeed(
                                 policyVersion === null
                                     ? []
                                     : [
@@ -67,13 +67,13 @@ function harness(options: {
                                 key === undefined
                                     ? undefined
                                     : options.settingVersions?.[key]
-                            return Promise.resolve(
+                            return Effect.succeed(
                                 key === undefined || version === undefined
                                     ? []
                                     : [{ id: `setting-${key}`, version }]
                             )
                         }
-                        return Promise.resolve([])
+                        return Effect.succeed([])
                     },
                 }),
             }),
@@ -81,9 +81,9 @@ function harness(options: {
         insert: (table: unknown) => ({
             values: (values: Record<string, unknown>) => {
                 writes.push({ table, values })
-                return Object.assign(Promise.resolve(undefined), {
+                return Object.assign(Effect.succeed(undefined), {
                     returning: () =>
-                        Promise.resolve([
+                        Effect.succeed([
                             {
                                 serviceId: values.serviceId,
                                 policy: values.policy,
@@ -99,9 +99,9 @@ function harness(options: {
             set: (values: Record<string, unknown>) => ({
                 where: () => {
                     updates.push({ table, values })
-                    return Object.assign(Promise.resolve(undefined), {
+                    return Object.assign(Effect.succeed(undefined), {
                         returning: () =>
-                            Promise.resolve([
+                            Effect.succeed([
                                 {
                                     serviceId: SERVICE_ID,
                                     policy: values.policy,
@@ -117,7 +117,9 @@ function harness(options: {
     }
 
     const db = {
-        transaction: <A>(run: (transaction: unknown) => Promise<A>) => run(tx),
+        transaction: <A, E, R>(
+            run: (transaction: unknown) => Effect.Effect<A, E, R>
+        ) => run(tx),
     }
 
     const write = (policy: unknown, expectedVersion: number | null = null) =>

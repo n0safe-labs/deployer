@@ -24,8 +24,9 @@ import type {
     getUsageInputSchema,
     userActivitySchema,
 } from '@deployer/identity-contracts'
-
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import {
     analyticsRules,
@@ -197,13 +198,13 @@ const unavailableSnapshot: ResourceSnapshot = {
 
 const takeSnapshot = (): Effect.Effect<ResourceSnapshot> =>
     Effect.tryPromise(async (): Promise<ResourceSnapshot> => {
-        const [load, memory, disk, network, cpu] = await Promise.all([
-            systeminformation.currentLoad(),
-            systeminformation.mem(),
-            systeminformation.fsSize(),
-            systeminformation.networkStats(),
-            systeminformation.cpu(),
-        ])
+        const { load, memory, disk, network, cpu } = await Promise.allKeyed({
+            load: systeminformation.currentLoad(),
+            memory: systeminformation.mem(),
+            disk: systeminformation.fsSize(),
+            network: systeminformation.networkStats(),
+            cpu: systeminformation.cpu(),
+        })
 
         const primaryDisk = disk[0]
         const primaryNetwork = network[0]
@@ -408,7 +409,7 @@ export type AnalyticsServiceShape = {
     ) => Effect.Effect<
         ServiceHealthOutput,
         RepositoryFailure,
-        AnalyticsRepository | DatabasePort
+        AnalyticsRepository | DatabasePort | PlatformSecret | ServiceClients
     >
     readonly realtimeMetrics: (
         services?: readonly string[]
@@ -455,7 +456,7 @@ export type AnalyticsServiceShape = {
     ) => Effect.Effect<
         ReportRow | (ReportRow & { readonly summary: DeploymentUsageSummary }),
         RepositoryFailure,
-        AnalyticsRepository | DatabasePort
+        AnalyticsRepository | DatabasePort | PlatformSecret | ServiceClients
     >
     readonly findReport: (
         id: string

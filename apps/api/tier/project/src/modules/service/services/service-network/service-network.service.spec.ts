@@ -5,7 +5,6 @@ import { HttpRequest } from '@n0safe-labs/effect-core'
 
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 
-import { ProjectDb } from '@/core/database/project-db'
 import { ProjectInvalid } from '@/modules/project/domain/project/project.errors'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
@@ -48,7 +47,7 @@ function world(
     }
     const dns = {
         createRecord: vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 id: 'r1',
                 name: 'app.project.example',
                 type: 'A',
@@ -57,10 +56,11 @@ function world(
                 proxied: true,
             })
         ),
-        listRecords: vi.fn(() => Promise.resolve([])),
-        listProviders: vi.fn(() => Promise.resolve([])),
-        listZones: vi.fn(() => Promise.resolve([])),
-        findZoneName: vi.fn(() => Promise.resolve(undefined)),
+        deleteRecord: vi.fn(() => Effect.succeed({})),
+        listRecords: vi.fn(() => Effect.succeed([])),
+        listProviders: vi.fn(() => Effect.succeed([])),
+        listZones: vi.fn(() => Effect.succeed([])),
+        findZoneName: vi.fn(() => Effect.succeed(undefined)),
     }
 
     return {
@@ -85,16 +85,6 @@ function world(
                             Context.add(ProjectStore, projects as never),
                             Context.add(DnsProvider, dns as never),
                             Context.add(DatabasePort, {} as never),
-                            // DNS-record tracking writes the service row inside the
-                            // same transaction; the fake runs the body synchronously.
-                            Context.add(ProjectDb, {
-                                use: (fn: (db: unknown) => unknown) =>
-                                    Effect.promise(() =>
-                                        Promise.resolve(fn({}))
-                                    ),
-                                transaction: (effect: Effect.Effect<unknown>) =>
-                                    effect,
-                            } as never),
                             Context.add(ProjectAccessRepository, {} as never),
                             Context.add(HttpRequest, {
                                 method: 'POST',
@@ -196,16 +186,6 @@ describe('ServiceNetworkService.provisionDnsRecord', () => {
                             } as never),
                             Context.add(DnsProvider, t.dns as never),
                             Context.add(DatabasePort, {} as never),
-                            // DNS-record tracking writes the service row inside the
-                            // same transaction; the fake runs the body synchronously.
-                            Context.add(ProjectDb, {
-                                use: (fn: (db: unknown) => unknown) =>
-                                    Effect.promise(() =>
-                                        Promise.resolve(fn({}))
-                                    ),
-                                transaction: (effect: Effect.Effect<unknown>) =>
-                                    effect,
-                            } as never),
                             Context.add(ProjectAccessRepository, {} as never),
                             Context.add(HttpRequest, {
                                 method: 'POST',

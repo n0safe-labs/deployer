@@ -28,57 +28,157 @@ import {
     ClusterNodeRepository,
     LocalDatabase,
     NodeConfigRepository,
-    NodeStateClusterLayer,
     platformSecretRingOf,
+    type ClusterNodeInventoryRepositoryShape,
+    type ClusterNodeRepositoryShape,
+    type LocalDatabaseError,
     type LocalDatabaseShape,
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
 
+import { bindColumnKeySource } from '../../../config/drizzle/schema-codecs'
 import {
-    bindEncryptionRoot,
+    deriveColumnKeyRing,
     legacyRootFrom,
     type SealingRing,
-} from '../../../config/drizzle/schema-codecs'
+} from '../../../config/drizzle/sealing'
+import { EnvModule, EnvService } from '../../../config/env/env.module'
 import { PlatformSecret, type PlatformSecretShape } from '../auth/orpc/secrets'
 import { LocalDatabaseModule } from '../database/local/local-database.module'
 
 import { agentNodeRecords } from './agent-node-records'
+import {
+    LegacyBackupRoot,
+    legacyBackupRootAccepted,
+    type LegacyBackupRootShape,
+} from './legacy-backup-root'
 import { LocalNodeConfig } from './local-node-config.service'
+import {
+    MemoryClusterNodeInventoryRepository,
+    MemoryClusterNodeRepository,
+} from './memory-cluster-repositories'
+import {
+    columnKeyRingOfProjection,
+    NodeSecretsProjectionReader,
+} from './node-secrets-projection'
 import {
     NodeConfigSnapshot,
     type NodeConfigSnapshotShape,
 } from './node-config.snapshot'
+import { NodeStatePurposeSecrets } from './node-state-purpose-secrets'
+import { nodeSecretsProjectionReaderProvider } from './projection-node-secrets.providers'
+import { ProjectionFirstNodeConfigRecords } from './projection-first-node-config-records'
+import { ProjectionNodeConfigRepository } from './projection-node-config.repository'
+import { ProjectionPlatformSecret } from './projection-platform-secret'
+import { PurposeSecrets, type PurposeSecretsShape } from './purpose-secrets'
+
+const adminSocketConfigured = (): boolean => {
+    const socket = process.env.NODE_AGENT_ADMIN_SOCKET
+    return typeof socket === 'string' && socket.trim().length > 0
+}
+
+const localDatabaseEnabled = (env: EnvService): boolean =>
+    env.get('NODE_LOCAL_DB_ENABLED') &&
+    env.get('NODE_CONFIG_SOURCE') !== 'projection'
 
 const repositories = [
+    nodeSecretsProjectionReaderProvider,
     {
         provide: NodeConfigRepository,
-        // The agent-first read maps the FULL record (secrets, urls, tokens), which the service door no
-        // longer serves (`node.state` is admin-only now); the write already forces the admin door.
-        useFactory: (db: LocalDatabaseShape) =>
-            new NodeConfigRepository.live(
-                db,
-                agentNodeRecords({ door: 'admin' })
-            ),
-        inject: [LocalDatabase],
+        // - off: today's agent-first repository over the local SQLite file.
+        // - prefer: projection file -> agent -> local SQLite; writes keep the agent/local path.
+        // - projection: projection file authoritative; admin-backed writes only when the admin socket is mounted.
+        useFactory: (
+            db: LocalDatabaseShape,
+            env: EnvService,
+            projection: NodeSecretsProjectionReader
+        ): NodeConfigRepositoryShape => {
+            const source = env.get('NODE_CONFIG_SOURCE')
+            if (source === 'projection') {
+                const records = adminSocketConfigured()
+                    ? agentNodeRecords({
+                          door: 'admin',
+                          omitPlatformSecret: true,
+                      })
+                    : undefined
+                return new ProjectionNodeConfigRepository(
+                    projection,
+                    records === undefined ? undefined : { records }
+                )
+            }
+            const agent = agentNodeRecords({ door: 'admin' })
+            return source === 'prefer'
+                ? new NodeConfigRepository.live(
+                      db,
+                      new ProjectionFirstNodeConfigRecords(projection, agent)
+                  )
+                : new NodeConfigRepository.live(db, agent)
+        },
+        inject: [LocalDatabase, EnvService, NodeSecretsProjectionReader],
     },
     {
         provide: LocalNodeConfig,
-        useFactory: (db: LocalDatabaseShape) =>
-            new NodeConfigRepository.live(db),
-        inject: [LocalDatabase],
+        useFactory: (
+            db: LocalDatabaseShape,
+            env: EnvService,
+            projection: NodeSecretsProjectionReader
+        ): NodeConfigRepositoryShape =>
+            env.get('NODE_CONFIG_SOURCE') === 'projection'
+                ? new ProjectionNodeConfigRepository(projection)
+                : new NodeConfigRepository.live(db),
+        inject: [LocalDatabase, EnvService, NodeSecretsProjectionReader],
     },
     // The platform secret is generated here on first use and stored in the same row, so every service of the node signs and
     // verifies with one value. Unconfigured (no row yet) is "no secret", which the system-actor middleware refuses.
     //
-    // It is also the root the column codecs seal under: ensured once at boot, then read synchronously from the snapshot (a drizzle
-    // codec cannot wait). An upgraded install adopts the root it already used (`legacyRootFrom`) instead of minting one its
-    // stored ciphertext does not open under.
+    // It is also the compatibility `claim` purpose: the platform root protects legacy off/prefer paths (upgraded installs
+    // adopt `legacyRootFrom`), while projection v2 maps PlatformSecret to the `claim` key and column codecs use the
+    // `column` purpose ring. Column keys are bound once at boot, then read synchronously from the projection cache/snapshot
+    // (a drizzle codec cannot wait).
     {
         provide: PlatformSecret,
         useFactory: async (
             nodeConfig: NodeConfigRepositoryShape,
-            snapshot: NodeConfigSnapshotShape
+            snapshot: NodeConfigSnapshotShape,
+            env: EnvService,
+            projection: NodeSecretsProjectionReader
         ): Promise<PlatformSecretShape> => {
+            if (env.get('NODE_CONFIG_SOURCE') === 'projection') {
+                const result = await Effect.runPromise(
+                    projection
+                        .read()
+                        .pipe(
+                            Effect.catch((error: LocalDatabaseError) =>
+                                Effect.fail(
+                                    new Error(
+                                        `Cannot start PlatformSecret: node secrets projection is unreadable (${error.reason})`
+                                    )
+                                )
+                            )
+                        )
+                )
+                if (result.kind === 'missing') {
+                    throw new Error(
+                        'Cannot start PlatformSecret: node secrets projection file is missing'
+                    )
+                }
+                const bootColumnRing = columnKeyRingOfProjection(
+                    result.projection
+                )
+                if (bootColumnRing === null) {
+                    throw new Error(
+                        'Cannot start PlatformSecret: node secrets projection has no platform secret'
+                    )
+                }
+                bindColumnKeySource(() => {
+                    const current = projection.currentProjection()
+                    return current === null
+                        ? null
+                        : columnKeyRingOfProjection(current)
+                })
+                return new ProjectionPlatformSecret(projection)
+            }
+
             let ensured: SealingRing | null = null
             const ring = (): Effect.Effect<SealingRing | null> =>
                 nodeConfig
@@ -97,12 +197,23 @@ const repositories = [
                         }),
                         Effect.catch(() => Effect.succeed(null))
                     )
-            // The snapshot is the fresher view (it follows a rotation or an adoption within its refresh); what was ensured at boot
-            // covers the moment before its first load.
-            bindEncryptionRoot(
-                () => platformSecretRingOf(snapshot.current()) ?? ensured
-            )
             await Effect.runPromise(ring())
+            // The snapshot is the fresher view (it follows a rotation or an adoption within its refresh); what was ensured at
+            // boot covers the moment before its first load. In `prefer`, a found projection is authoritative and supplies its
+            // own `column` purpose ring; once a projection has been seen, its disappearance or unreadability fails closed
+            // rather than deriving from the compatibility `claim` value a stale v2 snapshot row carries. Only a projection
+            // never seen falls through to the root ring.
+            bindColumnKeySource(() => {
+                if (env.get('NODE_CONFIG_SOURCE') === 'prefer') {
+                    const current = projection.currentProjection()
+                    if (current !== null) {
+                        return columnKeyRingOfProjection(current)
+                    }
+                    if (projection.hasSeenProjection()) return null
+                }
+                const root = platformSecretRingOf(snapshot.current()) ?? ensured
+                return root === null ? null : deriveColumnKeyRing(root)
+            })
             return {
                 get: () =>
                     Effect.map(ring(), (current) => current?.value ?? null),
@@ -119,12 +230,65 @@ const repositories = [
                     ),
             }
         },
-        inject: [NodeConfigRepository, NodeConfigSnapshot],
+        inject: [
+            NodeConfigRepository,
+            NodeConfigSnapshot,
+            EnvService,
+            NodeSecretsProjectionReader,
+        ],
     },
-    // The package's own definition: it builds the cluster repositories over `LocalDatabase`, which
-    // `LocalDatabaseModule` exports. `NodeConfigRepository` stays a provider here because this app
-    // decorates it with the node agent's record (see `agentNodeRecords`).
-    NodeStateClusterLayer,
+    {
+        provide: PurposeSecrets,
+        useFactory: (
+            nodeConfig: NodeConfigRepositoryShape,
+            projection: NodeSecretsProjectionReader,
+            env: EnvService
+        ): PurposeSecretsShape =>
+            new NodeStatePurposeSecrets(
+                nodeConfig,
+                projection,
+                env.get('NODE_CONFIG_SOURCE')
+            ),
+        inject: [NodeConfigRepository, NodeSecretsProjectionReader, EnvService],
+    },
+    {
+        provide: LegacyBackupRoot,
+        useFactory: (): LegacyBackupRootShape => ({
+            accepted: () =>
+                adminSocketConfigured()
+                    ? agentNodeRecords({ door: 'admin' })
+                          .read()
+                          .pipe(
+                              Effect.catch(() => Effect.succeed(null)),
+                              Effect.map(legacyBackupRootAccepted)
+                          )
+                    : Effect.succeed([]),
+        }),
+    },
+    // The cluster repositories are a process-local cache of engine truth; without a LocalDatabase they
+    // live in memory instead of failing every call against the disabled handle.
+    {
+        provide: ClusterNodeRepository,
+        useFactory: (
+            db: LocalDatabaseShape,
+            env: EnvService
+        ): ClusterNodeRepositoryShape =>
+            localDatabaseEnabled(env)
+                ? new ClusterNodeRepository.live(db)
+                : new MemoryClusterNodeRepository(),
+        inject: [LocalDatabase, EnvService],
+    },
+    {
+        provide: ClusterNodeInventoryRepository,
+        useFactory: (
+            db: LocalDatabaseShape,
+            env: EnvService
+        ): ClusterNodeInventoryRepositoryShape =>
+            localDatabaseEnabled(env)
+                ? new ClusterNodeInventoryRepository.live(db)
+                : new MemoryClusterNodeInventoryRepository(),
+        inject: [LocalDatabase, EnvService],
+    },
     // Synchronous cache of the config row for the seams that cannot do I/O (the pg pool's per-connect
     // URL resolver, the global-db supervisor's synchronous config callbacks).
     NodeConfigSnapshot.provider,
@@ -133,7 +297,7 @@ const repositories = [
 ]
 
 export const NodeStateModule = createGlobalModule({
-    imports: [LocalDatabaseModule],
+    imports: [LocalDatabaseModule, EnvModule],
     providers: repositories,
     exports: [
         // A repository over the LOCAL handle, for a consumer that must read
@@ -144,7 +308,10 @@ export const NodeStateModule = createGlobalModule({
         LocalNodeConfig,
         NodeConfigRepository,
         NodeConfigSnapshot,
+        NodeSecretsProjectionReader,
         PlatformSecret,
+        PurposeSecrets,
+        LegacyBackupRoot,
         ClusterNodeRepository,
         ClusterNodeInventoryRepository,
     ],

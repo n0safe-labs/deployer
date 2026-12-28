@@ -3,7 +3,7 @@ import type {
     InboxIncidentTimelineEntry,
     InboxIncidentVerification,
 } from '@deployer/bff-contracts'
-import { eventDefinition } from '@deployer/shared/core/modules/notifications/index'
+import { eventDefinition } from '@deployer/shared/core/modules/notifications/events.registry'
 
 /**
  * The incident read model: rows → generations → header + timeline.

@@ -6,7 +6,7 @@ import { indicatorFor, type HealthIndicatorShape } from './indicator-result'
 
 import type { IndicatorResult } from '../types'
 
-/** Heap is reported down above this ratio. */
+/** Container RSS ratio at or above which the indicator counts a pressure sample. Also reported in detail as `threshold`. */
 const HEAP_DOWN_RATIO = 0.95
 
 /**
@@ -31,11 +31,14 @@ const HEAP_DOWN_CONSECUTIVE_SAMPLES = 3
  * The ceiling is read from the cgroup when one exists, because
  * `process.memoryUsage().heapTotal` is V8's heap, not the container's limit: a
  * process can sit at 40% of V8's heap and 99% of its cgroup budget. Where no
- * cgroup is readable (a developer's machine) the V8 figure is reported and the
- * check stays informational rather than inventing a limit.
+ * cgroup is readable (a developer's machine) the V8 figure is only reported as
+ * detail and the check stays informational rather than inventing a limit or
+ * reporting down from an unstable heap ratio (Bun can report heapTotal below
+ * heapUsed, e.g. 148 MB used / 140 MB total).
  *
  * `rss` is reported alongside, because RSS growing while the heap does not is a
- * real and different failure (off-heap buffers, native leaks).
+ * real and different failure (off-heap buffers, native leaks). Only the RSS /
+ * container-limit ratio can drive `down`.
  */
 export class MemoryHealthIndicator extends Context.Service<
     MemoryHealthIndicator,
@@ -44,7 +47,7 @@ export class MemoryHealthIndicator extends Context.Service<
     static readonly NAME = 'memory'
 
     static readonly live = class MemoryHealthIndicatorImpl implements HealthIndicatorShape {
-        /** Consecutive samples at or above `HEAP_DOWN_RATIO`; any healthy sample clears it. */
+        /** Consecutive samples where RSS / container limit is at or above `HEAP_DOWN_RATIO`; any healthy sample clears it. */
         private overThresholdSamples = 0
 
         constructor(
@@ -63,16 +66,29 @@ export class MemoryHealthIndicator extends Context.Service<
                 const usage = this.usage()
                 const ratio =
                     usage.heapTotal === 0 ? 0 : usage.heapUsed / usage.heapTotal
-                const containerLimit = yield* Effect.promise(() =>
+                const readLimit = yield* Effect.promise(() =>
                     this.readLimit()
                 )
+                const containerLimit =
+                    readLimit !== undefined &&
+                    Number.isFinite(readLimit) &&
+                    readLimit > 0
+                        ? readLimit
+                        : undefined
+                const containerRatio =
+                    containerLimit === undefined
+                        ? undefined
+                        : usage.rss / containerLimit
 
-                const overThreshold = ratio >= HEAP_DOWN_RATIO
+                const overThreshold =
+                    containerRatio !== undefined &&
+                    containerRatio >= HEAP_DOWN_RATIO
                 this.overThresholdSamples = overThreshold
                     ? this.overThresholdSamples + 1
                     : 0
 
                 const detail = {
+                    threshold: HEAP_DOWN_RATIO,
                     heapUsedMb: bytesToMb(usage.heapUsed),
                     heapTotalMb: bytesToMb(usage.heapTotal),
                     rssMb: bytesToMb(usage.rss),
@@ -83,20 +99,21 @@ export class MemoryHealthIndicator extends Context.Service<
                         : {
                               containerLimitMb: bytesToMb(containerLimit),
                               containerRatio: Number(
-                                  (usage.rss / containerLimit).toFixed(3)
+                                  (containerRatio ?? 0).toFixed(3)
                               ),
                           }),
                 }
 
-                // Down only when the process is genuinely about to fail, and only once the
-                // pressure has held for several passes. A single spike is detail: a probe that
-                // turns red for one GC cycle produces alerts nobody can act on, and then gets
-                // ignored at the moment it matters.
+                // Down only on a REAL ceiling: without a readable cgroup limit the check is
+                // informational, because heapTotal/heapUsed is not a reliable memory limit
+                // (Bun reports heapTotal < heapUsed). With a limit, require the pressure to
+                // hold for several passes; a single GC spike is detail, not an outage.
                 if (
+                    containerRatio !== undefined &&
                     this.overThresholdSamples >= HEAP_DOWN_CONSECUTIVE_SAMPLES
                 ) {
                     return check.down({
-                        message: `heap is at ${String(Math.round(ratio * 100))}% for ${String(this.overThresholdSamples)} consecutive samples — out of memory imminent`,
+                        message: `container/RSS ratio is at ${String(Math.round(containerRatio * 100))}% (threshold ${String(Math.round(HEAP_DOWN_RATIO * 100))}%) for ${String(this.overThresholdSamples)} consecutive samples — heap ratio ${String(Math.round(ratio * 100))}% — out of memory imminent`,
                         ...detail,
                     })
                 }

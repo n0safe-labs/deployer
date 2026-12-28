@@ -3,7 +3,9 @@ import {
     lstatSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
+    readlinkSync,
     realpathSync,
     rmSync,
     utimesSync,
@@ -13,6 +15,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
+
+import { BuildFailedError } from '../../core/errors'
+
+import {
+    BUILD_MARKER,
+    TurboOutputCollector,
+    TurboRunner,
+    isApplicationWorkspaceDir,
+} from './turbo-runner.service'
+
+import type { TurboLogSink } from './turbo-runner.service'
+import type { UnionMember } from '../../core/schemas'
 
 const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..')
 
@@ -225,9 +239,56 @@ describe('bake graph parity', () => {
     })
 })
 
-import { TurboRunner } from './turbo-runner.service'
+describe('runtime parity with the image bake and compose health gate', () => {
+    const DOCKERFILES = [
+        'infra/docker/builder/app/Dockerfile.app.dev',
+        'infra/docker/builder/Dockerfile.base',
+    ] as const
+    const SERVICE =
+        'infra/docker/compose/common/dependency-builder/docker-compose.config.dev.yml'
 
-import type { UnionMember } from '../../core/schemas'
+    it('uses the same Turbo filters as the bake, including pkg-build exclusion', () => {
+        const flags = (
+            new TurboRunner() as unknown as { scopeFlags(): string[] }
+        ).scopeFlags()
+
+        expect(flags).toEqual([
+            '--filter=!./apps/**',
+            '--filter=!@n0safe-labs/pkg-build',
+        ])
+
+        for (const file of DOCKERFILES) {
+            const lines = readFileSync(join(REPO_ROOT, file), 'utf8').split('\n')
+            const bake = lines.find((line) => line.includes('turbo run build'))
+            expect(bake, `no bake command in ${file}`).toBeDefined()
+            for (const flag of flags) {
+                const pattern = flag.slice('--filter='.length)
+                expect(
+                    bake,
+                    `${file} bake filters differ from TurboRunner.scopeFlags(), so the baked cache cannot be reused`
+                ).toContain(`--filter='${pattern}'`)
+            }
+        }
+    })
+
+    it('gates health on the build marker and bounds restarts', () => {
+        const text = readFileSync(join(REPO_ROOT, SERVICE), 'utf8')
+
+        expect(text).toContain(
+            `test -f /app/dep-output/${BUILD_MARKER}`
+        )
+        expect(text).toMatch(/^\s*restart:\s*on-failure:5\s*$/m)
+    })
+
+    it('runs the startup output repair before main', () => {
+        const text = readFileSync(join(REPO_ROOT, SERVICE), 'utf8')
+        const repair = text.indexOf('src/repair-published-output.ts')
+        const main = text.indexOf('src/main.ts')
+
+        expect(repair).toBeGreaterThan(-1)
+        expect(main).toBeGreaterThan(repair)
+    })
+})
 
 /**
  * The two failures that made the dev stack unusable, encoded so they cannot come
@@ -236,7 +297,7 @@ import type { UnionMember } from '../../core/schemas'
 
 /** Build a throwaway repository tree with the given packages. */
 function makeRepo(
-    packages: Record<string, { name: string; build?: boolean }>
+    packages: Record<string, { name: string; build?: boolean; dist?: boolean }>
 ): string {
     const root = mkdtempSync(join(tmpdir(), 'turbo-runner-'))
 
@@ -269,7 +330,7 @@ function makeRepo(
                     : { scripts: { build: 'echo built' } }),
             })
         )
-        if (spec.build !== false) {
+        if (spec.build !== false && spec.dist !== false) {
             mkdirSync(join(abs, 'dist'), { recursive: true })
             writeFileSync(
                 join(abs, 'dist', 'index.mjs'),
@@ -298,11 +359,45 @@ describe('TurboRunner', () => {
     })
 
     function repo(
-        packages: Record<string, { name: string; build?: boolean }>
+        packages: Record<
+            string,
+            { name: string; build?: boolean; dist?: boolean }
+        >
     ): string {
         const root = makeRepo(packages)
         roots.push(root)
         return root
+    }
+
+    /** Replace the private `run` with a deterministic stub. */
+    function stubRun(
+        runner: TurboRunner,
+        run: (
+            cwd: string,
+            args: readonly string[]
+        ) => Promise<{
+            exitCode: number
+            outputTail: string
+            failedTask?: string
+        }>
+    ): void {
+        ;(
+            runner as unknown as {
+                run: typeof run
+            }
+        ).run = run
+    }
+
+    /** Replace private relinkOutputs when testing error precedence. */
+    function stubRelink(
+        runner: TurboRunner,
+        relink: (...args: unknown[]) => unknown
+    ): void {
+        ;(
+            runner as unknown as {
+                relinkOutputs: typeof relink
+            }
+        ).relinkOutputs = relink
     }
 
     /** Reach the private graph-guard without casting the runner to `any`. */
@@ -507,6 +602,66 @@ describe('TurboRunner', () => {
             expect(realpathSync(link)).toBe(
                 realpathSync(join(out, 'packages/@n0safe-labs/logger/dist'))
             )
+        })
+
+        it('skips application workspaces under apps/** and products/*/*/apps/**', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+                'apps/setup/ui': {
+                    name: '@deployer/setup-ui',
+                    dist: false,
+                },
+                'products/internal/deployer/apps/foo': {
+                    name: '@deployer/foo',
+                    dist: false,
+                },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [
+                member('@deployer/a', 'packages/a'),
+                member('@deployer/setup-ui', 'apps/setup/ui'),
+                member(
+                    '@deployer/foo',
+                    'products/internal/deployer/apps/foo'
+                ),
+            ]
+
+            const published = runner.linkOutputs(root, union, out)
+
+            // App workspaces are not in Turbo's build graph, so their target
+            // can never fill; they must not make the volume look incomplete.
+            expect(published).toBe(true)
+            expect(
+                existsSync(join(out, 'packages/@deployer/setup-ui/dist'))
+            ).toBe(false)
+            expect(existsSync(join(out, 'packages/@deployer/foo/dist'))).toBe(
+                false
+            )
+            expect(runner.verifyPublished(root, union, out)).toEqual([])
+
+            // Also skipped by freshness checks and relinking.
+            mkdirSync(join(root, 'apps/setup/ui/src'), { recursive: true })
+            const future = new Date(Date.now() + 60_000)
+            const source = join(root, 'apps/setup/ui/src/x.ts')
+            writeFileSync(source, 'export const x = 1\n')
+            utimesSync(source, future, future)
+            expect(runner.assertFreshness(root, union, out)).toEqual([])
+            const report = runner.relinkOutputs(root, union, out, 0)
+            expect(report.created).toEqual([])
+            expect(existsSync(join(root, 'apps/setup/ui/dist'))).toBe(false)
+        })
+
+        it('recognizes application workspace paths regardless of separators', () => {
+            expect(isApplicationWorkspaceDir('apps/setup/ui')).toBe(true)
+            expect(isApplicationWorkspaceDir('./apps\\setup\\ui')).toBe(true)
+            expect(
+                isApplicationWorkspaceDir(
+                    'products/internal/deployer/apps/setup/ui'
+                )
+            ).toBe(true)
+            expect(isApplicationWorkspaceDir('packages/apps/ui')).toBe(false)
+            expect(isApplicationWorkspaceDir('apps-api/x')).toBe(false)
         })
     })
 
@@ -723,6 +878,108 @@ describe('TurboRunner', () => {
                 )
             ).toContain('2.0.0')
         })
+
+        it('merges a detached types-only dist and keeps volume esm/cjs intact', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+            const link = join(root, 'packages/a/dist')
+            const volumeDist = join(out, 'packages/@deployer/a/dist')
+
+            runner.linkOutputs(root, union, out)
+            mkdirSync(join(volumeDist, 'esm'), { recursive: true })
+            mkdirSync(join(volumeDist, 'cjs'), { recursive: true })
+            writeFileSync(
+                join(volumeDist, 'esm/index.mjs'),
+                'export const ESM = 1\n'
+            )
+            writeFileSync(
+                join(volumeDist, 'cjs/index.js'),
+                'exports.CJS = 1\n'
+            )
+
+            // Cache replay: dist/ becomes a real dir holding ONLY types.
+            rmSync(link, { recursive: true, force: true })
+            mkdirSync(join(link, 'types'), { recursive: true })
+            const typesFile = join(link, 'types/index.d.ts')
+            writeFileSync(typesFile, 'export type A = 1\n')
+            const newer = new Date(Date.now() + 60_000)
+            utimesSync(typesFile, newer, newer)
+
+            const report = runner.relinkOutputs(root, union, out, 0)
+
+            expect(report.relinked).toEqual(['@deployer/a'])
+            expect(lstatSync(link).isSymbolicLink()).toBe(true)
+            expect(readlinkSync(link)).toBe(volumeDist)
+            expect(
+                readFileSync(join(volumeDist, 'types/index.d.ts'), 'utf8')
+            ).toContain('export type A = 1')
+            expect(
+                readFileSync(join(volumeDist, 'esm/index.mjs'), 'utf8')
+            ).toContain('ESM')
+            expect(
+                readFileSync(join(volumeDist, 'cjs/index.js'), 'utf8')
+            ).toContain('CJS')
+            expect(
+                readdirSync(join(root, 'packages/a')).some((name) =>
+                    name.includes('.relink-')
+                )
+            ).toBe(false)
+        })
+
+        it('uses newer-file-wins on conflict and leaves no temporary files', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+            const link = join(root, 'packages/a/dist')
+            const volumeDist = join(out, 'packages/@deployer/a/dist')
+
+            runner.linkOutputs(root, union, out)
+            const newer = new Date(Date.now() + 60_000)
+            const older = new Date(Date.now() - 60_000)
+
+            // Volume copy is newer -> it must win over the older detached build.
+            mkdirSync(join(volumeDist, 'esm'), { recursive: true })
+            writeFileSync(
+                join(volumeDist, 'esm/index.mjs'),
+                'export const VOLUME_NEWER = 1\n'
+            )
+            utimesSync(join(volumeDist, 'esm/index.mjs'), newer, newer)
+
+            rmSync(link, { recursive: true, force: true })
+            mkdirSync(join(link, 'esm'), { recursive: true })
+            writeFileSync(
+                join(link, 'esm/index.mjs'),
+                'export const STALE_DETACHED = 1\n'
+            )
+            utimesSync(join(link, 'esm/index.mjs'), older, older)
+            // A file only the detached build has is still added.
+            writeFileSync(join(link, 'new.mjs'), 'export const NEW = 1\n')
+            utimesSync(join(link, 'new.mjs'), newer, newer)
+
+            runner.relinkOutputs(root, union, out, 0)
+
+            expect(
+                readFileSync(join(volumeDist, 'esm/index.mjs'), 'utf8')
+            ).toContain('VOLUME_NEWER')
+            expect(
+                readFileSync(join(volumeDist, 'new.mjs'), 'utf8')
+            ).toContain('NEW')
+            expect(
+                readdirSync(volumeDist).some(
+                    (name) =>
+                        name.includes('.relink-tmp') ||
+                        name.includes('.relink-old')
+                )
+            ).toBe(false)
+            expect(lstatSync(link).isSymbolicLink()).toBe(true)
+        })
     })
 
     describe('assertFreshness', () => {
@@ -771,5 +1028,621 @@ describe('TurboRunner', () => {
 
             expect(runner.assertFreshness(root, union, out)).toEqual([])
         })
+    })
+
+    describe('verifyPublished', () => {
+        it('passes for a seeded image-built volume after adoption', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+                'packages/b': { name: '@deployer/b' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [
+                member('@deployer/a', 'packages/a'),
+                member('@deployer/b', 'packages/b'),
+            ]
+
+            expect(runner.linkOutputs(root, union, out)).toBe(true)
+            expect(runner.verifyPublished(root, union, out)).toEqual([])
+        })
+
+        it('reports empty/missing targets and detached symlinks', () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+                'packages/b': { name: '@deployer/b' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [
+                member('@deployer/a', 'packages/a'),
+                member('@deployer/b', 'packages/b'),
+            ]
+            runner.linkOutputs(root, union, out)
+
+            // Empty target for a.
+            rmSync(join(out, 'packages/@deployer/a/dist/index.mjs'))
+            // Detached real dir for b.
+            const bLink = join(root, 'packages/b/dist')
+            rmSync(bLink, { recursive: true, force: true })
+            mkdirSync(join(bLink, 'types'), { recursive: true })
+            writeFileSync(join(bLink, 'types/index.d.ts'), 'export {}\n')
+
+            expect(runner.verifyPublished(root, union, out)).toEqual([
+                '@deployer/a',
+                '@deployer/b',
+            ])
+        })
+    })
+
+    describe('buildOnce and watch relink safety', () => {
+        it('relinks on a failed build and carries task + output tail into BuildFailedError', async () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const cacheDir = join(root, 'cache')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+            const link = join(root, 'packages/a/dist')
+            const volumeDist = join(out, 'packages/@deployer/a/dist')
+
+            runner.linkOutputs(root, union, out)
+            mkdirSync(join(volumeDist, 'esm'), { recursive: true })
+            writeFileSync(
+                join(volumeDist, 'esm/index.mjs'),
+                'export const ESM = 1\n'
+            )
+
+            stubRun(runner, async () => {
+                // A replay detaches the link before the build exits non-zero.
+                rmSync(link, { recursive: true, force: true })
+                mkdirSync(join(link, 'types'), { recursive: true })
+                writeFileSync(
+                    join(link, 'types/index.d.ts'),
+                    'export type A = 1\n'
+                )
+                return {
+                    exitCode: 1,
+                    outputTail:
+                        ' ERROR  @deployer/a#build:types: command exited (1)\n',
+                    failedTask: '@deployer/a#build:types',
+                }
+            })
+
+            try {
+                await runner.buildOnce(root, union, cacheDir, out)
+                throw new Error('expected buildOnce to reject')
+            } catch (error: unknown) {
+                expect(error).toBeInstanceOf(BuildFailedError)
+                const failed = error as BuildFailedError
+                expect(failed.exitCode).toBe(1)
+                expect(failed.task).toBe('@deployer/a#build:types')
+                expect(failed.stderrTail).toContain(
+                    '@deployer/a#build:types'
+                )
+                expect(failed.message).toContain('Failed task:')
+                expect(failed.message).toContain('Output tail:')
+            }
+
+            expect(lstatSync(link).isSymbolicLink()).toBe(true)
+            expect(
+                readFileSync(join(volumeDist, 'esm/index.mjs'), 'utf8')
+            ).toContain('ESM')
+            expect(
+                readFileSync(join(volumeDist, 'types/index.d.ts'), 'utf8')
+            ).toContain('export type A = 1')
+        })
+
+        it('relinks on a spawn rejection without masking the original error', async () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+            const link = join(root, 'packages/a/dist')
+            runner.linkOutputs(root, union, out)
+
+            const spawnError = new Error('spawn turbo ENOENT')
+            stubRun(runner, async () => {
+                rmSync(link, { recursive: true, force: true })
+                mkdirSync(join(link, 'types'), { recursive: true })
+                writeFileSync(join(link, 'types/x.d.ts'), 'export {}\n')
+                throw spawnError
+            })
+
+            await expect(
+                runner.buildOnce(root, union, join(root, 'cache'), out)
+            ).rejects.toBe(spawnError)
+            expect(lstatSync(link).isSymbolicLink()).toBe(true)
+        })
+
+        it('does not let a relink failure mask BuildFailedError', async () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+
+            stubRun(runner, async () => ({
+                exitCode: 1,
+                outputTail: 'Failed:    @deployer/a#build:types\n',
+                failedTask: '@deployer/a#build:types',
+            }))
+            stubRelink(runner, () => {
+                throw new Error('relink exploded')
+            })
+
+            try {
+                await runner.buildOnce(
+                    root,
+                    union,
+                    join(root, 'cache'),
+                    out
+                )
+                throw new Error('expected buildOnce to reject')
+            } catch (error: unknown) {
+                expect(error).toBeInstanceOf(BuildFailedError)
+                expect((error as BuildFailedError).task).toBe(
+                    '@deployer/a#build:types'
+                )
+            }
+        })
+
+        it('relinks in watch finally and preserves failure details', async () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+            const link = join(root, 'packages/a/dist')
+            const volumeDist = join(out, 'packages/@deployer/a/dist')
+            runner.linkOutputs(root, union, out)
+
+            stubRun(runner, async () => {
+                rmSync(link, { recursive: true, force: true })
+                mkdirSync(join(link, 'types'), { recursive: true })
+                writeFileSync(
+                    join(link, 'types/index.d.ts'),
+                    'export type W = 1\n'
+                )
+                return {
+                    exitCode: 1,
+                    outputTail:
+                        ' ERROR  @deployer/a#build:types: exited (1)\n',
+                    failedTask: '@deployer/a#build:types',
+                }
+            })
+
+            try {
+                await runner.watch(root, union, out, join(root, 'cache'))
+                throw new Error('expected watch to reject')
+            } catch (error: unknown) {
+                expect(error).toBeInstanceOf(BuildFailedError)
+                expect((error as BuildFailedError).task).toBe(
+                    '@deployer/a#build:types'
+                )
+                expect((error as BuildFailedError).stderrTail).toContain(
+                    'exited (1)'
+                )
+            }
+            expect(lstatSync(link).isSymbolicLink()).toBe(true)
+            expect(
+                readFileSync(join(volumeDist, 'types/index.d.ts'), 'utf8')
+            ).toContain('export type W = 1')
+        })
+
+        it('does not let a watch relink failure mask BuildFailedError', async () => {
+            const root = repo({
+                'packages/a': { name: '@deployer/a' },
+            })
+            const out = join(root, 'out')
+            const runner = new TurboRunner()
+            const union = [member('@deployer/a', 'packages/a')]
+
+            stubRun(runner, async () => ({
+                exitCode: 2,
+                outputTail: 'Failed:    @deployer/a#build\n',
+                failedTask: '@deployer/a#build',
+            }))
+            stubRelink(runner, () => {
+                throw new Error('watch relink exploded')
+            })
+
+            try {
+                await runner.watch(root, union, out, join(root, 'cache'))
+                throw new Error('expected watch to reject')
+            } catch (error: unknown) {
+                expect(error).toBeInstanceOf(BuildFailedError)
+                expect((error as BuildFailedError).exitCode).toBe(2)
+                expect((error as BuildFailedError).task).toBe(
+                    '@deployer/a#build'
+                )
+            }
+        })
+    })
+})
+
+interface CapturedLog {
+    readonly level: 'info' | 'debug' | 'warn' | 'error'
+    readonly message: string
+}
+
+function captureLogs(): {
+    readonly sink: TurboLogSink
+    readonly entries: CapturedLog[]
+} {
+    const entries: CapturedLog[] = []
+    return {
+        entries,
+        sink: {
+            info: (message) => {
+                entries.push({ level: 'info', message })
+            },
+            debug: (message) => {
+                entries.push({ level: 'debug', message })
+            },
+            warn: (message) => {
+                entries.push({ level: 'warn', message })
+            },
+            error: (message) => {
+                entries.push({ level: 'error', message })
+            },
+        },
+    }
+}
+
+function splitChunks(text: string, size: number): string[] {
+    const chunks: string[] = []
+    for (let index = 0; index < text.length; index += size) {
+        chunks.push(text.slice(index, index + size))
+    }
+    return chunks
+}
+
+function goldenTurboOutput(packageCount = 40): string {
+    const packages = Array.from(
+        { length: packageCount },
+        (_, index) => `@deployer/pkg-${String(index).padStart(2, '0')}`
+    )
+    const lines = [
+        `• Packages in scope: ${packages.join(', ')}`,
+        `• Running build in ${String(packageCount)} packages`,
+        '• Remote caching disabled',
+    ]
+    let hits = 0
+
+    for (const [index, pkg] of packages.entries()) {
+        const hit = index % 3 === 0
+        if (hit) hits += 1
+        lines.push(
+            `${pkg}:build: cache ${hit ? 'hit, replaying logs' : 'miss, executing'} hash-${String(index)}`
+        )
+        lines.push(`${pkg}:build: $ bun --bun pkg-build --types`)
+        for (let step = 0; step < 13; step += 1) {
+            lines.push(
+                `${pkg}:build: pkg-build: compiling src/module-${String(step)}.ts -> dist/esm/module-${String(step)}.js`
+            )
+        }
+    }
+
+    lines.push(
+        ` Tasks:    ${String(packageCount)} successful, ${String(packageCount)} total`
+    )
+    lines.push(
+        `Cached:    ${String(hits)} cached, ${String(packageCount)} total`
+    )
+    lines.push('  Time:    12.345s')
+    return `${lines.join('\n')}\n`
+}
+
+describe('TurboOutputCollector', () => {
+    it('summarizes a 40-package build, keeps task lines at debug, and emits <20% of raw bytes/lines', () => {
+        const raw = goldenTurboOutput()
+        const { sink, entries } = captureLogs()
+        const collector = new TurboOutputCollector(sink, { now: () => 0 })
+
+        for (const chunk of splitChunks(raw, 113)) {
+            collector.push(chunk)
+        }
+        collector.finish({ exitCode: 0, elapsedMs: 4321 })
+
+        const info = entries
+            .filter((entry) => entry.level === 'info')
+            .map((entry) => entry.message)
+        const debug = entries
+            .filter((entry) => entry.level === 'debug')
+            .map((entry) => entry.message)
+        const warningsAndErrors = entries.filter(
+            (entry) => entry.level === 'warn' || entry.level === 'error'
+        )
+        const summary = info.find((line) =>
+            line.startsWith('turbo summary:')
+        )
+
+        expect(summary).toBeDefined()
+        expect(summary).toContain('tasks=40')
+        expect(summary).toContain('packages=40')
+        expect(summary).toContain('cacheHits=14')
+        expect(summary).toContain('cacheMisses=26')
+        expect(summary).toContain('elapsedMs=4321')
+        expect(summary).toContain('turboTasks="40 successful, 40 total"')
+        expect(summary).toContain('turboCached="14 cached, 40 total"')
+        expect(summary).toContain('turboTime="12.345s"')
+        expect(summary).toContain('failed=0')
+        expect(summary).toContain('result=ok')
+        expect(summary).not.toContain('failedIds=')
+
+        expect(warningsAndErrors).toEqual([])
+        expect(info.some((line) => line.includes(':build:'))).toBe(false)
+        expect(debug).toHaveLength(40 * 15)
+        expect(debug).toContain(
+            '@deployer/pkg-00:build: $ bun --bun pkg-build --types'
+        )
+
+        const infoText = `${info.join('\n')}\n`
+        const rawBytes = Buffer.byteLength(raw, 'utf8')
+        const emittedBytes = Buffer.byteLength(infoText, 'utf8')
+        expect(emittedBytes / rawBytes).toBeLessThan(0.2)
+        expect(info.length).toBeLessThanOrEqual(7)
+    })
+
+    it('does not classify timestamps, URLs, paths or status lines as task lines', () => {
+        const lines = [
+            '2026-12-18T12:34:56.789Z: build step marker',
+            'https://example.com/docs/build: ready',
+            'packages/auth/dist/index.mjs: built',
+            '• Running build in 1 packages',
+            ' Tasks:    1 successful, 1 total',
+            'Cached:    0 cached, 1 total',
+            '  Time:    10ms',
+        ]
+        const { sink, entries } = captureLogs()
+        const collector = new TurboOutputCollector(sink, { now: () => 0 })
+
+        collector.write(`${lines.join('\n')}\n`)
+        collector.finish({ exitCode: 0, elapsedMs: 10 })
+
+        const debug = entries.filter((entry) => entry.level === 'debug')
+        const info = entries
+            .filter((entry) => entry.level === 'info')
+            .map((entry) => entry.message)
+        expect(debug).toEqual([])
+        for (const line of lines) {
+            expect(info).toContain(line)
+        }
+    })
+
+    it('flushes a failed task buffer at error/warn and preserves ERROR/WARNING lines', () => {
+        const stderrLine =
+            '\t@deployer/b:build:types: src/foo.ts(1,2): error TS2322: Type string is not assignable to number.  '
+        const lines = [
+            '• Packages in scope: @deployer/a, @deployer/b',
+            '• Running build in 2 packages',
+            '@deployer/a:build: cache hit, replaying logs aaa',
+            '@deployer/a:build: chatter from successful task',
+            '@deployer/a:build: WARNING deprecation warning from successful task',
+            '@deployer/b:build:types: cache miss, executing bbb',
+            '@deployer/b:build:types: $ bun --bun pkg-build --types',
+            stderrLine,
+            '@deployer/b:build:types: error: "pkg-build" exited with code 1',
+            ' WARNING  turbo warning line',
+            ' ERROR  @deployer/b#build:types: command (/app/packages/b) /usr/local/bin/bun run build:types exited (1)',
+            ' Tasks:    1 successful, 2 total',
+            'Cached:    1 cached, 2 total',
+            '  Time:    1.23s',
+            'Failed:    @deployer/b#build:types',
+        ]
+        const { sink, entries } = captureLogs()
+        const collector = new TurboOutputCollector(sink, { now: () => 0 })
+
+        for (const chunk of splitChunks(`${lines.join('\r\n')}\r\n`, 53)) {
+            collector.write(chunk)
+        }
+
+        // A failed task is flushed as soon as Turbo names it, before exit.
+        const errorsBeforeExit = entries
+            .filter((entry) => entry.level === 'error')
+            .map((entry) => entry.message)
+        expect(errorsBeforeExit).toContain(stderrLine)
+
+        collector.finish({
+            exitCode: 1,
+            elapsedMs: 1500,
+            failedTask: '@deployer/b#build:types',
+        })
+
+        const errors = entries
+            .filter((entry) => entry.level === 'error')
+            .map((entry) => entry.message)
+        const warns = entries
+            .filter((entry) => entry.level === 'warn')
+            .map((entry) => entry.message)
+        const info = entries
+            .filter((entry) => entry.level === 'info')
+            .map((entry) => entry.message)
+        const debug = entries
+            .filter((entry) => entry.level === 'debug')
+            .map((entry) => entry.message)
+
+        expect(errors.filter((line) => line === stderrLine)).toHaveLength(1)
+        expect(errors).toContain(
+            '@deployer/b:build:types: $ bun --bun pkg-build --types'
+        )
+        expect(errors).toContain(
+            '@deployer/b:build:types: cache miss, executing bbb'
+        )
+        expect(
+            errors.some((line) =>
+                line.includes(' ERROR  @deployer/b#build:types: ')
+            )
+        ).toBe(true)
+        expect(
+            errors.some((line) =>
+                line.includes('Failed:    @deployer/b#build:types')
+            )
+        ).toBe(true)
+        expect(errors.some((line) => line.endsWith('\r'))).toBe(false)
+        expect(warns).toContain(' WARNING  turbo warning line')
+        expect(warns).toContain(
+            '@deployer/a:build: WARNING deprecation warning from successful task'
+        )
+        expect(errors.some((line) => line.includes('@deployer/a:build:'))).toBe(
+            false
+        )
+        expect(info.some((line) => line.includes('@deployer/a:build:'))).toBe(
+            false
+        )
+        expect(info.some((line) => line.includes('@deployer/b:build:types:'))).toBe(
+            false
+        )
+        expect(debug).toContain(stderrLine)
+        expect(debug).toContain('@deployer/a:build: chatter from successful task')
+
+        const summary = info.find((line) =>
+            line.startsWith('turbo summary:')
+        )
+        expect(summary).toBeDefined()
+        expect(summary).toContain('failed=1')
+        expect(summary).toContain('failedIds=@deployer/b#build:types')
+        expect(summary).toContain('exitCode=1')
+        expect(summary).toContain('result=failed')
+        expect(summary).toContain('cacheHits=1')
+        expect(summary).toContain('cacheMisses=1')
+    })
+
+    it('emits one summary per watch batch and resets counters', () => {
+        let clock = 0
+        const { sink, entries } = captureLogs()
+        const collector = new TurboOutputCollector(sink, {
+            watch: true,
+            now: () => clock,
+        })
+
+        collector.write(
+            [
+                '• Packages in scope: @deployer/a',
+                '• Running build in 1 packages',
+                '@deployer/a:build: cache miss, executing aaaa',
+                '@deployer/a:build: $ bun --bun pkg-build',
+                '',
+            ].join('\n')
+        )
+        clock = 5000
+        collector.write(
+            [
+                ' Tasks:    1 successful, 1 total',
+                'Cached:    0 cached, 1 total',
+                '  Time:    100ms',
+                '',
+            ].join('\n')
+        )
+
+        const first = entries
+            .filter(
+                (entry) =>
+                    entry.level === 'info' &&
+                    entry.message.startsWith('turbo summary:')
+            )
+            .map((entry) => entry.message)
+        expect(first).toHaveLength(1)
+        expect(first[0]).toContain('batch=1')
+        expect(first[0]).toContain('tasks=1')
+        expect(first[0]).toContain('packages=1')
+        expect(first[0]).toContain('cacheHits=0')
+        expect(first[0]).toContain('cacheMisses=1')
+        expect(first[0]).toContain('elapsedMs=5000')
+        expect(first[0]).toContain('result=ok')
+
+        clock = 8000
+        collector.write(
+            [
+                '• Running build in 1 packages',
+                '@deployer/a:build: cache hit, replaying logs aaaa',
+                '',
+            ].join('\n')
+        )
+        clock = 12000
+        collector.write(
+            [
+                ' Tasks:    1 successful, 1 total',
+                'Cached:    1 cached, 1 total',
+                '  Time:    250ms',
+                '',
+            ].join('\n')
+        )
+        collector.finish({ exitCode: 0, elapsedMs: 12000 })
+
+        const summaries = entries
+            .filter(
+                (entry) =>
+                    entry.level === 'info' &&
+                    entry.message.startsWith('turbo summary:')
+            )
+            .map((entry) => entry.message)
+        expect(summaries).toHaveLength(2)
+        expect(summaries[1]).toContain('batch=2')
+        expect(summaries[1]).toContain('tasks=1')
+        expect(summaries[1]).toContain('cacheHits=1')
+        expect(summaries[1]).toContain('cacheMisses=0')
+        expect(summaries[1]).toContain('elapsedMs=4000')
+    })
+
+    it('flushes the previous watch batch when the next batch starts without Time', () => {
+        let clock = 0
+        const { sink, entries } = captureLogs()
+        const collector = new TurboOutputCollector(sink, {
+            watch: true,
+            now: () => clock,
+        })
+
+        clock = 1000
+        collector.write(
+            [
+                '• Running build in 1 packages',
+                '@deployer/a:build: cache miss, executing aaaa',
+                ' Tasks:    1 successful, 1 total',
+                'Cached:    0 cached, 1 total',
+                '',
+            ].join('\n')
+        )
+        expect(
+            entries.filter((entry) => entry.message.startsWith('turbo summary:'))
+        ).toHaveLength(0)
+
+        clock = 2000
+        collector.write(
+            [
+                '• Running build in 1 packages',
+                '@deployer/a:build: cache hit, replaying logs aaaa',
+                '',
+            ].join('\n')
+        )
+        clock = 3000
+        collector.write(
+            [
+                ' Tasks:    1 successful, 1 total',
+                'Cached:    1 cached, 1 total',
+                '  Time:    1s',
+                '',
+            ].join('\n')
+        )
+        collector.finish({ exitCode: 0, elapsedMs: 3000 })
+
+        const summaries = entries
+            .filter(
+                (entry) =>
+                    entry.level === 'info' &&
+                    entry.message.startsWith('turbo summary:')
+            )
+            .map((entry) => entry.message)
+        expect(summaries).toHaveLength(2)
+        expect(summaries[0]).toContain('cacheMisses=1')
+        expect(summaries[0]).toContain('cacheHits=0')
+        expect(summaries[1]).toContain('cacheHits=1')
+        expect(summaries[1]).toContain('cacheMisses=0')
     })
 })

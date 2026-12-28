@@ -10,7 +10,7 @@ import {
 } from 'drizzle-orm/pg-core'
 
 /**
- * Health probe history, written only by the fleet service-health probe runner.
+ * Health probe history, written only by the health service-health-probe runner.
  *
  * identity reads the latest row and the 24h probe ratio for analytics; the BFF reads
  * bounded history/uptime to compose the service Health tab. Neither writes a probe.
@@ -23,8 +23,8 @@ export const healthChecks = pgTable(
     {
         id: uuid('id').primaryKey().defaultRandom(),
         serviceId: uuid('service_id').notNull(),
-        // The environment the latest successful deployment targeted. The fleet
-        // runner writes it on every probe; null means the service had no
+        // The environment the latest successful deployment targeted. The health
+        // probe runner writes it on every probe; null means the service had no
         // successful deployment (or an older row predates the attribution).
         environmentId: uuid('environment_id'),
         // Health check result data
@@ -70,7 +70,7 @@ export const healthChecks = pgTable(
 /**
  * Health probe configuration: cadence, timeout, retries and alert switches.
  *
- * The fleet probe runner is the single writer. The BFF reads alert state for the
+ * The health probe runner is the single writer. The BFF reads alert state for the
  * service Health tab; the identity notification dispatcher reads `alertOnFailure`
  * and `alertWebhookUrl` through the existing planner when a probe fails.
  *
@@ -113,7 +113,7 @@ export const serviceHealthConfigs = pgTable(
     ]
 )
 
-// Durable sweep ledger for the fleet service-health probe runner.
+// Durable sweep ledger for the health service-health-probe runner.
 export const healthCheckJobs = pgTable('health_check_jobs', {
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull().unique(),

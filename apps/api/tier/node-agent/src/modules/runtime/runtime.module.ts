@@ -1,8 +1,16 @@
+import { ConfigService } from '@nestjs/config'
+
 import { createModuleContext } from '@deployer/nest-effect'
 
+import {
+    type NodeAgentEnv,
+    resolveCallTimeoutMs,
+    resolveLocalSocketPath,
+} from '../../config/node-agent.env'
 import { AgentLocalModule } from '../../local/agent-local.module'
 import { MeshDomainModule } from '../mesh/mesh.module'
 import { RuntimeController } from './controllers/runtime.controller'
+import { RuntimeGateway } from './services/runtime-gateway.service'
 import { RuntimeService } from './services/runtime.service'
 
 /**
@@ -25,11 +33,9 @@ import { RuntimeService } from './services/runtime.service'
  * Resolution of `MeshDirectory`, `MeshDirectoryRepository` and `MeshClock`
  * at runtime relies on the app-wide `host.context()` collection, which scans
  * every Nest provider regardless of module exports — the same path the mesh
- * transport uses for `MeshDomainModule`-private tags. Type-level visibility
- * is stricter: `MeshDomainModule` currently declares `exports: []`
- * (mesh.module.ts:315), so importing it grants none of those tags and the
- * requirement gate forwards them unmet to the root. Exporting them from
- * `MeshDomainModule` is the tracked out-of-scope follow-up.
+ * transport uses. `MeshDomainModule` now exports those tags (the runtime door
+ * needed them type-visibly), so the requirement gate sees them here too.
+ * `NodeIdentity` is exported by `AgentLocalModule`.
  * `NodeIdentity` needs no such luck: `AgentLocalModule` exports it, so the
  * explicit import below makes it visible here (its runtime `Global()` marks
  * no type-level global flag).
@@ -43,7 +49,28 @@ export class RuntimeModule extends createModuleContext({
     // controller registration is harmless.
     providers: [
         { provide: RuntimeService, useClass: RuntimeService.live },
+        {
+            provide: RuntimeGateway,
+            inject: [ConfigService],
+            useFactory: (config: ConfigService<NodeAgentEnv, true>) =>
+                new RuntimeGateway.live(
+                    resolveLocalSocketPath({
+                        NODE_AGENT_DATA_DIR: config.get('NODE_AGENT_DATA_DIR', {
+                            infer: true,
+                        }),
+                        NODE_AGENT_SOCKET: config.get('NODE_AGENT_SOCKET', {
+                            infer: true,
+                        }),
+                    }),
+                    resolveCallTimeoutMs({
+                        NODE_AGENT_CALL_TIMEOUT_MS: config.get(
+                            'NODE_AGENT_CALL_TIMEOUT_MS',
+                            { infer: true }
+                        ),
+                    })
+                ),
+        },
         RuntimeController,
     ],
-    exports: [RuntimeService, RuntimeController],
+    exports: [RuntimeService, RuntimeGateway, RuntimeController],
 }) {}

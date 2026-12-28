@@ -7,32 +7,21 @@ import {
     type LocalePreference,
     type LocalePreferenceUpdated,
 } from '@deployer/bff-contracts/modules/i18n'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { identityInternalContract } from '@deployer/identity-contracts'
+import { identityInternalToken } from '@deployer/shared/core/authz/identity-internal-token'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { LocalePreferenceInvalidError } from '../i18n.errors'
-import { LocalePreferenceRepository } from '../repositories/locale-preference.repository'
 
 /**
- * The caller's language preference.
+ * The caller's language preference, read and stored by identity.
  *
- * ── WHY THE SERVICE OWNS THE DEFAULTS ───────────────────────────────────────
- * The screen must render the same defaults the server would use, without a second
- * source for them: a stored row yields its locale, and no row yields `null` plus
- * the contact's own `defaultLocale`/`supportedLocales`. The dashboard never invents
- * "en" locally and then discovers the server chose otherwise.
- *
- * ── WHY THE SERVICE RE-VALIDATES ────────────────────────────────────────────
- * The contract enum already refuses an unknown locale at the HTTP boundary. This
- * guard exists for the next caller (a console action, a script, a future BFF
- * procedure): the list is a product rule and it lives here, not only in a route
- * definition. A refused write never touches the repository.
- *
- * The user id is an argument, not a request field: the controller is the only place
- * a session exists and it passes its own id.
+ * Identity owns `user_locale_preferences`; the BFF asks its internal contract as the
+ * system actor `svc-bff` and projects the stored row into the screen contract with the
+ * server-side defaults. A missing row is `null`, never an invented locale.
  */
-
-export type LocalePreferenceServiceReads =
-    LocalePreferenceRepository | DatabasePort
+export type LocalePreferenceServiceReads = ServiceClients | PlatformSecret
 
 export type LocalePreferenceServiceShape = {
     readonly read: (
@@ -52,13 +41,20 @@ export type LocalePreferenceServiceShape = {
 class LocalePreferenceServiceImpl implements LocalePreferenceServiceShape {
     read(userId: string): ReturnType<LocalePreferenceServiceShape['read']> {
         return Effect.gen(function* () {
-            const repository = yield* LocalePreferenceRepository
-            const record = yield* repository.findByUserId(userId)
+            const clients = yield* ServiceClients
+            const token = yield* identityInternalToken({ source: 'svc-bff' })
+            const record = yield* clients
+                .systemActorEffectFor(
+                    'identity',
+                    identityInternalContract,
+                    token
+                )
+                .getLocalePreference({ userId })
             return {
-                locale: record?.locale ?? null,
+                locale: record.locale,
                 defaultLocale: DEFAULT_LOCALE,
                 supportedLocales: SUPPORTED_LOCALES,
-                updatedAt: record?.updatedAt ?? null,
+                updatedAt: record.updatedAt,
             } satisfies LocalePreference
         })
     }
@@ -71,8 +67,15 @@ class LocalePreferenceServiceImpl implements LocalePreferenceServiceShape {
             if (!isLocale(locale)) {
                 return yield* new LocalePreferenceInvalidError({ locale })
             }
-            const repository = yield* LocalePreferenceRepository
-            const record = yield* repository.upsert(userId, locale)
+            const clients = yield* ServiceClients
+            const token = yield* identityInternalToken({ source: 'svc-bff' })
+            const record = yield* clients
+                .systemActorEffectFor(
+                    'identity',
+                    identityInternalContract,
+                    token
+                )
+                .setLocalePreference({ userId, locale })
             return {
                 locale: record.locale,
                 updatedAt: record.updatedAt,

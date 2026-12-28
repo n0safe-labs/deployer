@@ -1,24 +1,18 @@
-import { Context, Effect } from 'effect'
+import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import {
-    NotificationDispatcher,
-    NotificationRepository,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    NotificationChannelRow,
-    NotificationRepositoryShape,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    ChannelTarget,
-    NotificationMessage,
-} from '@deployer/shared/core/modules/notifications/index'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { digestDeliveryEventId } from '../notifications.model'
 import { NotificationEnvPort } from '../notifications.ports'
+import { NotificationDispatcher } from '../remote/dispatcher'
+import type { NotificationDispatcherShape } from '../remote/dispatcher'
+import { NotificationRepository } from '../remote/notification.repository'
+import type { NotificationRepositoryShape } from '../remote/notification.repository'
+import type { NotificationChannelRow } from '../remote/types'
 import {
     NotificationRouteRepository,
     type NotificationRouteDigestViewRow,
@@ -95,14 +89,6 @@ function makeChannels() {
         listChannels: () => Effect.succeed([...channels.values()]),
         createChannel: () => Effect.die('unused'),
         updateChannel: () => Effect.succeed(null),
-        deleteChannel: () => Effect.succeed(false),
-        findChannelsForEvent: () => Effect.succeed([]),
-        findOpenIncident: () => Effect.succeed(null),
-        openIncident: () => Effect.die('unused'),
-        touchIncident: () => Effect.void,
-        resolveIncident: () => Effect.void,
-        findDelivery: (eventId, channelId) =>
-            Effect.succeed(deliveries.get(`${eventId}:${channelId}`) ?? null),
         recordDelivery: (record) =>
             Effect.sync(() => {
                 deliveries.set(`${record.eventId}:${record.channelId}`, {
@@ -118,7 +104,6 @@ function makeChannels() {
                 environmentId: null,
                 serviceName: null,
             }),
-        syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
     return { shape, channels, deliveries }
 }
@@ -201,12 +186,10 @@ function makeRouteRepository() {
     return { shape, digests, state }
 }
 
-type DispatcherShape = Context.Service.Shape<typeof NotificationDispatcher>
-
 async function flush(options: {
     channels: NotificationRepositoryShape
     routes: NotificationRouteRepositoryShape
-    dispatcher: DispatcherShape
+    dispatcher: NotificationDispatcherShape
 }) {
     const service = new NotificationRoutesService.live()
     return Effect.runPromise(
@@ -221,31 +204,52 @@ async function flush(options: {
                 recordQuietly: () => Effect.void,
             } as never),
             Effect.provideService(PlatformAuditRepository, {} as never),
-            Effect.provideService(DatabasePort, { db: {} } as never)
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         )
     )
 }
 
-function makeDispatcher(repository: NotificationRepositoryShape) {
-    const send = vi.fn(
-        (_target: ChannelTarget, _message: NotificationMessage) =>
-            Effect.succeed({ delivered: true })
+function makeDispatcher(channels: NotificationRepositoryShape) {
+    const delivered = new Map<string, boolean>()
+    const send = vi.fn((input: { readonly channelId: string }) =>
+        Effect.gen(function* () {
+            const row = yield* channels.findChannel(input.channelId)
+            return row === null
+                ? { delivered: false, error: 'missing channel', attempts: 1 }
+                : { delivered: true, attempts: 1 }
+        })
     )
+    const deliverToChannel: NotificationDispatcherShape['deliverToChannel'] = (
+        input
+    ) => {
+        const channelId = input.channelId
+        const key = `${input.eventId}:${channelId}`
+        return Effect.gen(function* () {
+            if (delivered.get(key) === true) return { delivered: true }
+            const outcome = yield* send({ channelId })
+            yield* channels.recordDelivery({
+                eventId: input.eventId,
+                channelId,
+                incidentId: input.incidentId,
+                status: outcome.delivered ? 'delivered' : 'failed',
+                ...(outcome.error === undefined
+                    ? {}
+                    : { error: outcome.error }),
+                attempts: outcome.attempts,
+            })
+            delivered.set(key, outcome.delivered)
+            return outcome
+        })
+    }
     return {
-        dispatcher: new NotificationDispatcher.live(repository, {
-            register: () => Effect.void,
-            get: (kind) =>
-                kind === 'gotify'
-                    ? {
-                          kind: 'gotify',
-                          send: (
-                              target: ChannelTarget,
-                              message: NotificationMessage
-                          ) => send(target, message),
-                      }
-                    : null,
-            kinds: ['gotify'],
-        }),
+        dispatcher: {
+            dispatchAlert: () => Effect.void,
+            deliverToChannel,
+        } satisfies NotificationDispatcherShape,
         send,
     }
 }
@@ -261,7 +265,12 @@ async function digests(options: {
             Effect.provideService(NotificationRouteRepository, options.routes),
             Effect.provideService(NotificationEnvPort, {
                 get: () => undefined,
-            })
+            }),
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         )
     )
 }
@@ -338,7 +347,7 @@ describe('NotificationRoutesService.flush', () => {
         expect(routes.digests.get('digest-1')?.status).toBe('flushed')
         expect(send).toHaveBeenCalledTimes(2)
         const okCalls = send.mock.calls.filter(
-            (call) => call[0].url === 'https://gotify.example.com'
+            (call) => call[0].channelId === CHANNEL_OK
         )
         expect(okCalls).toHaveLength(1)
         expect(

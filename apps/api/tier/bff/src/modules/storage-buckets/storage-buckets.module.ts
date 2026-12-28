@@ -1,6 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { StorageBucketsController } from './controllers/storage-buckets.controller'
 import { StorageProductsController } from './controllers/storage-products.controller'

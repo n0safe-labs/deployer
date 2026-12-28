@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest'
 import * as globalSchema from '../global'
 
 import {
-    SHARED_TABLES,
     TABLE_OWNERSHIP,
     mayRead,
     mayWrite,
@@ -57,10 +56,30 @@ function schemaTables(): string[] {
     return [...new Set(found)].sort()
 }
 
-/** Every table name the registry declares, including shared-table writers. */
+/** Every table name the registry declares. */
 function registryTables(): string[] {
-    const shared = SHARED_TABLES.map((entry) => entry.table)
-    return [...new Set([...Object.keys(TABLE_OWNERSHIP), ...shared])].sort()
+    return Object.keys(TABLE_OWNERSHIP).sort()
+}
+
+/**
+ * Parse the literal `TABLE_OWNERSHIP` block back into its claimed table names.
+ *
+ * Reading the source is the only way to see a duplicate key, because the object
+ * literal itself silently collapses one. The line pattern matches the file's
+ * actual format (four spaces, single quotes, every TableOwner),
+ * so a parser that stops matching cannot pass vacuously.
+ */
+function ownershipClaims(source: string): string[] {
+    const block = /export const TABLE_OWNERSHIP[^=]*=\s*\{([\s\S]*?)\n\}/.exec(
+        source
+    )
+    if (block?.[1] === undefined) return []
+    const owners = 'identity|project|runtime|fleet|health|platform|jobs'
+    const line = new RegExp(
+        `^ {4}([a-z_][a-z0-9_]*):\\s*'(${owners})',\\s*(?://.*)?$`,
+        'gm'
+    )
+    return [...block[1].matchAll(line)].map((match) => match[1]!)
 }
 
 describe('table ownership registry', () => {
@@ -104,11 +123,12 @@ describe('table ownership registry', () => {
             join(__dirname, 'table-ownership.ts'),
             'utf8'
         )
-        const claimed = [
-            ...source.matchAll(
-                /^\t([a-z_]+):\s*"(identity|project|runtime|fleet|health|platform|monolith)",$/gm
-            ),
-        ].map((match) => match[1]!)
+        const claimed = ownershipClaims(source)
+
+        // Guard against the old bug where the regex matched nothing and the duplicate
+        // assertion passed for an empty list: the parser must recover every key.
+        expect(claimed.length).toBeGreaterThan(50)
+        expect(new Set(claimed)).toEqual(new Set(Object.keys(TABLE_OWNERSHIP)))
 
         // The file is one table per line, so a repeated name is a real duplicate.
         const duplicates = claimed.filter(
@@ -118,40 +138,56 @@ describe('table ownership registry', () => {
             duplicates,
             `claimed more than once: ${[...new Set(duplicates)].join(', ')}`
         ).toEqual([])
-    })
 
-    it('only names tables that actually exist in SHARED_TABLES', () => {
-        const inSchema = new Set(schemaTables())
-        const bogus = SHARED_TABLES.map((entry) => entry.table).filter(
-            (table) => !inSchema.has(table)
-        )
-
+        // Prove the duplicate detector itself fails on a real duplicate fixture.
+        const duplicateSource = [
+            'export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {',
+            "    projects: 'project',",
+            "    projects: 'runtime',",
+            "    groups: 'project',",
+            '}',
+        ].join('\n')
+        const duplicateClaims = ownershipClaims(duplicateSource)
+        expect(duplicateClaims).toEqual(['projects', 'projects', 'groups'])
         expect(
-            bogus,
-            `shared entries for unknown tables: ${bogus.join(', ')}`
-        ).toEqual([])
+            duplicateClaims.filter(
+                (table, index) => duplicateClaims.indexOf(table) !== index
+            )
+        ).toEqual(['projects'])
     })
 
-    it("never lists a shared table's writer among its readers", () => {
-        // A table whose writer also appears as a "reader" is a contradiction: it makes the
-        // reader list meaningless and hides the one fact that matters.
-        for (const entry of SHARED_TABLES) {
-            expect(
-                entry.readers,
-                `${entry.table}: the writer is also listed as a reader`
-            ).not.toContain(entry.writer)
-        }
-    })
-
-    it('explains WHY each shared table is shared', () => {
-        for (const entry of SHARED_TABLES) {
-            // An unexplained exception is indistinguishable from an accident, and the next
-            // person cannot tell whether it is still needed.
-            expect(
-                entry.reason.length,
-                `${entry.table} has no reason recorded`
-            ).toBeGreaterThan(40)
-        }
+    describe('platform-only tables', () => {
+        it('keeps legal holds, retention runs and retention policies platform-owned with no shared writers', () => {
+            for (const table of [
+                'audit_legal_holds',
+                'retention_enforcement_runs',
+                'retention_policies',
+            ]) {
+                expect(ownerOf(table), `${table}: owner`).toBe('platform')
+                expect(
+                    mayWrite(table, 'platform'),
+                    `${table}: platform write`
+                ).toBe(true)
+                expect(mayRead(table, 'platform'), `${table}: platform read`).toBe(
+                    true
+                )
+                for (const service of [
+                    'identity',
+                    'fleet',
+                    'jobs',
+                    'runtime',
+                ] as const) {
+                    expect(
+                        mayWrite(table, service),
+                        `${table}: ${service} write`
+                    ).toBe(false)
+                    expect(
+                        mayRead(table, service),
+                        `${table}: ${service} read`
+                    ).toBe(false)
+                }
+            }
+        })
     })
 
     describe('mayWrite / mayRead', () => {
@@ -169,23 +205,79 @@ describe('table ownership registry', () => {
             expect(mayWrite('deployments', 'project')).toBe(false)
         })
 
-        it('lets a declared reader READ a shared table but not write it', () => {
-            // The distinction that matters: reading a deployment to show it on a project
-            // screen is legitimate; deciding its status from the project service is not.
-            expect(mayRead('deployments', 'project')).toBe(true)
-            expect(mayWrite('deployments', 'project')).toBe(false)
+        it('refuses cross-owner reads now that one owner owns each table', () => {
+            // A service owns only its own tables; cross-owner reads go through
+            // contracts. `jobs` owns only the durable job queue, so none of the
+            // domain or platform tables below are its to read or write.
+            for (const table of [
+                'deployments',
+                'services',
+                'projects',
+                'environments',
+                'project_domains',
+                'preview_environments',
+                'node_network_config',
+                'app_config',
+                'app_instances',
+                'core_event_logs',
+            ]) {
+                expect(mayRead(table, 'jobs'), `${table} jobs read`).toBe(false)
+                expect(mayWrite(table, 'jobs'), `${table} jobs write`).toBe(
+                    false
+                )
+            }
         })
 
-        it('lets identity READ deployments for analytics but not write them', () => {
-            // identity aggregates analytics reports over deployments. That is a read-only
-            // projection; the deployment's status is still runtime's to decide.
-            expect(mayRead('deployments', 'identity')).toBe(true)
+        it('refuses DbService direct READ access on tables with zero split readers', () => {
+            // Shared-module cross-owner SQL is gone, so every split DbService reads its
+            // peers through peer read contracts instead of direct SQL.
+            for (const [table, service] of [
+                ['deployments', 'project'],
+                ['deployments', 'fleet'],
+                ['services', 'runtime'],
+                ['services', 'fleet'],
+                ['projects', 'fleet'],
+                ['projects', 'runtime'],
+                ['preview_environments', 'runtime'],
+                ['ingress_lane_publications', 'runtime'],
+            ] as const) {
+                expect(mayRead(table, service), `${service} read ${table}`).toBe(
+                    false
+                )
+                expect(
+                    mayWrite(table, service),
+                    `${service} write ${table}`
+                ).toBe(false)
+            }
+        })
+
+        it('refuses identity direct READ access to deployments after the peer-read contract migration', () => {
+            // identity analytics reads deployment counts through runtimeInternalReadsContract.
+            // That is a contract-mediated projection; the deployment's status is still runtime's to decide.
+            expect(mayRead('deployments', 'identity')).toBe(false)
             expect(mayWrite('deployments', 'identity')).toBe(false)
         })
 
-        it('refuses read access to a service that is not declared', () => {
-            // `health` owns only its own probes; a deployment is not its to read.
-            expect(mayRead('deployments', 'health')).toBe(false)
+        it('refuses read access to a table a service does not own', () => {
+            // `health` owns only its probe tables; a user row is not its to read.
+            expect(mayRead('user', 'health')).toBe(false)
+        })
+
+        it('refuses health direct READ access after probe reads moved to peer contracts', () => {
+            // Probe attribution and target resolution join project/runtime/fleet rows through
+            // projectInternalReadsContract and runtimeInternalReadsContract instead of direct SQL.
+            for (const table of [
+                'deployments',
+                'services',
+                'environments',
+                'preview_environments',
+                'project_domains',
+                'service_domain_mappings',
+                'node_network_config',
+            ]) {
+                expect(mayRead(table, 'health'), table).toBe(false)
+                expect(mayWrite(table, 'health'), table).toBe(false)
+            }
         })
     })
 })

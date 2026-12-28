@@ -1,10 +1,16 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import { Context, Effect } from 'effect'
 
 import type { AgentOverlay } from '@deployer/node-agent-contracts'
 
-import { AgentStore, agentStoreOver } from '../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    agentStoreOver,
+} from '../../../local/agent-store/agent-store'
 import {
     SwarmCredential,
     swarmCredentialFrom,
@@ -160,6 +166,8 @@ export function meshFixture(
     } = {}
 ) {
     const clock = { now: options.now ?? 1_000 }
+    // A fixture's NodeState configure/rotate must never publish into the deployment projection dir.
+    const secretsDir = mkdtempSync(join(tmpdir(), 'mesh-node-secrets-'))
     const repository = new MeshDirectoryRepository.live()
     const hints = new KeyHints.live(new Map())
     const pendingSeeds = new PendingSeeds.live(new Set())
@@ -285,7 +293,7 @@ export function meshFixture(
             Context.add(RosterQuorum, new RosterQuorum.live()),
             Context.add(AuditTrail, new AuditTrail.live()),
             Context.add(AgentMetrics, new AgentMetrics.live()),
-            Context.add(NodeState, new NodeState.live()),
+            Context.add(NodeState, new NodeState.live({ secretsDir })),
             Context.add(RosterCheckpoints, new RosterCheckpoints.live()),
             Context.add(SettingSigner, new SettingSigner.live()),
             Context.add(

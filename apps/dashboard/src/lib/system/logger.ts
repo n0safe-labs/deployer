@@ -17,8 +17,8 @@
  * is browser-safe (no static `pino` import in its dist; in the browser
  * its pino factory is `null` and its console backend takes over), so no
  * server-only import enters the client bundle through this module. The
- * only environment read here is `NODE_ENV`, the one `process.env` the
- * dashboard rules allow in business code.
+ * only environment reads here are `NODE_ENV` (build-time) and `LOG_LEVEL`
+ * (guarded `process` lookup, ignored when unset or invalid).
  */
 
 import {
@@ -29,6 +29,8 @@ import {
 } from '@n0safe-labs/logger'
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+type EffectiveLogLevel = LogLevel | 'silent'
 
 export interface LogSink {
     debug(message: string, ...args: unknown[]): void
@@ -49,17 +51,21 @@ export interface Logger {
 }
 
 export interface CreateLoggerOptions {
-    /** Minimum level emitted; defaults to `debug` in development, else `info`. */
+    /**
+     * Minimum level emitted; defaults to `LOG_LEVEL` when valid, otherwise
+     * `debug` in development and `info` elsewhere.
+     */
     level?: LogLevel
     /** Where accepted records go; defaults to {@link consoleSink}. */
     sink?: LogSink
 }
 
-const LEVEL_PRIORITY: Record<LogLevel, number> = {
+const LEVEL_PRIORITY: Record<EffectiveLogLevel, number> = {
     debug: 10,
     info: 20,
     warn: 30,
     error: 40,
+    silent: 100,
 }
 
 /**
@@ -171,13 +177,43 @@ const defaultSink: LogSink = {
 
 export const consoleSink: LogSink = defaultSink
 
-function defaultLevel(): LogLevel {
+function parseLogLevel(
+    value: string | undefined
+): EffectiveLogLevel | undefined {
+    if (value === undefined) return undefined
+    switch (value.trim().toLowerCase()) {
+        case 'trace':
+        case 'debug':
+            return 'debug'
+        case 'info':
+            return 'info'
+        case 'warn':
+            return 'warn'
+        case 'error':
+        case 'fatal':
+            return 'error'
+        case 'silent':
+            return 'silent'
+        default:
+            return undefined
+    }
+}
+
+function readLogLevelEnv(): string | undefined {
+    if (typeof process === 'undefined') return undefined
+    const env = (process as { env?: Record<string, string | undefined> }).env
+    return env?.LOG_LEVEL
+}
+
+function defaultLevel(): EffectiveLogLevel {
+    const configured = parseLogLevel(readLogLevelEnv())
+    if (configured !== undefined) return configured
     return process.env.NODE_ENV === 'development' ? 'debug' : 'info'
 }
 
 function buildLogger(
     scope: string | undefined,
-    level: LogLevel,
+    level: EffectiveLogLevel,
     sink: LogSink
 ): Logger {
     const accepts = (candidate: LogLevel): boolean =>
@@ -230,5 +266,5 @@ export function createLogger(
     )
 }
 
-/** The app-wide logger: vendor-backed sink, `debug` in development, else `info`. */
+/** The app-wide logger: vendor-backed sink, `LOG_LEVEL`/development defaults. */
 export const logger: Logger = createLogger()

@@ -106,7 +106,7 @@ function makeService(
     return provideTo(new ReleaseSetService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(ReleasesClientsPort, {
-                effectFor: () => runtime,
+                bindEffect: () => runtime,
             } as unknown as ReleasesClientsPort['Service']),
             Effect.provideService(ProjectReadsPort, {
                 effect: {

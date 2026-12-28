@@ -1,21 +1,22 @@
 import { and, count, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { user } from '@deployer/schema/global/identity/auth'
 import { declarativePlans } from '@deployer/schema/global/project/declarative-plan'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    identityInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
-import { attempt } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import { projectStorage } from '@project/core/database/project-db'
 
 /**
  * `declarative_plans` — the durable plan/apply log.
  *
- * Reads use the shared `DatabasePort` (a screen lists history beside other
- * project reads); writes use `ProjectDb`, whose `use` joins the caller's
- * transaction when there is one. The table carries no `organization_id`: its
- * tenant boundary is the project FK.
+ * Reads and writes use `projectStorage`, which joins the caller's transaction
+ * when there is one. The table carries no `organization_id`: its tenant
+ * boundary is the project FK.
  */
 
 export type DeclarativePlanOperation = 'plan' | 'apply'
@@ -113,12 +114,31 @@ function toRecord(
     }
 }
 
+const PEER_READS_MAX_IDS = 500
+
+function chunksOf<T>(items: readonly T[]): T[][] {
+    const chunks: T[][] = []
+    for (let index = 0; index < items.length; index += PEER_READS_MAX_IDS) {
+        chunks.push(items.slice(index, index + PEER_READS_MAX_IDS))
+    }
+    return chunks
+}
+
+function asStorageFailure<A, E>(
+    effect: Effect.Effect<A, E | StorageFailure>
+): Effect.Effect<A, StorageFailure> {
+    return Effect.mapError(effect, (cause) =>
+        cause instanceof StorageFailure ? cause : new StorageFailure({ cause })
+    )
+}
+
 export class DeclarativePlanRepositoryImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     /** Append one row and return its id. */
     insert(input: DeclarativePlanInsert) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .insert(declarativePlans)
                     .values({
@@ -152,8 +172,7 @@ export class DeclarativePlanRepositoryImpl {
         } = {}
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .update(declarativePlans)
                     .set({
@@ -173,41 +192,70 @@ export class DeclarativePlanRepositoryImpl {
 
     /** Newest first; `total` counts the whole filtered set, not the page. */
     list(projectId: string, query: DeclarativePlanListQuery) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const where = and(
-                    eq(declarativePlans.projectId, projectId),
-                    ...(query.operation === undefined
-                        ? []
-                        : [eq(declarativePlans.operation, query.operation)])
-                )
-                const [totalRow] = await db
-                    .select({ value: count() })
-                    .from(declarativePlans)
-                    .where(where)
-                const rows = await db
-                    .select({ ...historyColumns, actorName: user.name })
-                    .from(declarativePlans)
-                    .leftJoin(user, eq(user.id, declarativePlans.actorId))
-                    .where(where)
-                    .orderBy(desc(declarativePlans.createdAt))
-                    .limit(query.limit)
-                    .offset(query.offset)
-                return {
-                    items: rows.map((row) => toRecord(row, row.actorName)),
-                    total: totalRow?.value ?? 0,
+            const where = and(
+                eq(declarativePlans.projectId, projectId),
+                ...(query.operation === undefined
+                    ? []
+                    : [eq(declarativePlans.operation, query.operation)])
+            )
+            const page = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [totalRow] = yield* db
+                        .select({ value: count() })
+                        .from(declarativePlans)
+                        .where(where)
+                    const rows = yield* db
+                        .select(historyColumns)
+                        .from(declarativePlans)
+                        .where(where)
+                        .orderBy(desc(declarativePlans.createdAt))
+                        .limit(query.limit)
+                        .offset(query.offset)
+                    return {
+                        rows,
+                        total: totalRow?.value ?? 0,
+                    }
+                })
+            )
+            const actorIds = [
+                ...new Set(
+                    page.rows.flatMap((row) =>
+                        row.actorId === null ? [] : [row.actorId]
+                    )
+                ),
+            ]
+            const actorNames = new Map<string, string>()
+            if (actorIds.length > 0) {
+                const peer = yield* requirePeerReads(peerReads)
+                for (const idsChunk of chunksOf(actorIds)) {
+                    const { users } = yield* asStorageFailure(
+                        peer.call(
+                            'identity',
+                            identityInternalReadsContract,
+                            (client) => client.userNamesByIds({ ids: idsChunk })
+                        )
+                    )
+                    for (const user of users) {
+                        actorNames.set(user.id, user.name)
+                    }
                 }
-            })
+            }
+            return {
+                items: page.rows.map((row) =>
+                    toRecord(row, actorNames.get(row.actorId ?? '') ?? null)
+                ),
+                total: page.total,
+            }
         })
     }
 
     /** The row whose stored secret hashes drift compares against. */
     latestApplied(projectId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+            const [row] = yield* projectStorage((db) =>
+                db
                     .select(historyColumns)
                     .from(declarativePlans)
                     .where(
@@ -219,8 +267,8 @@ export class DeclarativePlanRepositoryImpl {
                     )
                     .orderBy(desc(declarativePlans.createdAt))
                     .limit(1)
-                return row === undefined ? null : toRecord(row)
-            })
+            )
+            return row === undefined ? null : toRecord(row)
         })
     }
 }

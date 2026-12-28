@@ -1,3 +1,7 @@
+import type { Effect } from 'effect'
+
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+
 /** The shape a sample and a rollup share, independent of Drizzle or the engine. */
 export type MeteringResolution = 'hour' | 'day'
 
@@ -60,31 +64,36 @@ export type MeteringReadInput = {
 export type MeteringRepositoryShape = {
     readonly recordSamples: (
         samples: readonly MeteringSample[]
-    ) => Promise<number>
+    ) => Effect.Effect<number, StorageFailure>
     readonly listSamples: (
         from: Date,
         to: Date
-    ) => Promise<readonly MeteringSample[]>
+    ) => Effect.Effect<readonly MeteringSample[], StorageFailure>
     readonly upsertRollups: (
         rollups: readonly MeteringRollup[]
-    ) => Promise<number>
+    ) => Effect.Effect<number, StorageFailure>
     readonly listRollups: (
         input: MeteringReadInput
-    ) => Promise<readonly MeteringRollupRead[]>
-    readonly deleteSamplesBefore: (cutoff: Date) => Promise<number>
+    ) => Effect.Effect<readonly MeteringRollupRead[], StorageFailure>
+    readonly deleteSamplesBefore: (
+        cutoff: Date
+    ) => Effect.Effect<number, StorageFailure>
     readonly deleteRollupsBefore: (
         resolution: MeteringResolution,
         cutoff: Date
-    ) => Promise<number>
+    ) => Effect.Effect<number, StorageFailure>
     /**
      * The project's measured storage right now: the latest value per
      * service/environment summed. Null when no sample measured it.
      */
     readonly getProjectStorageBytes: (
         projectId: string
-    ) => Promise<number | null>
+    ) => Effect.Effect<number | null, StorageFailure>
     /** Cumulative bytes the registry blob GC has reclaimed. */
-    readonly getRegistryReclaimedBytes: () => Promise<number>
+    readonly getRegistryReclaimedBytes: () => Effect.Effect<
+        number,
+        StorageFailure
+    >
 }
 
 export const METERING_SAMPLE_INTERVAL_MS = 60_000

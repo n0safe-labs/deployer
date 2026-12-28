@@ -32,19 +32,19 @@ function repository(
     explore: RuntimeLogsRepositoryShape['explore']
 ): RuntimeLogsRepositoryShape {
     return {
-        page: vi.fn(),
+        page: vi.fn(() => Effect.die('unused')),
         explore,
-        latestByContainer: vi.fn(),
-        insertLogs: vi.fn(),
-        readRetentionPolicy: vi.fn(),
-        prune: vi.fn(),
+        latestByContainer: vi.fn(() => Effect.die('unused')),
+        insertLogs: vi.fn(() => Effect.die('unused')),
+        readRetentionPolicy: vi.fn(() => Effect.die('unused')),
+        prune: vi.fn(() => Effect.die('unused')),
     }
 }
 
 describe('the cross-service log read', () => {
     it('maps the store page and pages backwards from the oldest line', async () => {
         const explore = vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 lines: [
                     {
                         id: 'line-1',
@@ -98,7 +98,7 @@ describe('the cross-service log read', () => {
                     Effect.provideService(
                         RuntimeLogsRepositoryPort,
                         repository(() =>
-                            Promise.resolve({
+                            Effect.succeed({
                                 lines: [],
                                 truncated: false,
                             })

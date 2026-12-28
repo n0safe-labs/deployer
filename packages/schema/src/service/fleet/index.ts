@@ -2,30 +2,26 @@
  * The fleet service's own Postgres schema.
  *
  * This barrel names, by table, exactly what fleet owns: the tables whose
- * `TABLE_OWNERSHIP` entry is `fleet`, plus the ones it WRITES in `SHARED_TABLES`
- * (a writer is an owner; readers get no table here). The tables are re-exported from
- * wherever they are declared under `global/`, because the schema package is still one
- * package.
+ * `TABLE_OWNERSHIP` entry is `fleet` (a writer is an owner; readers get no table
+ * here). The tables are re-exported from wherever they are declared under `global/`,
+ * because the schema package is still one package.
  *
- * It exists so a future per-service `drizzle-kit generate` can take ONE folder as input
- * and emit the baseline for that service's database — one folder per database. Nothing
- * consumes it yet: fleet has no baseline, and no service is split. The exports are
+ * It exists so a per-service `drizzle-kit generate` can take ONE folder as input
+ * and emit the baseline for that service's database — one folder per database. The
+ * database split is mandatory: fleet has a committed baseline in
+ * `migrations/services/fleet` covering exactly these tables. The exports are
  * read-only: named table symbols only, so no types or schemas leak in.
  *
  * EXCLUDED ON PURPOSE: `health_checks`, `health_check_jobs` and
- * `service_health_configs`. They belong to the health service's own database in this
- * workstream (`src/service/health` re-exports `global/health`). `TABLE_OWNERSHIP` still
- * lists fleet as their writer and must be reconciled when the health database is
- * actually split.
+ * `service_health_configs` are health-owned and live in `src/service/health`, so they
+ * are not in this barrel.
  */
 export {
     bitbucketApps,
     bitbucketWebhookEvents,
 } from '../../global/fleet/bitbucket-provider'
 export { cloudAccounts, cloudServers } from '../../global/fleet/cloud'
-export {
-    clusterMigrationState,
-} from '../../global/fleet/cluster-migration-state'
+export { clusterMigrationState } from '../../global/fleet/cluster-migration-state'
 export {
     clusterAdmissionRequests,
     clusterJoinGrants,
@@ -57,14 +53,14 @@ export {
     gitlabWebhookEvents,
 } from '../../global/fleet/gitlab-provider'
 export { nodeNetworkConfig } from '../../global/fleet/node-network-config'
-export {
-    regionFailoverDecisions,
-} from '../../global/fleet/region-failover-decision'
+export { regionFailoverDecisions } from '../../global/fleet/region-failover-decision'
 export { registries } from '../../global/fleet/registries'
-export { trafficPolicyReports } from '../../global/fleet/traffic-policy'
 export {
-    gitProviderConnections,
-} from '../../global/platform/git-provider-connection'
+    statusCheckConfigs,
+    statusCheckSamples,
+} from '../../global/fleet/status-checks'
+export { trafficPolicyReports } from '../../global/fleet/traffic-policy'
+export { gitProviderConnections } from '../../global/platform/git-provider-connection'
 export { pullRequestPreviews } from '../../global/platform/preview-environment'
 export { previewStatusChecks } from '../../global/platform/preview-status-check'
 export {

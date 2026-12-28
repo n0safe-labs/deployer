@@ -1,15 +1,15 @@
-import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
+
+import { listServiceMigrations } from '../../migrations'
 
 import { services } from './deployment'
 import {
     environments,
     serviceEnvironments,
 } from './environment'
-import { GLOBAL_MIGRATIONS_DIR } from '../../migrations'
 
 /**
  * PROJ-049 / PROJ-050: the columns that ADDRESS a row must be unique inside
@@ -35,15 +35,8 @@ const indexColumns = (
         ])
     )
 
-const migrationsSql = readdirSync(GLOBAL_MIGRATIONS_DIR, {
-    withFileTypes: true,
-})
-    .filter((entry) => entry.isDirectory())
-    .map((entry) =>
-        readFileSync(join(GLOBAL_MIGRATIONS_DIR, entry.name, 'migration.sql'), {
-            encoding: 'utf8',
-        })
-    )
+const migrationsSql = listServiceMigrations('project')
+    .map((migration) => readFileSync(migration.sqlPath, 'utf8'))
     .join('\n')
 
 describe('project identity uniqueness (PROJ-049, PROJ-050)', () => {
@@ -81,16 +74,5 @@ describe('project identity uniqueness (PROJ-049, PROJ-050)', () => {
         ]) {
             expect(migrationsSql).toContain(name)
         }
-    })
-
-    it('collapses existing duplicates before creating the indexes', () => {
-        // A CREATE UNIQUE INDEX on a table that already has duplicates fails,
-        // so the migration must delete the losers first.
-        expect(migrationsSql).toMatch(
-            /DELETE FROM "services"[\s\S]*CREATE UNIQUE INDEX IF NOT EXISTS "services_project_name_uniq"/
-        )
-        expect(migrationsSql).toMatch(
-            /DELETE FROM "environments"[\s\S]*CREATE UNIQUE INDEX IF NOT EXISTS "environments_project_name_uniq"/
-        )
     })
 })

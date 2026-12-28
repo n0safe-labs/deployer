@@ -2,9 +2,12 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { InboxIncidentDetail } from '@deployer/bff-contracts'
-import type { AiSuggestionRow } from '@deployer/schema/global/platform/ai-suggestion'
-import type { AiUsageEventRow } from '@deployer/schema/global/platform/ai-usage'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    IdentityAiSuggestionRow as AiSuggestionRow,
+    IdentityAiUsageEventRow as AiUsageEventRow,
+} from '@deployer/identity-contracts'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { AttentionClientsPort } from '../../attention/attention.clients.port'
 import { IncidentPostmortemRepository } from '../../inbox/repositories/incident-postmortem.repository'
@@ -190,7 +193,11 @@ function provide<A, E, R>(
         Effect.provideService(ReleasesService, {} as never),
         Effect.provideService(ScreenReadService, {} as never),
         Effect.provideService(ReleasesClientsPort, {} as never),
-        Effect.provideService(DatabasePort, { db: {} as never })
+        Effect.provideService(ServiceClients, {} as never),
+        Effect.provideService(PlatformSecret, {
+            get: () => Effect.succeed('platform-secret'),
+            accepted: () => Effect.succeed([]),
+        } as never)
     )
 }
 

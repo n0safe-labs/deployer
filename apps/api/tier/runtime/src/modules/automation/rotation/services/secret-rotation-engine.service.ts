@@ -2,16 +2,13 @@ import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
-import { ServiceClient } from '@deployer/shared/server'
+import { ServiceClients } from '@deployer/shared/server'
 
 import {
     RuntimeConflict,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     attemptNumber,
     evaluateRotationHealth,
@@ -51,9 +48,8 @@ export type SecretRotationEngineDeps =
     | SecretRotationNotifier
     | DockerEngine
     | PlatformSecret
-    | ServiceClient
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | ServiceClients
+    | DatabasePort
 
 export type RotationTrigger = 'schedule' | 'manual'
 

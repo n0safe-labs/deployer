@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import {
     effectiveCredentialPermissions,
     mfaPolicyApplies,
@@ -8,12 +10,7 @@ import {
     type Scope,
     type Actor,
 } from '@deployer/auth/authz'
-import {
-    accessModeFromEnv,
-    recordDecisionEvent,
-    scopeCapabilityStore,
-    type ScopeCapabilitySource,
-} from '@deployer/nest-effect'
+import { accessModeFromEnv, recordDecisionEvent } from '@deployer/nest-effect'
 import {
     type AuthzMode,
     type AuthzOptions,
@@ -34,6 +31,22 @@ import {
 } from '../role-catalog/role-catalog'
 import { recordShadowDecision } from '../shadow-report/shadow-report'
 
+import type { EffectScopeCapabilitySource } from '../scope-capability-source'
+
+const AUTHZ_INIT_LOG_KEY = Symbol.for('deployer.authz.access-policy.init-log')
+
+function logAuthzInitOnce(log: () => void): void {
+    const store = globalThis as unknown as Record<
+        symbol,
+        { logged: boolean } | undefined
+    >
+    const state = store[AUTHZ_INIT_LOG_KEY] ?? { logged: false }
+    store[AUTHZ_INIT_LOG_KEY] = state
+    if (state.logged) return
+    state.logged = true
+    log()
+}
+
 /** The rollout settings the process last read: an area's mode and the kill switch. Mutable so a flip is live (`AUTHZ-020`). */
 let areaModes: AuthzAreaModes = {}
 let killSwitch: AuthzMode | null = null
@@ -45,10 +58,10 @@ let killSwitch: AuthzMode | null = null
  * `AccessPolicy` see it without threading a policy instance through every call. The platform store stays the fallback
  * and the only answer for `platform` scope.
  */
-let scopeSources: readonly ScopeCapabilitySource[] = []
+let scopeSources: readonly EffectScopeCapabilitySource[] = []
 
 export function installScopeCapabilitySource(
-    source: ScopeCapabilitySource
+    source: EffectScopeCapabilitySource
 ): void {
     scopeSources = [...scopeSources.filter((known) => known !== source), source]
 }
@@ -112,6 +125,32 @@ export function authzAreaSettings(): {
 }
 
 /**
+ * The synchronous platform capability answer from the installed role snapshot.
+ *
+ * Shared by the Effect-native permission stores, so `platform` answers one policy wherever it is read
+ * (`SEC-055`, `FEAT-112`, `AUTH-056`, `AUTH-064`).
+ */
+export function roleTableCapabilities(
+    actor: Actor,
+    scope: Scope
+): CapabilitySet {
+    const builtIn =
+        scope.kind === 'platform' ? permissionsOfRole(actor.role) : []
+    const effective = effectivePermissionsAtScope(actor.id, scope, builtIn)
+
+    const sources = [
+        ...(scope.kind === 'platform' && builtIn.length > 0
+            ? [`role ${actor.role}`]
+            : []),
+        ...effective.sources,
+    ]
+    return constrainCapabilities(actor, scope, {
+        permissions: effective.permissions,
+        sources,
+    })
+}
+
+/**
  * Where the gate's capabilities come from.
  *
  * PLATFORM scope reads the process snapshot (`SEC-055`), which is the `roles` TABLE — so a custom role works, and a role
@@ -125,30 +164,10 @@ export function authzAreaSettings(): {
  */
 export function roleTableStore(): PermissionStore {
     return {
-        capabilities: (actor, scope) => {
-            const builtIn =
-                scope.kind === 'platform' ? permissionsOfRole(actor.role) : []
-            const effective = effectivePermissionsAtScope(
-                actor.id,
-                scope,
-                builtIn
-            )
-
-            const sources = [
-                ...(scope.kind === 'platform' && builtIn.length > 0
-                    ? [`role ${actor.role}`]
-                    : []),
-                ...effective.sources,
-            ]
-            return Promise.resolve(
-                constrainCapabilities(actor, scope, {
-                    permissions: effective.permissions,
-                    sources,
-                })
-            )
-        },
+        capabilities: (actor, scope) =>
+            Effect.succeed(roleTableCapabilities(actor, scope)),
         // The same snapshot the capabilities answer from, as the `PermissionStore` port carries it (`AUTHZ-019`).
-        snapshot: () => Promise.resolve(roleCatalogueSnapshot()),
+        snapshot: () => Effect.succeed(roleCatalogueSnapshot()),
     }
 }
 
@@ -190,6 +209,64 @@ function constrainCapabilities(
 }
 
 /**
+ * Union the platform store with every installed Effect-native scope source.
+ *
+ * `platform` goes straight to the base store; every other scope asks each
+ * source in order and unions every non-`null` answer with the platform answer and the base store's scoped answer.
+ */
+export function scopeCapabilityStore(
+    base: PermissionStore,
+    sources: () => readonly EffectScopeCapabilitySource[]
+): PermissionStore {
+    const snapshot = base.snapshot
+    return {
+        capabilities: (actor, scope) =>
+            Effect.gen(function* () {
+                const platform = yield* base.capabilities(actor, {
+                    kind: 'platform',
+                })
+                if (scope.kind === 'platform') return platform
+
+                // The base store may still contribute at a resource scope: the role snapshot answers
+                // the caller's custom assignments there (`FEAT-112`). Union it with the owning
+                // service's answer instead of replacing one with the other.
+                const scopedBase = yield* base.capabilities(actor, scope)
+                const resolved: CapabilitySet[] = []
+                for (const source of sources()) {
+                    const answer = yield* source.capabilities({
+                        actorId: actor.id,
+                        scope,
+                    })
+                    if (answer !== null) resolved.push(answer)
+                }
+                return {
+                    permissions: [
+                        ...new Set([
+                            ...platform.permissions,
+                            ...scopedBase.permissions,
+                            ...resolved.flatMap((answer) => answer.permissions),
+                        ]),
+                    ],
+                    sources: [
+                        ...platform.sources,
+                        ...scopedBase.sources,
+                        ...resolved.flatMap((answer) => answer.sources),
+                    ],
+                }
+            }),
+        // The port's snapshot is optional; forwarding it must stay optional too.
+        ...(snapshot === undefined
+            ? {}
+            : {
+                  snapshot: (() => {
+                      const captured = snapshot
+                      return () => captured.call(base)
+                  })(),
+              }),
+    }
+}
+
+/**
  * Enforce the caller-specific limits over ANY store answer.
  *
  * `scopeCapabilityStore` UNIONS the platform capabilities, the scoped base and every installed scope source. The
@@ -201,12 +278,12 @@ export function actorCeilingStore(inner: PermissionStore): PermissionStore {
     const snapshot = inner.snapshot
     return {
         capabilities: (actor, scope) =>
-            inner
-                .capabilities(actor, scope)
-                .then((capabilities) =>
-                    constrainCapabilities(actor, scope, capabilities)
-                ),
-        ...(snapshot === undefined ? {} : { snapshot: () => snapshot() }),
+            Effect.map(inner.capabilities(actor, scope), (capabilities) =>
+                constrainCapabilities(actor, scope, capabilities)
+            ),
+        ...(snapshot === undefined
+            ? {}
+            : { snapshot: () => snapshot.call(inner) }),
     }
 }
 
@@ -220,16 +297,18 @@ export function actorCeilingStore(inner: PermissionStore): PermissionStore {
 export function accessPolicy(): AuthzOptions {
     const resolved = accessModeFromEnv()
     const raw = process.env.AUTHZ_MODE?.trim().toLowerCase()
-    if (
-        raw !== undefined &&
-        raw !== '' &&
-        raw !== 'shadow' &&
-        raw !== 'enforce'
-    ) {
-        console.warn(`[authz] ${resolved.reason}`)
-    } else {
-        console.debug(`[authz] mode ${resolved.mode} (${resolved.reason})`)
-    }
+    logAuthzInitOnce(() => {
+        if (
+            raw !== undefined &&
+            raw !== '' &&
+            raw !== 'shadow' &&
+            raw !== 'enforce'
+        ) {
+            console.warn(`[authz] ${resolved.reason}`)
+        } else {
+            console.debug(`[authz] mode ${resolved.mode} (${resolved.reason})`)
+        }
+    })
     const mode: AuthzMode = resolved.mode
 
     return {

@@ -48,6 +48,8 @@ export default async function config(): Promise<NextConfig> {
 
     return {
         reactStrictMode: true,
+        output: 'standalone',
+        outputFileTracingRoot: path.join(__dirname, '../..'),
         // Same compiler setup as the dashboard: the RUST compiler does the work, so Next never
         // needs `babel-plugin-react-compiler` (enabling `reactCompiler` alone makes Next look
         // for it).
@@ -56,6 +58,12 @@ export default async function config(): Promise<NextConfig> {
         // The setup stream is server-sent events behind a Route Handler. Next's gzip middleware
         // would buffer it; Traefik compresses at the edge if it wants to.
         compress: false,
+        // Compose/wizard poll /setup/health by design; forward logs gate transitions instead.
+        logging: {
+            incomingRequests: {
+                ignore: [/^\/setup\/health(?:\?|$)/],
+            },
+        },
         // Workspace packages ship TypeScript sources through their `exports`.
         transpilePackages: ['@deployer/bff-contracts', '@deployer/ui'],
         experimental: {
@@ -68,6 +76,9 @@ export default async function config(): Promise<NextConfig> {
                 ? {}
                 : { turbopackAdditionalRoots: bunStoreRoots }),
         },
+        // DL-081: dependency output publishes under the workspace root, so Turbopack warns on
+        // frequent file updates. R0.2 gating should remove that after stable startup; repeated
+        // settle warnings are builder churn. No subdirectory watch-exclude; cache stays on.
         turbopack: {
             root: path.join(__dirname, '../..'),
         },

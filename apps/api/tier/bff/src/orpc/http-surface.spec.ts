@@ -1,6 +1,3 @@
-import { readdirSync } from 'node:fs'
-import path from 'node:path'
-
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -68,16 +65,26 @@ const NON_CONTRACT_ROUTES: readonly string[] = [
     // body and is idempotent on the provider event id, so it deliberately has
     // no contract shape a browser could call.
     'POST /billing/webhooks/stripe',
+
+    // Internal worker task route (`modules/worker-tasks`). Signed system-actor
+    // only, not part of the dashboard contract.
+    'POST /internal/bff/worker/run',
+
+    // ChatOps provider webhooks (`modules/chatops`). Plain Nest routes: each
+    // provider's signature is the authentication, not an oRPC session.
+    'POST /chatops/webhooks/slack',
+    'POST /chatops/webhooks/discord',
+    'POST /chatops/webhooks/teams',
+
+    // Traefik HTTP provider polls this route; it authenticates by the derived
+    // ingress token, not a session or oRPC contract.
+    'GET /internal/ingress/traefik-config',
 ]
 
-const srcRoot = path.resolve(import.meta.dirname, '..')
-const files = (readdirSync(srcRoot, { recursive: true }) as string[]).filter(
-    (file) => file.endsWith('.controller.ts')
-)
-
-// `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
-const controllers = (
-    await Promise.all(files.map((file) => import(path.join(srcRoot, file))))
+const controllers = Object.values(
+    import.meta.glob<Record<string, unknown>>('../**/*.controller.ts', {
+        eager: true,
+    })
 )
     .flatMap((module: Record<string, unknown>) => Object.values(module))
     .filter(

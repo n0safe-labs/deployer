@@ -1,6 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { GitConnectionsController } from './controllers/git-connections.controller'
 import { PreviewsController } from './controllers/previews.controller'

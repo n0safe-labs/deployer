@@ -5,10 +5,10 @@ import {
     type PlatformSecretShape,
 } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
-import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
-
-import { RuntimeDatabasePort } from '../../core/database/runtime-db'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import { ServiceClients, type ServiceClientRegistry } from '@deployer/shared/server'
 
 import { DockerCatalogModule } from './catalog/docker-catalog.module'
 import { DockerCommonModule } from './common/docker-common.module'
@@ -26,9 +26,8 @@ import { DockerRepositoriesModule } from './repositories/docker-repositories.mod
 export class DockerDomainModule extends createModuleContext(
     {
         imports: [
+            DatabaseModule,
             CoreDockerModule,
-            // Container -> project tenancy reads the project's owner and collaborator rows (`CLUSTER-005`).
-            ProjectCoreModule,
             DockerCommonModule,
             DockerRepositoriesModule,
             DockerContainersModule,
@@ -45,12 +44,22 @@ export class DockerDomainModule extends createModuleContext(
             {
                 provide: ApprovalGuard,
                 useFactory: (
-                    services: ServiceClientShape,
+                    services: ServiceClientRegistry,
                     secrets: PlatformSecretShape
                 ) => new ApprovalGuard.live(services, secrets),
-                inject: [ServiceClient, PlatformSecret],
+                inject: [ServiceClients, PlatformSecret],
             },
-            { provide: ContainerTenancy, useClass: ContainerTenancy.live },
+            {
+                provide: ContainerTenancy,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new ContainerTenancy.live(
+                        new PeerReads(services, secrets, 'svc-runtime')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
         ],
         exports: [
             DockerCommonModule,
@@ -69,5 +78,5 @@ export class DockerDomainModule extends createModuleContext(
     // `ContainerTenancy` reads the service's organization and the actor's
     // organization membership before it allows a container operation; the port
     // is that real read, not a decorative requirement.
-    RuntimeDatabasePort
+    DatabasePort
 ) {}

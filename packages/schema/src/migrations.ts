@@ -53,18 +53,19 @@ function resolveLocalMigrationsDir(): string {
 /**
  * Absolute path to the GLOBAL (Postgres) migration files.
  *
- * ── WHY THIS MOVED HERE FROM THE APP ────────────────────────────────────────
+ * The global Postgres database holds platform-global ops only: the durable job
+ * queue owned by the jobs service (`src/global/jobs/job-queue.ts`). Every
+ * service/domain table lives in its own database under
+ * `migrations/services/<service>`.
+ *
  * It used to be `apps/api/src/config/drizzle/global/migrations`, computed
  * independently by three callers as a `../..` count from their own file. When
  * `src/config` was relocated under `shared/`, all three kept pointing at the old
  * location and the migrator began reporting `Can't find meta/_journal.json file`
  * while APPLYING NOTHING — a failure that looks like success.
  *
- * Hosting it beside the tables those migrations create is what makes the pairing
- * checkable: a column added to `src/global/*` without a corresponding migration is
- * a gap visible in one directory listing. It also gives the repository ONE global
- * journal and ONE destination, so "what is the current schema" has a single answer
- * instead of one per app.
+ * Resolving by walking up from this module keeps source and bundled builds on
+ * the same committed folder regardless of the process working directory.
  *
  * The marker is a COMMITTED MIGRATION, not the directory: an empty leftover
  * directory does not pass for migrations, and `drizzle-orm` ≥ 1.0 reads

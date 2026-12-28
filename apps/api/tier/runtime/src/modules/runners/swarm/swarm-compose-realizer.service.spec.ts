@@ -2,11 +2,8 @@ import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 import { DockerEngine, DockerNotFound } from '@deployer/docker'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { RegistryCredentials } from '../registry-credentials.service'
 
@@ -89,8 +86,7 @@ describe('SwarmComposeRealizer', () => {
                     authForImage: () => Effect.succeed(null),
                 } as never),
                 // The credential service yields these when it runs; this fake does not read them.
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never)
+                Effect.provideService(DatabasePort, {} as never)
             )
         )
     const invalid = (yaml: string) => {

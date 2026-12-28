@@ -7,10 +7,7 @@ import {
 } from '@deployer/schema/global/project/environment'
 import { secretReferences } from '@deployer/schema/global/project/secret-reference'
 
-import { attempt } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import { projectStorage } from '@project/core/database/project-db'
 
 /**
  * `secret_references` — the NAME → sealed variable pointer.
@@ -48,9 +45,8 @@ export class SecretReferenceRepositoryImpl {
     /** Every binding of a project, name-ordered, with the environment name and variable key. */
     listByProject(projectId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+            const rows = yield* projectStorage((db) =>
+                db
                     .select({
                         id: secretReferences.id,
                         projectId: secretReferences.projectId,
@@ -73,27 +69,26 @@ export class SecretReferenceRepositoryImpl {
                     )
                     .where(eq(secretReferences.projectId, projectId))
                     .orderBy(asc(secretReferences.name))
-                return rows.map((row): SecretReferenceView => ({
-                    id: row.id,
-                    projectId: row.projectId,
-                    environmentId: row.environmentId,
-                    variableId: row.variableId,
-                    name: row.name,
-                    description: row.description,
-                    createdAt: row.createdAt.toISOString(),
-                    environmentName: row.environmentName,
-                    key: row.key,
-                }))
-            })
+            )
+            return rows.map((row): SecretReferenceView => ({
+                id: row.id,
+                projectId: row.projectId,
+                environmentId: row.environmentId,
+                variableId: row.variableId,
+                name: row.name,
+                description: row.description,
+                createdAt: row.createdAt.toISOString(),
+                environmentName: row.environmentName,
+                key: row.key,
+            }))
         })
     }
 
     /** The binding a `secret://<name>` resolves through; null when the name is unbound. */
     findByName(projectId: string, name: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+            const [row] = yield* projectStorage((db) =>
+                db
                     .select({
                         id: secretReferences.id,
                         projectId: secretReferences.projectId,
@@ -111,13 +106,13 @@ export class SecretReferenceRepositoryImpl {
                         )
                     )
                     .limit(1)
-                return row === undefined
-                    ? null
-                    : {
-                          ...row,
-                          createdAt: row.createdAt.toISOString(),
-                      }
-            })
+            )
+            return row === undefined
+                ? null
+                : {
+                      ...row,
+                      createdAt: row.createdAt.toISOString(),
+                  }
         })
     }
 
@@ -129,8 +124,7 @@ export class SecretReferenceRepositoryImpl {
      */
     create(input: SecretReferenceCreateInput) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .insert(secretReferences)
                     .values({
@@ -169,8 +163,7 @@ export class SecretReferenceRepositoryImpl {
     /** Delete the binding; the variable it pointed at is untouched. Returns false when absent. */
     delete(projectId: string, name: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .delete(secretReferences)
                     .where(

@@ -12,6 +12,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
+import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import {
@@ -20,8 +21,8 @@ import {
 } from '@deployer/shared/core/modules/events/base/index'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/services/core-event-sync.service'
-import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
-import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import { ServiceClients, type ServiceClientRegistry } from '@deployer/shared/server'
 
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { GroupAccessController } from '@/modules/group/controllers/group-access.controller'
@@ -39,15 +40,15 @@ import {
     DatabasePort,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
 import { ProjectController } from './controllers/project.controller'
-import { DeploymentRuleStore } from './repositories/deployment-rule.repository'
+import { WorkloadConfigController } from './controllers/workload-config.controller'
+import { DeploymentRuleStore, DeploymentRuleStoreImpl } from './repositories/deployment-rule.repository'
 import { EnvironmentVariableStore } from './repositories/environment-variable.repository'
-import { ProjectStore } from './repositories/project.repository'
+import { ProjectStore, ProjectStoreImpl } from './repositories/project.repository'
 import { VariableGroupStore } from './repositories/variable-group.repository'
 import { WebhookStore } from './repositories/webhook.repository'
 import { DeploymentRuleService } from './services/deployment-rule/deployment-rule.service'
@@ -78,14 +79,18 @@ export class ProjectDomainModule extends createModuleContext(
     {
         imports: [
             DatabaseModule,
+            NodeStateModule,
             ConfigurationCoreModule,
             EventsModule,
             CoreDomainModule,
-            GitHubModule,
             ConfigHistoryModule,
             GroupDomainModule,
         ],
-        controllers: [ProjectController, GroupAccessController],
+        controllers: [
+            ProjectController,
+            GroupAccessController,
+            WorkloadConfigController,
+        ],
         providers: [
             effectHostProvider(),
             // The access middleware's scope plugins (`AUTHZ-017`): `live` because this service owns the rows.
@@ -103,17 +108,17 @@ export class ProjectDomainModule extends createModuleContext(
             },
             {
                 provide: DnsProvider,
-                useFactory: (clients: ServiceClientShape) =>
+                useFactory: (clients: ServiceClientRegistry) =>
                     new DnsProviderGateway(clients),
-                inject: [ServiceClient],
+                inject: [ServiceClients],
             },
             {
                 provide: ApprovalGuard,
                 useFactory: (
-                    services: ServiceClientShape,
+                    services: ServiceClientRegistry,
                     secrets: PlatformSecretShape
                 ) => new ApprovalGuard.live(services, secrets),
-                inject: [ServiceClient, PlatformSecret],
+                inject: [ServiceClients, PlatformSecret],
             },
             {
                 provide: RuntimeConfigurationAccessor,
@@ -127,7 +132,6 @@ export class ProjectDomainModule extends createModuleContext(
                 useFactory: registerProjectEventAdapter,
                 inject: [CoreEventSyncService, EffectHost],
             },
-            { provide: ProjectDb, useValue: ProjectDb.live },
             {
                 provide: ProjectEventService,
                 useFactory: (pool: CoreEventStreamPoolServiceShape) =>
@@ -137,7 +141,17 @@ export class ProjectDomainModule extends createModuleContext(
             // The grant write path audits through this module's bus, so the service is
             // hosted here; `GroupDomainModule` keeps the repository and exports it.
             { provide: GroupAccessService, useClass: GroupAccessService.live },
-            { provide: ProjectStore, useValue: ProjectStore.live },
+            {
+                provide: ProjectStore,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new ProjectStoreImpl(
+                        new PeerReads(services, secrets, 'svc-project')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
             // The preview dry-run resolver reads the dependency graph; the project
             // domain owns no business rule over it, so it is only read here.
             { provide: ServiceStore, useValue: ServiceStore.live },
@@ -155,7 +169,14 @@ export class ProjectDomainModule extends createModuleContext(
             },
             {
                 provide: DeploymentRuleStore,
-                useValue: DeploymentRuleStore.live,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new DeploymentRuleStoreImpl(
+                        new PeerReads(services, secrets, 'svc-project')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
             },
             { provide: WebhookStore, useValue: WebhookStore.live },
             { provide: ProjectService, useValue: ProjectService.live },
@@ -183,8 +204,8 @@ export class ProjectDomainModule extends createModuleContext(
         ],
         exports: [
             DnsProvider,
+            ApprovalGuard,
             ProjectStore,
-            ProjectDb,
             // A transfer import reads/writes the environment layer through the
             // same store the Variables tab uses; exporting it keeps one writer.
             EnvironmentVariableStore,

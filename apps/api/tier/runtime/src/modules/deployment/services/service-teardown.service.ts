@@ -27,8 +27,12 @@ import { Context, Effect } from 'effect'
 
 import type { DockerodeServiceSummary } from '@deployer/contracts-entities'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { TraefikRepository } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
+import {
+    type PeerReads,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+
+import { fleetPeerWritesContract } from '../peer-reads/deployment-peer-contracts'
 
 /** Either the deleted entity itself, or the project whose whole tree went with it. */
 export type TeardownScope =
@@ -51,11 +55,7 @@ export type ServiceTeardownShape = {
     /** Remove every resource the deleted entity owns. Safe to call twice. */
     readonly teardown: (
         scope: TeardownScope
-    ) => Effect.Effect<
-        TeardownResult,
-        unknown,
-        DockerEngine | TraefikRepository | DatabasePort
-    >
+    ) => Effect.Effect<TeardownResult, unknown, DockerEngine>
 }
 
 /** The label a scope is looked up by, and the id on it. */
@@ -69,12 +69,13 @@ export class ServiceTeardownService extends Context.Service<
     ServiceTeardownShape
 >()('runtime/ServiceTeardownService') {
     static readonly live = class ServiceTeardownServiceImpl implements ServiceTeardownShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         teardown(
             scope: TeardownScope
         ): ReturnType<ServiceTeardownShape['teardown']> {
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
-                const routes = yield* TraefikRepository
                 const [label, id] = labelOf(scope)
 
                 // Listing is the one step that must FAIL so the outbox retries:
@@ -98,9 +99,18 @@ export class ServiceTeardownService extends Context.Service<
 
                 const routeConfigsRemoved =
                     scope.kind === 'service'
-                        ? yield* routes.deleteServiceConfigsByServiceId(
-                              scope.serviceId
-                          )
+                        ? yield* Effect.gen({ self: this }, function* () {
+                              const peer = yield* requirePeerReads(this.peer)
+                              const { removed } = yield* peer.call(
+                                  'fleet',
+                                  fleetPeerWritesContract,
+                                  (client) =>
+                                      client.ingressDeleteServiceConfigs({
+                                          serviceId: scope.serviceId,
+                                      })
+                              )
+                              return removed
+                          })
                         : []
 
                 const volumesRemoved =

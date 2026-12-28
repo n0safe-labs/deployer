@@ -269,6 +269,41 @@ describe('unixSocketFetch', () => {
         }
     })
 
+    it('does not cut a body that outlives the deadline once the headers arrived', async () => {
+        const { socketPath } = await serve((_request, response) => {
+            response.writeHead(200, { 'content-type': 'text/event-stream' })
+            response.flushHeaders()
+            response.write('data: first\n\n')
+            const timer = setTimeout(() => {
+                response.write('data: second\n\n')
+                response.end()
+            }, 120)
+            response.once('close', () => {
+                clearTimeout(timer)
+            })
+        })
+        // The body needs ~120ms while the deadline is 25ms: only the wait for
+        // headers is bounded, so the stream must survive past the deadline.
+        const transport = transportFor(socketPath, { timeoutMs: 25 })
+
+        const response = await beforeDeadline(
+            transport('https://runtime.invalid/logs', {
+                headers: { accept: 'text/event-stream' },
+            }),
+            2_000,
+            'fetch did not resolve after the response headers'
+        )
+        expect(response.status).toBe(200)
+        expect(response.headers.get('content-type')).toBe('text/event-stream')
+
+        const body = await beforeDeadline(
+            response.text(),
+            2_000,
+            'the body was cut before it ended'
+        )
+        expect(body).toBe('data: first\n\ndata: second\n\n')
+    }, 10_000)
+
     it('maps a caller abort to RuntimeAbortError', async () => {
         let started!: () => void
         const reached = new Promise<void>((resolve) => {

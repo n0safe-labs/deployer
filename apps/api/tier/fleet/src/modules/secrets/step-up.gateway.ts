@@ -77,15 +77,12 @@ export class StepUpGateway extends Context.Service<
                     },
                     secret
                 )
-                const client = clients.systemActorClientFor(
+                const client = clients.systemActorEffectFor(
                     'identity',
                     stepUpContract,
                     token
                 )
-                yield* Effect.tryPromise({
-                    try: () => client.assertCritical({}),
-                    catch: (error) => error,
-                }).pipe(
+                yield* client.assertCritical({}).pipe(
                     Effect.mapError((error) =>
                         codeOf(error) === FORBIDDEN
                             ? new StepUpRequired({

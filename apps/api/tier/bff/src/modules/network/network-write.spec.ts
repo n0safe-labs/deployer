@@ -21,7 +21,7 @@ type FakeClients = {
 }
 
 function writeService(clients: FakeClients) {
-    const effectFor = vi.fn((_service: string, contract: object): unknown => {
+    const bindEffect = vi.fn((_service: string, contract: object): unknown => {
         if (contract === reachabilityContract) return clients.reachability
         if (contract === dnsProviderAppContract) return clients.dns
         if (contract === cloudflareProviderContract) return clients.cloudflare
@@ -29,7 +29,7 @@ function writeService(clients: FakeClients) {
     })
     return provideTo(new NetworkWriteService.live(), (effect) =>
         effect.pipe(
-            Effect.provideService(NetworkClientsPort, { effectFor } as never),
+            Effect.provideService(NetworkClientsPort, { bindEffect } as never),
             // `setReachabilityConfig` yields the read service; the methods under test do not.
             Effect.provideService(NetworkReadService, {} as never)
         )

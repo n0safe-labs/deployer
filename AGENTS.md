@@ -56,13 +56,13 @@ This file defines how AI coding agents must operate in this repository. It exist
 - When creating apps/packages, use `create-app` / `create-package` if present; otherwise copy an existing workspace and update the root `package.json` workspaces.
 
 4) Validate changes
-- Full gate: `bun check` (runs the root `check` script → `turbo run compile lint test type-check`). Type-check alone: `bun check --no-script` (Bun's built-in checker; it ignores the `check` script). Lint alone: `bun lint`.
+- Full gate: `bun check` (runs the root `check` script → `turbo run compile lint test type-check`). Type-check alone: `bun check --no-script` (Bun 1.5's built-in checker; it ignores the `check` script and does not compile, lint or test). Lint alone: `bun lint`.
 - **Never invoke `eslint` or `tsc` directly** (not `bunx eslint`, `npx tsc`, `bunx tsc --noEmit`). The scripts carry the right memory flags, build order (`build:types` first) and per-workspace config; raw CLIs skip those and give misleading or out-of-memory results.
 - Scoped to one workspace: `cd apps/<name> && bun lint` / `bun run type-check`, or `bun run <app> -- lint`.
 - For graph-impacting changes (dependencies, versions), also check reverse dependents via `repo://graph/used-by/{name}`.
 
 4b) Run every lint / type-check / test / build through Turbo (cache)
-- Turbo is the default **when you are the only writer**. In a multi-agent / constrained-memory session, use rule 4c instead: one workspace, `bun check --no-script`, no fan-out.
+- Turbo is the default **when you are the only writer**. In a multi-agent / constrained-memory session, use rule 4c instead: one workspace, `bun check --no-script` (type-check only), no fan-out.
 - Never run these per-workspace with `bun run <script>` or `cd <ws> && …` when Turbo can run them: Turbo's cache only helps tasks it executes.
 - Scope with `--filter`, never run the whole repo for a local change: `bun x turbo run lint type-check test --filter=@deployer/<name>`.
 - Merge several tasks into ONE invocation (`turbo run lint type-check test --filter=…`) so Turbo schedules them in parallel and in dependency order; do not chain separate `turbo run` calls.
@@ -75,8 +75,8 @@ This file defines how AI coding agents must operate in this repository. It exist
 4c) Memory budget — one workspace, one command (hard rule for agents/subagents)
 - This host OOM-restarts when several agents run builds/tests at once. **Run exactly ONE validation command at the end of your change, in the workspace you touched:**
   `cd apps/api/tier/<svc> && bun check --no-script` (or `cd packages/<x> && bun check --no-script`).
-  `bun check --no-script` is the compile → lint → type-check → test gate with the repo's memory flags.
-- Never invoke `tsc`, `eslint`, `bunx tsc`, `npx tsc`, or `eslint` directly. Use `bun check --no-script` for the full gate and `bun lint` (not `bun lint --no-script` plus eslint) for lint alone.
+  `bun check --no-script` is Bun 1.5's built-in type checker; it does not compile, lint or test. The full gate is the root `bun check` script (`turbo run compile lint test type-check`).
+- Never invoke `tsc`, `eslint`, `bunx tsc`, `npx tsc`, or `eslint` directly. Use `bun check --no-script` for type-check and `bun lint` (not `bun lint --no-script` plus eslint) for lint alone.
 - Do **not** use `turbo run` with more than two `--filter`s, `--continue`, `--affected`, or a repo-wide filter while other agents are working. Do not run a second build/test until the first finishes.
 - If a command is killed by the OOM killer or the host restarts, report it; do not retry it repeatedly or start more parallel validations. Prefer running the single affected workspace, then leave the cross-package gate to integration.
 - Subagents: one agent = one workspace. If your change spans packages, validate the owner workspace once and report the dependents you could not check.
@@ -122,8 +122,8 @@ Placement rules, with the per-tree exceptions, live in [`docs/architecture/19-fi
 
 ### Git Hooks (`.husky/`, activated via `core.hooksPath`)
 
-- `pre-commit` — `turbo run lint type-check test --filter='[HEAD]'` on packages touched by staged changes. Skipped during rebase/merge. Bypass with `git commit --no-verify` only for WIP commits that never get pushed.
-- `pre-push` — `bun --bun run check -- --affected` (full compile → lint → test → type-check gate).
+- `pre-commit` — resolves staged packages from the nearest `package.json`, then runs one Turbo `type-check` for those packages and their dependencies, one Turbo `test` for the staged packages, Bun 1.5 staged format check (`bun fmt --check --staged`), and staged lint via an explicit JS/TS file list (`bun lint --no-script --type-aware`; root-level `bun lint --staged` is avoided). Skipped during rebase/merge. Bypass with `git commit --no-verify` only for WIP commits that never get pushed.
+- There is no `pre-push` hook; run the full repo gate (`bun check`) before pushing.
 - Enable once per clone: `git config core.hooksPath .husky` (the tracked root `.gitconfig` already sets it for clones that include it).
 
 ## Safety and Boundaries
@@ -155,33 +155,53 @@ This repository expects disciplined, tool-driven changes to maintain consistency
 
 ## Lint and format entry points
 
-Both run Bun's built-in tools; no workspace invokes the ESLint or Prettier CLI.
+Bun 1.5 provides the toolchain: `bun lint`, `bun fmt` and `bun check` are built-in commands, and no workspace script calls the ESLint or Prettier CLI. Full adoption notes: [`docs/bun-1.5.md`](docs/bun-1.5.md).
 
-| Command | What it does | Mutates files |
+Every workspace manifest under `apps/**`, `packages/**`, `tooling/**` and `samples/**` defines the same primary lint, format and type-check scripts (additional task-specific scripts may remain):
+
+| Script | Command | Mutates files |
 |---|---|---|
-| `bun run lint` | `bun lint --no-script --type-aware` in every workspace | no — CI and `check` use this |
-| `bun run lint:fix` | `bun lint --no-script --fix --type-aware` in every workspace | yes |
-| `bun run lint:fix+` | `bun lint --no-script --fix-suggestions --type-aware` in every workspace | yes |
-| `bun run format` | `bun fmt` in every workspace | yes |
-| `bun run format:check` | `bun fmt --check` in every workspace | no |
+| `lint` | `bun lint --no-script --type-aware` | no — CI and `check` use this |
+| `lint:fix` | `bun lint --no-script --fix --type-aware` | yes |
+| `lint:fix+` | `bun lint --no-script --fix-suggestions --type-aware` | yes |
+| `format` | `bun fmt .` | yes |
+| `format:check` | `bun fmt --check .` | no |
+| `type-check` | `bun check --no-script` | no |
 
 - **Per workspace**: `bun run lint`, `bun run lint:fix`, `bun run lint:fix+`,
-  `bun run format`, `bun run format:check`. Turbo tasks are
-  `lint`, `lint:fix`, `lint:fix+`, `format:check`.
+  `bun run format`, `bun run format:check`, `bun run type-check`. Two special
+  cases prepare generated inputs first: `apps/dashboard` runs the
+  declarative-routing build before `bun check --no-script`, and `apps/doc` runs
+  `next typegen` first.
+- **Root scripts**: `bun run lint`, `bun run lint:fix`, `bun run lint:fix+`,
+  `bun run format`, `bun run format:check` and `bun run type-check` delegate to
+  the Turbo tasks `lint`, `lint:fix`, `lint:fix+`, `format`, `format:check` and
+  `type-check`.
+- **Staged root scripts**: `bun run lint:staged`, `bun run format:staged` and
+  `bun run format:check:staged` operate on staged files. `lint:staged` passes
+  explicit staged JS/TS files to `bun lint --no-script --type-aware` because
+  root-level `bun lint --staged` loads every workspace config and is unreliable
+  here. The `pre-commit` hook runs the same staged format check and explicit-file
+  lint, plus Turbo type-check/test for staged packages.
+- **Bun 1.5 check and tests**: `bun check --no-script` is the built-in type
+  checker (use `bun check -i` for incremental; incremental/composite projects
+  write `tsconfig.bun-check.tsbuildinfo`, ignored by `*.tsbuildinfo`). `--staged`
+  and `--changed` select changed files for lint/format; `--no-follow-imports` is
+  available for lint/check runs that should stop following imports. Root scripts
+  `test:bun-1-5` (`bun test scripts/__tests__/bun-1-5-vitest.test.ts`) and
+  `check:bun-1-5` (`bun --bun scripts/check-bun-1-5.ts`) are wired into CI.
 - **Lint policy** lives in each workspace's `eslint.config.ts`; the shared rules
   are in `tooling/config-eslint` (`@deployer/config-eslint`, wrapping
   `@n0safe-labs/config-eslint` from `vendor/tooling/eslint`). `bunfig.toml` holds only
   repo-wide lint defaults (`allowUnsupported`, ignore patterns) — never a rule
   that duplicates a config file.
-- **Format policy** lives in `@n0safe-labs/config-prettier`
-  (`vendor/tooling/prettier`) plus each workspace's `.prettierrc.ts`; `bun fmt`
-  reads that chain directly. Do not add a `[fmt]` section to `bunfig.toml` — it
-  would override those files.
+- **Format policy**: the root `prettier.config.ts` is the source of truth; do not
+  add a `[fmt]` section to `bunfig.toml` — it would override that file. Do not add
+  new workspace Prettier config overrides.
 - **Never name a script `fmt`** (or `lint`), because `bun fmt` / `bun lint`
   delegate to a script with that name and would run it instead of the tool.
-- `tooling/config-eslint` and `vendor/tooling/prettier` must be built
-  (`build:types`) before lint or format: their configs are imported from `dist/`,
-  which `turbo.json` encodes as `dependsOn`.
+- `tooling/config-eslint` must be built (`build:types`) before lint: its configs
+  are imported from `dist/`, which `turbo.json` encodes as `dependsOn`.
 
 ## Mandatory MCP Tools by Area
 

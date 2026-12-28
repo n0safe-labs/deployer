@@ -11,11 +11,14 @@ import {
     type GitProviderConnectionInsert,
     type GitProviderConnectionRow,
 } from '@deployer/schema/global/platform/git-provider-connection'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import type { GlobalTransaction } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    StorageFailure,
+    databaseTransaction,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
-
-import type { GitProviderWebhookCandidate } from '../services/git-provider.types'
 
 /**
  * The legacy provider-app row a connection mirrors.
@@ -116,122 +119,178 @@ function legacyMirrorFor(row: GitProviderConnectionRow): LegacyMirror | null {
     }
 }
 
-async function insertLegacy(
-    tx: GlobalDatabase,
+function insertLegacy(
+    tx: GlobalTransaction,
     mirror: LegacyMirror
-): Promise<string> {
+): Effect.Effect<string, unknown> {
     switch (mirror.table) {
         case 'github': {
-            const rows = await tx
-                .insert(githubApps)
-                .values(mirror.values)
-                .returning({ id: githubApps.id })
-            const legacyId = rows[0]?.id
-            if (legacyId === undefined) {
-                throw new Error('github_apps insert returned no row')
-            }
-            return legacyId
+            const values = mirror.values
+            return Effect.gen(function* () {
+                const rows = yield* tx
+                    .insert(githubApps)
+                    .values(values)
+                    .returning({ id: githubApps.id })
+                const legacyId = rows[0]?.id
+                if (legacyId === undefined) {
+                    return yield* Effect.fail(
+                        new StorageFailure({
+                            cause: new Error(
+                                'github_apps insert returned no row'
+                            ),
+                        })
+                    )
+                }
+                return legacyId
+            })
         }
         case 'gitlab': {
-            const rows = await tx
-                .insert(gitlabApps)
-                .values(mirror.values)
-                .returning({ id: gitlabApps.id })
-            const legacyId = rows[0]?.id
-            if (legacyId === undefined) {
-                throw new Error('gitlab_apps insert returned no row')
-            }
-            return legacyId
+            const values = mirror.values
+            return Effect.gen(function* () {
+                const rows = yield* tx
+                    .insert(gitlabApps)
+                    .values(values)
+                    .returning({ id: gitlabApps.id })
+                const legacyId = rows[0]?.id
+                if (legacyId === undefined) {
+                    return yield* Effect.fail(
+                        new StorageFailure({
+                            cause: new Error(
+                                'gitlab_apps insert returned no row'
+                            ),
+                        })
+                    )
+                }
+                return legacyId
+            })
         }
         case 'bitbucket': {
-            const rows = await tx
-                .insert(bitbucketApps)
-                .values(mirror.values)
-                .returning({ id: bitbucketApps.id })
-            const legacyId = rows[0]?.id
-            if (legacyId === undefined) {
-                throw new Error('bitbucket_apps insert returned no row')
-            }
-            return legacyId
+            const values = mirror.values
+            return Effect.gen(function* () {
+                const rows = yield* tx
+                    .insert(bitbucketApps)
+                    .values(values)
+                    .returning({ id: bitbucketApps.id })
+                const legacyId = rows[0]?.id
+                if (legacyId === undefined) {
+                    return yield* Effect.fail(
+                        new StorageFailure({
+                            cause: new Error(
+                                'bitbucket_apps insert returned no row'
+                            ),
+                        })
+                    )
+                }
+                return legacyId
+            })
         }
         case 'gitea': {
-            const rows = await tx
-                .insert(giteaApps)
-                .values(mirror.values)
-                .returning({ id: giteaApps.id })
-            const legacyId = rows[0]?.id
-            if (legacyId === undefined) {
-                throw new Error('gitea_apps insert returned no row')
-            }
-            return legacyId
+            const values = mirror.values
+            return Effect.gen(function* () {
+                const rows = yield* tx
+                    .insert(giteaApps)
+                    .values(values)
+                    .returning({ id: giteaApps.id })
+                const legacyId = rows[0]?.id
+                if (legacyId === undefined) {
+                    return yield* Effect.fail(
+                        new StorageFailure({
+                            cause: new Error(
+                                'gitea_apps insert returned no row'
+                            ),
+                        })
+                    )
+                }
+                return legacyId
+            })
         }
     }
 }
 
 /** Update the mirrored row; `false` means it was already gone (the caller re-creates it). */
-async function updateLegacy(
-    tx: GlobalDatabase,
+function updateLegacy(
+    tx: GlobalTransaction,
     mirror: LegacyMirror,
     legacyAppId: string
-): Promise<boolean> {
+): Effect.Effect<boolean, unknown> {
     switch (mirror.table) {
         case 'github': {
-            const rows = await tx
-                .update(githubApps)
-                .set(mirror.values)
-                .where(eq(githubApps.id, legacyAppId))
-                .returning({ id: githubApps.id })
-            return rows.length > 0
+            const values = mirror.values
+            return Effect.gen(function* () {
+                const rows = yield* tx
+                    .update(githubApps)
+                    .set(values)
+                    .where(eq(githubApps.id, legacyAppId))
+                    .returning({ id: githubApps.id })
+                return rows.length > 0
+            })
         }
         case 'gitlab': {
-            const rows = await tx
-                .update(gitlabApps)
-                .set(mirror.values)
-                .where(eq(gitlabApps.id, legacyAppId))
-                .returning({ id: gitlabApps.id })
-            return rows.length > 0
+            const values = mirror.values
+            return Effect.gen(function* () {
+                const rows = yield* tx
+                    .update(gitlabApps)
+                    .set(values)
+                    .where(eq(gitlabApps.id, legacyAppId))
+                    .returning({ id: gitlabApps.id })
+                return rows.length > 0
+            })
         }
         case 'bitbucket': {
-            const rows = await tx
-                .update(bitbucketApps)
-                .set(mirror.values)
-                .where(eq(bitbucketApps.id, legacyAppId))
-                .returning({ id: bitbucketApps.id })
-            return rows.length > 0
+            const values = mirror.values
+            return Effect.gen(function* () {
+                const rows = yield* tx
+                    .update(bitbucketApps)
+                    .set(values)
+                    .where(eq(bitbucketApps.id, legacyAppId))
+                    .returning({ id: bitbucketApps.id })
+                return rows.length > 0
+            })
         }
         case 'gitea': {
-            const rows = await tx
-                .update(giteaApps)
-                .set(mirror.values)
-                .where(eq(giteaApps.id, legacyAppId))
-                .returning({ id: giteaApps.id })
-            return rows.length > 0
+            const values = mirror.values
+            return Effect.gen(function* () {
+                const rows = yield* tx
+                    .update(giteaApps)
+                    .set(values)
+                    .where(eq(giteaApps.id, legacyAppId))
+                    .returning({ id: giteaApps.id })
+                return rows.length > 0
+            })
         }
     }
 }
 
-async function deleteLegacy(
-    tx: GlobalDatabase,
+function deleteLegacy(
+    tx: GlobalTransaction,
     provider: string,
     legacyAppId: string
-): Promise<void> {
+): Effect.Effect<void, unknown> {
     switch (provider) {
         case 'github':
-            await tx.delete(githubApps).where(eq(githubApps.id, legacyAppId))
-            return
+            return Effect.gen(function* () {
+                yield* tx
+                    .delete(githubApps)
+                    .where(eq(githubApps.id, legacyAppId))
+            })
         case 'gitlab':
-            await tx.delete(gitlabApps).where(eq(gitlabApps.id, legacyAppId))
-            return
+            return Effect.gen(function* () {
+                yield* tx
+                    .delete(gitlabApps)
+                    .where(eq(gitlabApps.id, legacyAppId))
+            })
         case 'bitbucket':
-            await tx
-                .delete(bitbucketApps)
-                .where(eq(bitbucketApps.id, legacyAppId))
-            return
+            return Effect.gen(function* () {
+                yield* tx
+                    .delete(bitbucketApps)
+                    .where(eq(bitbucketApps.id, legacyAppId))
+            })
         case 'gitea':
-            await tx.delete(giteaApps).where(eq(giteaApps.id, legacyAppId))
-            return
+            return Effect.gen(function* () {
+                yield* tx.delete(giteaApps).where(eq(giteaApps.id, legacyAppId))
+            })
         default:
-            return
+            return Effect.void
     }
 }
 
@@ -248,9 +307,8 @@ class GitProviderConnectionsStoreImpl {
     list() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<GitProviderConnectionRow[]> =>
-                    db.select().from(gitProviderConnections)
+            return yield* storage(database, (db) =>
+                db.select().from(gitProviderConnections)
             )
         })
     }
@@ -258,15 +316,15 @@ class GitProviderConnectionsStoreImpl {
     findById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<GitProviderConnectionRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(gitProviderConnections)
                         .where(eq(gitProviderConnections.id, id))
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -274,12 +332,11 @@ class GitProviderConnectionsStoreImpl {
     findActiveByProvider(provider: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<GitProviderConnectionRow[]> =>
-                    db
-                        .select()
-                        .from(gitProviderConnections)
-                        .where(eq(gitProviderConnections.provider, provider))
+            return yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(gitProviderConnections)
+                    .where(eq(gitProviderConnections.provider, provider))
             )
         })
     }
@@ -288,19 +345,18 @@ class GitProviderConnectionsStoreImpl {
     listWebhookCandidates(provider: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<GitProviderWebhookCandidate[]> =>
-                    db
-                        .select({
-                            id: gitProviderConnections.id,
-                            name: gitProviderConnections.name,
-                            provider: gitProviderConnections.provider,
-                            baseUrl: gitProviderConnections.baseUrl,
-                            accountLogin: gitProviderConnections.accountLogin,
-                            webhookSecret: gitProviderConnections.webhookSecret,
-                        })
-                        .from(gitProviderConnections)
-                        .where(eq(gitProviderConnections.provider, provider))
+            return yield* storage(database, (db) =>
+                db
+                    .select({
+                        id: gitProviderConnections.id,
+                        name: gitProviderConnections.name,
+                        provider: gitProviderConnections.provider,
+                        baseUrl: gitProviderConnections.baseUrl,
+                        accountLogin: gitProviderConnections.accountLogin,
+                        webhookSecret: gitProviderConnections.webhookSecret,
+                    })
+                    .from(gitProviderConnections)
+                    .where(eq(gitProviderConnections.provider, provider))
             )
         })
     }
@@ -312,34 +368,31 @@ class GitProviderConnectionsStoreImpl {
     create(values: GitProviderConnectionInsert) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.transaction(
+            return yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    return yield* db.use(
-                        async (tx): Promise<GitProviderConnectionRow> => {
-                            const inserted = await tx
-                                .insert(gitProviderConnections)
-                                .values(values)
-                                .returning()
-                            const row = inserted[0]
-                            if (row === undefined) {
-                                throw new Error(
+                    const inserted = yield* tx
+                        .insert(gitProviderConnections)
+                        .values(values)
+                        .returning()
+                    const row = inserted[0]
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
                                     'git_provider_connections insert returned no row'
-                                )
-                            }
-                            const mirror = legacyMirrorFor(row)
-                            if (mirror === null) return row
-                            const legacyId = await insertLegacy(tx, mirror)
-                            const updated = await tx
-                                .update(gitProviderConnections)
-                                .set({ legacyAppId: legacyId })
-                                .where(eq(gitProviderConnections.id, row.id))
-                                .returning()
-                            return (
-                                updated[0] ?? { ...row, legacyAppId: legacyId }
-                            )
-                        }
-                    )
+                                ),
+                            })
+                        )
+                    }
+                    const mirror = legacyMirrorFor(row)
+                    if (mirror === null) return row
+                    const legacyId = yield* insertLegacy(tx, mirror)
+                    const updated = yield* tx
+                        .update(gitProviderConnections)
+                        .set({ legacyAppId: legacyId })
+                        .where(eq(gitProviderConnections.id, row.id))
+                        .returning()
+                    return updated[0] ?? { ...row, legacyAppId: legacyId }
                 })
             )
         })
@@ -353,51 +406,42 @@ class GitProviderConnectionsStoreImpl {
     updateById(id: string, values: Partial<GitProviderConnectionInsert>) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.transaction(
+            return yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    return yield* db.use(
-                        async (
-                            tx
-                        ): Promise<GitProviderConnectionRow | null> => {
-                            const currentRows = await tx
-                                .select()
-                                .from(gitProviderConnections)
-                                .where(eq(gitProviderConnections.id, id))
-                                .limit(1)
-                            const current = currentRows[0]
-                            if (current === undefined) return null
-                            const updatedRows = await tx
-                                .update(gitProviderConnections)
-                                .set(values)
-                                .where(eq(gitProviderConnections.id, id))
-                                .returning()
-                            const updated = updatedRows[0]
-                            if (updated === undefined) return null
-                            const mirror = legacyMirrorFor(updated)
-                            if (mirror === null) return updated
-                            if (current.legacyAppId !== null) {
-                                const kept = await updateLegacy(
-                                    tx,
-                                    mirror,
-                                    current.legacyAppId
-                                )
-                                if (kept) return updated
-                            }
-                            const legacyId = await insertLegacy(tx, mirror)
-                            const rebound = await tx
-                                .update(gitProviderConnections)
-                                .set({ legacyAppId: legacyId })
-                                .where(
-                                    eq(gitProviderConnections.id, updated.id)
-                                )
-                                .returning()
-                            return (
-                                rebound[0] ?? {
-                                    ...updated,
-                                    legacyAppId: legacyId,
-                                }
-                            )
+                    const currentRows = yield* tx
+                        .select()
+                        .from(gitProviderConnections)
+                        .where(eq(gitProviderConnections.id, id))
+                        .limit(1)
+                    const current = currentRows[0]
+                    if (current === undefined) return null
+                    const updatedRows = yield* tx
+                        .update(gitProviderConnections)
+                        .set(values)
+                        .where(eq(gitProviderConnections.id, id))
+                        .returning()
+                    const updated = updatedRows[0]
+                    if (updated === undefined) return null
+                    const mirror = legacyMirrorFor(updated)
+                    if (mirror === null) return updated
+                    if (current.legacyAppId !== null) {
+                        const kept = yield* updateLegacy(
+                            tx,
+                            mirror,
+                            current.legacyAppId
+                        )
+                        if (kept) return updated
+                    }
+                    const legacyId = yield* insertLegacy(tx, mirror)
+                    const rebound = yield* tx
+                        .update(gitProviderConnections)
+                        .set({ legacyAppId: legacyId })
+                        .where(eq(gitProviderConnections.id, updated.id))
+                        .returning()
+                    return (
+                        rebound[0] ?? {
+                            ...updated,
+                            legacyAppId: legacyId,
                         }
                     )
                 })
@@ -409,34 +453,27 @@ class GitProviderConnectionsStoreImpl {
     deleteById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.transaction(
+            return yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    return yield* db.use(async (tx): Promise<number> => {
-                        const rows = await tx
-                            .select({
-                                id: gitProviderConnections.id,
-                                provider: gitProviderConnections.provider,
-                                legacyAppId: gitProviderConnections.legacyAppId,
-                            })
-                            .from(gitProviderConnections)
-                            .where(eq(gitProviderConnections.id, id))
-                            .limit(1)
-                        const row = rows[0]
-                        if (row === undefined) return 0
-                        if (row.legacyAppId !== null) {
-                            await deleteLegacy(
-                                tx,
-                                row.provider,
-                                row.legacyAppId
-                            )
-                        }
-                        const deleted = await tx
-                            .delete(gitProviderConnections)
-                            .where(eq(gitProviderConnections.id, id))
-                            .returning({ id: gitProviderConnections.id })
-                        return deleted.length
-                    })
+                    const rows = yield* tx
+                        .select({
+                            id: gitProviderConnections.id,
+                            provider: gitProviderConnections.provider,
+                            legacyAppId: gitProviderConnections.legacyAppId,
+                        })
+                        .from(gitProviderConnections)
+                        .where(eq(gitProviderConnections.id, id))
+                        .limit(1)
+                    const row = rows[0]
+                    if (row === undefined) return 0
+                    if (row.legacyAppId !== null) {
+                        yield* deleteLegacy(tx, row.provider, row.legacyAppId)
+                    }
+                    const deleted = yield* tx
+                        .delete(gitProviderConnections)
+                        .where(eq(gitProviderConnections.id, id))
+                        .returning({ id: gitProviderConnections.id })
+                    return deleted.length
                 })
             )
         })
@@ -455,15 +492,15 @@ class GitProviderConnectionsStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<GitProviderConnectionRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(gitProviderConnections)
                         .set({ ...values, updatedAt: new Date() })
                         .where(eq(gitProviderConnections.id, id))
                         .returning()
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -480,9 +517,9 @@ class GitProviderConnectionsStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<GitProviderConnectionRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(gitProviderConnections)
                         .set({
                             ...values,
@@ -491,7 +528,7 @@ class GitProviderConnectionsStoreImpl {
                         .where(eq(gitProviderConnections.id, id))
                         .returning()
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }

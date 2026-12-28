@@ -1,8 +1,5 @@
 import { Context, Effect } from 'effect'
 
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import type { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
-
 import {
     buildDeclaredProbeUrl,
     joinProbePath,
@@ -27,11 +24,11 @@ import type { ServiceHealthServiceRow } from '../repositories/service-health.rep
  * where the service runs, so a private service is no longer skipped.
  *
  * ── WHY THE STATUS CHECKER'S RESOLVER IS REUSED ─────────────────────────────
- * It reads `PlatformRoutesSource` — the ingress's own statement of which verified public
- * host reaches which live container. Re-implementing that from project tables would be a
- * second opinion. `StatusChecksModule` is deliberately NOT imported (that would
- * instantiate a second status scheduler); this module provides the resolver class
- * directly, and `CorePlatformIngressModule` supplies `PlatformRoutesSource`.
+ * It resolves the verified public mappings through the project peer read and
+ * matches them to live containers through the runtime peer read. Re-implementing
+ * that from project and runtime tables would be a second opinion. This module
+ * provides the resolver class directly instead of importing `StatusChecksModule`
+ * (which would instantiate a second status scheduler).
  */
 
 export type ServiceHealthTargetSource = 'declared' | 'published'
@@ -45,7 +42,7 @@ export type ServiceHealthTargetsShape = {
     ) => Effect.Effect<
         ReadonlyMap<string, ServiceHealthTarget>,
         never,
-        StatusCheckTargets | PlatformRoutesSource | DatabasePort
+        StatusCheckTargets
     >
 }
 

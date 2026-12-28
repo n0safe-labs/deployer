@@ -64,6 +64,110 @@ export interface ForwardOptions {
     claimToken?: string
     /** Called with the upstream's status once it has answered (not for a 503 of our own). */
     onStatus?: (status: number) => void
+    /** Test seam for duration and rate-limit windows. */
+    now?: () => number
+}
+
+export const FORWARD_LOG_WINDOW_MS = 30_000
+
+const HEALTH_PATH = '/setup/health'
+
+interface SuccessWindow {
+    method: string
+    pathname: string
+    status: number
+    startedAt: number
+    suppressed: number
+}
+
+let successWindows = new Map<string, SuccessWindow>()
+
+/** Clear the successful-outcome rate-limit state (used by tests between cases). */
+export function resetForwardLogState(): void {
+    successWindows = new Map()
+}
+
+function windowKey(method: string, pathname: string): string {
+    // Health polling is shared across GET and HEAD so the gate transition logs once.
+    return pathname === HEALTH_PATH ? pathname : `${method} ${pathname}`
+}
+
+function flushSuppressed(entry: SuccessWindow): void {
+    if (entry.suppressed === 0) return
+    console.info(
+        `[setup] upstream suppressed method=${entry.method} path=${entry.pathname} status=${String(entry.status)} suppressed=${String(entry.suppressed)} windowMs=${String(FORWARD_LOG_WINDOW_MS)}`
+    )
+}
+
+function flushWindow(method: string, pathname: string): void {
+    const key = windowKey(method, pathname)
+    const existing = successWindows.get(key)
+    if (existing === undefined) return
+    flushSuppressed(existing)
+    successWindows.delete(key)
+}
+
+function logUpstreamOutcome(
+    method: string,
+    pathname: string,
+    status: number,
+    durationMs: number,
+    now: number
+): void {
+    const line = `[setup] upstream method=${method} path=${pathname} status=${String(status)} durationMs=${String(durationMs)}`
+    if (pathname === HEALTH_PATH && status === 503) {
+        const key = windowKey(method, pathname)
+        const existing = successWindows.get(key)
+        if (existing?.status === status) {
+            existing.suppressed += 1
+            return
+        }
+        if (existing !== undefined) flushSuppressed(existing)
+        console.info(`${line} gate=waiting`)
+        successWindows.set(key, {
+            method,
+            pathname,
+            status,
+            startedAt: now,
+            suppressed: 0,
+        })
+        return
+    }
+    if (status >= 400) {
+        flushWindow(method, pathname)
+        console.warn(line)
+        return
+    }
+
+    const key = windowKey(method, pathname)
+    const existing = successWindows.get(key)
+    if (
+        existing?.status === status &&
+        now - existing.startedAt < FORWARD_LOG_WINDOW_MS
+    ) {
+        existing.suppressed += 1
+        return
+    }
+    if (existing !== undefined) flushSuppressed(existing)
+    const outcome =
+        pathname === HEALTH_PATH && status === 200 ? `${line} gate=ready` : line
+    console.info(outcome)
+    successWindows.set(key, {
+        method,
+        pathname,
+        status,
+        startedAt: now,
+        suppressed: 0,
+    })
+}
+
+function sanitizeFetchReason(reason: string, url: URL): string {
+    let safe = reason
+    const withoutQuery = `${url.origin}${url.pathname}`
+    if (url.href !== withoutQuery)
+        safe = safe.replaceAll(url.href, withoutQuery)
+    if (url.search !== '') safe = safe.replaceAll(url.search, '')
+    return safe.replace(/\s+/g, ' ').slice(0, 300)
 }
 
 export function buildUpstreamUrl(
@@ -121,6 +225,8 @@ export async function forward(
     url: URL,
     options: ForwardOptions
 ): Promise<Response> {
+    const now = options.now ?? (() => Date.now())
+    const startedAt = now()
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
     const init: RequestInit & { duplex?: 'half' } = {
         method: request.method,
@@ -138,16 +244,35 @@ export async function forward(
     try {
         upstream = await fetch(url, init)
     } catch (error: unknown) {
+        const finishedAt = now()
+        const durationMs = Math.max(0, finishedAt - startedAt)
         // The browser went away (a closed tab, or the stream's own watchdog): nothing to answer.
-        if (request.signal.aborted) return new Response(null, { status: 499 })
+        if (request.signal.aborted) {
+            flushWindow(request.method, url.pathname)
+            console.info(
+                `[setup] upstream aborted method=${request.method} path=${url.pathname} status=499 durationMs=${String(durationMs)}`
+            )
+            return new Response(null, { status: 499 })
+        }
         const reason = error instanceof Error ? error.message : String(error)
+        const safeReason = sanitizeFetchReason(reason, url)
+        flushWindow(request.method, url.pathname)
         console.warn(
-            `[setup] ${url.host} unreachable for ${url.pathname}: ${reason}`
+            `[setup] upstream unreachable host=${url.host} method=${request.method} path=${url.pathname} status=503 durationMs=${String(durationMs)} reason=${JSON.stringify(safeReason)}`
         )
         return unreachableResponse(options.unreachable(url.host))
     }
 
+    const finishedAt = now()
+    const durationMs = Math.max(0, finishedAt - startedAt)
     options.onStatus?.(upstream.status)
+    logUpstreamOutcome(
+        request.method,
+        url.pathname,
+        upstream.status,
+        durationMs,
+        finishedAt
+    )
     return new Response(upstream.body, {
         status: upstream.status,
         statusText: upstream.statusText,

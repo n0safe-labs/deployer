@@ -4,7 +4,11 @@ import { Context, Effect } from 'effect'
 import { apikey, roles } from '@deployer/schema/global/identity/index'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { ApiKeyRepositoryFailure } from './api-key.errors'
 import { credentialRoleOf, scopesOfStatement } from './api-key.utils'
@@ -170,13 +174,21 @@ function toRow(row: typeof apikey.$inferSelect): ApiKeyRow {
     }
 }
 
-function attempt<T>(
-    operation: () => Promise<T>
-): Effect.Effect<T, ApiKeyRepositoryFailure> {
-    return Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new ApiKeyRepositoryFailure({ cause }),
-    })
+function mapApiKeyRepositoryFailure<A, E, R>(
+    effect: Effect.Effect<A, E, R>
+): Effect.Effect<A, ApiKeyRepositoryFailure, R> {
+    return effect.pipe(
+        Effect.mapError((error) =>
+            error instanceof ApiKeyRepositoryFailure
+                ? error
+                : new ApiKeyRepositoryFailure({
+                      cause:
+                          error instanceof StorageFailure
+                              ? (error.cause ?? error)
+                              : error,
+                  })
+        )
+    )
 }
 
 /** The `apikey` rows belonging to one account. The database handle is yielded inside each method (`useClass`). */
@@ -189,74 +201,96 @@ export class ApiKeyRepository extends Context.Service<
             ownerId: string,
             filter?: ApiKeyListFilter
         ): ReturnType<ApiKeyRepositoryShape['list']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(apikey)
-                        .where(
-                            and(
-                                eq(apikey.referenceId, ownerId),
-                                eq(
-                                    apikey.organizationId,
-                                    currentOrganizationId()
-                                ),
-                                ...(filter?.scopeType === undefined
-                                    ? []
-                                    : [eq(apikey.scopeType, filter.scopeType)]),
-                                ...(filter?.scopeId === undefined
-                                    ? []
-                                    : [eq(apikey.scopeId, filter.scopeId)])
-                            )
-                        )
-                        .orderBy(desc(apikey.createdAt))
-                    return rows.map(toRow)
+            return mapApiKeyRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select()
+                                .from(apikey)
+                                .where(
+                                    and(
+                                        eq(apikey.referenceId, ownerId),
+                                        eq(
+                                            apikey.organizationId,
+                                            currentOrganizationId()
+                                        ),
+                                        ...(filter?.scopeType === undefined
+                                            ? []
+                                            : [
+                                                  eq(
+                                                      apikey.scopeType,
+                                                      filter.scopeType
+                                                  ),
+                                              ]),
+                                        ...(filter?.scopeId === undefined
+                                            ? []
+                                            : [
+                                                  eq(
+                                                      apikey.scopeId,
+                                                      filter.scopeId
+                                                  ),
+                                              ])
+                                    )
+                                )
+                                .orderBy(desc(apikey.createdAt))
+                            return rows.map(toRow)
+                        })
+                    )
                 })
-            })
+            )
         }
 
         listAllForOwner(
             ownerId: string
         ): ReturnType<ApiKeyRepositoryShape['listAllForOwner']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(apikey)
-                        .where(eq(apikey.referenceId, ownerId))
-                        .orderBy(desc(apikey.createdAt))
-                    return rows.map(toRow)
+            return mapApiKeyRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select()
+                                .from(apikey)
+                                .where(eq(apikey.referenceId, ownerId))
+                                .orderBy(desc(apikey.createdAt))
+                            return rows.map(toRow)
+                        })
+                    )
                 })
-            })
+            )
         }
 
         findById(
             id: string,
             ownerId: string
         ): ReturnType<ApiKeyRepositoryShape['findById']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(apikey)
-                        .where(
-                            and(
-                                eq(apikey.id, id),
-                                eq(apikey.referenceId, ownerId),
-                                eq(
-                                    apikey.organizationId,
-                                    currentOrganizationId()
+            return mapApiKeyRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select()
+                                .from(apikey)
+                                .where(
+                                    and(
+                                        eq(apikey.id, id),
+                                        eq(apikey.referenceId, ownerId),
+                                        eq(
+                                            apikey.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
                                 )
-                            )
-                        )
-                        .limit(1)
-                    const row = rows[0]
-                    return row === undefined ? null : toRow(row)
+                                .limit(1)
+                            const row = rows[0]
+                            return row === undefined ? null : toRow(row)
+                        })
+                    )
                 })
-            })
+            )
         }
 
         updateCredentials(
@@ -264,166 +298,188 @@ export class ApiKeyRepository extends Context.Service<
             ownerId: string,
             patch: ApiKeyCredentialPatch
         ): ReturnType<ApiKeyRepositoryShape['updateCredentials']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const updated = await db
-                        .update(apikey)
-                        .set({
-                            organizationId: currentOrganizationId(),
-                            ...(patch.name === undefined
-                                ? {}
-                                : { name: patch.name }),
-                            ...(patch.scopeType === undefined
-                                ? {}
-                                : { scopeType: patch.scopeType }),
-                            ...(patch.scopeId === undefined
-                                ? {}
-                                : { scopeId: patch.scopeId }),
-                            ...(patch.scopeProjectId === undefined
-                                ? {}
-                                : { scopeProjectId: patch.scopeProjectId }),
-                            ...(patch.rotatedFromId === undefined
-                                ? {}
-                                : { rotatedFromId: patch.rotatedFromId }),
-                            ...(patch.rotatedToId === undefined
-                                ? {}
-                                : { rotatedToId: patch.rotatedToId }),
-                            ...(patch.rotationEndsAt === undefined
-                                ? {}
-                                : { rotationEndsAt: patch.rotationEndsAt }),
-                            ...(patch.expiresAt === undefined
-                                ? {}
-                                : { expiresAt: patch.expiresAt }),
-                            ...(patch.enabled === undefined
-                                ? {}
-                                : { enabled: patch.enabled }),
-                            ...(patch.revokedAt === undefined
-                                ? {}
-                                : { revokedAt: patch.revokedAt }),
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            and(
-                                eq(apikey.id, id),
-                                eq(apikey.referenceId, ownerId),
-                                // A fresh Better Auth row has no organization yet:
-                                // the first annotate claims it. A row that already
-                                // belongs to another organization never matches.
-                                or(
-                                    eq(
-                                        apikey.organizationId,
-                                        currentOrganizationId()
-                                    ),
-                                    isNull(apikey.organizationId)
+            return mapApiKeyRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const updated = yield* db
+                                .update(apikey)
+                                .set({
+                                    organizationId: currentOrganizationId(),
+                                    ...(patch.name === undefined
+                                        ? {}
+                                        : { name: patch.name }),
+                                    ...(patch.scopeType === undefined
+                                        ? {}
+                                        : { scopeType: patch.scopeType }),
+                                    ...(patch.scopeId === undefined
+                                        ? {}
+                                        : { scopeId: patch.scopeId }),
+                                    ...(patch.scopeProjectId === undefined
+                                        ? {}
+                                        : {
+                                              scopeProjectId:
+                                                  patch.scopeProjectId,
+                                          }),
+                                    ...(patch.rotatedFromId === undefined
+                                        ? {}
+                                        : { rotatedFromId: patch.rotatedFromId }),
+                                    ...(patch.rotatedToId === undefined
+                                        ? {}
+                                        : { rotatedToId: patch.rotatedToId }),
+                                    ...(patch.rotationEndsAt === undefined
+                                        ? {}
+                                        : { rotationEndsAt: patch.rotationEndsAt }),
+                                    ...(patch.expiresAt === undefined
+                                        ? {}
+                                        : { expiresAt: patch.expiresAt }),
+                                    ...(patch.enabled === undefined
+                                        ? {}
+                                        : { enabled: patch.enabled }),
+                                    ...(patch.revokedAt === undefined
+                                        ? {}
+                                        : { revokedAt: patch.revokedAt }),
+                                    updatedAt: new Date(),
+                                })
+                                .where(
+                                    and(
+                                        eq(apikey.id, id),
+                                        eq(apikey.referenceId, ownerId),
+                                        // A fresh Better Auth row has no organization yet:
+                                        // the first annotate claims it. A row that already
+                                        // belongs to another organization never matches.
+                                        or(
+                                            eq(
+                                                apikey.organizationId,
+                                                currentOrganizationId()
+                                            ),
+                                            isNull(apikey.organizationId)
+                                        )
+                                    )
                                 )
-                            )
-                        )
-                        .returning({ id: apikey.id })
-                    return updated.length > 0
-                        ? ('updated' as const)
-                        : ('missing' as const)
+                                .returning({ id: apikey.id })
+                            return updated.length > 0
+                                ? ('updated' as const)
+                                : ('missing' as const)
+                        })
+                    )
                 })
-            })
+            )
         }
 
         findPlatformRole(
             name: string
         ): ReturnType<ApiKeyRepositoryShape['findPlatformRole']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            rank: roles.rank,
-                            permissions: roles.permissions,
+            return mapApiKeyRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select({
+                                    rank: roles.rank,
+                                    permissions: roles.permissions,
+                                })
+                                .from(roles)
+                                .where(
+                                    and(
+                                        eq(roles.name, name),
+                                        eq(roles.scope, 'platform')
+                                    )
+                                )
+                                .limit(1)
+                            const row = rows[0]
+                            return row === undefined
+                                ? null
+                                : {
+                                      rank: row.rank,
+                                      permissions: [...row.permissions],
+                                  }
                         })
-                        .from(roles)
-                        .where(
-                            and(
-                                eq(roles.name, name),
-                                eq(roles.scope, 'platform')
-                            )
-                        )
-                        .limit(1)
-                    const row = rows[0]
-                    return row === undefined
-                        ? null
-                        : {
-                              rank: row.rank,
-                              permissions: [...row.permissions],
-                          }
+                    )
                 })
-            })
+            )
         }
 
         findForRotation(
             id: string
         ): ReturnType<ApiKeyRepositoryShape['findForRotation']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(apikey)
-                        .where(
-                            and(
-                                eq(apikey.id, id),
-                                eq(
-                                    apikey.organizationId,
-                                    currentOrganizationId()
+            return mapApiKeyRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select()
+                                .from(apikey)
+                                .where(
+                                    and(
+                                        eq(apikey.id, id),
+                                        eq(
+                                            apikey.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
                                 )
-                            )
-                        )
-                        .limit(1)
-                    const row = rows[0]
-                    if (row?.referenceId == null) {
-                        return null
-                    }
-                    return { row: toRow(row), ownerId: row.referenceId }
+                                .limit(1)
+                            const row = rows[0]
+                            if (row?.referenceId == null) {
+                                return null
+                            }
+                            return {
+                                row: toRow(row),
+                                ownerId: row.referenceId,
+                            }
+                        })
+                    )
                 })
-            })
+            )
         }
 
         updateCredentialsForRotation(
             id: string,
             patch: ApiKeyCredentialPatch
         ): ReturnType<ApiKeyRepositoryShape['updateCredentialsForRotation']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const updated = await db
-                        .update(apikey)
-                        .set({
-                            ...(patch.rotatedFromId === undefined
-                                ? {}
-                                : { rotatedFromId: patch.rotatedFromId }),
-                            ...(patch.rotatedToId === undefined
-                                ? {}
-                                : { rotatedToId: patch.rotatedToId }),
-                            ...(patch.rotationEndsAt === undefined
-                                ? {}
-                                : { rotationEndsAt: patch.rotationEndsAt }),
-                            ...(patch.expiresAt === undefined
-                                ? {}
-                                : { expiresAt: patch.expiresAt }),
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            and(
-                                eq(apikey.id, id),
-                                eq(
-                                    apikey.organizationId,
-                                    currentOrganizationId()
+            return mapApiKeyRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const updated = yield* db
+                                .update(apikey)
+                                .set({
+                                    ...(patch.rotatedFromId === undefined
+                                        ? {}
+                                        : { rotatedFromId: patch.rotatedFromId }),
+                                    ...(patch.rotatedToId === undefined
+                                        ? {}
+                                        : { rotatedToId: patch.rotatedToId }),
+                                    ...(patch.rotationEndsAt === undefined
+                                        ? {}
+                                        : { rotationEndsAt: patch.rotationEndsAt }),
+                                    ...(patch.expiresAt === undefined
+                                        ? {}
+                                        : { expiresAt: patch.expiresAt }),
+                                    updatedAt: new Date(),
+                                })
+                                .where(
+                                    and(
+                                        eq(apikey.id, id),
+                                        eq(
+                                            apikey.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
                                 )
-                            )
-                        )
-                        .returning({ id: apikey.id })
-                    return updated.length > 0
-                        ? ('updated' as const)
-                        : ('missing' as const)
+                                .returning({ id: apikey.id })
+                            return updated.length > 0
+                                ? ('updated' as const)
+                                : ('missing' as const)
+                        })
+                    )
                 })
-            })
+            )
         }
     }
 }

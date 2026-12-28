@@ -5,8 +5,17 @@
 // second protocol: it uses oRPC's `OpenAPILink` over a Unix socket.
 export {
     RuntimeClient,
+    type RuntimeAppJob,
+    type RuntimeConfigSnapshot,
     type RuntimeContractClient,
+    type RuntimeFlagsEvaluations,
     type RuntimeInfo,
+    type RuntimeJobEnqueueInput,
+    type RuntimeJobRun,
+    type RuntimeJobSchedule,
+    type RuntimeLogLine,
+    type RuntimeLogStreamInput,
+    type RuntimeLogStreamOptions,
     type RuntimeWhoami,
 } from './client'
 export * from './errors'

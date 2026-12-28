@@ -1,10 +1,25 @@
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
-    GlobalDatabaseService,
-    type GlobalDatabaseServiceShape,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
+    DatabasePort,
+    PlatformDatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import {
+    PlatformControlStore,
+    type PlatformControlStoreShape,
+} from '@deployer/shared/core/modules/platform-control/platform-control.store'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    isWorkerProcess,
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { MeteringController } from './controllers/metering.controller'
 import { MeteringRepositoryPort } from './metering.ports'
@@ -26,9 +41,26 @@ export class MeteringModule extends createModuleContext({
     providers: [
         {
             provide: MeteringRepository,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
-                new MeteringRepository(database),
-            inject: [GlobalDatabaseService],
+            useFactory: (
+                database: DatabaseShape,
+                platformDatabase: DatabaseShape,
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape,
+                platform?: PlatformControlStoreShape
+            ) =>
+                new MeteringRepository(
+                    database,
+                    platform,
+                    platformDatabase,
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [
+                DatabasePort,
+                PlatformDatabasePort,
+                ServiceClients,
+                PlatformSecret,
+                { token: PlatformControlStore, optional: true },
+            ],
         },
         {
             provide: MeteringRepositoryPort,
@@ -38,12 +70,17 @@ export class MeteringModule extends createModuleContext({
             provide: MeteringCollector,
             useClass: MeteringCollector.live,
         },
-        serviceLifecycle(MeteringCollector),
+        // Metering collection and rollup lifecycles run only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(MeteringCollector)]
+            : []),
         {
             provide: MeteringRollupService,
             useClass: MeteringRollupService.live,
         },
-        serviceLifecycle(MeteringRollupService),
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(MeteringRollupService)]
+            : []),
         {
             provide: MeteringReadService,
             useClass: MeteringReadService.live,

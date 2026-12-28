@@ -128,7 +128,7 @@ class ServiceObservabilityServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* ServiceObservabilityClientsPort
             const screenRead = yield* ScreenReadService
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const notChecked: string[] = []
             const denied: string[] = []
 
@@ -230,7 +230,7 @@ class ServiceObservabilityServiceImpl {
             // The history read must pass the same tenancy gate as the live tabs:
             // resolving the service asserts the caller's project role.
             yield* screenRead.findService(input.serviceId)
-            const runtime = clients.effectFor('runtime', observabilityContract)
+            const runtime = clients.bindEffect('runtime', observabilityContract)
             const notChecked: string[] = []
             const denied: string[] = []
             const page = yield* readBlock(
@@ -301,7 +301,7 @@ class ServiceObservabilityServiceImpl {
             // Refuse a cross-organization service BEFORE opening any stream: a
             // stream has no later checkpoint at which to deny.
             yield* screenRead.findService(input.serviceId)
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const page = yield* docker.containers.list({
                 query: {
                     limit: CONTAINER_PAGE,
@@ -356,7 +356,7 @@ class ServiceObservabilityServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* ServiceObservabilityClientsPort
             const screenRead = yield* ScreenReadService
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const notChecked: string[] = []
             const denied: string[] = []
 
@@ -462,7 +462,7 @@ class ServiceObservabilityServiceImpl {
             const screenRead = yield* ScreenReadService
             // Same gate as `metrics`: refuse before subscribing to the feed.
             yield* screenRead.findService(input.serviceId)
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const page = yield* docker.containers.list({
                 query: {
                     limit: CONTAINER_PAGE,

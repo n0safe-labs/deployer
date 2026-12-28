@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { SecretsProvidersModule } from './secrets-providers.module'
 import { SecretsProvidersClientsPort } from './secrets-providers.clients.port'

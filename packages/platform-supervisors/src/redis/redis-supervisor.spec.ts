@@ -210,6 +210,51 @@ describe('redis supervisor — managed runtime (compose/operator-owned)', () => 
         ).toBeNull()
     })
 
+    it('logs no-swarm-to-bridge INFO only once across repeated convergences', async () => {
+        const { redis, logger } = setup(
+            { managed: managed() },
+            { swarmActive: false }
+        )
+        await Effect.runPromise(redis.spec.converge)
+        await Effect.runPromise(redis.spec.converge)
+        await Effect.runPromise(redis.spec.converge)
+        expect(logger.log).toHaveBeenCalledTimes(1)
+        expect(logger.log).toHaveBeenCalledWith(
+            expect.stringContaining('no swarm to bridge')
+        )
+    })
+
+    it('logs one additional INFO on state change and stays quiet on repeated state', async () => {
+        const fakes: Fakes = { swarmActive: false }
+        const { redis, logger } = setup({ managed: managed() }, fakes)
+        await Effect.runPromise(redis.spec.converge)
+        expect(logger.log).toHaveBeenCalledTimes(1)
+        expect(logger.log).toHaveBeenNthCalledWith(
+            1,
+            expect.stringContaining('no swarm to bridge')
+        )
+
+        fakes.swarmActive = true
+        await Effect.runPromise(redis.spec.converge)
+        expect(logger.log).toHaveBeenCalledTimes(2)
+        expect(logger.log).toHaveBeenNthCalledWith(
+            2,
+            expect.stringContaining('wired external to swarm overlay')
+        )
+        await Effect.runPromise(redis.spec.converge)
+        expect(logger.log).toHaveBeenCalledTimes(2)
+
+        fakes.swarmActive = false
+        await Effect.runPromise(redis.spec.converge)
+        expect(logger.log).toHaveBeenCalledTimes(3)
+        expect(logger.log).toHaveBeenNthCalledWith(
+            3,
+            expect.stringContaining('no swarm to bridge')
+        )
+        await Effect.runPromise(redis.spec.converge)
+        expect(logger.log).toHaveBeenCalledTimes(3)
+    })
+
     it('reports healthy with link-only detail', async () => {
         const { redis } = setup({ managed: managed() })
         const probe = await Effect.runPromise(redis.spec.probe)

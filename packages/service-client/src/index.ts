@@ -13,12 +13,13 @@
  * }
  * ```
  *
- * after which every procedure is callable at the root (`identity.findById(...)`) as well as by its
- * namespaced path. The contract is stated once; routing, flattening and transport are derived from it.
+ * after which every procedure is an Effect callable at the root (`yield* identity.findById(...)`) as well as by its
+ * namespaced path (`yield* identity.raw.user.findById(...)`). The contract is stated once; routing, flattening and
+ * transport are derived from it. Procedure calls are lazy `Effect`s, interrupted with their fiber.
  *
  * Framework-free. The environment facts (where a service answers, which credentials to attach) are
- * supplied by the app through `ServiceClientOptions`; a Nest app mounts the registry with
- * `ServiceClientModule` from `@deployer/nest-effect/service-client`.
+ * supplied by the app through `ServiceClientOptions`; the app's own Nest module mounts the
+ * registry.
  */
 export { BaseClient } from './client/base-client/base-client'
 export {
@@ -28,6 +29,7 @@ export {
     type ContractLeaf,
 } from './client/contract-leaves/contract-leaves'
 export type {
+    EffectServiceClient,
     FlatLeaves,
     ServiceClient,
     ServiceClientBinder,

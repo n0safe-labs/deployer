@@ -2,6 +2,13 @@
 # Local SQLite BASE config — INCLUDE-ONLY. The local node db is a mounted
 # file/volume (compose-owned path); the API owns it when supervised.
 # =====================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   local-db:
     restart: "no"
+    logging: *logging

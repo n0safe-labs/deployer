@@ -6,7 +6,6 @@ import {
     DatabasePort,
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-import type { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
 import { describeFailure } from '@deployer/shared/core/utils/effects'
 
 import {
@@ -75,10 +74,11 @@ import {
  * Only a change is announced: the first unhealthy observation is `service.down`, a
  * healthy observation after an unhealthy one is `service.up`, and an unchanged verdict
  * is silent. Events go through the transactional outbox; the identity service's
- * dispatcher consumes them, resolves `service_health_configs` via
+ * dispatcher consumes them, feeds the event's `alertConfig` into
  * `planAlertRuleChannels`, opens/resolves `notification_incidents` and applies its
  * 15-minute cooldown. This service does not import or call the notifications module,
- * and an event carries no response body, webhook URL or secret.
+ * and an event carries no response body or secret beyond the three non-secret alert
+ * columns the dispatcher needs.
  */
 
 export type ServiceHealthServiceShape = {
@@ -96,7 +96,6 @@ export type ServiceHealthServiceShape = {
         | ServiceHealthNodeProbe
         | ServiceHealthEventPort
         | DatabasePort
-        | PlatformRoutesSource
         | StatusCheckTargets
     >
 }
@@ -240,10 +239,10 @@ export class ServiceHealthService extends Context.Service<
                     )
                 }
 
-                // Create the alert/config row BEFORE an event can name it, so the
-                // identity dispatcher always has a row to plan channels from. The
-                // insert is DO NOTHING on conflict: an existing operator row is never
-                // overwritten.
+                // Create the alert/config row BEFORE an event can name it, so this
+                // sweep can read the operator's alert fields and put them on the
+                // event. The insert is DO NOTHING on conflict: an existing operator
+                // row is never overwritten.
                 yield* Effect.forEach(
                     probed,
                     ({ service }) =>
@@ -393,6 +392,11 @@ export class ServiceHealthService extends Context.Service<
                             httpStatus: outcome.httpStatus,
                             latencyMs: outcome.latencyMs,
                             environmentId: input.environment.id,
+                            alertConfig: {
+                                alertOnFailure: input.config.alertOnFailure,
+                                alertWebhookUrl: input.config.alertWebhookUrl,
+                                alertEmail: input.config.alertEmail,
+                            },
                         },
                     },
                 })

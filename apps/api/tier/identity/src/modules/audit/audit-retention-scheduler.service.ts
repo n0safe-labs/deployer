@@ -1,8 +1,9 @@
-import { Context, Effect, Result } from 'effect'
+import { Cause, Context, Effect, Result } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformControlStore } from '@deployer/shared/core/modules/platform-control/platform-control.store'
 
 import {
     AUTH_AUDIT_PRUNE_ROW_CAP,
@@ -16,7 +17,9 @@ export const AUTH_AUDIT_ENFORCEMENT_INTERVAL_DEFAULT_MS = 6 * 60 * 60 * 1000
 export const AUTH_AUDIT_ENFORCEMENT_INTERVAL_MIN_MS = 60_000
 
 export type AuthAuditRetentionRequirements =
-    AuditRetentionRepository | DatabasePort
+    | AuditRetentionRepository
+    | DatabasePort
+    | PlatformControlStore
 
 export type AuthAuditRetentionSchedulerShape =
     ServiceLifecycleShape<AuthAuditRetentionRequirements> & {
@@ -53,18 +56,27 @@ export function readAuthAuditEnforcementIntervalMs(
 }
 
 function messageOf(cause: unknown): string {
+    const squashed = Cause.isCause(cause) ? Cause.squash(cause) : cause
     const raw =
-        cause instanceof Error
-            ? cause.message
-            : typeof cause === 'object' &&
-                cause !== null &&
-                'message' in cause &&
-                typeof (cause as { readonly message?: unknown }).message ===
+        squashed instanceof Error
+            ? squashed.message
+            : typeof squashed === 'object' &&
+                squashed !== null &&
+                'message' in squashed &&
+                typeof (squashed as { readonly message?: unknown }).message ===
                     'string'
-              ? (cause as { readonly message: string }).message
-              : String(cause)
-    const text = raw.trim() === '' ? String(cause) : raw
-    return text.length > 1000 ? `${text.slice(0, 1000)}…` : text
+              ? (squashed as { readonly message: string }).message
+              : String(squashed)
+    const text = raw.trim() === '' ? String(squashed) : raw
+    const cleaned = text
+        .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s"'`]+/gi, '$1***')
+        .replace(
+            /\b(password|passwd|secret|token|api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+/gi,
+            '$1=***'
+        )
+        .replace(/\s+/g, ' ')
+        .trim()
+    return cleaned.length > 1_000 ? `${cleaned.slice(0, 1_000)}…` : cleaned
 }
 
 /**
@@ -72,8 +84,10 @@ function messageOf(cause: unknown): string {
  *
  * ── WHY IT LIVES IN IDENTITY ────────────────────────────────────────────────
  * Identity owns `auth_audit_events`; the BFF must not prune another service's
- * table. The run ledger is global and explicitly allows the owning service to
- * write its own scope.
+ * table. The platform is the sole physical writer of the retention policy,
+ * legal-hold and enforcement-run ledger tables: identity reaches them only
+ * through `PlatformControlStore` (remote orchestrator contract for split
+ * identity) and records only its own `auth_audit` scope.
  *
  * ── WHY A FAILED TICK IS RECORDED, NOT THROWN ───────────────────────────────
  * The loop must survive a transient database failure; the next interval retries.
@@ -96,24 +110,28 @@ export class AuthAuditRetentionScheduler extends Context.Service<
         ) {}
 
         run(): Effect.Effect<void, unknown, AuthAuditRetentionRequirements> {
-            return Effect.forever(
-                this.enforceOnce()
-                    .pipe(
-                        Effect.catchCause((cause) =>
-                            Effect.logWarning(
-                                `Auth audit retention tick failed: ${String(cause)}`
+            const intervalMs =
+                this.options.intervalMs ?? readAuthAuditEnforcementIntervalMs()
+            return Effect.gen({ self: this }, function* () {
+                yield* Effect.logInfo(
+                    `Auth audit retention scheduler started (intervalMs: ${String(intervalMs)})`
+                )
+                yield* Effect.forever(
+                    this.enforceOnce()
+                        .pipe(
+                            Effect.catchCause((cause) =>
+                                Cause.hasInterrupts(cause)
+                                    ? Effect.failCause(
+                                          cause as Cause.Cause<never>
+                                      )
+                                    : Effect.logWarning(
+                                          `Auth audit retention tick failed: ${messageOf(cause)}`
+                                      )
                             )
                         )
-                    )
-                    .pipe(
-                        Effect.andThen(
-                            Effect.sleep(
-                                this.options.intervalMs ??
-                                    readAuthAuditEnforcementIntervalMs()
-                            )
-                        )
-                    )
-            )
+                        .pipe(Effect.andThen(Effect.sleep(intervalMs)))
+                )
+            })
         }
 
         enforceOnce(): ReturnType<
@@ -122,6 +140,7 @@ export class AuthAuditRetentionScheduler extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* AuditRetentionRepository
                 const startedAt = this.options.now?.() ?? new Date()
+                const startedMs = Date.now()
 
                 const loaded = yield* Effect.result(repository.policy())
                 if (Result.isFailure(loaded)) {
@@ -153,10 +172,13 @@ export class AuthAuditRetentionScheduler extends Context.Service<
                         .pipe(
                             Effect.catchCause((cause) =>
                                 Effect.logWarning(
-                                    `Auth audit disabled-policy run could not be recorded: ${String(cause)}`
+                                    `Auth audit disabled-policy run could not be recorded: ${messageOf(cause)}`
                                 )
                             )
                         )
+                    yield* Effect.logInfo(
+                        `Auth audit retention run completed (status: succeeded, eligible: 0, deleted: 0, blockedByHold: 0, durationMs: ${String(Date.now() - startedMs)}, disabled: true)`
+                    )
                     return
                 }
                 if (
@@ -209,10 +231,13 @@ export class AuthAuditRetentionScheduler extends Context.Service<
                     .pipe(
                         Effect.catchCause((cause) =>
                             Effect.logWarning(
-                                `Auth audit retention run could not be recorded: ${String(cause)}`
+                                `Auth audit retention run could not be recorded: ${messageOf(cause)}`
                             )
                         )
                     )
+                yield* Effect.logInfo(
+                    `Auth audit retention run completed (status: ${status}, eligible: ${String(pruned.success.eligible)}, deleted: ${String(pruned.success.deleted)}, blockedByHold: ${String(pruned.success.blockedByHold)}, durationMs: ${String(Date.now() - startedMs)})`
+                )
             })
         }
 
@@ -224,7 +249,7 @@ export class AuthAuditRetentionScheduler extends Context.Service<
             repository: AuditRetentionRepository['Service'],
             startedAt: Date,
             reason: string
-        ): Effect.Effect<void, never, DatabasePort> {
+        ): Effect.Effect<void, never, PlatformControlStore> {
             return Effect.gen({ self: this }, function* () {
                 yield* Effect.logWarning(
                     `Auth audit retention failed: ${reason}`
@@ -247,7 +272,7 @@ export class AuthAuditRetentionScheduler extends Context.Service<
                         // crash loop.
                         Effect.catchCause((cause) =>
                             Effect.logWarning(
-                                `Auth audit retention run could not be recorded: ${String(cause)}`
+                                `Auth audit retention run could not be recorded: ${messageOf(cause)}`
                             )
                         )
                     )

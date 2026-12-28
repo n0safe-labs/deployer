@@ -1,7 +1,8 @@
-import { Controller } from '@nestjs/common'
+import { Controller, UseInterceptors } from '@nestjs/common'
+import { ImplementInterceptor } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { declareProcedures, MeshController } from '@deployer/mesh-router'
 import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
@@ -25,6 +26,9 @@ const toReplicaDto = (record: ReplicaRecord) => ({
  * the shapes the contract declares. `MeshNoReplica` is the one domain error; its kind (`not_found`) maps to the
  * declared `NOT_FOUND`.
  */
+const SERVICE_DOOR_REASON =
+    'peer websocket validates the swarm credential at upgrade before this handler; service-door calls rely on unix socket permissions (mode 0660) and the service-door allowlist (SERVICE_DOOR_PROCEDURES); mesh peer guard serves it'
+
 @Controller()
 export class DirectoryController extends MeshController {
     static readonly procedures = declareProcedures({
@@ -51,71 +55,76 @@ export class DirectoryController extends MeshController {
     })
 
     /** A replica announces itself or refreshes its lease. */
+    @UseInterceptors(ImplementInterceptor)
     register() {
-        return procedure(directory.register).effect(function* ({
-            input,
-            context,
-        }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    const meshDirectory = yield* MeshDirectory
-                    return toReplicaDto(yield* meshDirectory.register(input))
-                })
-            )
-        })
+        return procedure(directory.register)
+            .use(accessDelegated(SERVICE_DOOR_REASON))
+            .effect(function* ({ input, context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        const meshDirectory = yield* MeshDirectory
+                        return toReplicaDto(
+                            yield* meshDirectory.register(input)
+                        )
+                    })
+                )
+            })
     }
 
     /** A replica leaves, or its process is stopping. */
+    @UseInterceptors(ImplementInterceptor)
     unregister() {
-        return procedure(directory.unregister).effect(function* ({
-            input,
-            context,
-        }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    const meshDirectory = yield* MeshDirectory
-                    return {
-                        removed: yield* meshDirectory.unregister(
-                            input.replicaId
-                        ),
-                    }
-                })
-            )
-        })
+        return procedure(directory.unregister)
+            .use(accessDelegated(SERVICE_DOOR_REASON))
+            .effect(function* ({ input, context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        const meshDirectory = yield* MeshDirectory
+                        return {
+                            removed: yield* meshDirectory.unregister(
+                                input.replicaId
+                            ),
+                        }
+                    })
+                )
+            })
     }
 
     /** Which replica a call should go to. */
+    @UseInterceptors(ImplementInterceptor)
     resolve() {
-        return procedure(directory.resolve).effect(function* ({
-            input,
-            context,
-        }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    const meshDirectory = yield* MeshDirectory
-                    const resolution = yield* meshDirectory.resolve(input)
-                    return {
-                        replica: toReplicaDto(resolution.replica),
-                        reason: resolution.reason,
-                    }
-                })
-            )
-        })
+        return procedure(directory.resolve)
+            .use(accessDelegated(SERVICE_DOOR_REASON))
+            .effect(function* ({ input, context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        const meshDirectory = yield* MeshDirectory
+                        const resolution = yield* meshDirectory.resolve(input)
+                        return {
+                            replica: toReplicaDto(resolution.replica),
+                            reason: resolution.reason,
+                        }
+                    })
+                )
+            })
     }
 
     /** Every live replica this agent knows of. */
+    @UseInterceptors(ImplementInterceptor)
     snapshot() {
-        return procedure(directory.snapshot).effect(function* ({ context }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    const meshDirectory = yield* MeshDirectory
-                    return {
-                        replicas: (yield* meshDirectory.snapshot()).map(
-                            toReplicaDto
-                        ),
-                    }
-                })
-            )
-        })
+        return procedure(directory.snapshot)
+            .use(accessDelegated(SERVICE_DOOR_REASON))
+            .effect(function* ({ context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        const meshDirectory = yield* MeshDirectory
+                        return {
+                            replicas: (yield* meshDirectory.snapshot()).map(
+                                toReplicaDto
+                            ),
+                        }
+                    })
+                )
+            })
     }
 }

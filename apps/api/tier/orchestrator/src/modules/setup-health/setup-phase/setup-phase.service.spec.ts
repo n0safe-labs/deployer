@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { Logger } from '@nestjs/common'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { SetupPhase, type SetupPhaseShape } from './setup-phase.service'
+
+afterEach(() => {
+    vi.restoreAllMocks()
+})
 
 /**
  * `SetupPhase` is the single source of truth the compose gate reads, so
@@ -158,6 +163,51 @@ describe('SetupPhase', () => {
         // If this leaked, a component could mark setup complete by accident.
         expect(service.current().phase).toBe('awaiting')
         expect(service.isReady()).toBe(false)
+    })
+})
+
+describe('SetupPhase logged ordering', () => {
+    it('logs transition intent before synchronous onEnter work and collapses same-phase updates to detail lines', () => {
+        const timeline: string[] = []
+        vi.spyOn(Logger.prototype, 'log').mockImplementation(
+            (message: unknown) => {
+                timeline.push(String(message))
+            }
+        )
+
+        const phases = new SetupPhase.live()
+        const events: string[] = []
+        const snapshots: string[] = []
+        phases.events$.subscribe((event) =>
+            events.push(`${event.from}→${event.to}`)
+        )
+        phases.snapshot$.subscribe((snapshot) =>
+            snapshots.push(`${snapshot.phase}:${snapshot.detail}`)
+        )
+        phases.onEnter('launching').subscribe(() => {
+            timeline.push('subscriber: launching')
+            phases.record('provisioning', 'API is up')
+            phases.record('provisioning', 'API is ready')
+        })
+
+        phases.record('launching', 'details collected')
+
+        expect(timeline).toEqual([
+            'Setup phase awaiting → launching: details collected',
+            'subscriber: launching',
+            'Setup phase launching → provisioning: API is up',
+            'Setup phase provisioning detail: API is ready',
+        ])
+        expect(
+            timeline.some((line) =>
+                line.includes('provisioning → provisioning')
+            )
+        ).toBe(false)
+        expect(events).toEqual(['awaiting→launching', 'launching→provisioning'])
+        expect(phases.current().detail).toBe('API is ready')
+        expect(snapshots[snapshots.length - 1]).toBe(
+            'provisioning:API is ready'
+        )
     })
 })
 

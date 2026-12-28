@@ -9,7 +9,8 @@ import type {
     PlatformBackupRunRow,
     PlatformBackupScheduleRow,
 } from '@deployer/schema/global/platform/platform-backup'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { BackupsClientsPort } from '../../backups.clients.port'
 import { BackupRunRepository } from '../../repositories/backup-run.repository'
@@ -229,7 +230,7 @@ async function harness(input: Harness = {}) {
             : input.del(id)
     )
     const runtime = { create, drill, list, delete: del }
-    const effectFor = vi.fn(() => runtime)
+    const bindEffect = vi.fn(() => runtime)
 
     const service = new PlatformBackupScheduler.live({
         now: () => NOW,
@@ -247,9 +248,13 @@ async function harness(input: Harness = {}) {
             Effect.provideService(BackupScheduleRepository, schedules as never),
             Effect.provideService(BackupRunRepository, runs as never),
             Effect.provideService(BackupsClientsPort, {
-                effectFor,
+                bindEffect,
             } as never),
-            Effect.provideService(DatabasePort, {} as never)
+            Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
         ) as Effect.Effect<A, E>
     }
 

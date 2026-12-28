@@ -1,8 +1,8 @@
 import type { InboxAttentionItem } from '@deployer/bff-contracts'
 import type {
-    AttentionItemKind,
-    AttentionItemSourceType,
-} from '@deployer/schema/global/platform/attention-item'
+    IdentityAttentionItemKind as AttentionItemKind,
+    IdentityAttentionItemSourceType as AttentionItemSourceType,
+} from '@deployer/identity-contracts'
 
 /** The two levels the whole product renders; a third rendered no differently. */
 export type AttentionSeverity = 'blocking' | 'action'

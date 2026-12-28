@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
@@ -83,26 +84,26 @@ class FakeStore implements WebhookStoreShape {
         this.subscriptions = subscriptions
     }
 
-    list(): Promise<WebhookSubscription[]> {
-        return Promise.resolve(this.subscriptions)
+    list(): Effect.Effect<WebhookSubscription[]> {
+        return Effect.succeed(this.subscriptions)
     }
 
-    findById(id: string): Promise<WebhookSubscription | null> {
-        return Promise.resolve(
+    findById(id: string): Effect.Effect<WebhookSubscription | null> {
+        return Effect.succeed(
             this.subscriptions.find((candidate) => candidate.id === id) ?? null
         )
     }
 
     createDelivery(
         input: WebhookDeliveryCreateInput
-    ): Promise<{ created: boolean; id: string }> {
+    ): Effect.Effect<{ created: boolean; id: string }> {
         const existing = this.deliveries.find(
             (delivery) =>
                 delivery.subscriptionId === input.subscriptionId &&
                 delivery.eventId === input.eventId
         )
         if (existing !== undefined)
-            return Promise.resolve({ created: false, id: existing.id })
+            return Effect.succeed({ created: false, id: existing.id })
         this.nextDelivery += 1
         const id = `delivery-${String(this.nextDelivery)}`
         const subscriptionName =
@@ -128,11 +129,11 @@ class FakeStore implements WebhookStoreShape {
             createdAt: input.nextAttemptAt,
             updatedAt: input.nextAttemptAt,
         })
-        return Promise.resolve({ created: true, id })
+        return Effect.succeed({ created: true, id })
     }
 
-    findDelivery(id: string): Promise<WebhookDeliveryRecord | null> {
-        return Promise.resolve(
+    findDelivery(id: string): Effect.Effect<WebhookDeliveryRecord | null> {
+        return Effect.succeed(
             this.deliveries.find((delivery) => delivery.id === id) ?? null
         )
     }
@@ -140,8 +141,8 @@ class FakeStore implements WebhookStoreShape {
     findDeliveryByEvent(
         subscriptionId: string,
         eventId: string
-    ): Promise<WebhookDeliveryRecord | null> {
-        return Promise.resolve(
+    ): Effect.Effect<WebhookDeliveryRecord | null> {
+        return Effect.succeed(
             this.deliveries.find(
                 (delivery) =>
                     delivery.subscriptionId === subscriptionId &&
@@ -154,7 +155,7 @@ class FakeStore implements WebhookStoreShape {
         now: Date,
         limit: number,
         staleBefore: Date
-    ): Promise<WebhookDeliveryRecord[]> {
+    ): Effect.Effect<WebhookDeliveryRecord[]> {
         const due = this.deliveries
             .filter((delivery) => {
                 if (
@@ -176,12 +177,14 @@ class FakeStore implements WebhookStoreShape {
                 status: 'delivering',
                 lockedAt: now,
             })
-        return Promise.resolve(due.map((delivery) => this.copy(delivery.id)!))
+        return Effect.succeed(
+            due.map((delivery) => this.copy(delivery.id)!)
+        )
     }
 
     insertAttempt(
         input: WebhookAttemptCreateInput
-    ): Promise<WebhookDeliveryAttemptRecord | null> {
+    ): Effect.Effect<WebhookDeliveryAttemptRecord | null> {
         const existing = this.attempts.find(
             (attempt) =>
                 attempt.deliveryId === input.deliveryId &&
@@ -199,7 +202,7 @@ class FakeStore implements WebhookStoreShape {
                 finishedAt: input.finishedAt,
             }
             this.attempts[this.attempts.indexOf(existing)] = updated
-            return Promise.resolve(updated)
+            return Effect.succeed(updated)
         }
         this.nextAttempt += 1
         const row: WebhookDeliveryAttemptRecord = {
@@ -216,20 +219,23 @@ class FakeStore implements WebhookStoreShape {
             createdAt: input.finishedAt,
         }
         this.attempts.push(row)
-        return Promise.resolve(row)
+        return Effect.succeed(row)
     }
 
-    updateDelivery(id: string, patch: WebhookDeliveryPatch): Promise<void> {
+    updateDelivery(
+        id: string,
+        patch: WebhookDeliveryPatch
+    ): Effect.Effect<void> {
         this.replace(id, patch)
-        return Promise.resolve()
+        return Effect.void
     }
 
     listDeliveries(input: {
         subscriptionId?: string
         status?: WebhookDeliveryRecord['status']
         limit?: number
-    }): Promise<WebhookDeliveryRecord[]> {
-        return Promise.resolve(
+    }): Effect.Effect<WebhookDeliveryRecord[]> {
+        return Effect.succeed(
             this.deliveries
                 .filter(
                     (delivery) =>
@@ -242,8 +248,10 @@ class FakeStore implements WebhookStoreShape {
         )
     }
 
-    listAttempts(deliveryId: string): Promise<WebhookDeliveryAttemptRecord[]> {
-        return Promise.resolve(
+    listAttempts(
+        deliveryId: string
+    ): Effect.Effect<WebhookDeliveryAttemptRecord[]> {
+        return Effect.succeed(
             this.attempts.filter((attempt) => attempt.deliveryId === deliveryId)
         )
     }
@@ -315,10 +323,10 @@ describe('WebhookDispatcher delivery', () => {
             sender,
             now: () => clock,
         })
-        await dispatcher.record(event())
+        await Effect.runPromise(dispatcher.record(event()))
 
         expect(store.deliveries).toHaveLength(1)
-        await dispatcher.flush()
+        await Effect.runPromise(dispatcher.flush())
         expect(store.deliveries[0]).toMatchObject({
             status: 'retrying',
             attempts: 1,
@@ -328,7 +336,7 @@ describe('WebhookDispatcher delivery', () => {
         expect(firstNext - BASE_TIME).toBe(100)
 
         clock = firstNext
-        await dispatcher.flush()
+        await Effect.runPromise(dispatcher.flush())
         expect(store.deliveries[0]).toMatchObject({
             status: 'retrying',
             attempts: 2,
@@ -337,7 +345,7 @@ describe('WebhookDispatcher delivery', () => {
         expect(secondNext - firstNext).toBe(200)
 
         clock = secondNext
-        await dispatcher.flush()
+        await Effect.runPromise(dispatcher.flush())
         expect(store.deliveries[0]).toMatchObject({
             status: 'delivered',
             attempts: 3,
@@ -372,10 +380,10 @@ describe('WebhookDispatcher delivery', () => {
             now: () => clock,
             warn,
         })
-        await dispatcher.record(event())
-        await dispatcher.flush()
+        await Effect.runPromise(dispatcher.record(event()))
+        await Effect.runPromise(dispatcher.flush())
         clock = store.deliveries[0]!.nextAttemptAt!.getTime()
-        await dispatcher.flush()
+        await Effect.runPromise(dispatcher.flush())
 
         expect(store.deliveries[0]).toMatchObject({
             status: 'dead-letter',
@@ -389,7 +397,7 @@ describe('WebhookDispatcher delivery', () => {
         )
 
         clock += 60_000
-        await dispatcher.flush()
+        await Effect.runPromise(dispatcher.flush())
         expect(sender.calls).toHaveLength(2)
     })
 
@@ -398,8 +406,8 @@ describe('WebhookDispatcher delivery', () => {
         const dispatcher = new WebhookDispatcher.live(store, {
             sender: new FakeSender([succeeded()]),
         })
-        await dispatcher.record(event())
-        await dispatcher.record(event())
+        await Effect.runPromise(dispatcher.record(event()))
+        await Effect.runPromise(dispatcher.record(event()))
         expect(store.deliveries).toHaveLength(1)
     })
 
@@ -427,10 +435,15 @@ describe('WebhookDispatcher delivery', () => {
         const dispatcher = new WebhookDispatcher.live(store, {
             sender: new FakeSender([]),
         })
-        await dispatcher.record(
-            event({
-                payload: { deploymentId: 'deployment-1', status: 'success' },
-            })
+        await Effect.runPromise(
+            dispatcher.record(
+                event({
+                    payload: {
+                        deploymentId: 'deployment-1',
+                        status: 'success',
+                    },
+                })
+            )
         )
 
         expect(
@@ -451,8 +464,10 @@ describe('WebhookDispatcher delivery', () => {
         const dispatcher = new WebhookDispatcher.live(store, {
             sender: new FakeSender([]),
         })
-        await dispatcher.record(
-            event({ eventType: 'deployment.lifecycle', payload: {} })
+        await Effect.runPromise(
+            dispatcher.record(
+                event({ eventType: 'deployment.lifecycle', payload: {} })
+            )
         )
         expect(store.deliveries).toHaveLength(0)
     })
@@ -464,9 +479,9 @@ describe('WebhookDispatcher delivery', () => {
             sender,
             now: () => BASE_TIME,
         })
-        await dispatcher.record(event())
+        await Effect.runPromise(dispatcher.record(event()))
         store.subscriptions[0] = { ...store.subscriptions[0]!, enabled: false }
-        await dispatcher.flush()
+        await Effect.runPromise(dispatcher.flush())
 
         expect(store.deliveries[0]).toMatchObject({
             status: 'dead-letter',
@@ -483,7 +498,9 @@ describe('WebhookDispatcher delivery', () => {
             sender,
             now: () => BASE_TIME,
         })
-        const result = await dispatcher.test('subscription-1')
+        const result = await Effect.runPromise(
+            dispatcher.test('subscription-1')
+        )
 
         expect(result).toMatchObject({
             delivered: true,
@@ -511,8 +528,8 @@ describe('WebhookDispatcher delivery', () => {
         const dispatcher = new WebhookDispatcher.live(new FakeStore(), {
             sender: new FakeSender([]),
         })
-        await expect(dispatcher.test('missing')).rejects.toBeInstanceOf(
-            WebhookNotFoundError
-        )
+        await expect(
+            Effect.runPromise(dispatcher.test('missing'))
+        ).rejects.toBeInstanceOf(WebhookNotFoundError)
     })
 })

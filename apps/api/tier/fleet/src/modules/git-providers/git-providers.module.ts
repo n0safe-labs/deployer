@@ -1,5 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreEdgeModule } from '@deployer/shared/core/modules/edge/edge.module'
 import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
@@ -42,7 +43,7 @@ export class GitProvidersModule extends createModuleContext({
     ],
     controllers: [GitProviderConnectionsController],
     providers: [
-        { provide: FleetDb, useValue: FleetDb.live },
+        { provide: FleetDb, useExisting: DatabasePort },
         { provide: GitHub, useExisting: GitHubService },
         {
             provide: PublicAccessPoint,

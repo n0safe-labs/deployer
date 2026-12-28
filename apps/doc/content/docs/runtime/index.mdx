@@ -1,0 +1,198 @@
+---
+title: Runtime API
+description: 'What a deployed app can ask its node agent over the runtime Unix socket, and how to make the first call with @deployer/runtime-sdk or raw HTTP.'
+order: 1
+---
+
+The **Runtime API** is the app-facing API served by the local node agent on a
+Unix socket mounted into your workload. An app uses it to learn who it is, find
+its peers on the node, read and follow its own logs, and read its own
+container metrics. It is local to the node, authenticated by a workload token,
+and read-only in runtime.v1.
+
+<DocCallout tone="warning" title="Not the BFF client">
+    [`@deployer/sdk`](/docs/guides/sdk) drives Deployer's control plane (the
+    BFF) for operators: projects, releases, deployments, API keys and session
+    tokens. It never talks to the runtime socket. Use `@deployer/runtime-sdk`
+    for the app-to-node Runtime API instead.
+</DocCallout>
+
+| Package                             | Direction                            | Transport                        | Credential                     | Purpose                                                    |
+| ----------------------------------- | ------------------------------------ | -------------------------------- | ------------------------------ | ---------------------------------------------------------- |
+| [`@deployer/sdk`](/docs/guides/sdk) | Operator/app → Deployer BFF          | HTTPS `fetch`                    | Better Auth session or API key | Control plane: projects, releases, deployments, logs, etc. |
+| `@deployer/runtime-sdk`             | Deployed workload → local node agent | HTTP/1.1 over Unix domain socket | Workload bearer token          | Runtime API: identity, discovery, own logs, own metrics    |
+
+The Runtime API is not a browser API: browsers have no Unix-socket `fetch`, and
+the SDK imports `node:http`. It is not a TCP service and not a second RPC
+protocol—it is oRPC's OpenAPI handler over UDS, with plain HTTP/JSON and SSE
+that any language can call. Windows named pipes are not supported. There is no
+second-language SDK yet; Python and Go are the first planned clients after the
+conformance gate.
+
+<DocCallout tone="warning" title="The runtime door is off by default">
+    The node agent binds the runtime socket only when
+    `NODE_AGENT_RUNTIME_ENABLED` is exactly `true` or `1`. Otherwise no socket
+    is created. Ask your Deployer operator to enable it for the node; a missing
+    `DEPLOYER_RUNTIME_SOCKET` in the workload means the platform did not inject
+    the runtime.
+</DocCallout>
+
+## What the workload receives
+
+When deployed with the runtime door available, the platform injects these
+environment variables into the workload:
+
+| Variable                                                             | Meaning                                                    |
+| -------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `DEPLOYER_RUNTIME_SOCKET`                                            | Socket path, normally `/run/deployer-runtime/runtime.sock` |
+| `DEPLOYER_RUNTIME_TOKEN`                                             | Per-deployment bearer token (HS256, seven-day expiry)      |
+| `DEPLOYER_RUNTIME_PROTOCOL`                                          | Protocol major, `1`                                        |
+| `DEPLOYER_PLATFORM`                                                  | `deployer` presence sentinel                               |
+| `DEPLOYER_SERVICE_ID`, `DEPLOYER_PROJECT_ID`, `DEPLOYER_ENVIRONMENT` | Identity hints; `whoami()` is authoritative                |
+
+The socket lives in its own directory (`/run/deployer-runtime`), not beside the
+node agent's own `agent.sock`. The workload token names the deployment, so logs
+and metrics always read the caller's own deployment; there is no
+`deploymentId` query parameter.
+
+## Install the TypeScript SDK
+
+In this workspace `@deployer/runtime-sdk` is currently a `private` `0.0.0`
+workspace package, so consume it as a workspace dependency until it is
+published to a registry. Once published, the install commands are:
+
+```bash
+bun add @deployer/runtime-sdk
+# or
+npm install @deployer/runtime-sdk
+```
+
+The package is ESM only, Node 20+, with no browser build and no TCP transport.
+It exports `RuntimeClient`, the contract types such as `RuntimeWhoami` and
+`RuntimeInfo`, `unixSocketFetch`, and the normalized error classes.
+
+## First calls
+
+`new RuntimeClient()` reads the injected environment. The constructor does not
+dial and does not throw when the platform is absent; check `isAvailable()` or
+catch the typed error on the first call. A successful call also proves the
+socket is live and the token verifies; `isAvailable()` is only a synchronous
+hint (socket path exists, socket file exists, credential resolves, local
+protocol major is `1`).
+
+```ts
+import { RuntimeClient, isRuntimeError } from '@deployer/runtime-sdk'
+
+const runtime = new RuntimeClient()
+
+if (!runtime.isAvailable()) {
+    console.warn('Not running on a Deployer runtime; skipping runtime calls')
+} else {
+    try {
+        const me = await runtime.whoami()
+        console.log(me.serviceId, me.deploymentId, me.environment, me.scopes)
+
+        const info = await runtime.info()
+        console.log(info.protocolVersion, info.features)
+
+        const worker = await runtime.discovery.resolve({
+            params: { name: 'worker' },
+        })
+        console.log(worker.endpoint, worker.healthy, worker.replicas)
+
+        const services = await runtime.discovery.list({})
+        console.log(services.services.map((service) => service.name))
+
+        const page = await runtime.logs.query({
+            query: { limit: 100, since: new Date(Date.now() - 60_000) },
+        })
+        console.log(page.lines.length, page.truncated)
+        for (const line of page.lines) {
+            console.log(line.at, line.level, line.text)
+        }
+
+        const snapshot = await runtime.metrics.snapshot({})
+        for (const sample of snapshot.containers) {
+            console.log(
+                sample.containerName,
+                `${sample.cpuUsage}%`,
+                sample.memoryUsage,
+                sample.memoryLimit
+            )
+        }
+
+        let seen = 0
+        for await (const line of runtime.logs.stream({
+            query: { tail: 0 },
+        })) {
+            console.log(line.id, line.at, line.stream, line.text)
+            if (++seen === 5) break // stops the stream and server readers
+        }
+    } catch (error) {
+        if (isRuntimeError(error)) {
+            console.error(error.kind, error.status, error.code, error.retryable)
+            console.error(error.message)
+        }
+    } finally {
+        await runtime.close()
+    }
+}
+```
+
+`runtime.whoami()` is the convenience form of `runtime.meta.whoami({})`;
+`runtime.info()` is `runtime.meta.info({})`. The namespaces
+`runtime.meta`, `runtime.discovery`, `runtime.logs` and `runtime.metrics` are
+available directly as the contract routers. `logs.stream()` is lazy: the socket
+opens on the first iteration, and `break` or `close()` stops it. `close()` is
+idempotent, aborts in-flight calls/streams, and closes the transport;
+`await using runtime = new RuntimeClient()` calls it at scope exit.
+
+<DocCallout tone="warning" title="Streaming and timeout">
+    The SDK's `timeoutMs` (default `30_000`) bounds waiting for response headers
+    only. An open `logs.stream()` body outlives that deadline; stop it by
+    breaking out of `for await`, by passing a per-call `signal`, or with
+    `runtime.close()`. The SDK has no automatic retries or reconnect loop.
+</DocCallout>
+
+The same calls work without any SDK using `curl --unix-socket` or
+`node:http.request({ socketPath })`. For example:
+
+```bash
+curl --unix-socket /run/deployer-runtime/runtime.sock \
+  -H "Authorization: Bearer $DEPLOYER_RUNTIME_TOKEN" \
+  -H "X-Deployer-Runtime-Version: 1" \
+  http://deployer/api/v1/meta/whoami
+```
+
+## Current surface
+
+| Procedure                  | HTTP endpoint                           | Scope          | What it returns                                |
+| -------------------------- | --------------------------------------- | -------------- | ---------------------------------------------- |
+| `meta.info` / `info()`     | `GET /api/v1/meta`                      | valid token    | Protocol range and `features`                  |
+| `meta.whoami` / `whoami()` | `GET /api/v1/meta/whoami`               | valid token    | Workload identity, `scopes`, `protocolVersion` |
+| `discovery.resolve`        | `GET /api/v1/discovery/services/{name}` | `discovery`    | Endpoint and replica details for one service   |
+| `discovery.list`           | `GET /api/v1/discovery/services`        | `discovery`    | Sorted services visible in the node directory  |
+| `logs.query`               | `GET /api/v1/logs?limit=&since=`        | `logs.read`    | Bounded page of own deployment logs            |
+| `logs.stream`              | `GET /api/v1/logs/stream?tail=&since=`  | `logs.read`    | Followed SSE stream of own deployment logs     |
+| `metrics.snapshot`         | `GET /api/v1/metrics`                   | `metrics.read` | Own deployment CPU/memory snapshot             |
+
+Every procedure is `GET`; there are no mutations. Errors distinguish transport
+failures (`{code, message, requestId}`) from contract failures
+(`{defined, code, message, data}`). Wrong scope returns contract `FORBIDDEN`
+403; a missing or invalid token returns transport `UNAUTHENTICATED` 401.
+
+## Next
+
+- [Without an SDK](/docs/runtime/without-an-sdk) — raw `curl` and `node:http`
+  calls over the socket.
+- [Logs and metrics](/docs/runtime/logs-and-metrics) — query/stream behavior,
+  SSE framing, resume, and metrics snapshots.
+- [Troubleshooting](/docs/runtime/troubleshooting) — socket errors, auth
+  failures, status codes, streams, and unimplemented features.
+- [Security and roadmap](/docs/runtime/security-and-roadmap) — threat model,
+  scopes, P0 status, and planned work.
+
+The normative wire specification is `docs/protocol/runtime-v1.md` in the
+repository; generated OpenAPI, JSON Schema and conformance vectors live under
+`protocol/` (`protocol/openapi/runtime-v1.json`, `protocol/schema/`,
+`protocol/vectors/`). Publishing notes are in `docs/protocol/publishing.md`.

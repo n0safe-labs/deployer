@@ -166,7 +166,7 @@ class InboxServiceImpl {
     listApprovals(userId: string) {
         return Effect.gen(function* () {
             const clients = yield* AttentionClientsPort
-            const approval = clients.effectFor('identity', approvalContract)
+            const approval = clients.bindEffect('identity', approvalContract)
             const sections: Section[] = []
             const page = yield* optional(
                 sections,
@@ -204,7 +204,7 @@ class InboxServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* AttentionClientsPort
-            const approval = clients.effectFor('identity', approvalContract)
+            const approval = clients.bindEffect('identity', approvalContract)
             const decided = yield* approval.decide({
                 params: { id },
                 body:

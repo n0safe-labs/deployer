@@ -31,6 +31,7 @@ export type ProvidersContract = typeof providersContract
 
 export * from './code'
 export * from './dns'
+export * from './internal'
 export * from './registry'
 export {
     githubAppContract,

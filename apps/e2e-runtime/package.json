@@ -1,0 +1,42 @@
+{
+    "name": "@deployer/e2e-runtime",
+    "version": "0.0.0",
+    "private": true,
+    "type": "module",
+    "description": "Real-process end-to-end tests for the node-agent runtime door, secret projection, rotation and protocol conformance.",
+    "scripts": {
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check .",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
+        "type-check": "bun check --no-script",
+        "test:e2e": "bun --bun vitest run --config vitest.config.mts",
+        "test:e2e:docker": "E2E_RUNTIME_DOCKER=1 bun --bun vitest run --config vitest.config.mts src/docker.spec.ts"
+    },
+    "dependencies": {
+        "@deployer/mesh-client": "*",
+        "@deployer/nest-effect": "*",
+        "@deployer/node-agent-contracts": "*",
+        "@deployer/shared": "*",
+        "@nestjs/common": "catalog:api:nest",
+        "@nestjs/core": "catalog:api:nest",
+        "@nestjs/testing": "catalog:api:nest",
+        "effect": "catalog:effect",
+        "reflect-metadata": "catalog:api:nest"
+    },
+    "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@deployer/config-vitest": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/config-vitest": "^1.0.0",
+        "@orpc/contract": "catalog:orpc",
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "typescript": "catalog:build",
+        "unplugin-swc": "^2.0.0",
+        "vitest": "catalog:testing"
+    }
+}

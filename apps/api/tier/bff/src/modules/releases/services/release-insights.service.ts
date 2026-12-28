@@ -39,7 +39,7 @@ class ReleaseInsightsServiceImpl {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
-            const analytics = clients.effectFor('identity', analyticsContract)
+            const analytics = clients.bindEffect('identity', analyticsContract)
             const sections: Section[] = []
             const granularity = granularityFor(range)
 

@@ -25,6 +25,8 @@ export {
     GateTimeoutError,
     waitForGate,
     type FetchLike,
+    type GateLog,
+    type GateLogLevel,
     type GateResponse,
     type OrchestratorStatus,
     type WaitForGateOptions,

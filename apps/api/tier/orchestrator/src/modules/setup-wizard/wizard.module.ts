@@ -1,10 +1,19 @@
-import { createModuleContext } from '@deployer/nest-effect'
+import {
+    createModuleContext,
+    EffectHost,
+    type EffectHostShape,
+} from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ManagedServicesModule } from '@deployer/shared/core/modules/managed-services/managed-services.module'
 import { ManagedServices } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
+import { LocalInitializationService } from '@deployer/shared/core/modules/setup/services/local-initialization/local-initialization.service'
+import { RemoteInitializationService } from '@deployer/shared/core/modules/setup/services/remote-initialization/remote-initialization.service'
+import { SetupNodeConfigRepository } from '@deployer/shared/core/modules/setup/setup-node-config.repository'
 
+import { NodeConfigBackfillModule } from '@/modules/node-config-backfill/node-config-backfill.module'
+import { NodeConfigBackfillService } from '@/modules/node-config-backfill/node-config-backfill.service'
 import { SetupClusterModule } from '@/modules/setup-cluster/cluster.module'
 import { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
 import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
@@ -14,6 +23,8 @@ import { OrchestrationStreamService } from '@/modules/setup-progress/services/or
 
 import { MeshOnboardingService } from './mesh-onboarding/mesh-onboarding.service'
 import { SetupGateService } from './setup-gate/setup-gate.service'
+import { SetupInitializationService } from './setup-initialization/setup-initialization.service'
+import { SetupNodeConfigWriter } from './setup-initialization/setup-node-config-writer'
 import { WizardStateService } from './wizard-state/wizard-state.service'
 import { WizardStreamService } from './wizard-stream.service'
 import { WizardUpstreamService } from './wizard-upstream.service'
@@ -40,6 +51,7 @@ export class WizardModule extends createModuleContext({
         // `SetupPhase` — which is what keeps the graph acyclic. The DI gate
         // (`check-di-graph.ts`) enforces that.
         SetupClusterModule,
+        NodeConfigBackfillModule,
         // The gate persists the wizard's choices into the SHARED `node_config` row
         // (the same SQLite file the API reads), so it needs the repositories. The
         // registration is passed in rather than imported ambiently, exactly as
@@ -48,6 +60,28 @@ export class WizardModule extends createModuleContext({
     ],
     controllers: [WizardController],
     providers: [
+        {
+            // Setup initialization writes the local SQLite row first and then
+            // pushes the full row to the agent's projection through the admin door.
+            provide: SetupNodeConfigRepository,
+            useFactory: (nodeConfig: LocalNodeConfig['Service']) =>
+                new SetupNodeConfigWriter(nodeConfig),
+            inject: [LocalNodeConfig],
+        },
+        {
+            provide: SetupInitializationService,
+            useFactory: (
+                host: EffectHostShape,
+                orchestration: OrchestrationStreamService['Service']
+            ) =>
+                new SetupInitializationService.live(
+                    host,
+                    orchestration,
+                    new LocalInitializationService.live(),
+                    new RemoteInitializationService.live({ host })
+                ),
+            inject: [EffectHost, OrchestrationStreamService],
+        },
         // `SetupGateService` and `WizardStateService` take `LocalNodeConfig`, not
         // the app-wide `NodeConfigRepository`: that one is agent-first, so `find()`
         // awaits the node agent and cannot be run with `Effect.runSync` — which is
@@ -65,6 +99,7 @@ export class WizardModule extends createModuleContext({
                 ManagedServices,
                 ClusterOrchestratorService,
                 OrchestrationStreamService,
+                NodeConfigBackfillService,
             ],
         },
         {
@@ -96,6 +131,8 @@ export class WizardModule extends createModuleContext({
     ],
     exports: [
         SetupGateService,
+        SetupInitializationService,
+        SetupNodeConfigRepository,
         MeshOnboardingService,
         WizardStateService,
         WizardUpstreamService,

@@ -25,6 +25,7 @@ import {
 } from '@deployer/supervision'
 
 import {
+    describeDockerFailure,
     SupervisedResourceMissing,
     SupervisedResourceUnavailable,
 } from '../errors'
@@ -93,6 +94,10 @@ export type ManagedWebConfig = {
 export type ManagedWebDeps = {
     readonly engine: DockerEngineShape
     readonly config: ManagedWebConfig
+    readonly logger?: {
+        readonly warn?: (message: string) => void
+        readonly log?: (message: string) => void
+    }
 }
 
 export type ManagedWebSupervisor = {
@@ -105,8 +110,28 @@ export type ManagedWebSupervisor = {
 export function makeManagedWebSupervisor({
     engine,
     config,
+    logger,
 }: ManagedWebDeps): ManagedWebSupervisor {
     const ops = new SwarmServiceOpsLive(engine)
+
+    const writeWarn = (message: string): Effect.Effect<void> =>
+        logger?.warn !== undefined
+            ? Effect.sync(() => {
+                  logger?.warn?.(message)
+              })
+            : logger?.log !== undefined
+              ? Effect.sync(() => {
+                    logger?.log?.(message)
+                })
+              : Effect.logWarning(message)
+    const writeInfo = (message: string): Effect.Effect<void> =>
+        logger?.log !== undefined
+            ? Effect.sync(() => {
+                  logger?.log?.(message)
+              })
+            : Effect.logInfo(message)
+    let lastServiceFailure: string | null = null
+    let lastRouteWarning: string | null = null
 
     const swarmSpec = (): SwarmServiceSpecInput => ({
         name: config.serviceName(),
@@ -254,7 +279,7 @@ export function makeManagedWebSupervisor({
             yield* engine.swarmServices.reconcile(spec)
             const created = yield* engine.swarmServices
                 .inspect(spec.name)
-                .pipe(Effect.orElseSucceed(() => null))
+                .pipe(Effect.catchTag('DockerNotFound', () => Effect.succeed(null)))
             if (!created?.ID)
                 return yield* Effect.fail(
                     new SupervisedResourceMissing({
@@ -285,23 +310,80 @@ export function makeManagedWebSupervisor({
         service,
     })
 
-    const liveService = (name: string) =>
+    const logServiceFailure = (cause: string): Effect.Effect<void> =>
+        Effect.suspend(() => {
+            if (lastServiceFailure === cause) return Effect.void
+            lastServiceFailure = cause
+            return writeWarn(`managed web service probe failed: ${cause}`)
+        })
+
+    type LiveService = {
+        readonly live: {
+            readonly runningTasks: number
+            readonly snapshot: NonNullable<
+                ManagedWebSupervisorPayload['service']
+            >
+        } | null
+        readonly failure: string | null
+    }
+
+    const liveService = (name: string): Effect.Effect<LiveService> =>
         ops.serviceHealth(name).pipe(
-            Effect.map((health) => ({
-                runningTasks: health.runningTasks,
-                snapshot: {
-                    serviceId: health.id ?? null,
-                    exists: true,
-                    createdAt: health.createdAt,
-                    updatedAt: health.updatedAt,
-                    serviceName: health.name,
-                    runningTasks: health.runningTasks,
-                    totalTasks: health.totalTasks,
-                },
-            })),
-            // An absent or unreadable service is "missing" to the probe.
-            Effect.catch(() => Effect.succeed(null))
+            Effect.map(
+                (health): LiveService => ({
+                    live: {
+                        runningTasks: health.runningTasks,
+                        snapshot: {
+                            serviceId: health.id ?? null,
+                            exists: true,
+                            createdAt: health.createdAt,
+                            updatedAt: health.updatedAt,
+                            serviceName: health.name,
+                            runningTasks: health.runningTasks,
+                            totalTasks: health.totalTasks,
+                        },
+                    },
+                    failure: null,
+                })
+            ),
+            Effect.tap(() =>
+                Effect.sync(() => {
+                    lastServiceFailure = null
+                })
+            ),
+            // Absent (404) is missing; any other engine failure is a failed probe.
+            Effect.catchTag('DockerNotFound', () =>
+                Effect.sync((): LiveService => {
+                    lastServiceFailure = null
+                    return { live: null, failure: null }
+                })
+            ),
+            Effect.catch((error) =>
+                Effect.gen(function* () {
+                    const cause = describeDockerFailure(error)
+                    yield* logServiceFailure(cause)
+                    return { live: null, failure: cause } satisfies LiveService
+                })
+            )
         )
+
+    const logRouteObservation = (
+        observation: RouteObservation
+    ): Effect.Effect<void> =>
+        Effect.suspend(() => {
+            if (observation.routed) {
+                if (lastRouteWarning === null) return Effect.void
+                lastRouteWarning = null
+                return writeInfo(
+                    `managed web route recovered: ${observation.reason}`
+                )
+            }
+            if (lastRouteWarning === observation.reason) return Effect.void
+            lastRouteWarning = observation.reason
+            return writeWarn(
+                `managed web route warning: ${observation.reason}`
+            )
+        })
 
     const probe: Effect.Effect<
         ProbeResult<ManagedWebSupervisorPayload>,
@@ -309,12 +391,20 @@ export function makeManagedWebSupervisor({
     > = Effect.gen(function* () {
         const startedAt = Date.now()
         const desired = (yield* desiredEnabled) ? 'enabled' : 'disabled'
-        const live = yield* liveService(config.serviceName())
+        const observed = yield* liveService(config.serviceName())
+        const live = observed.live
 
         if (desired === 'disabled') {
             return {
                 healthy: true,
                 detail: 'managed web disabled by flag',
+                payload: payload(startedAt, desired, null),
+            }
+        }
+        if (observed.failure !== null) {
+            return {
+                healthy: false,
+                detail: `managed web service probe failed: ${observed.failure}`,
                 payload: payload(startedAt, desired, null),
             }
         }
@@ -346,6 +436,7 @@ export function makeManagedWebSupervisor({
             timeoutMs: REACHABILITY_TIMEOUT_MS,
         })
         yield* Ref.set(lastRoute, observation)
+        yield* logRouteObservation(observation)
 
         return {
             healthy: true,

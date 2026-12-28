@@ -66,6 +66,9 @@ describe('Deployment strategy e2e: service, traefik projection and the upload de
         context = await createDeploymentCompleteStrategyContext(
             runtimeScope.getContext()
         )
+        effectRuntime = runtimeScope
+            .getContext()
+            .serviceMapper.get(EffectRuntime)
         const service = runtimeScope
             .getContext()
             .serviceMapper.get(
@@ -73,24 +76,23 @@ describe('Deployment strategy e2e: service, traefik projection and the upload de
             ) as unknown as DeploymentServiceShape
         deployment = {
             triggerDeployment: (...args) =>
-                Effect.runPromise(service.triggerDeployment(...args)),
+                effectRuntime.runPromise(
+                    service.triggerDeployment(...args)
+                ),
             listQueueJobs: (...args) =>
-                Effect.runPromise(service.listQueueJobs(...args)),
+                effectRuntime.runPromise(service.listQueueJobs(...args)),
             claimQueueJobByIdempotencyKey: (...args) =>
-                Effect.runPromise(
+                effectRuntime.runPromise(
                     service.claimQueueJobByIdempotencyKey(...args)
                 ),
             completeQueueJob: (...args) =>
-                Effect.runPromise(service.completeQueueJob(...args)),
+                effectRuntime.runPromise(service.completeQueueJob(...args)),
         }
         traefik = runtimeScope
             .getContext()
             .serviceMapper.get(
                 TraefikService
             ) as unknown as Context.Service.Shape<typeof TraefikService>
-        effectRuntime = runtimeScope
-            .getContext()
-            .serviceMapper.get(EffectRuntime)
     })
 
     it('projects a seeded service into a valid Traefik routing configuration', async () => {

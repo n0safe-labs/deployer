@@ -23,9 +23,9 @@ function makeOrchestrator(
         markErrorNow: vi.fn(),
     }
 
+    const db = {} as never
     const service = new BootstrapOrchestratorService.live({
-        pool: {} as never,
-        db: {} as never,
+        db,
         nodeConfigRepository: { find: () => Effect.succeed(config) } as never,
         lifecycle: lifecycle as never,
         startupGuard: { ensureDatabaseAvailable },
@@ -37,7 +37,7 @@ function makeOrchestrator(
     })
     /** The boot pipeline is the service's `onApplicationBootstrap` lifecycle step: it runs once every module has initialised. */
     const boot = () => Effect.runPromise(service.onApplicationBootstrap())
-    return { boot, convergeNow, ensureDatabaseAvailable, acquire, lifecycle }
+    return { boot, db, convergeNow, ensureDatabaseAvailable, acquire, lifecycle }
 }
 
 describe('BootstrapOrchestratorService: nothing starts before the setup decision is executed', () => {
@@ -91,6 +91,7 @@ describe('BootstrapOrchestratorService: nothing starts before the setup decision
             'global-db-postgres',
         ])
         expect(node.ensureDatabaseAvailable).toHaveBeenCalledTimes(1)
+        expect(node.ensureDatabaseAvailable).toHaveBeenCalledWith(node.db)
         expect(node.acquire).toHaveBeenCalledTimes(1)
     })
 })

@@ -30,7 +30,6 @@ import {
 } from './node-probe.rules'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /**
  * The in-container probe, on the node that owns the container.
@@ -392,10 +391,10 @@ function callAgent(
     input: NodeProbeInput,
     timeoutMs: number
 ): Effect.Effect<NodeProbeOutput | null> {
-    return fromAbortable(
-        () => link.call(['probe', 'exec'], input, { context: {} }),
-        () => null
-    ).pipe(
+    return Effect.tryPromise({
+        try: () => link.call(['probe', 'exec'], input, { context: {} }),
+        catch: () => null,
+    }).pipe(
         Effect.timeoutOption(Duration.millis(timeoutMs)),
         Effect.match({
             onFailure: () => null,

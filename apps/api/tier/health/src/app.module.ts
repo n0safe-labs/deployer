@@ -6,14 +6,14 @@ import {
 } from '@deployer/nest-effect'
 import { registerSchemaCodecs } from '@deployer/shared/config/drizzle/schema-codecs'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
-import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
-import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
+import { RoleCatalogueRemoteModule } from '@deployer/shared/core/authz/role-catalogue-remote.module'
+import { RemoteAuthModule } from '@deployer/shared/core/modules/auth/remote-auth.module'
+import { ProjectionNodeSecretsModule } from '@deployer/shared/core/modules/node-state/projection-node-secrets.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import {
     DEPENDENCIES,
-    HealthModule,
     PreflightModule,
     ServiceClientModule,
     ServiceHealthModule,
@@ -26,6 +26,15 @@ import { ServiceHealthProbeModule } from './modules/service-health-probe/service
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
 registerSchemaCodecs()
+
+/**
+ * The dependencies this process gates on. Database-only (`DEPENDENCIES.database`):
+ * svc-health reads the database and has no Redis dependency, even though the shared
+ * compose anchor sets `MANAGED_REDIS_ENABLED` for tier apps that need it (DL-077).
+ */
+export const PREFLIGHT_DEPENDENCIES = DEPENDENCIES.database
+
+const SERVICE_NAME = 'svc-health'
 
 /**
  * The health service.
@@ -51,7 +60,9 @@ registerSchemaCodecs()
  *   - HealthModule streams continuously and answers `/health/detailed` (what is
  *     true now, and what changed?).
  * Preflight binds `SERVICE_READINESS`; `ServiceHealthModule` reads it OPTIONALLY,
- * so the two cannot conflict over the token.
+ * so the two cannot conflict over the token. `HealthDomainModule` owns the one
+ * `HealthModule.forRoot({ indicators: 'database' })` registration; the root does
+ * not import `HealthModule` directly (DL-076).
  */
 export class HealthServiceModule extends createModuleContext({
     imports: [
@@ -60,9 +71,13 @@ export class HealthServiceModule extends createModuleContext({
         DatabaseModule,
         // The outbox dispatcher and its consumer registry: health transitions publish onto it.
         EventsModule,
-        // The authz gate decides from the `roles` table; without this it falls back to the code table
-        // and would refuse every custom role (`SEC-062`, `SEC-055`).
-        RoleCatalogueModule,
+        // Global DB-free projection reader for node secrets (PlatformSecret + PurposeSecrets)
+        // required by RemoteAuthModule and RoleCatalogueRemoteModule.
+        ProjectionNodeSecretsModule,
+        // Identity owns the role tables; the authz gate refreshes the catalogue from identity here
+        // instead of reading a local table, and would refuse every custom role without it
+        // (`SEC-062`, `SEC-055`).
+        RoleCatalogueRemoteModule,
         // ── WHY EVERY SERVICE IMPORTS THE AUTH MODULE ────────────────────────────
         // `createOrpcModule()` injects `AuthCoreService` to build the auth plugin that
         // populates `context.auth`, so the service it injects has to be in this app's
@@ -70,31 +85,24 @@ export class HealthServiceModule extends createModuleContext({
         // the Symbol(ORPC_NEST_MODULE_CONFIG) … AuthCoreService at index [1]`, which
         // names neither this module nor the missing import.
         //
-        // A service is NOT the session authority — the BFF is — but it must still be
+        // A service is NOT the session authority — identity is — but it must still be
         // able to RESOLVE a session from the request the BFF forwards, which is what
-        // binding the same plugin everywhere buys. This is the identical wiring the
-        // BFF uses, deliberately: the two sides must agree on what a session is.
-        AuthModule,
-        // The transport to a peer. Health calls none today; it is here so `ROLE_CATALOGUE_SOURCE=identity` (a service with its own
-        // database asking identity for the role catalogue) can reach identity.
+        // binding the same remote plugin everywhere buys. Identity and every split
+        // service agree on what a session is.
+        RemoteAuthModule,
+        // Transport to identity; RoleCatalogueRemoteModule uses it to fetch the role catalogue.
         ServiceClientModule.forRoot(),
-        PreflightModule.forRoot({ dependencies: DEPENDENCIES.platform }),
+        PreflightModule.forRoot({ dependencies: PREFLIGHT_DEPENDENCIES }),
         ServiceHealthModule,
         // The shared `ServiceHealthModule` above is liveness/readiness (`/health`, `/health/ready`);
         // this one is the probe RUNNER: it writes health checks, keeps the sweep ledger and
         // publishes transition alerts. Both are imported because they answer different questions.
         ServiceHealthProbeModule,
-        // The real probes: Terminus indicators with a streaming registry. Declared
-        // `database`, matching the dependencies this process actually gates on
-        // (`DEPENDENCIES.database`). A `redis` probe here would report this service down
-        // for a dependency it has no probe for and does not use — the platform's Redis
-        // health is covered by identity/runtime, which do.
-        HealthModule.forRoot({ indicators: 'database' }),
         // `.effect()` handlers resolve services from `effect/context`; the runtime
         // contributes that context per request without changing the shared policy.
         EffectHostModule,
         createOrpcModule({
-            boundary: { service: 'svc-health' },
+            boundary: { service: SERVICE_NAME },
             extraContext: {
                 inject: [EffectHost],
                 // The request context is the context of the module that owns the controller being called: this app's
@@ -111,6 +119,10 @@ export class HealthServiceModule extends createModuleContext({
         // token (HealthService is the first one).
         EffectRuntimeModule,
 
+        // Owns the single real-probes registration: Terminus indicators with a streaming
+        // registry, declared `database` to match the dependencies this process gates on
+        // (`DEPENDENCIES.database`, no Redis). Registering `HealthModule.forRoot` here as
+        // well would initialize HealthRegistry twice and duplicate its routes/up transitions.
         HealthDomainModule,
     ],
 }) {}

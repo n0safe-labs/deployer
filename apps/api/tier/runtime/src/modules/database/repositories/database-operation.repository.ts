@@ -10,8 +10,11 @@ import {
     type DatabaseOperationErrorCode,
     type DatabaseOperationKind,
 } from '@deployer/runtime-contracts'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 
 type OperationRow = typeof databaseOperations.$inferSelect
@@ -105,37 +108,39 @@ export class DatabaseOperationStoreImpl {
         return wrap(
             'Failed to write the database operation',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(databaseOperations)
-                        .values({
-                            id: randomUUID(),
-                            projectId: input.projectId,
-                            databaseId: input.databaseId,
-                            serviceId: input.serviceId,
-                            databaseName: input.databaseName,
-                            kind: input.kind,
-                            status: 'pending',
-                            actor: input.actor,
-                            idempotencyKey: input.idempotencyKey ?? null,
-                            attempt: 0,
-                            confirmationTokenHash:
-                                input.confirmationTokenHash ?? null,
-                            confirmationExpiresAt:
-                                input.confirmationExpiresAt ?? null,
-                            params: input.params ?? null,
-                            result: null,
-                            errorCode: null,
-                            error: null,
-                            startedAt: null,
-                            finishedAt: null,
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        .returning(operationColumns)
-                    return created ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(databaseOperations)
+                            .values({
+                                id: randomUUID(),
+                                projectId: input.projectId,
+                                databaseId: input.databaseId,
+                                serviceId: input.serviceId,
+                                databaseName: input.databaseName,
+                                kind: input.kind,
+                                status: 'pending',
+                                actor: input.actor,
+                                idempotencyKey: input.idempotencyKey ?? null,
+                                attempt: 0,
+                                confirmationTokenHash:
+                                    input.confirmationTokenHash ?? null,
+                                confirmationExpiresAt:
+                                    input.confirmationExpiresAt ?? null,
+                                params: input.params ?? null,
+                                result: null,
+                                errorCode: null,
+                                error: null,
+                                startedAt: null,
+                                finishedAt: null,
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                            .returning(operationColumns)
+                        return created ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -153,20 +158,22 @@ export class DatabaseOperationStoreImpl {
         return wrap(
             'Failed to start the database operation',
             Effect.gen({ self: this }, function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseOperations)
-                        .set({
-                            status: 'running',
-                            startedAt: new Date(),
-                            attempt: sql`${databaseOperations.attempt} + 1`,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(databaseOperations.id, id))
-                        .returning(operationColumns)
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseOperations)
+                            .set({
+                                status: 'running',
+                                startedAt: new Date(),
+                                attempt: sql`${databaseOperations.attempt} + 1`,
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(databaseOperations.id, id))
+                            .returning(operationColumns)
+                        return updated ?? null
+                    })
+                )
                 if (row === null) return yield* this.notFound(id)
                 return toDatabaseOperation(row)
             })
@@ -230,22 +237,24 @@ export class DatabaseOperationStoreImpl {
         return wrap(
             'Failed to finish the database operation',
             Effect.gen({ self: this }, function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseOperations)
-                        .set({
-                            status: input.status,
-                            result: input.result,
-                            errorCode: input.errorCode,
-                            error: input.error,
-                            finishedAt: input.finishedAt,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(databaseOperations.id, id))
-                        .returning(operationColumns)
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseOperations)
+                            .set({
+                                status: input.status,
+                                result: input.result,
+                                errorCode: input.errorCode,
+                                error: input.error,
+                                finishedAt: input.finishedAt,
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(databaseOperations.id, id))
+                            .returning(operationColumns)
+                        return updated ?? null
+                    })
+                )
                 if (row === null) return yield* this.notFound(id)
                 return toDatabaseOperation(row)
             })
@@ -256,15 +265,17 @@ export class DatabaseOperationStoreImpl {
         return wrap(
             'Failed to read the database operation',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select(operationColumns)
-                        .from(databaseOperations)
-                        .where(eq(databaseOperations.id, id))
-                        .limit(1)
-                    return row === undefined ? null : toDatabaseOperation(row)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select(operationColumns)
+                            .from(databaseOperations)
+                            .where(eq(databaseOperations.id, id))
+                            .limit(1)
+                        return row === undefined ? null : toDatabaseOperation(row)
+                    })
+                )
             })
         )
     }
@@ -274,16 +285,18 @@ export class DatabaseOperationStoreImpl {
         return wrap(
             'Failed to list the database operations',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select(operationColumns)
-                        .from(databaseOperations)
-                        .where(eq(databaseOperations.databaseId, databaseId))
-                        .orderBy(desc(databaseOperations.createdAt))
-                        .limit(limit)
-                    return rows.map(toDatabaseOperation)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select(operationColumns)
+                            .from(databaseOperations)
+                            .where(eq(databaseOperations.databaseId, databaseId))
+                            .orderBy(desc(databaseOperations.createdAt))
+                            .limit(limit)
+                        return rows.map(toDatabaseOperation)
+                    })
+                )
             })
         )
     }
@@ -297,26 +310,28 @@ export class DatabaseOperationStoreImpl {
         return wrap(
             'Failed to read the delete plan',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select({
-                            ...operationColumns,
-                            confirmationTokenHash:
-                                databaseOperations.confirmationTokenHash,
-                        })
-                        .from(databaseOperations)
-                        .where(
-                            and(
-                                eq(databaseOperations.databaseId, databaseId),
-                                eq(databaseOperations.kind, 'delete'),
-                                eq(databaseOperations.status, 'pending')
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({
+                                ...operationColumns,
+                                confirmationTokenHash:
+                                    databaseOperations.confirmationTokenHash,
+                            })
+                            .from(databaseOperations)
+                            .where(
+                                and(
+                                    eq(databaseOperations.databaseId, databaseId),
+                                    eq(databaseOperations.kind, 'delete'),
+                                    eq(databaseOperations.status, 'pending')
+                                )
                             )
-                        )
-                        .orderBy(desc(databaseOperations.createdAt))
-                        .limit(1)
-                    return row === undefined ? null : row
-                })
+                            .orderBy(desc(databaseOperations.createdAt))
+                            .limit(1)
+                        return row === undefined ? null : row
+                    })
+                )
             })
         )
     }

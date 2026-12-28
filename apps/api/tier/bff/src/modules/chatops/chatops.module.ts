@@ -1,5 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
@@ -40,6 +41,7 @@ export class ChatopsModule extends createModuleContext(
             { provide: ChatopsService, useClass: ChatopsService.live },
         ],
     },
-    DatabasePort,
+    ServiceClients,
+    PlatformSecret,
     PlatformAuditRepository
 ) {}

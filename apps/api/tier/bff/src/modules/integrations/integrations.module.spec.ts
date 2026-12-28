@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { DEFAULT_SERVICE_TIMEOUT_MS } from '@deployer/service-client'
 import { CHANNEL_TEST_BUDGET_MS } from '@deployer/shared/core/modules/notifications/channels/test-budget'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { IntegrationsModule } from './integrations.module'
 import { IntegrationsClientsPort } from './integrations.clients.port'

@@ -62,6 +62,7 @@ function resolveAppSrc(service: string, workspaceRoot: string): string {
         path.join(workspaceRoot, 'apps', service, 'src'),
         path.join(workspaceRoot, 'apps/api/tier', service, 'src'),
         path.join(workspaceRoot, 'apps/api', service, 'src'),
+        path.join(workspaceRoot, 'apps/workers', service, 'src'),
     ]
     const found = candidates.find(isDirectory)
     if (found === undefined) {
@@ -84,6 +85,11 @@ function isDirectory(p: string): boolean {
 export interface ServiceTestConfigOptions {
     /** The service name, used for the project names and the e2e SQLite path. */
     readonly service: string
+    /**
+     * The app's `src` when the default candidates don't match its layout (for example
+     * `apps/examples/<dir>`, whose directory is not the service name).
+     */
+    readonly src?: string
     /** App-local aliases that must win over the `@/` catch-all (e.g. a module-wide `core`). */
     readonly extraAliases?: readonly { find: string; replacement: string }[]
     /**
@@ -105,7 +111,7 @@ export const createServiceTestConfig = (
     // The e2e harness (shared Postgres container, global setup/teardown, bun:sqlite shim) lives in
     // `shared`, not in the app: it is the same for the BFF and every service.
     const harness = path.join(sharedSrc, 'e2e-harness/vitest')
-    const appSrc = resolveAppSrc(service, workspaceRoot)
+    const appSrc = options.src ?? resolveAppSrc(service, workspaceRoot)
 
     // ── THE ARRAY FORM, AND THE ORDER IS THE POINT ────────────────────────────
     // An OBJECT alias is matched by prefix with no guaranteed specificity order, so

@@ -12,7 +12,13 @@ import type { NextConfig } from 'next'
  */
 const apiUrl = process.env.API_URL
 if (!apiUrl) throw new Error('API_URL is not defined')
-const api = new URL(apiUrl)
+let parsedApiUrl: URL | undefined
+try {
+    parsedApiUrl = new URL(apiUrl)
+} catch {
+    parsedApiUrl = undefined
+}
+if (parsedApiUrl === undefined) throw new Error('API_URL is not a valid URL')
 
 /**
  * `bunfig.toml` sets `install.globalStore = true`, so packages resolve through
@@ -85,6 +91,16 @@ export default async function config(): Promise<NextConfig> {
     return {
         typedRoutes: true,
         reactStrictMode: true,
+        output: 'standalone',
+        outputFileTracingRoot: path.join(__dirname, '../..'),
+        // Docker image builds skip Next's in-build tsc pass: the repo's `check`
+        // gate type-checks the dashboard, and the Next build's memory peak
+        // otherwise OOMs small build VMs. Host builds still type-check.
+        typescript: {
+            // The production image builds in /app; skip the redundant tsc pass
+            // there (the repo `check` gate type-checks) to fit small build VMs.
+            ignoreBuildErrors: process.cwd().startsWith('/app/'),
+        },
         /**
          * SSE must arrive per event. Next's compressor buffers `text/event-stream`
          * (the browser receives a `content-encoding: gzip` body that only flushes
@@ -115,18 +131,10 @@ export default async function config(): Promise<NextConfig> {
         turbopack: {
             root: path.join(__dirname, '../..'),
         },
-        // The browser calls THIS app under `/api`; Next proxies it to the API over the private
-        // network (`API_URL`, `http://bff:3007` in compose) or whatever URL a non-compose
-        // deployment sets. Same-origin for the page, no CORS, and it works on every domain the
-        // console is served from without per-domain configuration.
-        async rewrites() {
-            return [
-                {
-                    source: '/api/:path*',
-                    destination: `${api.href.replace(/\/$/, '')}/:path*`,
-                },
-            ]
-        },
+        // `/api/*` is handled by the catch-all Route Handler
+        // (`src/app/api/[...path]/route.ts`), which owns the timeout, correlation id and
+        // structured JSON error contract. Do not add an `/api/:path*` rewrite here: Next's
+        // rewrite proxy would bypass the handler and its error contract.
         async headers() {
             return [
                 {

@@ -15,7 +15,11 @@ import {
 
 import { GLOBAL_DATABASE_POOL } from '../database/database-connection'
 import { DatabaseModule } from '../database/database.module'
-import { BackgroundDatabasePort, DatabasePort } from '../database/storage'
+import { BackgroundDatabasePort } from '../database/storage'
+import {
+    PlatformControlStore,
+    type PlatformControlStoreShape,
+} from '../platform-control/platform-control.store'
 
 import { BaseEventService, CoreEventStreamPoolService } from './base/index'
 import { OutboxEventBridge } from './bus/outbox-event-bridge.service'
@@ -42,11 +46,16 @@ import type { EventConsumerRegistryShape } from './consumers/event-consumer-regi
 import type { OutboxConsumerCatchUpShape } from './consumers/outbox-consumer-catch-up.service'
 import type { CoreEventStreamRepositoryShape } from './repositories/core-event-stream.repository'
 import type { Context } from 'effect'
-import type { Pool } from 'pg'
+
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
 
 /** The log repository as the journal's Effect store: a failure becomes an `EventLogUnavailable` carrying the original error. */
 const asEventLogStore = (
-    repository: CoreEventLogRepositoryShape
+    repository: CoreEventLogRepositoryShape,
+    platform: PlatformControlStoreShape
 ): EventLogStoreShape => {
     const unavailable = (failure: {
         readonly message: string
@@ -56,18 +65,28 @@ const asEventLogStore = (
             reason: failure.message,
             cause: failure.cause ?? failure,
         })
+    const withPlatform = <A, E>(
+        effect: Effect.Effect<A, E, PlatformControlStore>
+    ): Effect.Effect<A, E> =>
+        effect.pipe(Effect.provideService(PlatformControlStore, platform))
     return {
         insertMany: (logs) =>
-            Effect.mapError(repository.insertMany([...logs]), unavailable),
+            withPlatform(
+                Effect.mapError(repository.insertMany([...logs]), unavailable)
+            ),
         findRecentByEventKey: (query) =>
-            Effect.mapError(
-                repository.findRecentByEventKey(query),
-                unavailable
+            withPlatform(
+                Effect.mapError(
+                    repository.findRecentByEventKey(query),
+                    unavailable
+                )
             ),
         findRecentByEventName: (query) =>
-            Effect.mapError(
-                repository.findRecentByEventName(query),
-                unavailable
+            withPlatform(
+                Effect.mapError(
+                    repository.findRecentByEventName(query),
+                    unavailable
+                )
             ),
     }
 }
@@ -84,17 +103,11 @@ export const EventsModule = createGlobalModule({
         effectHostProvider(),
         {
             provide: CoreEventLogRepository,
-            useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
-            ) => new CoreEventLogRepository.live(database),
-            inject: [DatabasePort],
+            useClass: CoreEventLogRepository.live,
         },
         {
             provide: CoreEventStreamRepository,
-            useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
-            ) => new CoreEventStreamRepository.live(database),
-            inject: [DatabasePort],
+            useClass: CoreEventStreamRepository.live,
         },
         {
             // The outbox is a poller: it reads and reschedules rows on its own
@@ -147,8 +160,10 @@ export const EventsModule = createGlobalModule({
         },
         {
             provide: PostgresEventBus,
-            useFactory: (pool: Pool, outbox: LocalEventOutboxRepositoryShape) =>
-                new PostgresEventBus.live(pool, resolveNodeId(), outbox),
+            useFactory: (
+                client: PgClientShape,
+                outbox: LocalEventOutboxRepositoryShape
+            ) => new PostgresEventBus.live(client, resolveNodeId(), outbox),
             inject: [GLOBAL_DATABASE_POOL, LocalEventOutboxRepository],
         },
         {
@@ -207,10 +222,11 @@ export const EventsModule = createGlobalModule({
             provide: Symbol.for('shared/EventServicesLifecycle'),
             useFactory: (
                 repository: CoreEventLogRepositoryShape,
-                host: EffectHostShape
+                host: EffectHostShape,
+                platform: PlatformControlStoreShape
             ) => {
                 BaseEventService.configureEventLogStore(
-                    asEventLogStore(repository)
+                    asEventLogStore(repository, platform)
                 )
                 return new ServiceLifecycleRunner(
                     'EventServices',
@@ -223,7 +239,7 @@ export const EventsModule = createGlobalModule({
                     host
                 )
             },
-            inject: [CoreEventLogRepository, EffectHost],
+            inject: [CoreEventLogRepository, EffectHost, PlatformControlStore],
         },
     ],
     exports: [

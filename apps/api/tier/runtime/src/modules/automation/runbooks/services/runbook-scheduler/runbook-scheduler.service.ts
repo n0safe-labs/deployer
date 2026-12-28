@@ -4,11 +4,9 @@ import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import {
-    RunbookRepository,
-    type RunbookRepositoryRequirements,
-} from '../../repositories/runbook.repository'
+import { RunbookRepository } from '../../repositories/runbook.repository'
 import { RunbookDispatchPort } from '../../runbook.ports'
 import { planRunbookScheduleTick } from '../../runbook.rules'
 
@@ -33,7 +31,7 @@ import { RunbookService } from '../runbook/runbook.service'
 
 type Requirements =
     | RunbookRepository
-    | RunbookRepositoryRequirements
+    | DatabasePort
     | RunbookService
     | RunbookDispatchPort
     | ProjectAccessService

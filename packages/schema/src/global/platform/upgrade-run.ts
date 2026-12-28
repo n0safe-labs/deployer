@@ -22,8 +22,9 @@ import {
  *
  * This table is the control plane's record across plans: one row per plan, the
  * observed step states, the preflight that allowed it, and the terminal state.
- * The BFF writes it, so the console can answer "what happened last time" after
- * the orchestrator journal has moved on, and a failed run cannot silently look
+ * The orchestrator platform host writes it through its platform-table internal
+ * contract, so the console can answer "what happened last time" after the
+ * orchestrator journal has moved on, and a failed run cannot silently look
  * like an idle node.
  *
  * ── WHAT IT MUST NOT DO ─────────────────────────────────────────────────────
@@ -44,10 +45,22 @@ export type UpgradeRunStatus =
 
 export type UpgradeRunChannel = 'stable' | 'canary'
 export type UpgradeRunImageSource = 'registry' | 'local-build'
+export type UpgradeRunStepId =
+    | 'planned'
+    | 'backup_verified'
+    | 'orchestrator_replaced'
+    | 'tier_rolling'
+    | 'agent_rolling'
+    | 'succeeded'
+export type UpgradeRunPreflightCheckId =
+    | 'version'
+    | 'migrations'
+    | 'images'
+    | 'disk'
 
 /** One ordered step, as the BFF observed it. */
 export type UpgradeRunStepRecord = {
-    readonly id: string
+    readonly id: UpgradeRunStepId
     readonly label: string
     readonly state:
         'pending' | 'active' | 'done' | 'failed' | 'skipped' | 'unknown'
@@ -58,7 +71,7 @@ export type UpgradeRunStepRecord = {
 
 /** One preflight check, persisted so the screen can show what was known. */
 export type UpgradeRunPreflightCheckRecord = {
-    readonly id: string
+    readonly id: UpgradeRunPreflightCheckId
     readonly label: string
     readonly outcome: 'ok' | 'failed' | 'unknown'
     readonly detail: string

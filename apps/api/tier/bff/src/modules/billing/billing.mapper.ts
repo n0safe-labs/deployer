@@ -19,23 +19,23 @@ import type {
     BillingAccountRow,
     BillingCheckoutSessionRow,
     BillingPaymentMethodRow,
-    BillingPlanPriceRow,
     BillingSubscriptionRow,
-} from '@deployer/schema/global/billing/account'
+} from './repositories/billing-account.repository'
 import type {
+    BillingPlanPriceRow,
     BudgetAlertRow,
     BudgetRow,
     CostCentreAssignmentRow,
     CostCentreRow,
     PriceSheetRateRow,
     PriceSheetRow,
-} from '@deployer/schema/global/billing/cost-allocation'
+} from './repositories/cost-allocation.repository'
 import type {
     BillingDunningAttemptRow,
     BillingInvoiceEventRow,
     BillingInvoiceLineRow,
     BillingInvoiceRow,
-} from '@deployer/schema/global/billing/invoice'
+} from './repositories/invoice.repository'
 
 /**
  * Row-to-payload mapping for the billing screens.

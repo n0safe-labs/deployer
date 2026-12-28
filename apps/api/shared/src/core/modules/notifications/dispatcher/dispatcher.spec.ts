@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
 import { ChannelAdapterRegistry } from '../channels/registry'
+
 import { NotificationDispatcher } from './dispatcher'
 
 import type { AlertRuleRepositoryShape } from '../alert-control.repository'
@@ -149,6 +150,7 @@ function makeRepository(channels: NotificationChannelRow[]) {
                 environment: null,
                 environmentId: null,
                 serviceName: null,
+                alertConfig: null,
             }),
         syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
@@ -505,6 +507,29 @@ describe('NotificationDispatcher', () => {
         )
 
         expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('forwards the payload alert config to the context resolver', async () => {
+        const { repository } = makeRepository([])
+        const resolve = vi.spyOn(repository, 'resolveEventContext')
+        const { dispatcher } = makeDispatcher(repository)
+        const alertConfig = {
+            alertOnFailure: true,
+            alertWebhookUrl: 'https://hooks.example.com/health',
+            alertEmail: 'ops@example.com',
+        }
+
+        await Effect.runPromise(
+            dispatcher.handle(
+                event({
+                    payload: { service: 'api', status: 'down', alertConfig },
+                })
+            )
+        )
+
+        expect(resolve).toHaveBeenCalledWith(
+            expect.objectContaining({ alertConfig })
+        )
     })
 
     it('does not page on an in-flight deployment status', async () => {

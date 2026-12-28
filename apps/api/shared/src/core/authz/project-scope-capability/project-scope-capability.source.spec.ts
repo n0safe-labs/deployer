@@ -1,13 +1,14 @@
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { decide } from '@deployer/auth/authz'
-import { scopeCapabilityStore } from '@deployer/nest-effect'
 import { platformRoleStore } from '@deployer/nest-effect/authz'
 
 import {
     accessPolicy,
     clearScopeCapabilitySources,
     installScopeCapabilitySource,
+    scopeCapabilityStore,
 } from '../access-policy/access-policy'
 import { ProjectScopeCapabilitySource } from './project-scope-capability.source'
 
@@ -26,7 +27,7 @@ function databaseOf(
         from: () => chain,
         leftJoin: () => chain,
         where: () => chain,
-        limit: () => (row === undefined ? [] : [row]),
+        limit: () => Effect.succeed(row === undefined ? [] : [row]),
     }
     return {
         db: { select: () => chain },
@@ -42,13 +43,14 @@ function decisionFor(
 ) {
     const source = new ProjectScopeCapabilitySource.live(databaseOf(row))
     const store = scopeCapabilityStore(platformRoleStore(), () => [source])
-    return store.capabilities(actor, PROJECT).then((capabilities) =>
-        decide({
-            permission,
-            scope: PROJECT,
-            capabilities,
-            facts: { actorId: actor.id, now: Date.now() },
-        })
+    return Effect.runPromise(store.capabilities(actor, PROJECT)).then(
+        (capabilities) =>
+            decide({
+                permission,
+                scope: PROJECT,
+                capabilities,
+                facts: { actorId: actor.id, now: Date.now() },
+            })
     )
 }
 
@@ -90,6 +92,33 @@ describe('ProjectScopeCapabilitySource', () => {
         expect(decision.allowed).toBe(false)
     })
 
+    it('exposes the Effect-native project capability read', async () => {
+        const source = new ProjectScopeCapabilitySource.live(
+            databaseOf({ ownerId: 'owner-1', role: null })
+        )
+
+        const capabilities = await Effect.runPromise(
+            source.projectCapabilitiesEffect('owner-1', 'proj-1')
+        )
+
+        expect(capabilities?.sources).toContain('project owner')
+    })
+
+    it('answers scope capability queries as an Effect', async () => {
+        const source = new ProjectScopeCapabilitySource.live(
+            databaseOf({ ownerId: 'owner-1', role: null })
+        )
+
+        const effect = source.capabilities({
+            actorId: 'owner-1',
+            scope: PROJECT,
+        })
+        expect(Effect.isEffect(effect)).toBe(true)
+
+        const capabilities = await Effect.runPromise(effect)
+        expect(capabilities?.sources).toContain('project owner')
+    })
+
     it('reaches the process policy once the tier installs it', async () => {
         installScopeCapabilitySource(
             new ProjectScopeCapabilitySource.live(
@@ -97,9 +126,11 @@ describe('ProjectScopeCapabilitySource', () => {
             )
         )
         try {
-            const capabilities = await accessPolicy().store.capabilities(
-                { id: 'owner-1', role: 'user' },
-                PROJECT
+            const capabilities = await Effect.runPromise(
+                accessPolicy().store.capabilities(
+                    { id: 'owner-1', role: 'user' },
+                    PROJECT
+                )
             )
             expect(capabilities.permissions).toContain('project:read')
         } finally {

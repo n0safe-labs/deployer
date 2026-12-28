@@ -4,10 +4,7 @@ import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { managedDatabaseTargetServiceName } from '../../../database/managed-database/managed-database.rules'
 
@@ -45,8 +42,7 @@ export type ManagedDatabaseRotationTargetShape = {
         never,
         | SecretRotationRepository
         | DockerEngine
-        | RuntimeDb
-        | RuntimeDatabasePort
+        | DatabasePort
     >
 }
 
@@ -58,7 +54,7 @@ export class ManagedDatabaseRotationTarget extends Context.Service<
         rotate(
             context: ManagedDatabaseRotationContext
         ): ReturnType<ManagedDatabaseRotationTargetShape['rotate']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const repository = yield* SecretRotationRepository
                 const docker = yield* DockerEngine
 

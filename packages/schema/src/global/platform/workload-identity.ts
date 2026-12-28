@@ -19,7 +19,7 @@ import { user } from '../identity/auth'
  * (migration 0175).
  *
  * Declared under `global/platform/` with this bundle's other tables, but
- * owned by the BFF: its workload-identity module is the sole writer of
+ * owned by identity: its workload-identity module is the sole writer of
  * registrations, exchanges bookkeeping and revocations.
  *
  * ── WHY A BINDING TABLE, NOT A NEW TOKEN TABLE ──────────────────────────────

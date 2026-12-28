@@ -3,6 +3,7 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type {
     RunbookActionRow,
     RunbookActionRunRow,
@@ -238,7 +239,8 @@ function execute(
         .pipe(
             Effect.provideService(RunbookRepository, harnessed.repository),
             Effect.provideService(DockerEngine, harnessed.docker),
-            Effect.provideService(RunbookDeploymentPort, harnessed.deployments)
+            Effect.provideService(RunbookDeploymentPort, harnessed.deployments),
+            Effect.provideService(DatabasePort, {} as never)
         ) as Effect.Effect<void>
 }
 

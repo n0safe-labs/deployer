@@ -158,7 +158,7 @@ export class TraefikAccessLogSource extends Context.Service<
 >()('runtime/TraefikAccessLogSource') {
     static readonly live = class TraefikAccessLogSourceImpl implements TraefikAccessLogSourceShape {
         discover(): ReturnType<TraefikAccessLogSourceShape['discover']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
                 const container = yield* findIngress(docker)
                 if (container === null) {

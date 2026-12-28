@@ -26,6 +26,10 @@ const config: KnipConfig = {
       entry: ['src/main.ts', 'vitest.config.mts'],
       project: ['src/**/*.ts'],
     },
+    'apps/workers/*': {
+      entry: ['src/main.ts', 'vitest.config.mts'],
+      project: ['src/**/*.ts'],
+    },
     'apps/api/shared': {
       entry: [
         'src/server/index.ts',

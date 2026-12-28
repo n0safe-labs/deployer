@@ -2,8 +2,12 @@ import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
+import type {
+    StatusCheckConfigRow,
+    StatusCheckSampleInsert,
+    StatusCheckSampleRow,
+} from '@deployer/schema/global/fleet/status-checks'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
 
 import {
     StatusCheckRepository,
@@ -26,12 +30,6 @@ import {
     type StatusCheckTargetsShape,
 } from '../status-check-targets.service'
 import { StatusChecksService } from './status-checks.service'
-
-import type {
-    StatusCheckConfigRow,
-    StatusCheckSampleInsert,
-    StatusCheckSampleRow,
-} from '../../status-checks.tables'
 
 const NOW = new Date('2026-12-08T12:00:00.000Z')
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
@@ -164,8 +162,7 @@ function withFakes<A, E, R>(
         Effect.provideService(StatusCheckRepository, fakes.repository),
         Effect.provideService(StatusCheckTargets, fakes.targets ?? targets()),
         Effect.provideService(StatusCheckProbe, fakes.probe ?? probe()),
-        Effect.provideService(DatabasePort, { db: {} as never }),
-        Effect.provideService(PlatformRoutesSource, {} as never)
+        Effect.provideService(DatabasePort, { db: {} as never })
     ) as Effect.Effect<A, E>
 }
 

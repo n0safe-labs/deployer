@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
@@ -62,7 +62,7 @@ export class DatabaseBranchController {
     list() {
         return procedure(databaseBranchContract.list)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const access = yield* ProjectAccessService
@@ -107,7 +107,7 @@ export class DatabaseBranchController {
     listForSource() {
         return procedure(databaseBranchContract.listForSource)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const access = yield* ProjectAccessService
@@ -128,7 +128,7 @@ export class DatabaseBranchController {
     create() {
         return procedure(databaseBranchContract.create)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const access = yield* ProjectAccessService
@@ -151,7 +151,7 @@ export class DatabaseBranchController {
     get() {
         return procedure(databaseBranchContract.get)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const access = yield* ProjectAccessService
@@ -168,7 +168,7 @@ export class DatabaseBranchController {
     delete() {
         return procedure(databaseBranchContract.delete)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const access = yield* ProjectAccessService
@@ -185,7 +185,7 @@ export class DatabaseBranchController {
     clone() {
         return procedure(databaseBranchContract.clone)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const access = yield* ProjectAccessService
@@ -205,7 +205,7 @@ export class DatabaseBranchController {
     expire() {
         return procedure(databaseBranchContract.expire)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const access = yield* ProjectAccessService

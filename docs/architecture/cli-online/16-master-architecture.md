@@ -123,7 +123,7 @@
  │  Orchestrator (compose service, internal 3100)                            │
  │    ├─ SetupEngineModule: setupSessionContract, SetupRunService           │
  │    ├─ setup_run / setup_run_step (local SQLite)                          │
- │    ├─ SetupGateService, install job, handover, ingress                   │
+ │    ├─ SetupGateService, in-process provisioning, handover, ingress       │
  │    └─ Docker / Swarm / node_config                                       │
  │                                                                           │
  │  Setup container (local mode)                                             │
@@ -142,7 +142,7 @@
 | Component        | Owns                                                                                                                                    | Never does                                                                                                                  |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | **CLI**          | operator entrypoint; Compose project lifecycle; transport session; local observation; upgrade sequencing; client commands; local bridge | write `node_config`; run migrations/seed/admin; found/join Swarm; schedule platform services; rewrite tracked Compose files |
-| **Orchestrator** | setup run/decision; `node_config`; Docker/Swarm; install job; handover; ingress; setup gate                                             | serve a public port; trust the relay; let the UI/CLI decide setup                                                           |
+| **Orchestrator** | setup run/decision; `node_config`; Docker/Swarm; in-process provisioning; handover; ingress; setup gate                                  | serve a public port; trust the relay; let the UI/CLI decide setup                                                           |
 | **Relay**        | session metadata; TTL; pairing routing; ciphertext envelopes; browser cookie; tunnel credential                                         | decrypt inner payloads; see claim/E2E key; reach the node; store plaintext                                                  |
 | **Setup UI**     | render; draft; submit; show events; E2E crypto                                                                                          | Docker; `node_config`; ingress; migrations; setup_done                                                                      |
 | **BFF / tier**   | product API; client-mode contracts; auth; database                                                                                      | setup decisions; a second setup state machine                                                                               |
@@ -316,13 +316,13 @@ Rules:
 **P0 fixes required before the new presenter reads state:**
 
 1. `SetupCompletionService.markDone()` must write `configuredAt` on the
-   install-job path.
+   local provisioning path.
 2. Apply must persist all choices (`swarmConfig`, remote `strategy`,
    `managedWeb`), not only the database.
 3. `setup_in_progress` must be written at gate open.
 4. `SetupPhase.isReady()` must not close the gate after `failed`.
 5. `retryHandover` must be phase-aware, not always `launching`.
-6. The install job must not emit `completed` before `markDone`/ingress swap.
+6. In-process provisioning must not emit `completed` before `markDone`/ingress swap.
 
 ### 6.2 Relay session (advisory)
 
@@ -804,12 +804,14 @@ projection.
 - `session.cancel` is pre-gate only.
 - `session.retry` is phase-aware.
 
-### 13.4 Install job
+### 13.4 In-process provisioning
 
-The one-shot install job is the canonical first-install executor (migrations,
-first admin). `LocalInitializationService` is the legacy duplicate to delete at
-cutover. `RemoteInitializationService` remains the enrollment executor, but its
-`node_config` write moves to the orchestrator.
+In-process provisioning in the orchestrator (`InstallJobService.runLocalProvisioning`
++ `ServiceDatabaseProvisioner`) is the canonical first-install executor: global
+ops baseline, all five split service databases, mandatory `platform_db`, and the
+identity admin seed into `identity_db`. `LocalInitializationService` is the
+legacy duplicate to delete at cutover. `RemoteInitializationService` remains the
+enrollment executor, but its `node_config` write moves to the orchestrator.
 
 ---
 

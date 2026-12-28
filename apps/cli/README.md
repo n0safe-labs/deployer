@@ -45,7 +45,7 @@ The build bundles every workspace package and runtime dependency into one
 `dist/main.js`; the publishable manifest is generated in `dist` so npm never
 tries to resolve a private `@deployer/*` package. The source workspace package
 stays private; `dist/package.json` is the published one. The workflow publishes
-on a `cli-vX.Y.Z` tag after the install smoke test passes. It requires Bun 1.4+
+on a `cli-vX.Y.Z` tag after the install smoke test passes. It requires Bun 1.5+
 at runtime.
 
 See `apps/doc/content/docs/guides/cli.mdx` for the full walkthrough.

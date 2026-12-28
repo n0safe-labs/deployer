@@ -1,6 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { bffServiceClientOptions } from '@/clients/service-client-options'
 
 import { SecretsProvidersController } from './controllers/secrets-providers.controller'
 import { SecretsProvidersClientsPort } from './secrets-providers.clients.port'
@@ -26,7 +27,11 @@ export class SecretsProvidersModule extends createModuleContext({
     providers: [
         {
             provide: SecretsProvidersClientsPort,
-            useFactory: () => new ServiceClientRegistry({ timeoutMs: 120_000 }),
+            useFactory: () =>
+                new ServiceClientRegistry({
+                    ...bffServiceClientOptions,
+                    timeoutMs: 120_000,
+                }),
         },
         {
             provide: SecretsProvidersService,

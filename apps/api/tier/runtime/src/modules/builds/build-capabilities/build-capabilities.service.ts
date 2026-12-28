@@ -6,8 +6,11 @@ import {
     sameRegistryHost,
 } from '@deployer/docker'
 import type { BuildCapabilities } from '@deployer/runtime-contracts/modules/builds'
+import type {
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
 import { BuildServerConfigStore } from '../../build-servers/build-server.store'
 import { BuilderRegistry } from '../../deployment/builders/builder-registry/builder-registry.service'
 import {
@@ -46,8 +49,8 @@ export type BuildCapabilitiesServiceShape = {
         | RegistryCredentials
         | BuildServerConfigStore
         | DockerEngine
-        | RuntimeDb
-        | RuntimeDatabasePort
+        | DatabasePort
+        | PlatformDatabasePort
     >
 }
 

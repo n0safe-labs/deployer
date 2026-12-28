@@ -6,8 +6,7 @@ import {
     buildServerConfigSchema,
     type BuildServerConfig,
 } from '@deployer/runtime-contracts'
-
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
+import { PlatformDatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     BuildServerSelector,
@@ -68,8 +67,7 @@ function harness(
         Effect.runPromise(
             effect.pipe(
                 Effect.provideService(BuildServerConfigStore, store as never),
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never)
+                Effect.provideService(PlatformDatabasePort, {} as never)
             ) as Effect.Effect<A, E>
         )
     return { selector, run }

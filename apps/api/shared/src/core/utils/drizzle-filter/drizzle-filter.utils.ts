@@ -53,6 +53,7 @@ import {
     type SQL,
     type InferSelectModel,
 } from 'drizzle-orm'
+import { Effect } from 'effect'
 
 import { AppError, BadRequestError } from '@n0safe-labs/errors'
 import { isRecord } from '@n0safe-labs/type-guards'
@@ -383,7 +384,7 @@ type QueryChain<TResult> = {
     limit(limit: number): QueryChain<TResult>
     offset(offset: number): QueryChain<TResult>
 } & DynamicCapableQuery &
-    PromiseLike<TResult>
+    Effect.Effect<TResult>
 
 function ensureDynamic<TQuery extends DynamicCapableQuery>(
     query: TQuery
@@ -416,36 +417,50 @@ export type PaginationInput =
 export const PAGINATION_MAX_LIMIT = 100
 
 /** A page size is a positive safe integer; anything above the ceiling is clamped, never interpolated. */
-function validateLimit(value: number, field = 'limit'): number {
+function validateLimit(
+    value: number,
+    field = 'limit'
+): Effect.Effect<number, BadRequestError> {
     if (!Number.isSafeInteger(value) || value < 1) {
-        throw new BadRequestError(
-            `Invalid pagination ${field}: expected a positive integer`,
-            { field, value }
+        return Effect.fail(
+            new BadRequestError(
+                `Invalid pagination ${field}: expected a positive integer`,
+                { field, value }
+            )
         )
     }
-    return Math.min(value, PAGINATION_MAX_LIMIT)
+    return Effect.succeed(Math.min(value, PAGINATION_MAX_LIMIT))
 }
 
 /** An offset is a non-negative safe integer; a negative one is a 400, not a Postgres `2201X`. */
-function validateOffset(value: number, field = 'offset'): number {
+function validateOffset(
+    value: number,
+    field = 'offset'
+): Effect.Effect<number, BadRequestError> {
     if (!Number.isSafeInteger(value) || value < 0) {
-        throw new BadRequestError(
-            `Invalid pagination ${field}: expected a non-negative integer`,
-            { field, value }
+        return Effect.fail(
+            new BadRequestError(
+                `Invalid pagination ${field}: expected a non-negative integer`,
+                { field, value }
+            )
         )
     }
-    return value
+    return Effect.succeed(value)
 }
 
 /** A page is 1-based; page 0 would produce a negative `OFFSET`. */
-function validatePage(value: number): number {
+function validatePage(
+    value: number
+): Effect.Effect<number, BadRequestError> {
     if (!Number.isSafeInteger(value) || value < 1) {
-        throw new BadRequestError(
-            'Invalid pagination page: expected an integer greater than or equal to 1',
-            { field: 'page', value }
+        return Effect.fail(
+            new BadRequestError(
+                'Invalid pagination page: expected an integer greater than or equal to 1',
+                { field: 'page', value }
+            )
         )
     }
-    return value
+    return Effect.succeed(value)
 }
 
 /**
@@ -539,10 +554,13 @@ export function listBuilder<TFilter extends Record<string, unknown>>(
                 execute<TTable extends PgTable>(
                     db: Database,
                     table: TTable
-                ): Promise<{
-                    data: InferSelectModel<TTable>[]
-                    meta: PaginationMeta<TInput>
-                }>
+                ): Effect.Effect<
+                    {
+                        data: InferSelectModel<TTable>[]
+                        meta: PaginationMeta<TInput>
+                    },
+                    AppError
+                >
             }
         },
 
@@ -550,167 +568,184 @@ export function listBuilder<TFilter extends Record<string, unknown>>(
          * Execute both data + count queries in parallel.
          * Returns `{ data, meta }` where meta format depends on pagination type.
          */
-        async execute<TTable extends PgTable>(
+        execute<TTable extends PgTable>(
             db: Database,
             table: TTable
-        ): Promise<{
-            data: InferSelectModel<TTable>[]
-            meta: PaginationMeta<PaginationInput>
-        }> {
-            if (!_pagination) {
-                throw new AppError(
-                    'pagination() must be called before execute()',
-                    'INTERNAL_ERROR'
-                )
-            }
-
-            // Drizzle's table type is a complex generic that can't be narrowed statically.
-            const from = table
-
-            // Calculate limit and offset based on pagination type
-            let limit: number
-            let offset: number
-            let cursorValue: string | undefined
-            const input = _pagination
-
-            if ('cursor' in input && input.cursor !== undefined) {
-                // Cursor-based pagination
-                limit = validateLimit(input.limit)
-                cursorValue = input.cursor
-                // Decode cursor to get offset (simple base64 offset encoding)
-                try {
-                    const decoded = parseInt(
-                        Buffer.from(cursorValue, 'base64').toString('utf-8'),
-                        10
-                    )
-                    offset =
-                        Number.isSafeInteger(decoded) && decoded >= 0
-                            ? decoded
-                            : 0
-                } catch {
-                    offset = 0
-                }
-            } else if ('page' in input && input.page !== undefined) {
-                // Page-based pagination
-                const pageSize =
-                    'pageSize' in input && input.pageSize
-                        ? input.pageSize
-                        : input.limit
-                limit = validateLimit(
-                    pageSize,
-                    'pageSize' in input && input.pageSize ? 'pageSize' : 'limit'
-                )
-                const page = validatePage(input.page)
-                offset = (page - 1) * limit
-                if (!Number.isSafeInteger(offset)) {
-                    throw new BadRequestError(
-                        'Invalid pagination page: page * pageSize overflows',
-                        { field: 'page', value: input.page }
+        ): Effect.Effect<
+            {
+                data: InferSelectModel<TTable>[]
+                meta: PaginationMeta<PaginationInput>
+            },
+            AppError
+        > {
+            const pagination = _pagination
+            const where = _where
+            const orderBy = _orderBy
+            return Effect.gen(function* () {
+                if (!pagination) {
+                    return yield* Effect.fail(
+                        new AppError(
+                            'pagination() must be called before execute()',
+                            'INTERNAL_ERROR'
+                        )
                     )
                 }
-            } else {
-                // Offset-based pagination (default)
-                limit = validateLimit(input.limit)
-                offset = validateOffset(
-                    'offset' in input && input.offset ? input.offset : 0
+
+                // Drizzle's table type is a complex generic that can't be narrowed statically.
+                const from = table
+
+                // Calculate limit and offset based on pagination type
+                let limit: number
+                let offset: number
+                let cursorValue: string | undefined
+                const input = pagination
+
+                if ('cursor' in input && input.cursor !== undefined) {
+                    // Cursor-based pagination
+                    limit = yield* validateLimit(input.limit)
+                    cursorValue = input.cursor
+                    // Decode cursor to get offset (simple base64 offset encoding)
+                    try {
+                        const decoded = parseInt(
+                            Buffer.from(cursorValue, 'base64').toString(
+                                'utf-8'
+                            ),
+                            10
+                        )
+                        offset =
+                            Number.isSafeInteger(decoded) && decoded >= 0
+                                ? decoded
+                                : 0
+                    } catch {
+                        offset = 0
+                    }
+                } else if ('page' in input && input.page !== undefined) {
+                    // Page-based pagination
+                    const pageSize =
+                        'pageSize' in input && input.pageSize
+                            ? input.pageSize
+                            : input.limit
+                    limit = yield* validateLimit(
+                        pageSize,
+                        'pageSize' in input && input.pageSize
+                            ? 'pageSize'
+                            : 'limit'
+                    )
+                    const page = yield* validatePage(input.page)
+                    offset = (page - 1) * limit
+                    if (!Number.isSafeInteger(offset)) {
+                        return yield* Effect.fail(
+                            new BadRequestError(
+                                'Invalid pagination page: page * pageSize overflows',
+                                { field: 'page', value: input.page }
+                            )
+                        )
+                    }
+                } else {
+                    // Offset-based pagination (default)
+                    limit = yield* validateLimit(input.limit)
+                    offset = yield* validateOffset(
+                        'offset' in input && input.offset ? input.offset : 0
+                    )
+                }
+
+                // Build queries
+                // The from() call is inherently dynamic — Drizzle's generic chain
+                // types don't compose statically when the table is a type parameter.
+                let dataQ = ensureDynamic(
+                    db.select().from(from as PgTable) as unknown as QueryChain<
+                        InferSelectModel<TTable>[]
+                    >
                 )
-            }
+                let countQ = ensureDynamic(
+                    db
+                        .select({ count: count() })
+                        .from(from as PgTable) as unknown as QueryChain<
+                        { count: number }[]
+                    >
+                )
 
-            // Build queries
-            // The from() call is inherently dynamic — Drizzle's generic chain
-            // types don't compose statically when the table is a type parameter.
-            let dataQ = ensureDynamic(
-                db.select().from(from as PgTable) as unknown as QueryChain<
-                    InferSelectModel<TTable>[]
-                >
-            )
-            let countQ = ensureDynamic(
-                db
-                    .select({ count: count() })
-                    .from(from as PgTable) as unknown as QueryChain<
-                    { count: number }[]
-                >
-            )
+                if (where) {
+                    dataQ = dataQ.where(where)
+                    countQ = countQ.where(where)
+                }
 
-            if (_where) {
-                dataQ = dataQ.where(_where)
-                countQ = countQ.where(_where)
-            }
+                if (orderBy) {
+                    dataQ = dataQ.orderBy(orderBy)
+                }
 
-            if (_orderBy) {
-                dataQ = dataQ.orderBy(_orderBy)
-            }
+                dataQ = dataQ.limit(limit).offset(offset)
 
-            dataQ = dataQ.limit(limit).offset(offset)
+                // Execute queries
+                const isCursorBased =
+                    'cursor' in pagination && pagination.cursor !== undefined
+                const [data, totalResult] = yield* Effect.all([
+                    dataQ,
+                    isCursorBased
+                        ? Effect.succeed([{ count: 0 }])
+                        : countQ, // Skip count for cursor-based
+                ])
 
-            // Execute queries
-            const isCursorBased =
-                'cursor' in _pagination && _pagination.cursor !== undefined
-            const [data, totalResult] = await Promise.all([
-                dataQ,
-                isCursorBased ? Promise.resolve([{ count: 0 }]) : countQ, // Skip count for cursor-based
-            ])
+                const total = totalResult[0]?.count ?? 0
+                const hasMore = data.length === limit
 
-            const total = totalResult[0]?.count ?? 0
-            const hasMore = data.length === limit
+                // Build metadata based on pagination type
+                if ('cursor' in pagination) {
+                    // Cursor-based pagination metadata
+                    const nextOffset = offset + limit
+                    const prevOffset = Math.max(0, offset - limit)
 
-            // Build metadata based on pagination type
-            if ('cursor' in _pagination) {
-                // Cursor-based pagination metadata
-                const nextOffset = offset + limit
-                const prevOffset = Math.max(0, offset - limit)
-
-                return {
-                    data: data,
-                    meta: {
-                        limit,
-                        hasMore,
-                        nextCursor: hasMore
-                            ? Buffer.from(nextOffset.toString()).toString(
-                                  'base64'
-                              )
-                            : null,
-                        prevCursor:
-                            offset > 0
-                                ? Buffer.from(prevOffset.toString()).toString(
+                    return {
+                        data: data,
+                        meta: {
+                            limit,
+                            hasMore,
+                            nextCursor: hasMore
+                                ? Buffer.from(nextOffset.toString()).toString(
                                       'base64'
                                   )
                                 : null,
-                    } as PaginationMeta<typeof _pagination>,
-                }
-            } else if (
-                'page' in _pagination &&
-                _pagination.page !== undefined
-            ) {
-                // Page-based pagination metadata
-                const input = _pagination
-                const page = input.page
-                const totalPages = Math.ceil(total / limit)
+                            prevCursor:
+                                offset > 0
+                                    ? Buffer.from(prevOffset.toString()).toString(
+                                          'base64'
+                                      )
+                                    : null,
+                        } as PaginationMeta<typeof pagination>,
+                    }
+                } else if (
+                    'page' in pagination &&
+                    pagination.page !== undefined
+                ) {
+                    // Page-based pagination metadata
+                    const page = pagination.page
+                    const totalPages = Math.ceil(total / limit)
 
-                return {
-                    data: data,
-                    meta: {
-                        total,
-                        limit,
-                        offset,
-                        page,
-                        pageSize: limit,
-                        totalPages,
-                        hasMore: page < totalPages,
-                    },
+                    return {
+                        data: data,
+                        meta: {
+                            total,
+                            limit,
+                            offset,
+                            page,
+                            pageSize: limit,
+                            totalPages,
+                            hasMore: page < totalPages,
+                        },
+                    }
+                } else {
+                    // Offset-based pagination metadata
+                    return {
+                        data: data,
+                        meta: {
+                            total,
+                            limit,
+                            offset,
+                            hasMore: offset + limit < total,
+                        } as PaginationMeta<typeof pagination>,
+                    }
                 }
-            } else {
-                // Offset-based pagination metadata
-                return {
-                    data: data,
-                    meta: {
-                        total,
-                        limit,
-                        offset,
-                        hasMore: offset + limit < total,
-                    } as PaginationMeta<typeof _pagination>,
-                }
-            }
+            })
         },
     }
 

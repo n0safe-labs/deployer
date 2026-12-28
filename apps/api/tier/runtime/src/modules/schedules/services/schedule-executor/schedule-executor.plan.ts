@@ -95,6 +95,11 @@ export type ScheduleContainerPlan = {
      * here so the executor stays a thin adapter to whichever engine is present.
      */
     readonly swarm: boolean
+    /**
+     * False for a one-shot app job with no schedule-run ledger row: the executor
+     * then skips attempt/log writes instead of targeting a missing run id.
+     */
+    readonly ledger?: boolean
 }
 
 export type SchedulePlanResult =
@@ -132,6 +137,8 @@ export function buildScheduleContainerPlan(input: {
     readonly platformPrefix: string | null
     /** True on an active Swarm manager: run each step as a one-shot Swarm service. */
     readonly swarmActive?: boolean
+    /** False for app jobs that have no `service_schedule_runs` ledger row. */
+    readonly ledger?: boolean
     readonly now?: Date
 }): SchedulePlanResult {
     const { schedule } = input
@@ -269,6 +276,7 @@ export function buildScheduleContainerPlan(input: {
                 Math.max(0, Math.trunc(schedule.retryBackoffSeconds ?? 0))
             ),
             swarm: input.swarmActive === true,
+            ledger: input.ledger !== false,
         },
     }
 }

@@ -26,13 +26,12 @@ import type { DockerNetworkListInput } from '@deployer/runtime-contracts/modules
 import type { DockerRegistryListInput } from '@deployer/runtime-contracts/modules/docker/registries/list'
 import type { DockerStackListInput } from '@deployer/runtime-contracts/modules/docker/stacks/list'
 import type { DockerVolumeListInput } from '@deployer/runtime-contracts/modules/docker/volumes/list'
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { keysetPageOptions } from '@deployer/shared/core/utils/keyset-cursor.utils'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 import { RuntimeNotFound } from '../../../../core/runtime.errors'
 import {} from '../containers/engine/container-inspect-reading/container-inspect-reading'
 import {
@@ -127,7 +126,7 @@ export class DockerRepository {
         private readonly dockerEngine: DockerEngineShape,
         private readonly scannerPool: ScannerPoolShape,
         private readonly dockerHost: DockerHostShape,
-        private readonly globalDatabaseService: GlobalDatabaseServiceShape,
+        private readonly database: DatabaseShape,
         private readonly normalizer: ContainerDockerodeNormalizer,
         private readonly linkResolver?: IContainerLinkResolver,
         private readonly networks: DockerNetworksRepositoryShape = new DockerNetworksRepository.live(),
@@ -694,16 +693,10 @@ export class DockerRepository {
 
     /** Run a lifecycle query against the shared runtime database the Nest module owns. */
     private runOnDatabase<A, E>(
-        effect: Effect.Effect<A, E, RuntimeDb | RuntimeDatabasePort>
+        effect: Effect.Effect<A, E, DatabasePort>
     ): Promise<A> {
         return runPromiseUnwrapped(
-            effect.pipe(
-                Effect.provideService(RuntimeDb, RuntimeDb.live),
-                Effect.provideService(
-                    RuntimeDatabasePort,
-                    this.globalDatabaseService
-                )
-            )
+            effect.pipe(Effect.provideService(DatabasePort, this.database))
         )
     }
 

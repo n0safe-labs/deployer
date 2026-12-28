@@ -12,7 +12,7 @@ import {
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
 
-import { EnvModule } from '../../../config/env/env.module'
+import { EnvModule, EnvService } from '../../../config/env/env.module'
 import { LocalDatabaseModule } from '../database/local/local-database.module'
 import { CoreDockerModule } from '../docker/docker.module'
 import {
@@ -20,7 +20,11 @@ import {
     type CoreEventStreamPoolServiceShape,
 } from '../events/base/index'
 import { AppLifecycleModule } from '../lifecycle'
-import { ManagedServicesModule } from '../managed-services'
+import {
+    ManagedServices,
+    ManagedServicesModule,
+    type ManagedServicesShape,
+} from '../managed-services'
 import { MeshInitializationModule } from '../mesh/initialization/mesh-initialization.module'
 import {
     MeshInitializationService,
@@ -31,7 +35,6 @@ import {
     MeshVersionService,
 } from '../mesh/version/mesh-version.service'
 import { NodeStateModule } from '../node-state/node-state.module'
-import { CoreReachabilityModule } from '../reachability/core-reachability.module'
 import { SupervisorsModule } from '../supervision/index'
 import { SwarmCoreModule } from '../swarm/swarm.module'
 
@@ -45,6 +48,7 @@ import {
     type RemoteInitializationServiceShape,
 } from './services/remote-initialization/remote-initialization.service'
 import { SetupEventService } from './services/setup-event.service'
+import { SetupNodeConfigRepository } from './setup-node-config.repository'
 
 /**
  * Global Setup Module
@@ -67,7 +71,6 @@ export class CoreInitializationModule extends createModuleContext({
         ManagedServicesModule,
         LocalDatabaseModule,
         CoreDockerModule,
-        CoreReachabilityModule,
         SwarmCoreModule,
         NodeStateModule,
         EnvModule,
@@ -83,6 +86,14 @@ export class CoreInitializationModule extends createModuleContext({
         AppLifecycleModule,
     ],
     providers: [
+        {
+            // The shared setup write seam: this module keeps the app-wide
+            // repository (SQLite local/off or projection-read behavior), so
+            // existing BFF/SQLite behavior is unchanged.
+            provide: SetupNodeConfigRepository,
+            useFactory: (repository: NodeConfigRepositoryShape) => repository,
+            inject: [NodeConfigRepository],
+        },
         {
             // Every collaborator is yielded per run (see `LocalInitializationPorts`), so the service
             // itself is a constant: only the step overrides would be per-instance config.
@@ -105,7 +116,9 @@ export class CoreInitializationModule extends createModuleContext({
                 remoteInitializationService: RemoteInitializationServiceShape,
                 setupEventService: SetupEventService,
                 lifecycle: AppLifecycleShape,
-                host: EffectHostShape
+                host: EffectHostShape,
+                env: EnvService,
+                managed: ManagedServicesShape
             ) =>
                 new InitializationService.live({
                     nodeConfigRepository,
@@ -114,6 +127,8 @@ export class CoreInitializationModule extends createModuleContext({
                     setupEventService,
                     lifecycle,
                     host,
+                    env,
+                    managed,
                 }),
             inject: [
                 NodeConfigRepository,
@@ -122,6 +137,8 @@ export class CoreInitializationModule extends createModuleContext({
                 SetupEventService,
                 AppLifecycle,
                 EffectHost,
+                EnvService,
+                ManagedServices,
             ],
         },
         serviceLifecycle(InitializationService),
@@ -144,6 +161,7 @@ export class CoreInitializationModule extends createModuleContext({
         LocalInitializationService,
         RemoteInitializationService,
         SetupEventService,
+        SetupNodeConfigRepository,
         MeshVersionService,
     ],
 }) {}

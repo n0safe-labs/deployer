@@ -2,52 +2,150 @@
 # =====================================================================
 # The hosted setup relay (`apps/relay`) — a STANDALONE release artifact.
 #
-# WHAT THIS IMAGE IS
-#   An oRPC HTTP + WebSocket service that routes opaque setup envelopes between
-#   a browser and a CLI tunnel. It does not decrypt setup payloads and has no
-#   route to any node.
+# An oRPC HTTP + WebSocket service that routes opaque setup envelopes between a browser and a CLI tunnel.
+# It does not decrypt setup payloads and has no route to any node. It is NOT part of the prod Compose stack:
+# `docker-compose.prod.yml` has no relay service; the release workflow publishes it separately.
 #
-# IT IS NOT IN THE PROD COMPOSE STACK
-#   `docker-compose.prod.yml` deliberately has no relay service: the relay runs
-#   on hosted infrastructure, outside the node, and is upgraded independently of
-#   the platform. `scripts/release-manifest.ts` builds it as a separate
-#   `relay` entry in `release-artifacts.json` (not in the signed platform image
-#   map) and the release workflow publishes it alongside the platform images.
-#
-# LOCAL EXERCISE ONLY
-#   `docker compose -f infra/docker/compose/docker-compose.relay.yml up` starts
-#   it on 127.0.0.1:3021 for the hosted-flow smoke test. That file is optional
-#   and profile-gated; it is not included by the dev or prod stack.
-#
-# BUILD
-#   docker build -f infra/docker/builder/relay/Dockerfile.relay \
-#     --build-arg DEPLOYER_BUILD_VERSION=1.4.2 \
-#     --build-arg DEPLOYER_BUILD_SHA=$(git rev-parse HEAD) \
-#     -t ghcr.io/<owner>/<repo>/relay:1.4.2 .
+# Production runner is `FROM scratch` with a compiled Bun binary: only the musl/CA/busybox runtime rootfs
+# plus `/app/bin/relay` — no Bun installation, no node_modules, no package manager, non-root uid 1001.
 # =====================================================================
-ARG BUN_VERSION=1.4.4
+ARG PRUNE_SCOPE=@deployer/relay
 
-FROM oven/bun:${BUN_VERSION}-alpine AS build
+# >>> shared-prod-build-base (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+ARG BUN_VERSION=1.5.0
+ARG ALPINE_VERSION=3.22
+FROM oven/bun:${BUN_VERSION}-alpine AS shared-prod-build-base
+
+# BuildKit cache mounts break `install.globalStore`: `bunfig.toml` sets it, which points `node_modules/.bun/<pkg>` at an
+# absolute path under the cache mount used below; a cache mount is not committed to the layer, so those links would ship
+# without their targets (ENOENT on every runtime import). The env var overrides bunfig.toml. See AGENTS.md → "One bun download cache".
+ENV BUN_INSTALL_GLOBAL_STORE=0
+
+# Build-only dependencies. Runtime tools (Docker CLI, buildpacks, git/ssh) are installed in the per-image runner stages
+# where needed; none of this ships in a production runner.
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    apk add libc6-compat tar jq nodejs ca-certificates
+
+# ONE cache `id` for the whole directory (it otherwise defaults to the mount target, i.e. a second download cache per
+# Dockerfile), mounted on the cache SUBDIR (mounting `/root/.bun` masks the global bin dir the install just wrote), and
+# `sharing=shared` so concurrent builds stay parallel — bun publishes cache entries atomically.
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    bun install -g turbo@^2 node-gyp
 WORKDIR /app
-RUN apk add --no-cache libc6-compat
-COPY . .
-RUN bun install --frozen-lockfile
-RUN cd apps/relay && bun build src/main.ts --target=bun --outdir=dist --packages=external
+ENV NODE_ENV=production
+# <<< shared-prod-build-base
 
-FROM oven/bun:${BUN_VERSION}-alpine AS runner
+# >>> shared-prod-runtime-rootfs (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+# The OS filesystem for `FROM scratch` production runners. Bun compiled executables need the musl loader, libc, libstdc++
+# and libgcc_s; CA certificates cover HTTPS; busybox supplies the handful of applets (sh, wget, ip, df, …) that optional
+# features and probes shell out to. No package manager, no OS tooling, no package cache — just those files.
+FROM alpine:${ALPINE_VERSION} AS shared-prod-runtime-rootfs
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    set -eux; \
+    apk add libstdc++ libc6-compat ca-certificates; \
+    mkdir -p /rootfs/bin /rootfs/lib /rootfs/usr/lib /rootfs/etc/ssl/certs /rootfs/tmp /rootfs/app; \
+    cp -L /lib/ld-musl-*.so.1 /rootfs/lib/; \
+    cp -L /lib/libc.musl-*.so.1 /rootfs/lib/; \
+    cp -L /usr/lib/libstdc++.so.6 /rootfs/usr/lib/libstdc++.so.6; \
+    cp -L /usr/lib/libgcc_s.so.1 /rootfs/usr/lib/libgcc_s.so.1; \
+    cp -L /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ca-certificates.crt; \
+    ln -s certs/ca-certificates.crt /rootfs/etc/ssl/cert.pem; \
+    cp /bin/busybox /rootfs/bin/busybox; \
+    /bin/busybox --install -s /rootfs/bin; \
+    printf 'root:x:0:0:root:/root:/bin/sh\nnode:x:1001:1001:node:/app:/bin/sh\n' > /rootfs/etc/passwd; \
+    printf 'root:x:0:\nnode:x:1001:\n' > /rootfs/etc/group; \
+    chmod 1777 /rootfs/tmp
+# <<< shared-prod-runtime-rootfs
+
+# >>> shared-prod-build-tools (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+# Shared native-build toolchain for installer/builder; never copied into a runner.
+FROM shared-prod-build-base AS shared-prod-build-tools
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    apk add python3 make g++ gcc musl-dev
+# <<< shared-prod-build-tools
+
+# >>> shared-prod-workspace (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+FROM shared-prod-build-tools AS shared-prod-workspace
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json bun.lock* bunfig.toml .npmrc ./
+COPY --parents **/package.json ./
+COPY scripts/link-workspace-self-references.ts ./scripts/link-workspace-self-references.ts
+COPY apps/doc/source.config.ts ./apps/doc/source.config.ts
+COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
+COPY vendor/tooling/bin-compose/src/cli.ts ./vendor/tooling/bin-compose/src/cli.ts
+COPY vendor/tooling/check-product/src/cli.ts ./vendor/tooling/check-product/src/cli.ts
+COPY vendor/tooling/bin-declarative-routing/dist ./vendor/tooling/bin-declarative-routing/dist
+COPY packages/config/env/src/cli.ts ./packages/config/env/src/cli.ts
+COPY tooling/dependency-builder/src/main.ts ./tooling/dependency-builder/src/main.ts
+COPY patches ./patches
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,id=deployer-xdg-cache,target=/root/.cache,sharing=shared \
+    bun ci && \
+    find /app/node_modules -type f -name '*.map' -delete
+COPY turbo.json .gitignore ./
+COPY apps ./apps
+COPY packages ./packages
+COPY infra ./infra
+COPY tooling ./tooling
+COPY scripts ./scripts
+COPY vendor ./vendor
+RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
+    --mount=type=secret,id=turbo_token,env=TURBO_TOKEN,required=false \
+    --mount=type=secret,id=turbo_team,env=TURBO_TEAM,required=false \
+    --mount=type=secret,id=turbo_api,env=TURBO_API,required=false \
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,target=/root/.cache \
+    set -eux; \
+    (cd /app/vendor/tooling/bin-pkg-build && bun run build); \
+    bunx turbo run build --cache-dir=/turbo-cache --filter='!./apps/**' --filter='!@n0safe-labs/pkg-build'
+# <<< shared-prod-workspace
+
+# >>> shared-prod-builder (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+FROM shared-prod-workspace AS builder
+# <<< shared-prod-builder
+
+# Entry is copied after the package bake so changing the wrapper never invalidates it.
+COPY infra/docker/builder/relay/compile-entry.ts /app/relay-compile-entry.ts
+RUN set -eux; \
+    cd apps/relay; \
+    cp /app/relay-compile-entry.ts ./compile-entry.ts; \
+    mkdir -p /out/bin; \
+    bun compile --no-script --aot --trim \
+      --external '@nestjs/websockets' --external '@nestjs/websockets/*' \
+      --external '@nestjs/microservices' --external '@nestjs/microservices/*' \
+      --external class-transformer --external class-validator \
+      --external fastify --external '@fastify/static' \
+      --external '@nestjs/platform-fastify' --external '@nestjs/platform-socket.io' \
+      --external socket.io --external '@nestjs/typeorm' --external typeorm \
+      --external '@nestjs/mongoose' --external mongoose \
+      --external '@nestjs/sequelize' --external sequelize \
+      --external '@nestjs/mikro-orm' --external '@mikro-orm/core' \
+      --external '@nestjs/prisma' --external '@prisma/client' \
+      --external '@nestjs/azure-database' --external '@azure/cosmos' \
+      --external '@nestjs/redis' --external '@nestjs/prometheus' \
+      --external prom-client --external '@nestjs/axios' \
+      --external check-disk-space --external diskusage \
+      ./compile-entry.ts --outfile /out/bin/relay
+
+# ===================================
+# Stage 5: scratch production runner
+# ===================================
+FROM scratch AS runner
 ARG DEPLOYER_BUILD_VERSION=dev
 ARG DEPLOYER_BUILD_SHA=unknown
 LABEL org.opencontainers.image.title="deployer-relay" \
       org.opencontainers.image.description="Hosted setup relay for Deployer; routes opaque setup envelopes, never decrypts them." \
       org.opencontainers.image.version="${DEPLOYER_BUILD_VERSION}" \
       org.opencontainers.image.revision="${DEPLOYER_BUILD_SHA}"
+ENV NODE_ENV=production \
+    HOME=/tmp \
+    RELAY_PORT=3021
+COPY --from=shared-prod-runtime-rootfs /rootfs/ /
+COPY --from=builder /out/bin/relay /app/bin/relay
+USER 1001:1001
 WORKDIR /app
-ENV NODE_ENV=production
-RUN apk add --no-cache libc6-compat wget
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/apps/relay/dist ./apps/relay/dist
-COPY --from=build /app/apps/relay/package.json ./apps/relay/package.json
 EXPOSE 3021
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
-    CMD wget -qO- http://127.0.0.1:3021/healthz >/dev/null || exit 1
-CMD ["bun", "--bun", "apps/relay/dist/main.js"]
+  CMD ["/app/bin/relay", "--healthcheck"]
+CMD ["/app/bin/relay"]

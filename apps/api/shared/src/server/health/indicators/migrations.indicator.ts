@@ -3,7 +3,11 @@ import { Context, Effect } from 'effect'
 import { indicatorFor, type HealthIndicatorShape } from './indicator-result'
 
 import type { IndicatorResult } from '../types'
-import type { Pool } from 'pg'
+
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
 
 /** The journal table drizzle writes when it applies a migration. */
 const MIGRATION_JOURNAL = 'drizzle.__drizzle_migrations'
@@ -31,25 +35,26 @@ export class MigrationsHealthIndicator extends Context.Service<
     static readonly NAME = 'migrations'
 
     static readonly live = class MigrationsHealthIndicatorImpl implements HealthIndicatorShape {
-        /** The raw `pg.Pool`, NOT `GLOBAL_DATABASE_CONNECTION` (the drizzle handle): `check()` runs a bare statement. */
+        /** The Effect `PgClient`, NOT `GLOBAL_DATABASE_CONNECTION` (the drizzle handle): `check()` runs a bare statement. */
         constructor(
-            private readonly pool?: Pool | null | undefined,
+            private readonly client?: PgClientShape | null | undefined,
             /**
              * How many migrations this database must have applied to be ready. Set for a service on its OWN database
              * (database-per-service), where "at least one" is too weak: it would call the service ready halfway through its
-             * migrations. Unset (the shared database) keeps the original "at least one applied" rule.
+             * migrations. Unset for a platform-global process (no service expectation) and keeps the original "at least
+             * one applied" rule.
              */
             private readonly expectedMigrations?: number
         ) {}
 
         check(): Effect.Effect<IndicatorResult> {
             const name = MigrationsHealthIndicator.NAME
-            const pool = this.pool
+            const client = this.client
             const expected = this.expectedMigrations
             return Effect.gen(function* () {
                 const check = indicatorFor(name)
 
-                if (pool === undefined || pool === null) {
+                if (client === undefined || client === null) {
                     return check.down({
                         message: 'no database pool is bound to this service',
                         hint: "declare DatabaseModule in the service's root module",
@@ -58,16 +63,9 @@ export class MigrationsHealthIndicator extends Context.Service<
 
                 const started = Date.now()
                 const outcome = yield* Effect.result(
-                    Effect.tryPromise({
-                        try: () =>
-                            pool.query<{
-                                applied: number
-                                latest: string | null
-                            }>(
-                                `SELECT count(*)::int AS applied, max(created_at)::text AS latest FROM ${MIGRATION_JOURNAL}`
-                            ),
-                        catch: (error) => error,
-                    })
+                    client.queryTextValues(
+                        `SELECT count(*)::int AS applied, max(created_at)::text AS latest FROM ${MIGRATION_JOURNAL}`
+                    )
                 )
 
                 if (outcome._tag === 'Failure') {
@@ -86,10 +84,15 @@ export class MigrationsHealthIndicator extends Context.Service<
                     })
                 }
 
-                const row = outcome.success.rows[0]
+                const values = outcome.success.values[0]
+                const appliedText = values?.[0]
+                const latest = values?.[1] ?? null
 
-                // `count(*)::int` keeps this a number; 0 means nothing has been applied.
-                const applied = row?.applied ?? 0
+                // `queryTextValues` returns raw server text; parse the count before trusting it.
+                const applied =
+                    appliedText === undefined || appliedText === null
+                        ? 0
+                        : Number(appliedText)
                 const latencyMs = Date.now() - started
 
                 if (!Number.isFinite(applied) || applied === 0) {
@@ -112,7 +115,7 @@ export class MigrationsHealthIndicator extends Context.Service<
                 return check.up({
                     applied,
                     ...(expected === undefined ? {} : { expected }),
-                    latest: row?.latest ?? null,
+                    latest,
                     latencyMs,
                 })
             })

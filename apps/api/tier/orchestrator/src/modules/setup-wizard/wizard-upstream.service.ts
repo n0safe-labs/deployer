@@ -15,6 +15,69 @@ import { ApiNotConfigured, ApiUnreachable } from './wizard.errors'
  */
 const UPSTREAM_TIMEOUT_MS = 30_000
 
+/** After this many consecutive expected failures, say once that the gap is persistent. */
+export const EXPECTED_UPSTREAM_WARN_AFTER_ATTEMPTS = 10
+
+type UpstreamFailure = {
+    readonly expected: boolean
+    readonly category:
+        | 'connection-refused'
+        | 'dns-not-found'
+        | 'timeout'
+        | 'network-unavailable'
+        | 'unexpected'
+}
+
+/**
+ * A connection/DNS/deadline failure is the normal state while the API waits
+ * behind the onboarding gate; anything else is a real fault. Walk a short
+ * `cause` chain because Bun/Node fetch wraps the socket error in `TypeError:
+ * fetch failed`.
+ */
+export function classifyUpstreamFailure(error: unknown): UpstreamFailure {
+    const parts: string[] = []
+    let current: unknown = error
+    for (
+        let depth = 0;
+        depth < 4 && current !== null && current !== undefined;
+        depth += 1
+    ) {
+        if (typeof current === 'string') {
+            parts.push(current)
+            break
+        }
+        if (typeof current !== 'object') break
+        const record = current as {
+            name?: unknown
+            code?: unknown
+            message?: unknown
+            cause?: unknown
+        }
+        if (typeof record.name === 'string') parts.push(record.name)
+        if (typeof record.code === 'string') parts.push(record.code)
+        if (typeof record.message === 'string') parts.push(record.message)
+        current = record.cause
+    }
+    const text = parts.join(' ').toLowerCase()
+    if (/econnrefused|connection refused/u.test(text)) {
+        return { expected: true, category: 'connection-refused' }
+    }
+    if (/enotfound|eai_again|getaddrinfo/u.test(text)) {
+        return { expected: true, category: 'dns-not-found' }
+    }
+    if (/abort|timeout|timed out|etimedout/u.test(text)) {
+        return { expected: true, category: 'timeout' }
+    }
+    if (
+        /fetch failed|unable to connect|econnreset|ehostunreach|enetunreach|socket hang up/u.test(
+            text
+        )
+    ) {
+        return { expected: true, category: 'network-unavailable' }
+    }
+    return { expected: false, category: 'unexpected' }
+}
+
 /**
  * Resolves where the full API answers, and forwards requests to it.
  *
@@ -30,8 +93,18 @@ const UPSTREAM_TIMEOUT_MS = 30_000
  */
 class WizardUpstreamServiceImpl {
     private readonly logger = new Logger('WizardUpstreamService')
+    private consecutiveUnreachable = 0
+    private firstUnreachableAt: number | null = null
+    private expectedStreakLogged = false
+    private persistentWarned = false
+    private readonly now: () => number
 
-    constructor(private readonly env: EnvService) {}
+    constructor(
+        private readonly env: EnvService,
+        options: { readonly now?: () => number } = {}
+    ) {
+        this.now = options.now ?? (() => Date.now())
+    }
 
     /**
      * Base URL of the full API.
@@ -97,25 +170,79 @@ class WizardUpstreamServiceImpl {
                 .get('accept')
                 ?.includes('text/event-stream') === true
         try {
-            if (streaming) return await fetch(url, init)
-            return await fetch(url, {
-                ...init,
-                signal:
-                    init.signal !== undefined && init.signal !== null
-                        ? AbortSignal.any([
-                              init.signal,
-                              AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-                          ])
-                        : AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-            })
+            const response = streaming
+                ? await fetch(url, init)
+                : await fetch(url, {
+                      ...init,
+                      signal:
+                          init.signal !== undefined && init.signal !== null
+                              ? AbortSignal.any([
+                                    init.signal,
+                                    AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+                                ])
+                              : AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+                  })
+            this.logReachable(url)
+            return response
         } catch (error: unknown) {
             // A connection failure is reported as 503, not 500: the API simply is not
             // up yet, which during onboarding is a NORMAL state the wizard renders —
             // not a server fault.
             const reason =
                 error instanceof Error ? error.message : String(error)
-            this.logger.warn(`Upstream ${url} unreachable: ${reason}`)
+            this.logUnreachable(url, error, reason)
             throw new ApiUnreachable({ url, cause: error })
+        }
+    }
+
+    private logReachable(url: string): void {
+        if (this.consecutiveUnreachable === 0) return
+        const attempts = this.consecutiveUnreachable
+        const durationMs =
+            this.firstUnreachableAt === null
+                ? 0
+                : this.now() - this.firstUnreachableAt
+        this.consecutiveUnreachable = 0
+        this.firstUnreachableAt = null
+        this.expectedStreakLogged = false
+        this.persistentWarned = false
+        this.logger.log(
+            `Upstream ${url} reachable again after ${String(attempts)} failed attempt(s) in ${String(durationMs)} ms`
+        )
+    }
+
+    private logUnreachable(url: string, error: unknown, reason: string): void {
+        const failure = classifyUpstreamFailure(error)
+        this.consecutiveUnreachable += 1
+        const attempt = this.consecutiveUnreachable
+        if (this.firstUnreachableAt === null) {
+            this.firstUnreachableAt = this.now()
+        }
+        if (!failure.expected) {
+            this.logger.warn(
+                `Upstream ${url} unreachable (unexpected error: ${failure.category}) on attempt ${String(attempt)}: ${reason}`
+            )
+            return
+        }
+        if (!this.expectedStreakLogged) {
+            this.expectedStreakLogged = true
+            this.logger.log(
+                `Upstream ${url} not reachable yet (expected during onboarding; cause=${failure.category}); attempt ${String(attempt)}; next: caller retries on the next request (no automatic retry): ${reason}`
+            )
+            return
+        }
+        if (
+            attempt >= EXPECTED_UPSTREAM_WARN_AFTER_ATTEMPTS &&
+            !this.persistentWarned
+        ) {
+            this.persistentWarned = true
+            const durationMs =
+                this.firstUnreachableAt === null
+                    ? 0
+                    : this.now() - this.firstUnreachableAt
+            this.logger.warn(
+                `Upstream ${url} still not reachable after ${String(attempt)} attempts over ${String(durationMs)} ms (expected during onboarding; cause=${failure.category}): ${reason}`
+            )
         }
     }
 }

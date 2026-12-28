@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
+
+import { describe, expect, it, vi } from 'vitest'
 
 import {
     CLAIM_COOKIE_MAX_AGE_SECONDS,
+    claimTokenFingerprint,
     claimsMatch,
     decideClaim,
     generateClaimToken,
@@ -15,7 +18,7 @@ import {
     type ClaimRequest,
     type ClaimState,
 } from './claim'
-import { createClaimRuntime } from './claim-runtime'
+import { createClaimRuntime, recordTriggerOutcome } from './claim-runtime'
 
 /**
  * SETUP-003: the claim is what stands between the internet and a wizard that mints the first
@@ -272,6 +275,103 @@ describe('decideClaim: a finished or expired claim', () => {
     })
 })
 
+describe('claim refusal reasons and trigger logging', () => {
+    it('labels expired, completed, reused, invalid and missing refusals', () => {
+        expect(
+            decideClaim(
+                request({ query: `claim=${TOKEN}` }),
+                context({ expiresAt: NOW - 1 })
+            )
+        ).toMatchObject({ reason: 'expired' })
+
+        const completedState: ClaimState = {
+            completed: true,
+            exchanged: false,
+        }
+        expect(
+            decideClaim(
+                request({ query: `claim=${TOKEN}` }),
+                context({ state: completedState })
+            )
+        ).toMatchObject({ reason: 'completed' })
+
+        const reusedState: ClaimState = {
+            completed: false,
+            exchanged: true,
+        }
+        expect(
+            decideClaim(
+                request({ query: `claim=${TOKEN}` }),
+                context({ state: reusedState })
+            )
+        ).toMatchObject({ reason: 'reused' })
+
+        expect(
+            decideClaim(
+                request({ query: 'claim=not-the-token-000000' }),
+                context()
+            )
+        ).toMatchObject({ reason: 'invalid_token' })
+        expect(
+            decideClaim(request({ pathname: '/setup/trigger' }), context())
+        ).toMatchObject({ reason: 'missing_claim' })
+        expect(
+            decideClaim(
+                request({
+                    pathname: '/setup/trigger',
+                    headerClaim: 'not-the-token-000000',
+                }),
+                context()
+            )
+        ).toMatchObject({ reason: 'invalid_token' })
+    })
+
+    it('reports newly completed separately from a later successful trigger', () => {
+        const state: ClaimState = { completed: false, exchanged: false }
+        expect(markTriggerOutcome('/setup/trigger', 201, state)).toBe(true)
+        expect(markTriggerOutcome('/setup/trigger', 201, state)).toBe(false)
+        expect(markTriggerOutcome('/setup/trigger', 409, state)).toBe(false)
+    })
+
+    it('logs trigger success/retirement without the claim token', () => {
+        const runtime = createClaimRuntime({ SETUP_CLAIM_TOKEN: TOKEN }, NOW)
+        const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        try {
+            recordTriggerOutcome('/setup/trigger', 201, runtime)
+            expect(runtime.state.completed).toBe(true)
+            expect(info).toHaveBeenCalledTimes(1)
+            const line = String(info.mock.calls[0]?.[0])
+            expect(line).toContain('[setup] trigger succeeded')
+            expect(line).toContain('path=/setup/trigger')
+            expect(line).toContain('status=201')
+            expect(line).toContain('claimLinkRetired=true')
+            expect(line).not.toContain(TOKEN)
+            expect(warn).not.toHaveBeenCalled()
+        } finally {
+            info.mockRestore()
+            warn.mockRestore()
+        }
+    })
+
+    it('logs a failed trigger as a warning without retiring the link', () => {
+        const runtime = createClaimRuntime({ SETUP_CLAIM_TOKEN: TOKEN }, NOW)
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        try {
+            recordTriggerOutcome('/setup/trigger', 409, runtime)
+            expect(runtime.state.completed).toBe(false)
+            expect(warn).toHaveBeenCalledTimes(1)
+            const line = String(warn.mock.calls[0]?.[0])
+            expect(line).toContain('[setup] trigger failed')
+            expect(line).toContain('path=/setup/trigger')
+            expect(line).toContain('status=409')
+            expect(line).not.toContain(TOKEN)
+        } finally {
+            warn.mockRestore()
+        }
+    })
+})
+
 describe('claim helpers', () => {
     it('compares in constant time without throwing on a length mismatch', () => {
         expect(claimsMatch('abc', 'abc')).toBe(true)
@@ -293,6 +393,19 @@ describe('claim helpers', () => {
         expect(isUsableClaimToken('short')).toBe(false)
         expect(isUsableClaimToken(undefined)).toBe(false)
         expect(isUsableClaimToken(TOKEN)).toBe(true)
+    })
+
+    it('derives a short non-reversible fingerprint without the token or full hash', () => {
+        const fingerprint = claimTokenFingerprint(TOKEN)
+        const fullHash = createHash('sha256').update(TOKEN).digest('hex')
+        expect(fingerprint).toMatch(/^[0-9a-f]{8}$/)
+        expect(fingerprint).toBe(claimTokenFingerprint(TOKEN))
+        expect(fingerprint).not.toBe(claimTokenFingerprint(`${TOKEN}-other`))
+        expect(fingerprint).not.toContain(TOKEN)
+        expect(fingerprint).not.toContain(TOKEN.slice(0, 8))
+        expect(fingerprint).toBe(fullHash.slice(0, 8))
+        expect(fingerprint).not.toBe(fullHash)
+        expect(fingerprint.length).toBeLessThan(fullHash.length)
     })
 })
 

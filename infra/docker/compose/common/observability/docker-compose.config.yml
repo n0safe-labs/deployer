@@ -5,31 +5,88 @@
 # no OTEL_EXPORTER_OTLP_ENDPOINT starts no SDK, and the explorer says
 # "not configured" instead of pretending an empty result is an empty trace store.
 #
-# Included by `docker-compose.services.dev.yml`; the services join the project's
-# default network (the same one the tier apps use), so no custom network is
-# declared here.
+# Included by `docker-compose.services.dev.yml`, whose project declares the two
+# tier networks below. Both services join the SAME networks as every tier app
+# (`deployer_platform` + project-scoped `app_network_dev`) with stable aliases,
+# so the defaults `http://otel-collector:4318` and `http://tempo:3200` resolve
+# from every tier container (DL-047). The collector also resolves `tempo` over
+# these networks for its OTLP/HTTP exporter. Only the loopback host port is
+# published; the aliases below (not the `-dev` container names) are the DNS
+# contract.
+#
+# BIND WARNING (DL-095): both processes listen on 0.0.0.0 INSIDE the container.
+# That is required so every tier container can reach them across BOTH Docker
+# bridge networks (deployer_platform + app_network_dev); binding a single
+# loopback inside the container breaks cross-network reachability. This is
+# container-internal only and NEVER host-published beyond the loopback
+# (127.0.0.1) ports below. Dev-only single-host isolation: production must isolate the tier
+# networks / firewall them so only platform containers reach :4318/:4317/:3200.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.115.1
+    # Upstream collector image is scratch (no shell/wget), so wrap its binary
+    # and CA bundle in a minimal Alpine rootfs: busybox supplies /bin/sh + wget
+    # for the healthcheck (R3.2). The collector binary/UID stay upstream.
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM otel/opentelemetry-collector-contrib:0.115.1 AS upstream
+        FROM alpine:3.22
+        COPY --from=upstream /otelcol-contrib /otelcol-contrib
+        COPY --from=upstream /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+        USER 10001
+        WORKDIR /
+        ENTRYPOINT ["/otelcol-contrib"]
+        CMD ["--config=/etc/otelcol/config.yaml"]
+    image: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-otel-collector:dev
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-otel-collector-dev
     restart: unless-stopped
+    logging: *logging
     command: ['--config=/etc/otelcol/config.yaml']
     volumes:
       - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
     ports:
       - '127.0.0.1:${OTEL_COLLECTOR_HTTP_PORT:-4318}:4318'
       - '127.0.0.1:${OTEL_COLLECTOR_GRPC_PORT:-4317}:4317'
+    networks:
+      deployer_platform:
+        aliases:
+          - otel-collector
+      app_network_dev:
+        aliases:
+          - otel-collector
+    healthcheck:
+      # Collector health_check extension on container loopback :13133. Busybox
+      # wget prints its status/output on failure (R2.2).
+      test: 'out=$$(wget -T 4 -O - http://127.0.0.1:13133/ 2>&1); rc=$$?; if [ $$rc -ne 0 ]; then printf "healthcheck otel-collector / failed (wget exit %s): %s\n" "$$rc" "$$out" >&2; exit $$rc; fi'
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   tempo:
     image: grafana/tempo:2.6.1
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-tempo-dev
     restart: unless-stopped
+    logging: *logging
     command: ['-config.file=/etc/tempo.yaml']
     volumes:
       - ./tempo.yaml:/etc/tempo.yaml:ro
       - tempo_data:/var/tempo
     ports:
       - '127.0.0.1:${TEMPO_QUERY_PORT:-3200}:3200'
+    networks:
+      deployer_platform:
+        aliases:
+          - tempo
+      app_network_dev:
+        aliases:
+          - tempo
     healthcheck:
       test: ['CMD', 'wget', '--no-verbose', '--tries=1', '--spider', 'http://127.0.0.1:3200/ready']
       interval: 5s

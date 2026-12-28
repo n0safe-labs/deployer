@@ -1,7 +1,6 @@
 import { and, desc, eq, notLike, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { serviceHealthConfigs } from '@deployer/schema/global/health/health'
 import {
     notificationChannels,
     notificationDeliveries,
@@ -12,15 +11,18 @@ import type {
     NotificationChannelEventRule,
     NotificationSeverity,
 } from '@deployer/schema/global/platform/notifications'
-import { projects, services } from '@deployer/schema/global/project/deployment'
-import { deployments } from '@deployer/schema/global/runtime/deployment'
 
-import { DatabasePort, storage, type StorageFailure } from '../database/storage'
+import { DatabasePort, storage, StorageFailure } from '../database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '../peer-reads/peer-reads'
 
 import {
     planAlertRuleChannels,
     type ProjectNotificationSettings,
-    type ServiceHealthAlertConfig,
 } from './alert-rules/alert-rules'
 import {
     channelAcceptsEvent,
@@ -29,8 +31,11 @@ import {
     USER_EMAIL_CHANNEL_PREFIX,
     type ChannelSecrets,
 } from './channel-config'
+import {
+    alertConfigFromPayload,
+    type EventContext,
+} from './event-normalization/event-normalization'
 
-import type { EventContext } from './event-normalization/event-normalization'
 import type { ChannelKind } from './types'
 
 type DatabaseShape = Context.Service.Shape<typeof DatabasePort>
@@ -196,6 +201,8 @@ export type NotificationRepositoryShape = {
         readonly projectId?: unknown
         readonly serviceId?: unknown
         readonly deploymentId?: unknown
+        /** The producer's `payload.alertConfig`, when the event is a health transition. */
+        readonly alertConfig?: unknown
     }) => Effect.Effect<EventContext, StorageFailure>
     /**
      * Project the persisted notification settings onto the managed channels the dispatcher
@@ -212,7 +219,10 @@ export class NotificationRepository extends Context.Service<
 >()('shared/NotificationRepository') {
     /** The database is a constructor argument: the module builds it over the global `DatabasePort`. */
     static readonly live = class NotificationRepositoryImpl implements NotificationRepositoryShape {
-        constructor(private readonly database: DatabaseShape) {}
+        constructor(
+            private readonly database: DatabaseShape,
+            private readonly peer?: PeerReads
+        ) {}
 
         listChannels(
             projectId: string | null
@@ -248,12 +258,14 @@ export class NotificationRepository extends Context.Service<
         findChannel(
             id: string
         ): ReturnType<NotificationRepositoryShape['findChannel']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(notificationChannels)
-                    .where(eq(notificationChannels.id, id))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationChannels)
+                        .where(eq(notificationChannels.id, id))
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -261,26 +273,30 @@ export class NotificationRepository extends Context.Service<
         createChannel(
             input: NewChannelInput
         ): ReturnType<NotificationRepositoryShape['createChannel']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .insert(notificationChannels)
-                    .values({
-                        scope: input.scope,
-                        projectId: input.projectId,
-                        kind: input.kind,
-                        name: input.name,
-                        target: input.target,
-                        signingSecret: input.signingSecret,
-                        secrets: serializeChannelSecrets(input.secrets),
-                        config: storedConfig(input.config),
-                        eventTypes: [...input.eventTypes],
-                        enabled: input.enabled,
-                    })
-                    .returning()
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(notificationChannels)
+                        .values({
+                            scope: input.scope,
+                            projectId: input.projectId,
+                            kind: input.kind,
+                            name: input.name,
+                            target: input.target,
+                            signingSecret: input.signingSecret,
+                            secrets: serializeChannelSecrets(input.secrets),
+                            config: storedConfig(input.config),
+                            eventTypes: [...input.eventTypes],
+                            enabled: input.enabled,
+                        })
+                        .returning()
+                )
                 if (row === undefined)
-                    throw new Error(
-                        'notification channel insert returned no row'
-                    )
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'notification channel insert returned no row'
+                        ),
+                    })
                 return row
             })
         }
@@ -289,7 +305,7 @@ export class NotificationRepository extends Context.Service<
             id: string,
             patch: ChannelPatch
         ): ReturnType<NotificationRepositoryShape['updateChannel']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 const values: Record<string, unknown> = {
                     updatedAt: new Date(),
                 }
@@ -306,11 +322,13 @@ export class NotificationRepository extends Context.Service<
                     values.eventTypes = [...patch.eventTypes]
                 if (patch.enabled !== undefined) values.enabled = patch.enabled
 
-                const [row] = await this.database.db
-                    .update(notificationChannels)
-                    .set(values)
-                    .where(eq(notificationChannels.id, id))
-                    .returning()
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationChannels)
+                        .set(values)
+                        .where(eq(notificationChannels.id, id))
+                        .returning()
+                )
                 return row ?? null
             })
         }
@@ -318,11 +336,13 @@ export class NotificationRepository extends Context.Service<
         deleteChannel(
             id: string
         ): ReturnType<NotificationRepositoryShape['deleteChannel']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .delete(notificationChannels)
-                    .where(eq(notificationChannels.id, id))
-                    .returning({ id: notificationChannels.id })
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .delete(notificationChannels)
+                        .where(eq(notificationChannels.id, id))
+                        .returning({ id: notificationChannels.id })
+                )
                 return rows.length > 0
             })
         }
@@ -381,18 +401,23 @@ export class NotificationRepository extends Context.Service<
             channelId: string,
             resourceKey: string
         ): ReturnType<NotificationRepositoryShape['findOpenIncident']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(notificationIncidents)
-                    .where(
-                        and(
-                            eq(notificationIncidents.channelId, channelId),
-                            eq(notificationIncidents.resourceKey, resourceKey),
-                            eq(notificationIncidents.state, 'open')
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationIncidents)
+                        .where(
+                            and(
+                                eq(notificationIncidents.channelId, channelId),
+                                eq(
+                                    notificationIncidents.resourceKey,
+                                    resourceKey
+                                ),
+                                eq(notificationIncidents.state, 'open')
+                            )
                         )
-                    )
-                    .limit(1)
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -400,39 +425,45 @@ export class NotificationRepository extends Context.Service<
         openIncident(
             input: Parameters<NotificationRepositoryShape['openIncident']>[0]
         ): ReturnType<NotificationRepositoryShape['openIncident']> {
-            return storage(this.database, async () => {
-                const [inserted] = await this.database.db
-                    .insert(notificationIncidents)
-                    .values({
-                        channelId: input.channelId,
-                        resourceKey: input.resourceKey,
-                        eventType: input.eventType,
-                    })
-                    // Concurrent dispatchers race on the partial unique index; the winner's
-                    // row is what the loser reads below.
-                    .onConflictDoNothing()
-                    .returning()
+            return Effect.gen({ self: this }, function* () {
+                const [inserted] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(notificationIncidents)
+                        .values({
+                            channelId: input.channelId,
+                            resourceKey: input.resourceKey,
+                            eventType: input.eventType,
+                        })
+                        // Concurrent dispatchers race on the partial unique index; the winner's
+                        // row is what the loser reads below.
+                        .onConflictDoNothing()
+                        .returning()
+                )
                 if (inserted !== undefined) return inserted
 
-                const [existing] = await this.database.db
-                    .select()
-                    .from(notificationIncidents)
-                    .where(
-                        and(
-                            eq(
-                                notificationIncidents.channelId,
-                                input.channelId
-                            ),
-                            eq(
-                                notificationIncidents.resourceKey,
-                                input.resourceKey
-                            ),
-                            eq(notificationIncidents.state, 'open')
+                const [existing] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationIncidents)
+                        .where(
+                            and(
+                                eq(
+                                    notificationIncidents.channelId,
+                                    input.channelId
+                                ),
+                                eq(
+                                    notificationIncidents.resourceKey,
+                                    input.resourceKey
+                                ),
+                                eq(notificationIncidents.state, 'open')
+                            )
                         )
-                    )
-                    .limit(1)
+                        .limit(1)
+                )
                 if (existing === undefined)
-                    throw new Error('open incident disappeared')
+                    return yield* new StorageFailure({
+                        cause: new Error('open incident disappeared'),
+                    })
                 return existing
             })
         }
@@ -440,28 +471,32 @@ export class NotificationRepository extends Context.Service<
         touchIncident(
             id: string
         ): ReturnType<NotificationRepositoryShape['touchIncident']> {
-            return storage(this.database, async () => {
-                await this.database.db
-                    .update(notificationIncidents)
-                    .set({
-                        lastNotifiedAt: new Date(),
-                        // One statement: a read + write would let concurrent deliveries
-                        // overwrite each other's count.
-                        notifyCount: sql`${notificationIncidents.notifyCount} + 1`,
-                        updatedAt: new Date(),
-                    })
-                    .where(eq(notificationIncidents.id, id))
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationIncidents)
+                        .set({
+                            lastNotifiedAt: new Date(),
+                            // One statement: a read + write would let concurrent deliveries
+                            // overwrite each other's count.
+                            notifyCount: sql`${notificationIncidents.notifyCount} + 1`,
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(notificationIncidents.id, id))
+                )
             })
         }
 
         resolveIncident(
             id: string
         ): ReturnType<NotificationRepositoryShape['resolveIncident']> {
-            return storage(this.database, async () => {
-                await this.database.db
-                    .update(notificationIncidents)
-                    .set({ state: 'resolved', updatedAt: new Date() })
-                    .where(eq(notificationIncidents.id, id))
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationIncidents)
+                        .set({ state: 'resolved', updatedAt: new Date() })
+                        .where(eq(notificationIncidents.id, id))
+                )
             })
         }
 
@@ -469,17 +504,22 @@ export class NotificationRepository extends Context.Service<
             eventId: string,
             channelId: string
         ): ReturnType<NotificationRepositoryShape['findDelivery']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select({ status: notificationDeliveries.status })
-                    .from(notificationDeliveries)
-                    .where(
-                        and(
-                            eq(notificationDeliveries.eventId, eventId),
-                            eq(notificationDeliveries.channelId, channelId)
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select({ status: notificationDeliveries.status })
+                        .from(notificationDeliveries)
+                        .where(
+                            and(
+                                eq(notificationDeliveries.eventId, eventId),
+                                eq(
+                                    notificationDeliveries.channelId,
+                                    channelId
+                                )
+                            )
                         )
-                    )
-                    .limit(1)
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -487,40 +527,42 @@ export class NotificationRepository extends Context.Service<
         recordDelivery(
             record: DeliveryRecord
         ): ReturnType<NotificationRepositoryShape['recordDelivery']> {
-            return storage(this.database, async () => {
-                await this.database.db
-                    .insert(notificationDeliveries)
-                    .values({
-                        eventId: record.eventId,
-                        channelId: record.channelId,
-                        incidentId: record.incidentId,
-                        ruleId: record.ruleId ?? null,
-                        status: record.status,
-                        statusCode: record.statusCode ?? null,
-                        error: record.error ?? null,
-                        attempts: record.attempts ?? 1,
-                    })
-                    .onConflictDoUpdate({
-                        target: [
-                            notificationDeliveries.eventId,
-                            notificationDeliveries.channelId,
-                        ],
-                        set: {
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .insert(notificationDeliveries)
+                        .values({
+                            eventId: record.eventId,
+                            channelId: record.channelId,
+                            incidentId: record.incidentId,
+                            ruleId: record.ruleId ?? null,
                             status: record.status,
                             statusCode: record.statusCode ?? null,
                             error: record.error ?? null,
                             attempts: record.attempts ?? 1,
-                            incidentId: record.incidentId,
-                            ruleId: record.ruleId ?? null,
-                        },
-                    })
+                        })
+                        .onConflictDoUpdate({
+                            target: [
+                                notificationDeliveries.eventId,
+                                notificationDeliveries.channelId,
+                            ],
+                            set: {
+                                status: record.status,
+                                statusCode: record.statusCode ?? null,
+                                error: record.error ?? null,
+                                attempts: record.attempts ?? 1,
+                                incidentId: record.incidentId,
+                                ruleId: record.ruleId ?? null,
+                            },
+                        })
+                )
             })
         }
 
         listDeliveries(
             query: DeliveryQuery
         ): ReturnType<NotificationRepositoryShape['listDeliveries']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 // The cursor row is resolved by the database, so the comparison
                 // uses the column's full timestamp precision; a JS `Date` would
                 // truncate microseconds and skip rows that share a millisecond.
@@ -548,39 +590,41 @@ export class NotificationRepository extends Context.Service<
                                 cursor
                             )
 
-                const rows = await this.database.db
-                    .select({
-                        id: notificationDeliveries.id,
-                        channelId: notificationDeliveries.channelId,
-                        channelName: notificationChannels.name,
-                        eventType: notificationIncidents.eventType,
-                        status: notificationDeliveries.status,
-                        statusCode: notificationDeliveries.statusCode,
-                        error: notificationDeliveries.error,
-                        attempts: notificationDeliveries.attempts,
-                        createdAt: notificationDeliveries.createdAt,
-                    })
-                    .from(notificationDeliveries)
-                    .leftJoin(
-                        notificationChannels,
-                        eq(
-                            notificationChannels.id,
-                            notificationDeliveries.channelId
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            id: notificationDeliveries.id,
+                            channelId: notificationDeliveries.channelId,
+                            channelName: notificationChannels.name,
+                            eventType: notificationIncidents.eventType,
+                            status: notificationDeliveries.status,
+                            statusCode: notificationDeliveries.statusCode,
+                            error: notificationDeliveries.error,
+                            attempts: notificationDeliveries.attempts,
+                            createdAt: notificationDeliveries.createdAt,
+                        })
+                        .from(notificationDeliveries)
+                        .leftJoin(
+                            notificationChannels,
+                            eq(
+                                notificationChannels.id,
+                                notificationDeliveries.channelId
+                            )
                         )
-                    )
-                    .leftJoin(
-                        notificationIncidents,
-                        eq(
-                            notificationIncidents.id,
-                            notificationDeliveries.incidentId
+                        .leftJoin(
+                            notificationIncidents,
+                            eq(
+                                notificationIncidents.id,
+                                notificationDeliveries.incidentId
+                            )
                         )
-                    )
-                    .where(filter)
-                    .orderBy(
-                        desc(notificationDeliveries.createdAt),
-                        desc(notificationDeliveries.id)
-                    )
-                    .limit(query.limit)
+                        .where(filter)
+                        .orderBy(
+                            desc(notificationDeliveries.createdAt),
+                            desc(notificationDeliveries.id)
+                        )
+                        .limit(query.limit)
+                )
 
                 return rows.map((row) => ({
                     ...row,
@@ -593,61 +637,105 @@ export class NotificationRepository extends Context.Service<
             readonly projectId?: unknown
             readonly serviceId?: unknown
             readonly deploymentId?: unknown
+            readonly alertConfig?: unknown
         }): ReturnType<NotificationRepositoryShape['resolveEventContext']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 const projectId = asId(input.projectId)
                 const serviceId = asId(input.serviceId)
                 const deploymentId = asId(input.deploymentId)
+                // The health probe already read the alert row; the payload is the one
+                // source. Older/other events carry none, which means no health channel.
+                const alertConfig = alertConfigFromPayload(input.alertConfig)
+
+                if (
+                    projectId === null &&
+                    serviceId === null &&
+                    deploymentId === null
+                ) {
+                    return {
+                        projectId,
+                        serviceId: null,
+                        environment: null,
+                        environmentId: null,
+                        serviceName: null,
+                        alertConfig,
+                    }
+                }
+
+                const peer = yield* requirePeerReads(this.peer)
 
                 if (projectId !== null && serviceId !== null) {
-                    const [service] = await this.database.db
-                        .select({ name: services.name })
-                        .from(services)
-                        .where(eq(services.id, serviceId))
-                        .limit(1)
+                    const result = yield* asStorageFailure(
+                        peer.call(
+                            'project',
+                            projectInternalReadsContract,
+                            (client) =>
+                                client.serviceRefs({ ids: [serviceId] })
+                        )
+                    )
+                    const service = result.services[0]
                     return {
                         projectId,
                         serviceId,
                         environment: null,
                         environmentId: null,
                         serviceName: service?.name ?? null,
+                        alertConfig,
                     }
                 }
 
                 if (deploymentId !== null) {
-                    const [row] = await this.database.db
-                        .select({
-                            projectId: services.projectId,
-                            serviceId: deployments.serviceId,
-                            environment: deployments.environment,
-                            environmentId: deployments.environmentId,
-                            serviceName: services.name,
-                        })
-                        .from(deployments)
-                        .innerJoin(
-                            services,
-                            eq(services.id, deployments.serviceId)
+                    const { rows } = yield* asStorageFailure(
+                        peer.call(
+                            'runtime',
+                            runtimeInternalReadsContract,
+                            (client) =>
+                                client.deploymentsByIds({
+                                    ids: [deploymentId],
+                                })
                         )
-                        .where(eq(deployments.id, deploymentId))
-                        .limit(1)
-                    if (row !== undefined) return row
+                    )
+                    const row = rows[0]
+                    if (row !== undefined) {
+                        const result = yield* asStorageFailure(
+                            peer.call(
+                                'project',
+                                projectInternalReadsContract,
+                                (client) =>
+                                    client.serviceRefs({
+                                        ids: [row.serviceId],
+                                    })
+                            )
+                        )
+                        const service = result.services[0]
+                        return {
+                            projectId: service?.projectId ?? null,
+                            serviceId: row.serviceId,
+                            environment: row.environment,
+                            environmentId: row.environmentId,
+                            serviceName: service?.name ?? null,
+                            alertConfig,
+                        }
+                    }
                 }
 
                 if (serviceId !== null) {
-                    const [row] = await this.database.db
-                        .select({
-                            projectId: services.projectId,
-                            serviceName: services.name,
-                        })
-                        .from(services)
-                        .where(eq(services.id, serviceId))
-                        .limit(1)
+                    const result = yield* asStorageFailure(
+                        peer.call(
+                            'project',
+                            projectInternalReadsContract,
+                            (client) =>
+                                client.serviceRefs({ ids: [serviceId] })
+                        )
+                    )
+                    const service = result.services[0]
                     return {
-                        projectId: row?.projectId ?? projectId,
+                        projectId: service?.projectId ?? projectId,
                         serviceId,
                         environment: null,
                         environmentId: null,
-                        serviceName: row?.serviceName ?? null,
+                        serviceName: service?.name ?? null,
+                        alertConfig,
                     }
                 }
 
@@ -657,6 +745,7 @@ export class NotificationRepository extends Context.Service<
                     environment: null,
                     environmentId: null,
                     serviceName: null,
+                    alertConfig,
                 }
             })
         }
@@ -664,41 +753,28 @@ export class NotificationRepository extends Context.Service<
         syncAlertRules(
             context: EventContext
         ): ReturnType<NotificationRepositoryShape['syncAlertRules']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 if (context.projectId === null) return { emailRecipients: 0 }
+                const projectId = context.projectId
 
-                const [project] = await this.database.db
-                    .select({ settings: projects.settings })
-                    .from(projects)
-                    .where(eq(projects.id, context.projectId))
-                    .limit(1)
+                const peer = yield* requirePeerReads(this.peer)
+                const result = yield* asStorageFailure(
+                    peer.call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) => client.projectRefs({ ids: [projectId] })
+                    )
+                )
+                const project = result.projects[0]
                 if (project === undefined) return { emailRecipients: 0 }
 
                 const settings = (project.settings ??
                     {}) as ProjectNotificationSettings
 
-                let health: ServiceHealthAlertConfig | null = null
-                if (context.serviceId !== null) {
-                    const [row] = await this.database.db
-                        .select({
-                            alertOnFailure: serviceHealthConfigs.alertOnFailure,
-                            alertWebhookUrl:
-                                serviceHealthConfigs.alertWebhookUrl,
-                            alertEmail: serviceHealthConfigs.alertEmail,
-                        })
-                        .from(serviceHealthConfigs)
-                        .where(
-                            eq(
-                                serviceHealthConfigs.serviceId,
-                                context.serviceId
-                            )
-                        )
-                        .limit(1)
-                    health = row ?? null
-                }
+                const health = context.alertConfig ?? null
 
                 const plan = planAlertRuleChannels({
-                    projectId: context.projectId,
+                    projectId,
                     settings,
                     serviceId: context.serviceId,
                     health,
@@ -708,57 +784,72 @@ export class NotificationRepository extends Context.Service<
                     // ponytail: find-then-insert can race between two dispatcher replicas
                     // for the same project, creating a duplicate managed row; add a unique
                     // index on (project_id, name) when replica safety is in scope (ARCH-064).
-                    const [existing] = await this.database.db
-                        .select()
-                        .from(notificationChannels)
-                        .where(
-                            and(
-                                eq(
-                                    notificationChannels.projectId,
-                                    context.projectId
-                                ),
-                                eq(notificationChannels.name, managed.name)
+                    const [existing] = yield* storage(this.database, (db) =>
+                        db
+                            .select()
+                            .from(notificationChannels)
+                            .where(
+                                and(
+                                    eq(
+                                        notificationChannels.projectId,
+                                        projectId
+                                    ),
+                                    eq(notificationChannels.name, managed.name)
+                                )
                             )
-                        )
-                        .limit(1)
+                            .limit(1)
+                    )
 
                     if (existing === undefined) {
-                        await this.database.db
-                            .insert(notificationChannels)
-                            .values({
-                                scope: 'project',
-                                projectId: context.projectId,
-                                kind: managed.kind,
-                                name: managed.name,
-                                target: managed.target,
-                                signingSecret: null,
-                                secrets: null,
-                                config: storedConfig(managed.config ?? {}),
-                                eventTypes: [...managed.eventTypes],
-                                enabled: managed.enabled,
-                            })
+                        yield* storage(this.database, (db) =>
+                            db
+                                .insert(notificationChannels)
+                                .values({
+                                    scope: 'project',
+                                    projectId: context.projectId,
+                                    kind: managed.kind,
+                                    name: managed.name,
+                                    target: managed.target,
+                                    signingSecret: null,
+                                    secrets: null,
+                                    config: storedConfig(managed.config ?? {}),
+                                    eventTypes: [...managed.eventTypes],
+                                    enabled: managed.enabled,
+                                })
+                        )
                         continue
                     }
 
-                    await this.database.db
-                        .update(notificationChannels)
-                        .set({
-                            kind: managed.kind,
-                            target: managed.target,
-                            ...(managed.config === undefined
-                                ? {}
-                                : { config: storedConfig(managed.config) }),
-                            eventTypes: [...managed.eventTypes],
-                            enabled: managed.enabled,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(notificationChannels.id, existing.id))
+                    yield* storage(this.database, (db) =>
+                        db
+                            .update(notificationChannels)
+                            .set({
+                                kind: managed.kind,
+                                target: managed.target,
+                                ...(managed.config === undefined
+                                    ? {}
+                                    : { config: storedConfig(managed.config) }),
+                                eventTypes: [...managed.eventTypes],
+                                enabled: managed.enabled,
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(notificationChannels.id, existing.id))
+                    )
                 }
 
                 return { emailRecipients: plan.emailRecipients }
             })
         }
     }
+}
+
+/** PeerReads maps every failure to StorageFailure at runtime; narrow the channel for this repository. */
+function asStorageFailure<A, E>(
+    effect: Effect.Effect<A, E | StorageFailure>
+): Effect.Effect<A, StorageFailure> {
+    return Effect.mapError(effect, (cause) =>
+        cause instanceof StorageFailure ? cause : new StorageFailure({ cause })
+    )
 }
 
 /** Ids arrive from event payloads, which are untrusted: anything that is not a UUID-shaped string is absent. */

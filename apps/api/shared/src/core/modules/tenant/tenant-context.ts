@@ -1,6 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-import { edgeUse, type HttpEdgeEntry } from '../../../server/http-edge/http-edge'
+import {
+    edgeUse,
+    type HttpEdgeEntry,
+} from '../../../server/http-edge/http-edge'
 
 import type { IncomingHttpHeaders } from 'node:http'
 
@@ -25,6 +28,9 @@ import type { IncomingHttpHeaders } from 'node:http'
  * behavior every row had before tenancy existed; an empty org would turn every list into an empty page. There is
  * deliberately no "platform admin" bypass: an admin switches organizations by changing the cookie, and the
  * repository still filters by the resulting id.
+ *
+ * An authenticated session's own organization is authoritative. When the auth middleware establishes one it
+ * calls `setCurrentOrganizationId`, overriding the requested header/cookie/default for this request.
  */
 export const ACTIVE_ORGANIZATION_COOKIE = 'deployer.organization'
 export const ACTIVE_ORGANIZATION_HEADER = 'x-organization-id'
@@ -36,26 +42,44 @@ export const DEFAULT_ORGANIZATION_ID = '00000000-0000-0000-0000-000000000001'
  */
 const ORGANIZATION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 
-const storage = new AsyncLocalStorage<string>()
+type TenantContext = { organizationId: string }
+
+const storage = new AsyncLocalStorage<TenantContext>()
 
 /** Run `fn` with `organizationId` as the active tenant for every repository call inside it. */
 export function runWithTenant<T>(organizationId: string, fn: () => T): T {
     return storage.run(
-        validOrganizationId(organizationId) ?? DEFAULT_ORGANIZATION_ID,
+        {
+            organizationId:
+                validOrganizationId(organizationId) ?? DEFAULT_ORGANIZATION_ID,
+        },
         fn
     )
 }
 
 /** The organization of the request in flight, or the default organization outside one. */
 export function currentOrganizationId(): string {
-    return storage.getStore() ?? DEFAULT_ORGANIZATION_ID
+    return storage.getStore()?.organizationId ?? DEFAULT_ORGANIZATION_ID
+}
+
+/**
+ * Override the active tenant for the current request only. Returns false outside a request; never leaks into
+ * another request's store.
+ */
+export function setCurrentOrganizationId(organizationId: string): boolean {
+    const store = storage.getStore()
+    if (store === undefined) return false
+    store.organizationId =
+        validOrganizationId(organizationId) ?? DEFAULT_ORGANIZATION_ID
+    return true
 }
 
 /**
  * The organization a request asks for: the internal header first, then the cookie, then the default.
  *
  * A header a proxy joined into `a, b` (or any other junk) is invalid and falls through to the cookie rather than
- * reaching a query; the same is true of a malformed cookie.
+ * reaching a query; the same is true of a malformed cookie. An authenticated session's organization overrides
+ * this choice in the auth middleware (`setCurrentOrganizationId`).
  */
 export function organizationIdOf(headers: Headers): string {
     return (
@@ -63,6 +87,11 @@ export function organizationIdOf(headers: Headers): string {
         validOrganizationId(cookieValue(headers, ACTIVE_ORGANIZATION_COOKIE)) ??
         DEFAULT_ORGANIZATION_ID
     )
+}
+
+/** The valid explicit tenant header only, or null when absent or junk (never the cookie or default). */
+export function explicitOrganizationIdOf(headers: Headers): string | null {
+    return validOrganizationId(headers.get(ACTIVE_ORGANIZATION_HEADER))
 }
 
 /**

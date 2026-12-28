@@ -1,18 +1,20 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
-
-import { RuntimeConflict, RuntimeInvalid } from '../../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../../core/runtime.errors'
 import {
     ServiceScheduleRepository,
     type ServiceSchedule,
     type ServiceScheduleRun,
 } from '../../repositories/service-schedule.repository'
-
 import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
-import { ServiceScheduleService } from './service-schedule.service'
 import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
+
+import { ServiceScheduleService } from './service-schedule.service'
 
 const schedule = (
     overrides: Partial<ServiceSchedule> = {}
@@ -63,17 +65,25 @@ const runRow = (
 })
 
 function harness(input: {
-    readonly found: ServiceSchedule
+    readonly found: ServiceSchedule | null
+    readonly list?: readonly ServiceSchedule[]
+    readonly runs?: readonly ServiceScheduleRun[]
     readonly startRun?: (input: {
         readonly scheduleId: string
         readonly trigger: string
         readonly actor: string | null
         readonly scheduledFor: Date | null
         readonly replaceRunId?: string | null
-    }) => Effect.Effect<ServiceScheduleRun | null, never>
+    }) => Effect.Effect<ServiceScheduleRun | null>
 }) {
     const repository = {
         find: vi.fn(() => Effect.succeed(input.found)),
+        list: vi.fn(() =>
+            Effect.succeed([
+                ...(input.list ?? (input.found === null ? [] : [input.found])),
+            ])
+        ),
+        listRuns: vi.fn(() => Effect.succeed([...(input.runs ?? [])])),
         findServiceProject: vi.fn(() => Effect.succeed('project-1')),
         listRunning: vi.fn(() => Effect.succeed([])),
         createRun: vi.fn(() => Effect.succeed(runRow({ status: 'skipped' }))),
@@ -93,15 +103,22 @@ function harness(input: {
             : vi.fn(() => Effect.succeed(runRow())),
         executeRun: vi.fn(() => Effect.void),
     }
-    const access = {
-        assertProjectAccess: vi.fn(() => Effect.succeed({ id: 'project-1' })),
+    const peer = {
+        call: vi.fn(() =>
+            Effect.succeed({
+                access: {
+                    ownerId: 'user-1',
+                    collaboratorRole: null,
+                },
+            })
+        ),
     }
     const wakeup = {
         publish: vi.fn(() => Effect.void),
         await: vi.fn(() => Effect.never),
         ring: vi.fn(() => Effect.void),
     }
-    return { repository, runner, access, wakeup }
+    return { repository, runner, peer, wakeup }
 }
 
 type Harness = ReturnType<typeof harness>
@@ -113,12 +130,11 @@ function provide<A, E, R>(
     return effect.pipe(
         Effect.provideService(ServiceScheduleRepository, h.repository as never),
         Effect.provideService(ServiceScheduleRunner, h.runner as never),
-        Effect.provideService(ProjectAccessService, h.access as never),
         Effect.provideService(ServiceScheduleWakeup, h.wakeup as never)
     ) as Effect.Effect<A, E>
 }
 
-const service = () => new ServiceScheduleService.live()
+const service = (peer: unknown) => new ServiceScheduleService.live(peer as never)
 
 describe('ServiceScheduleService runNow', () => {
     it('refuses a manual run of a paused schedule with schedule_paused and starts nothing', async () => {
@@ -131,7 +147,7 @@ describe('ServiceScheduleService runNow', () => {
 
         const exit = await Effect.runPromiseExit(
             provide(
-                service().runNow({
+                service(h.peer).runNow({
                     id: 'schedule-1',
                     trigger: 'manual',
                     requesterId: 'user-1',
@@ -153,7 +169,7 @@ describe('ServiceScheduleService runNow', () => {
 
         const view = await Effect.runPromise(
             provide(
-                service().runNow({
+                service(h.peer).runNow({
                     id: 'schedule-1',
                     trigger: 'manual',
                     requesterId: 'user-1',
@@ -183,7 +199,7 @@ describe('ServiceScheduleService runNow', () => {
 
         const exit = await Effect.runPromiseExit(
             provide(
-                service().runNow({
+                service(h.peer).runNow({
                     id: 'schedule-1',
                     trigger: 'manual',
                     requesterId: 'user-1',
@@ -208,7 +224,7 @@ describe('ServiceScheduleService pause and resume', () => {
 
         const view = await Effect.runPromise(
             provide(
-                service().pause({ id: 'schedule-1', requesterId: 'user-1' }),
+                service(h.peer).pause({ id: 'schedule-1', requesterId: 'user-1' }),
                 h
             )
         )
@@ -222,7 +238,7 @@ describe('ServiceScheduleService pause and resume', () => {
 
         const view = await Effect.runPromise(
             provide(
-                service().pause({
+                service(h.peer).pause({
                     id: 'schedule-1',
                     reason: 'freeze window',
                     requesterId: 'user-1',
@@ -240,5 +256,149 @@ describe('ServiceScheduleService pause and resume', () => {
         )
         expect(view.pausedAt).not.toBeNull()
         expect(h.wakeup.publish).toHaveBeenCalled()
+    })
+})
+
+describe('ServiceScheduleService workload reads', () => {
+    it('lists only schedules of the token service without requester access checks', async () => {
+        const own = schedule({
+            id: 'schedule-own',
+            serviceId: 'service-1',
+            steps: [
+                {
+                    name: 'backup',
+                    image: 'ghcr.io/acme/api:abc',
+                    command: 'bun run backup',
+                    env: { SECRET: 'do-not-expose' },
+                    timeoutSeconds: 120,
+                },
+            ],
+            command: null,
+        })
+        const foreign = schedule({
+            id: 'schedule-foreign',
+            serviceId: 'service-2',
+        })
+        const h = harness({ found: own, list: [own, foreign] })
+
+        const views = await Effect.runPromise(
+            provide(service(h.peer).listForWorkload('service-1'), h)
+        )
+
+        expect(h.repository.list).toHaveBeenCalledWith('service-1')
+        expect(views.map((view) => view.id)).toEqual(['schedule-own'])
+        expect(views[0]).toMatchObject({
+            id: 'schedule-own',
+            serviceId: 'service-1',
+            nextRunAt: expect.any(String),
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+        })
+        expect(views[0]?.steps?.[0]).toMatchObject({
+            name: 'backup',
+            env: { SECRET: 'do-not-expose' },
+        })
+        expect(h.peer.call).not.toHaveBeenCalled()
+        expect(h.repository.createRun).not.toHaveBeenCalled()
+        expect(h.runner.startRun).not.toHaveBeenCalled()
+    })
+
+    it('passes the limit through and maps runs for the service schedule', async () => {
+        const found = schedule()
+        const run = runRow({
+            id: 'run-2',
+            status: 'success',
+            trigger: 'clock',
+            actor: null,
+            scheduledFor: new Date('2026-01-01T02:00:00.000Z'),
+            attempt: 2,
+            startedAt: new Date('2026-01-01T02:00:01.000Z'),
+            finishedAt: new Date('2026-01-01T02:00:05.000Z'),
+            exitCode: 0,
+            containerId: 'ctr-1',
+            error: null,
+            hasLogs: true,
+            createdAt: new Date('2026-01-01T02:00:00.000Z'),
+        })
+        const h = harness({ found, runs: [run] })
+
+        const views = await Effect.runPromise(
+            provide(
+                service(h.peer).listRunsForWorkload({
+                    serviceId: 'service-1',
+                    scheduleId: 'schedule-1',
+                    limit: 17,
+                }),
+                h
+            )
+        )
+
+        expect(h.repository.find).toHaveBeenCalledWith('schedule-1')
+        expect(h.repository.listRuns).toHaveBeenCalledWith('schedule-1', 17)
+        expect(views).toEqual([
+            {
+                id: 'run-2',
+                scheduleId: 'schedule-1',
+                status: 'success',
+                trigger: 'clock',
+                actor: null,
+                scheduledFor: '2026-01-01T02:00:00.000Z',
+                attempt: 2,
+                hasLogs: true,
+                startedAt: '2026-01-01T02:00:01.000Z',
+                finishedAt: '2026-01-01T02:00:05.000Z',
+                exitCode: 0,
+                containerId: 'ctr-1',
+                error: null,
+                stepResults: null,
+                createdAt: '2026-01-01T02:00:00.000Z',
+            },
+        ])
+        expect(h.repository.createRun).not.toHaveBeenCalled()
+        expect(h.runner.startRun).not.toHaveBeenCalled()
+    })
+
+    it('answers NotFound for a schedule owned by another service and reads no runs', async () => {
+        const h = harness({
+            found: schedule({ serviceId: 'service-2' }),
+            runs: [runRow()],
+        })
+
+        const exit = await Effect.runPromiseExit(
+            provide(
+                service(h.peer).listRunsForWorkload({
+                    serviceId: 'service-1',
+                    scheduleId: 'schedule-1',
+                    limit: 50,
+                }),
+                h
+            )
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+        const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : null
+        expect(failure).toBeInstanceOf(RuntimeNotFound)
+        expect(h.repository.listRuns).not.toHaveBeenCalled()
+        expect(h.peer.call).not.toHaveBeenCalled()
+    })
+
+    it('answers NotFound for a missing schedule', async () => {
+        const h = harness({ found: null })
+
+        const exit = await Effect.runPromiseExit(
+            provide(
+                service(h.peer).listRunsForWorkload({
+                    serviceId: 'service-1',
+                    scheduleId: 'missing',
+                    limit: 50,
+                }),
+                h
+            )
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+        const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : null
+        expect(failure).toBeInstanceOf(RuntimeNotFound)
+        expect(h.repository.listRuns).not.toHaveBeenCalled()
     })
 })

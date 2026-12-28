@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { NotificationChannelRow } from '@deployer/shared/core/modules/notifications/index'
+import type { NotificationChannelRow } from './remote/types'
 
 import {
     ackOverdue,

@@ -1,9 +1,13 @@
 /**
  * DatabaseModule — Provides GLOBAL_DATABASE_POOL, GLOBAL_DATABASE_CONNECTION, GlobalDatabaseService,
- * DatabasePort, BackgroundDatabasePort, LocalDatabaseService, LOCAL_DATABASE_CONNECTION,
- * DatabaseProbeService, DatabaseStartupGuard, and DatabaseFailureTracker.
+ * DatabasePort, PlatformDatabasePort, BackgroundDatabasePort, LocalDatabaseService,
+ * LOCAL_DATABASE_CONNECTION, DatabaseProbeService, DatabaseStartupGuard, and DatabaseFailureTracker.
  *
  * @Global() so all modules can inject database services without explicit import.
+ *
+ * The global database itself is ONLY the platform-global ops database (`job_queue_*` tables plus
+ * orchestrator control-plane advisory locks/restart ops). A service process's dynamic pool resolves
+ * its own service database instead; platform data lives in `platform_db` and the BFF has no database.
  *
  * The three database services below are the new architecture's foundation:
  * - DatabaseProbeService: Reusable DB connectivity probing with categorized error messages
@@ -30,6 +34,10 @@ import {
     GLOBAL_DATABASE_POOL,
 } from './database-connection'
 import { GlobalDatabaseModule } from './global/global-database.module'
+import {
+    PlatformDatabaseResource,
+    type PlatformDatabaseResourceShape,
+} from './global/platform-database'
 import { LocalDatabaseModule } from './local/local-database.module'
 import { BootstrapAdvisoryLockService } from './services/bootstrap-advisory-lock.service'
 import { ControlPlaneLeaderService } from './services/control-plane-leader.service'
@@ -41,9 +49,33 @@ import {
 } from './services/database-probe.service'
 import { DatabaseStartupGuard } from './services/database-startup-guard.service'
 import { GlobalDatabaseService } from './services/global-database.service'
-import { BackgroundDatabasePort, DatabasePort } from './storage'
+import {
+    BackgroundDatabasePort,
+    DatabasePort,
+    PlatformDatabasePort,
+    type PlatformDatabaseShape,
+} from './storage'
+import { PlatformSecret, type PlatformSecretShape } from '../auth/orpc/secrets'
+import {
+    createPlatformControlStore,
+    PlatformControlStore,
+    type PlatformControlRemote,
+    type PlatformControlStoreShape,
+} from '../platform-control/platform-control.store'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '../../../server/service-client/service-client'
 
-import type { Pool } from 'pg'
+import type { Context } from 'effect'
+
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
+
+export { PlatformControlStore }
+export type { PlatformControlStoreShape, PlatformControlRemote }
 
 export const DatabaseModule = createGlobalModule({
     imports: [
@@ -61,8 +93,17 @@ export const DatabaseModule = createGlobalModule({
         AppLifecycleModule.forRoot(),
     ],
     providers: [
-        // The Effect view of the global database, for services that query it as a port.
+        // The Effect view of this process's database (its own service DB, or the
+        // platform-global ops DB for control-plane/queue processes), for services that query it as a port.
         { provide: DatabasePort, useExisting: GlobalDatabaseService },
+        // The platform database port: mandatory dedicated platform_db handle.
+        {
+            provide: PlatformDatabasePort,
+            useFactory: (resource: PlatformDatabaseResourceShape) => ({
+                db: resource.database,
+            }),
+            inject: [PlatformDatabaseResource],
+        },
         // The SAME shape over the small background pool: pollers and refreshers
         // inject this one, so their work cannot occupy a request connection.
         {
@@ -90,17 +131,19 @@ export const DatabaseModule = createGlobalModule({
         },
         {
             provide: DatabaseFailureTracker,
-            useFactory: (lifecycle: AppLifecycleShape) =>
-                new DatabaseFailureTracker.live(lifecycle),
-            inject: [AppLifecycle],
+            useFactory: (
+                lifecycle: AppLifecycleShape,
+                client: PgClientShape
+            ) => new DatabaseFailureTracker.live(lifecycle, client),
+            inject: [AppLifecycle, GLOBAL_DATABASE_POOL],
         },
         serviceLifecycle(DatabaseFailureTracker),
         // Guards the boot sequence (migrations + admin) across replicas; see the docs of the service. Lives next to the
-        // pool it borrows a connection from.
+        // Effect PgClient it reserves a session from.
         {
             provide: BootstrapAdvisoryLockService,
-            useFactory: (pool: Pool) =>
-                new BootstrapAdvisoryLockService.live(pool),
+            useFactory: (client: PgClientShape) =>
+                new BootstrapAdvisoryLockService.live(client),
             inject: [GLOBAL_DATABASE_POOL],
         },
         serviceLifecycle(BootstrapAdvisoryLockService),
@@ -109,18 +152,49 @@ export const DatabaseModule = createGlobalModule({
         // The recorder is observability + fencing evidence in `control_plane_leases`; a recorder failure logs a
         // warning and never takes leadership away (see `ControlPlaneLeaderService.persist`).
         {
+            provide: PlatformControlStore,
+            useFactory: (
+                database: PlatformDatabaseShape,
+                clients: ServiceClientRegistry | undefined,
+                secrets: PlatformSecretShape | undefined
+            ) =>
+                createPlatformControlStore({
+                    database,
+                    clients,
+                    secrets,
+                }),
+            inject: [
+                PlatformDatabasePort,
+                { token: ServiceClients, optional: true },
+                { token: PlatformSecret, optional: true },
+            ],
+        },
+        {
             provide: ControlPlaneLeaderService,
-            useFactory: (pool: Pool) =>
+            useFactory: (
+                client: PgClientShape,
+                platform: PlatformControlStoreShape | undefined,
+                platformDatabase: PlatformDatabaseShape
+            ) =>
                 new ControlPlaneLeaderService.live(
-                    pool,
-                    new PostgresControlPlaneLeaseRecorder(pool)
+                    client,
+                    new PostgresControlPlaneLeaseRecorder(
+                        client,
+                        platform,
+                        platformDatabase
+                    )
                 ),
-            inject: [GLOBAL_DATABASE_POOL],
+            inject: [
+                GLOBAL_DATABASE_POOL,
+                { token: PlatformControlStore, optional: true },
+                PlatformDatabasePort,
+            ],
         },
         serviceLifecycle(ControlPlaneLeaderService),
     ],
     exports: [
         DatabasePort,
+        PlatformDatabasePort,
         BackgroundDatabasePort,
         LocalDatabaseModule,
         GlobalDatabaseModule,
@@ -128,6 +202,7 @@ export const DatabaseModule = createGlobalModule({
         DatabaseStartupGuard,
         DatabaseFailureTracker,
         BootstrapAdvisoryLockService,
+        PlatformControlStore,
         ControlPlaneLeaderService,
     ],
 })

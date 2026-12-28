@@ -20,9 +20,17 @@ import {
 } from '@deployer/schema/global/platform/preview-environment'
 import { previewStatusChecks } from '@deployer/schema/global/platform/preview-status-check'
 import type { PreviewStatusCheckState } from '@deployer/schema/global/platform/preview-status-check'
-import { services } from '@deployer/schema/global/project/deployment'
-import { deployments } from '@deployer/schema/global/runtime/deployment'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    StorageFailure,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
 import type { GitProviderName } from '@/modules/git-providers/services/git-provider.types'
@@ -153,9 +161,7 @@ const listProjection = {
     metadata: pullRequestPreviews.metadata,
     createdAt: pullRequestPreviews.createdAt,
     updatedAt: pullRequestPreviews.updatedAt,
-    serviceName: services.name,
     connectionName: gitProviderConnections.name,
-    deploymentStatus: deployments.status,
 } as const
 
 function statusCheckSummary(
@@ -178,6 +184,8 @@ function statusCheckSummary(
  * Drizzle only: no constructor DI, every method yields `FleetDb` when it runs.
  */
 export class PullRequestPreviewsStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     /**
      * Insert or refresh one preview, keyed by the unique
      * `(connection, repository, pull request, service)`.
@@ -190,71 +198,77 @@ export class PullRequestPreviewsStoreImpl {
     upsert(input: UpsertPullRequestPreviewInput) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const owner = and(
-                    eq(pullRequestPreviews.connectionId, input.connectionId),
-                    eq(
-                        pullRequestPreviews.repositoryFullName,
-                        input.repositoryFullName
-                    ),
-                    eq(
-                        pullRequestPreviews.pullRequestNumber,
-                        input.pullRequestNumber
-                    ),
-                    eq(pullRequestPreviews.serviceId, input.serviceId)
-                )
-                const [existing] = await db
-                    .select({ id: pullRequestPreviews.id })
-                    .from(pullRequestPreviews)
-                    .where(owner)
-                    .limit(1)
-
-                const now = new Date()
-                const values = {
-                    connectionId: input.connectionId,
-                    provider: input.provider,
-                    repositoryExternalId: input.repositoryExternalId,
-                    repositoryFullName: input.repositoryFullName,
-                    repositoryUrl: input.repositoryUrl,
-                    pullRequestNumber: input.pullRequestNumber,
-                    headSha: input.headSha,
-                    headBranch: input.headBranch,
-                    baseBranch: input.baseBranch,
-                    baseSha: input.baseSha,
-                    serviceId: input.serviceId,
-                    projectId: input.projectId,
-                    previewName: input.previewName,
-                    status: input.status,
-                    statusDetail: null,
-                    ttlAt: input.ttlAt,
-                    deliveryId: input.deliveryId,
-                    lastDeliveryId: input.deliveryId,
-                    closedAt: null,
-                    updatedAt: now,
-                }
-                const [row] = await db
-                    .insert(pullRequestPreviews)
-                    .values({ ...values, createdAt: now })
-                    .onConflictDoUpdate({
-                        target: [
-                            pullRequestPreviews.connectionId,
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const owner = and(
+                        eq(pullRequestPreviews.connectionId, input.connectionId),
+                        eq(
                             pullRequestPreviews.repositoryFullName,
+                            input.repositoryFullName
+                        ),
+                        eq(
                             pullRequestPreviews.pullRequestNumber,
-                            pullRequestPreviews.serviceId,
-                        ],
-                        set: values,
-                    })
-                    .returning()
-                if (row === undefined) {
-                    throw new Error(
-                        'pull_request_previews upsert returned no row'
+                            input.pullRequestNumber
+                        ),
+                        eq(pullRequestPreviews.serviceId, input.serviceId)
                     )
-                }
-                return {
-                    row,
-                    created: existing === undefined,
-                }
-            })
+                    const [existing] = yield* db
+                        .select({ id: pullRequestPreviews.id })
+                        .from(pullRequestPreviews)
+                        .where(owner)
+                        .limit(1)
+
+                    const now = new Date()
+                    const values = {
+                        connectionId: input.connectionId,
+                        provider: input.provider,
+                        repositoryExternalId: input.repositoryExternalId,
+                        repositoryFullName: input.repositoryFullName,
+                        repositoryUrl: input.repositoryUrl,
+                        pullRequestNumber: input.pullRequestNumber,
+                        headSha: input.headSha,
+                        headBranch: input.headBranch,
+                        baseBranch: input.baseBranch,
+                        baseSha: input.baseSha,
+                        serviceId: input.serviceId,
+                        projectId: input.projectId,
+                        previewName: input.previewName,
+                        status: input.status,
+                        statusDetail: null,
+                        ttlAt: input.ttlAt,
+                        deliveryId: input.deliveryId,
+                        lastDeliveryId: input.deliveryId,
+                        closedAt: null,
+                        updatedAt: now,
+                    }
+                    const [row] = yield* db
+                        .insert(pullRequestPreviews)
+                        .values({ ...values, createdAt: now })
+                        .onConflictDoUpdate({
+                            target: [
+                                pullRequestPreviews.connectionId,
+                                pullRequestPreviews.repositoryFullName,
+                                pullRequestPreviews.pullRequestNumber,
+                                pullRequestPreviews.serviceId,
+                            ],
+                            set: values,
+                        })
+                        .returning()
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
+                                    'pull_request_previews upsert returned no row'
+                                ),
+                            })
+                        )
+                    }
+                    return {
+                        row,
+                        created: existing === undefined,
+                    }
+                })
+            )
         })
     }
 
@@ -262,110 +276,111 @@ export class PullRequestPreviewsStoreImpl {
     findById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(pullRequestPreviews)
-                    .where(eq(pullRequestPreviews.id, id))
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(pullRequestPreviews)
+                        .where(eq(pullRequestPreviews.id, id))
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
     /** The console read: previews + names + deployment state + newest status check. */
     list(filters: PullRequestPreviewFilters) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const conditions: SQL[] = []
-                if (filters.projectId !== undefined) {
-                    conditions.push(
-                        eq(pullRequestPreviews.projectId, filters.projectId)
-                    )
-                }
-                if (filters.serviceId !== undefined) {
-                    conditions.push(
-                        eq(pullRequestPreviews.serviceId, filters.serviceId)
-                    )
-                }
-                if (filters.provider !== undefined) {
-                    conditions.push(
-                        eq(pullRequestPreviews.provider, filters.provider)
-                    )
-                }
-                if (filters.status !== undefined) {
-                    conditions.push(
-                        eq(pullRequestPreviews.status, filters.status)
-                    )
-                }
-                if (filters.connectionId !== undefined) {
-                    conditions.push(
-                        eq(
-                            pullRequestPreviews.connectionId,
-                            filters.connectionId
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const conditions: SQL[] = []
+                    if (filters.projectId !== undefined) {
+                        conditions.push(
+                            eq(pullRequestPreviews.projectId, filters.projectId)
                         )
-                    )
-                }
-
-                const rows = await db
-                    .select(listProjection)
-                    .from(pullRequestPreviews)
-                    .innerJoin(
-                        services,
-                        eq(services.id, pullRequestPreviews.serviceId)
-                    )
-                    .innerJoin(
-                        gitProviderConnections,
-                        eq(
-                            gitProviderConnections.id,
-                            pullRequestPreviews.connectionId
+                    }
+                    if (filters.serviceId !== undefined) {
+                        conditions.push(
+                            eq(
+                                pullRequestPreviews.serviceId,
+                                filters.serviceId
+                            )
                         )
-                    )
-                    .leftJoin(
-                        deployments,
-                        eq(deployments.id, pullRequestPreviews.deploymentId)
-                    )
-                    .where(
-                        conditions.length > 0 ? and(...conditions) : undefined
-                    )
-                    .orderBy(desc(pullRequestPreviews.updatedAt))
-                    .limit(filters.limit)
+                    }
+                    if (filters.provider !== undefined) {
+                        conditions.push(
+                            eq(pullRequestPreviews.provider, filters.provider)
+                        )
+                    }
+                    if (filters.status !== undefined) {
+                        conditions.push(
+                            eq(pullRequestPreviews.status, filters.status)
+                        )
+                    }
+                    if (filters.connectionId !== undefined) {
+                        conditions.push(
+                            eq(
+                                pullRequestPreviews.connectionId,
+                                filters.connectionId
+                            )
+                        )
+                    }
 
-                return withStatusChecks(db, rows)
-            })
+                    const rows = yield* db
+                        .select(listProjection)
+                        .from(pullRequestPreviews)
+                        .innerJoin(
+                            gitProviderConnections,
+                            eq(
+                                gitProviderConnections.id,
+                                pullRequestPreviews.connectionId
+                            )
+                        )
+                        .where(
+                            conditions.length > 0
+                                ? and(...conditions)
+                                : undefined
+                        )
+                        .orderBy(desc(pullRequestPreviews.updatedAt))
+                        .limit(filters.limit)
+                    const enriched = yield* resolvePreviewRows(peer, rows)
+                    return yield* withStatusChecks(db, enriched)
+                })
+            )
         })
     }
 
     /** One preview with the same projection as `list`, or null. */
     findView(id: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select(listProjection)
-                    .from(pullRequestPreviews)
-                    .innerJoin(
-                        services,
-                        eq(services.id, pullRequestPreviews.serviceId)
-                    )
-                    .innerJoin(
-                        gitProviderConnections,
-                        eq(
-                            gitProviderConnections.id,
-                            pullRequestPreviews.connectionId
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select(listProjection)
+                        .from(pullRequestPreviews)
+                        .innerJoin(
+                            gitProviderConnections,
+                            eq(
+                                gitProviderConnections.id,
+                                pullRequestPreviews.connectionId
+                            )
                         )
-                    )
-                    .leftJoin(
-                        deployments,
-                        eq(deployments.id, pullRequestPreviews.deploymentId)
-                    )
-                    .where(eq(pullRequestPreviews.id, id))
-                    .limit(1)
-                if (row === undefined) return null
-                const [withCheck] = await withStatusChecks(db, [row])
-                return withCheck ?? null
-            })
+                        .where(eq(pullRequestPreviews.id, id))
+                        .limit(1)
+                    if (row === undefined) return null
+                    const peer = yield* requirePeerReads(peerReads)
+                    const [enriched] = yield* resolvePreviewRows(peer, [row])
+                    if (enriched === undefined) return null
+                    const [withCheck] = yield* withStatusChecks(db, [enriched])
+                    return withCheck ?? null
+                })
+            )
         })
     }
 
@@ -373,15 +388,19 @@ export class PullRequestPreviewsStoreImpl {
     findByDeploymentId(deploymentId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(pullRequestPreviews)
-                    .where(eq(pullRequestPreviews.deploymentId, deploymentId))
-                    .orderBy(desc(pullRequestPreviews.updatedAt))
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(pullRequestPreviews)
+                        .where(
+                            eq(pullRequestPreviews.deploymentId, deploymentId)
+                        )
+                        .orderBy(desc(pullRequestPreviews.updatedAt))
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -393,7 +412,7 @@ export class PullRequestPreviewsStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) =>
+            return yield* storage(database, (db) =>
                 db
                     .select()
                     .from(pullRequestPreviews)
@@ -418,42 +437,44 @@ export class PullRequestPreviewsStoreImpl {
     markProvisioning(id: string, input: MarkProvisioningInput) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const updates: Partial<
-                    typeof pullRequestPreviews.$inferInsert
-                > = {
-                    status: input.status,
-                    statusDetail: input.detail,
-                    updatedAt: new Date(),
-                }
-                if (input.deploymentId !== undefined) {
-                    updates.deploymentId = input.deploymentId
-                }
-                if (input.previewName !== undefined) {
-                    updates.previewName = input.previewName
-                }
-                if (input.previewDomain !== undefined) {
-                    updates.previewDomain = input.previewDomain
-                }
-                if (input.previewUrl !== undefined) {
-                    updates.previewUrl = input.previewUrl
-                }
-                if (input.legacyPreviewId !== undefined) {
-                    updates.legacyPreviewId = input.legacyPreviewId
-                }
-                if (input.ttlAt !== undefined) {
-                    updates.ttlAt = input.ttlAt
-                }
-                if (input.status === 'destroying') {
-                    updates.closedAt = new Date()
-                }
-                const [row] = await db
-                    .update(pullRequestPreviews)
-                    .set(updates)
-                    .where(eq(pullRequestPreviews.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const updates: Partial<
+                        typeof pullRequestPreviews.$inferInsert
+                    > = {
+                        status: input.status,
+                        statusDetail: input.detail,
+                        updatedAt: new Date(),
+                    }
+                    if (input.deploymentId !== undefined) {
+                        updates.deploymentId = input.deploymentId
+                    }
+                    if (input.previewName !== undefined) {
+                        updates.previewName = input.previewName
+                    }
+                    if (input.previewDomain !== undefined) {
+                        updates.previewDomain = input.previewDomain
+                    }
+                    if (input.previewUrl !== undefined) {
+                        updates.previewUrl = input.previewUrl
+                    }
+                    if (input.legacyPreviewId !== undefined) {
+                        updates.legacyPreviewId = input.legacyPreviewId
+                    }
+                    if (input.ttlAt !== undefined) {
+                        updates.ttlAt = input.ttlAt
+                    }
+                    if (input.status === 'destroying') {
+                        updates.closedAt = new Date()
+                    }
+                    const [row] = yield* db
+                        .update(pullRequestPreviews)
+                        .set(updates)
+                        .where(eq(pullRequestPreviews.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -461,32 +482,34 @@ export class PullRequestPreviewsStoreImpl {
     markDestroyed(id: string, input: MarkDestroyedInput = {}) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [existing] = await db
-                    .select({ metadata: pullRequestPreviews.metadata })
-                    .from(pullRequestPreviews)
-                    .where(eq(pullRequestPreviews.id, id))
-                    .limit(1)
-                if (existing === undefined) return null
-                const metadata: Record<string, unknown> = {
-                    ...(existing.metadata ?? {}),
-                    destroyedAt: new Date().toISOString(),
-                    ...(input.resourceRemoved === undefined
-                        ? {}
-                        : { resourceRemoved: input.resourceRemoved }),
-                }
-                const [row] = await db
-                    .update(pullRequestPreviews)
-                    .set({
-                        status: 'destroyed',
-                        statusDetail: input.detail ?? null,
-                        metadata,
-                        updatedAt: new Date(),
-                    })
-                    .where(eq(pullRequestPreviews.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [existing] = yield* db
+                        .select({ metadata: pullRequestPreviews.metadata })
+                        .from(pullRequestPreviews)
+                        .where(eq(pullRequestPreviews.id, id))
+                        .limit(1)
+                    if (existing === undefined) return null
+                    const metadata: Record<string, unknown> = {
+                        ...(existing.metadata ?? {}),
+                        destroyedAt: new Date().toISOString(),
+                        ...(input.resourceRemoved === undefined
+                            ? {}
+                            : { resourceRemoved: input.resourceRemoved }),
+                    }
+                    const [row] = yield* db
+                        .update(pullRequestPreviews)
+                        .set({
+                            status: 'destroyed',
+                            statusDetail: input.detail ?? null,
+                            metadata,
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(pullRequestPreviews.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -494,18 +517,20 @@ export class PullRequestPreviewsStoreImpl {
     markSkipped(id: string, reason: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .update(pullRequestPreviews)
-                    .set({
-                        status: 'skipped',
-                        statusDetail: reason,
-                        updatedAt: new Date(),
-                    })
-                    .where(eq(pullRequestPreviews.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(pullRequestPreviews)
+                        .set({
+                            status: 'skipped',
+                            statusDetail: reason,
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(pullRequestPreviews.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -519,20 +544,22 @@ export class PullRequestPreviewsStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .update(pullRequestPreviews)
-                    .set({
-                        lastDeliveryId: deliveryId,
-                        headSha,
-                        headBranch,
-                        baseBranch,
-                        updatedAt: new Date(),
-                    })
-                    .where(eq(pullRequestPreviews.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(pullRequestPreviews)
+                        .set({
+                            lastDeliveryId: deliveryId,
+                            headSha,
+                            headBranch,
+                            baseBranch,
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(pullRequestPreviews.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -540,7 +567,7 @@ export class PullRequestPreviewsStoreImpl {
     findExpired(now: Date, limit: number) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) =>
+            return yield* storage(database, (db) =>
                 db
                     .select()
                     .from(pullRequestPreviews)
@@ -566,20 +593,22 @@ export class PullRequestPreviewsStoreImpl {
     findLegacyPreviewBySubdomain(subdomain: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select({
-                        id: previewEnvironments.id,
-                        deploymentId: previewEnvironments.deploymentId,
-                        expiresAt: previewEnvironments.expiresAt,
-                        isActive: previewEnvironments.isActive,
-                    })
-                    .from(previewEnvironments)
-                    .where(eq(previewEnvironments.subdomain, subdomain))
-                    .orderBy(desc(previewEnvironments.createdAt))
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select({
+                            id: previewEnvironments.id,
+                            deploymentId: previewEnvironments.deploymentId,
+                            expiresAt: previewEnvironments.expiresAt,
+                            isActive: previewEnvironments.isActive,
+                        })
+                        .from(previewEnvironments)
+                        .where(eq(previewEnvironments.subdomain, subdomain))
+                        .orderBy(desc(previewEnvironments.createdAt))
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -589,44 +618,94 @@ export class PullRequestPreviewsStoreImpl {
      * sides in JS because the JSONB value is not a canonical URL.
      */
     findServicesByRepository(provider: GitProviderName, repositoryUrl: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        id: services.id,
-                        projectId: services.projectId,
-                        name: services.name,
-                        providerConfig: services.providerConfig,
-                    })
-                    .from(services)
-                    .where(eq(services.providerId, provider))
-                    .limit(50)
-                const wanted = canonicalRepositoryUrl(repositoryUrl)
-                return rows
-                    .map((row): LinkedServiceRow | null => {
-                        const config =
-                            row.providerConfig !== null &&
-                            typeof row.providerConfig === 'object'
-                                ? row.providerConfig
-                                : {}
-                        const source = config.sourceUrl ?? config.repositoryUrl
-                        if (typeof source !== 'string' || source.length === 0) {
-                            return null
-                        }
-                        if (canonicalRepositoryUrl(source) !== wanted)
-                            return null
-                        return {
-                            id: row.id,
-                            projectId: row.projectId,
-                            name: row.name,
-                            repositoryUrl: source,
-                        }
-                    })
-                    .filter((row): row is LinkedServiceRow => row !== null)
-            })
+            const peer = yield* requirePeerReads(peerReads)
+            const { services: rows } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({ providerId: provider, limit: 500 })
+            )
+            const wanted = canonicalRepositoryUrl(repositoryUrl)
+            return rows
+                .map((row): LinkedServiceRow | null => {
+                    const config =
+                        row.providerConfig !== null &&
+                        typeof row.providerConfig === 'object'
+                            ? row.providerConfig
+                            : {}
+                    const source = config.sourceUrl ?? config.repositoryUrl
+                    if (typeof source !== 'string' || source.length === 0) {
+                        return null
+                    }
+                    if (canonicalRepositoryUrl(source) !== wanted) return null
+                    return {
+                        id: row.id,
+                        projectId: row.projectId,
+                        name: row.name,
+                        repositoryUrl: source,
+                    }
+                })
+                .filter((row): row is LinkedServiceRow => row !== null)
+                .slice(0, 50)
         })
     }
+}
+
+type PreviewBaseRow = PullRequestPreviewRow & {
+    connectionName: string
+}
+
+function resolvePreviewRows(
+    peer: PeerReads,
+    rows: readonly PreviewBaseRow[]
+): Effect.Effect<PreviewProjectionRow[], StorageFailure> {
+    if (rows.length === 0) return Effect.succeed([])
+    return Effect.gen(function* () {
+        const serviceIds = [...new Set(rows.map((row) => row.serviceId))]
+        const deploymentIds = [
+            ...new Set(
+                rows.flatMap((row) =>
+                    row.deploymentId === null ? [] : [row.deploymentId]
+                )
+            ),
+        ]
+        const { services } = yield* peer.call(
+            'project',
+            projectInternalReadsContract,
+            (client) => client.serviceRefs({ ids: serviceIds })
+        )
+        const deploymentStatuses = new Map<string, string>()
+        if (deploymentIds.length > 0) {
+            const { rows: deployments } = yield* peer.call(
+                'runtime',
+                runtimeInternalReadsContract,
+                (client) => client.deploymentsByIds({ ids: deploymentIds })
+            )
+            for (const deployment of deployments) {
+                deploymentStatuses.set(deployment.id, deployment.status)
+            }
+        }
+        const serviceNames = new Map(
+            services.map((service) => [service.id, service.name])
+        )
+        return rows.flatMap((row): PreviewProjectionRow[] => {
+            const serviceName = serviceNames.get(row.serviceId)
+            if (serviceName === undefined) return []
+            return [
+                {
+                    ...row,
+                    serviceName,
+                    deploymentStatus:
+                        row.deploymentId === null
+                            ? null
+                            : (deploymentStatuses.get(row.deploymentId) ??
+                              null),
+                },
+            ]
+        })
+    })
 }
 
 /**
@@ -634,31 +713,33 @@ export class PullRequestPreviewsStoreImpl {
  * already limited; `selectDistinctOn` keeps one row per preview at the
  * database, so the JS side is a map lookup, not a filter over every commit.
  */
-async function withStatusChecks(
+function withStatusChecks(
     db: GlobalDatabase,
     rows: PreviewProjectionRow[]
-): Promise<PullRequestPreviewListRow[]> {
-    if (rows.length === 0) return []
-    const checks = await db
-        .selectDistinctOn([previewStatusChecks.previewId])
-        .from(previewStatusChecks)
-        .where(
-            inArray(
-                previewStatusChecks.previewId,
-                rows.map((row) => row.id)
+): Effect.Effect<PullRequestPreviewListRow[], unknown> {
+    if (rows.length === 0) return Effect.succeed([])
+    return Effect.gen(function* () {
+        const checks = yield* db
+            .selectDistinctOn([previewStatusChecks.previewId])
+            .from(previewStatusChecks)
+            .where(
+                inArray(
+                    previewStatusChecks.previewId,
+                    rows.map((row) => row.id)
+                )
             )
+            .orderBy(
+                previewStatusChecks.previewId,
+                desc(previewStatusChecks.createdAt)
+            )
+        const newest = new Map(
+            checks.map((check) => [check.previewId, statusCheckSummary(check)])
         )
-        .orderBy(
-            previewStatusChecks.previewId,
-            desc(previewStatusChecks.createdAt)
-        )
-    const newest = new Map(
-        checks.map((check) => [check.previewId, statusCheckSummary(check)])
-    )
-    return rows.map((row) => ({
-        ...row,
-        statusCheck: newest.get(row.id) ?? null,
-    }))
+        return rows.map((row) => ({
+            ...row,
+            statusCheck: newest.get(row.id) ?? null,
+        }))
+    })
 }
 
 type PreviewProjectionRow = PullRequestPreviewRow & {

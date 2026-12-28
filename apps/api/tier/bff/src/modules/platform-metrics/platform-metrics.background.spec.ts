@@ -2,14 +2,19 @@ import { Effect, Logger } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { PlatformOperationalSummary } from '@deployer/bff-contracts'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { runWithServiceAuth } from '@/clients/service-auth-context'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { runWithServiceAuth } from '@deployer/shared/core/modules/auth/service-auth/service-auth-context'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { PlatformMetricsClientsPort } from './domain/platform-metrics.clients.port'
+import {
+    boundedReason,
+    isCredentialRefusal,
+} from './domain/platform-metrics.read-outcome'
 import { PlatformMetricsRepository } from './repositories/platform-metrics.repository'
 import {
     BACKGROUND_CREDENTIAL_MISSING,
+    BACKGROUND_CREDENTIAL_REFUSED,
     PlatformMetricsService,
     type PlatformMetricsServiceShape,
 } from './services/platform-metrics/platform-metrics.service'
@@ -63,27 +68,91 @@ type ClientCall = {
     readonly contract: unknown
 }
 
-/**
- * A registry that records every fan-out and fails it the way a service does
- * without a session. The assertions use the calls to prove a degraded snapshot
- * never even asked for a client.
- */
-function clients(): { readonly port: unknown; readonly calls: ClientCall[] } {
-    const calls: ClientCall[] = []
-    const failure = new Error('Authentication required')
-    const failingClient = {
-        list: () => Effect.fail(failure),
-        listServers: () => Effect.fail(failure),
-        listNodes: () => Effect.fail(failure),
-        listCertificates: () => Effect.fail(failure),
+function emptyBackups() {
+    return {
+        backups: [],
+        destination: {
+            configured: false,
+            misconfigured: false,
+            healthy: null,
+            bucket: null,
+            prefix: null,
+            reason: null,
+        },
     }
+}
+
+/**
+ * A registry that records every fan-out. `failure` makes every service leg
+ * fail the way a service does without a valid session; when it is undefined
+ * every leg succeeds with empty data.
+ */
+function clients(options: {
+    readonly failure?: unknown
+} = {}): { readonly port: unknown; readonly calls: ClientCall[] } {
+    const calls: ClientCall[] = []
+    const fail = () => Effect.fail(options.failure)
     const port = {
-        effectFor: (audience: string, contract: unknown) => {
+        bindEffect: (audience: string, contract: unknown) => {
             calls.push({ audience, contract })
-            return failingClient
+            if (options.failure !== undefined) {
+                return {
+                    list: fail,
+                    listServers: fail,
+                    listNodes: fail,
+                    listCertificates: fail,
+                }
+            }
+            if (audience === 'runtime') {
+                return { list: () => Effect.succeed(emptyBackups()) }
+            }
+            if (audience === 'identity') {
+                return { list: () => Effect.succeed({ data: [] }) }
+            }
+            return {
+                listServers: () => Effect.succeed({ items: [] }),
+                listNodes: () => Effect.succeed([]),
+                listCertificates: () => Effect.succeed({ certificates: [] }),
+            }
         },
     }
     return { port, calls }
+}
+
+/**
+ * A registry whose service legs can be switched between failing and
+ * succeeding between ticks, to exercise the credential state machine.
+ */
+function switchableClients(): {
+    readonly port: unknown
+    readonly calls: ClientCall[]
+    setFailure(failure: unknown): void
+} {
+    let failure: unknown
+    const calls: ClientCall[] = []
+    const fail = () => Effect.fail(failure)
+    const maybeFail = <A>(value: () => A) => () =>
+        failure === undefined ? Effect.succeed(value()) : fail()
+    const port = {
+        bindEffect: (audience: string, contract: unknown) => {
+            calls.push({ audience, contract })
+            return {
+                list: maybeFail(() =>
+                    audience === 'runtime' ? emptyBackups() : { data: [] }
+                ),
+                listServers: maybeFail(() => ({ items: [] })),
+                listNodes: maybeFail(() => []),
+                listCertificates: maybeFail(() => ({ certificates: [] })),
+            }
+        },
+    }
+    return {
+        port,
+        calls,
+        setFailure(next: unknown) {
+            failure = next
+        },
+    }
 }
 
 function snapshot(
@@ -96,7 +165,12 @@ function snapshot(
         .pipe(
             Effect.provideService(PlatformMetricsRepository, repository()),
             Effect.provideService(PlatformMetricsClientsPort, client as never),
-            Effect.provideService(DatabasePort, {} as never)
+            // The fake repository answers the SLO read; these satisfy its signature.
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never),
+            Effect.provideService(ServiceClients, {} as never)
         )
     return logger === undefined
         ? effect
@@ -164,31 +238,146 @@ describe('platform metrics background credential', () => {
                 expect(result.certificates).toBeNull()
                 expect(result.apiTokens).toBeNull()
             }
-            expect(
-                warnings.filter(
-                    (warning) => warning === BACKGROUND_CREDENTIAL_MISSING
-                )
-            ).toHaveLength(1)
+            expect(warnings).toEqual([BACKGROUND_CREDENTIAL_MISSING])
         } finally {
             restoreBackgroundKey(previous)
         }
     })
 
-    it('fans out normally when the environment carries the key', async () => {
+    it('reads all five sources with a valid key and emits no credential warning', async () => {
         const previous = withoutBackgroundKey()
-        process.env.OBSERVABILITY_BACKGROUND_API_KEY = 'dk_test_background'
+        process.env.OBSERVABILITY_BACKGROUND_API_KEY =
+            'dk_valid_background_key_value'
         try {
+            const service = new PlatformMetricsService.live()
             const { port, calls } = clients()
-            const result = await Effect.runPromise(
-                snapshot(new PlatformMetricsService.live(), port)
+            const warnings: string[] = []
+            const logger = warningLogger(warnings)
+
+            const first = await Effect.runPromise(
+                snapshot(service, port, logger)
+            )
+            const second = await Effect.runPromise(
+                snapshot(service, port, logger)
             )
 
-            const audiences = calls.map((call) => call.audience)
-            expect(audiences).toContain('fleet')
-            expect(audiences).toContain('runtime')
-            expect(audiences).toContain('identity')
-            expect(result.notChecked).toEqual(
-                expect.arrayContaining([...SKIPPED_SOURCES])
+            expect(calls).toHaveLength(10)
+            expect(new Set(calls.map((call) => call.audience))).toEqual(
+                new Set(['fleet', 'runtime', 'identity'])
+            )
+            for (const result of [first, second]) {
+                expect(result.notChecked).toEqual([])
+                expect(result.denied).toEqual([])
+                expect(result.fleet.registry).not.toBeNull()
+                expect(result.fleet.engine).not.toBeNull()
+                expect(result.backups).not.toBeNull()
+                expect(result.certificates).not.toBeNull()
+                expect(result.apiTokens).not.toBeNull()
+            }
+            expect(warnings).toEqual([])
+        } finally {
+            restoreBackgroundKey(previous)
+        }
+    })
+
+    it('aggregates an invalid/refused key into one warning across ticks', async () => {
+        const previous = withoutBackgroundKey()
+        const invalidKey = 'dk_invalid_background_key_must_not_leak'
+        process.env.OBSERVABILITY_BACKGROUND_API_KEY = invalidKey
+        try {
+            const failures: readonly (readonly [string, unknown])[] = [
+                ['invalid key message', new Error('Invalid API key')],
+                [
+                    'ORPC UNAUTHORIZED',
+                    Object.assign(new Error('Authentication required'), {
+                        code: 'UNAUTHORIZED',
+                        status: 401,
+                    }),
+                ],
+                [
+                    'nested data 403',
+                    {
+                        statusCode: 403,
+                        data: { code: 'FORBIDDEN', status: 403 },
+                        message: 'refused',
+                    },
+                ],
+                ['nested cause', { cause: new Error('Invalid API key') }],
+            ]
+            for (const [label, failure] of failures) {
+                const service = new PlatformMetricsService.live()
+                const { port, calls } = clients({ failure })
+                const warnings: string[] = []
+                const logger = warningLogger(warnings)
+
+                const first = await Effect.runPromise(
+                    snapshot(service, port, logger)
+                )
+                const second = await Effect.runPromise(
+                    snapshot(service, port, logger)
+                )
+
+                expect(calls, label).toHaveLength(10)
+                expect(warnings, label).toHaveLength(1)
+                const warning = warnings[0] ?? ''
+                expect(warning, label).toContain(BACKGROUND_CREDENTIAL_REFUSED)
+                expect(warning, label).toMatch(/invalid\/refused/u)
+                expect(warning, label).toContain(
+                    'scripts/provision-observability-key.ts'
+                )
+                expect(warning, label).toContain('nodes')
+                expect(warning, label).toContain('apiTokens')
+                expect(warning, label).not.toContain(invalidKey)
+                for (const result of [first, second]) {
+                    expect(result.notChecked, label).toEqual(
+                        expect.arrayContaining([...SKIPPED_SOURCES])
+                    )
+                    expect(result.denied, label).toEqual([])
+                    expect(result.fleet, label).toEqual({
+                        registry: null,
+                        engine: null,
+                    })
+                    expect(result.backups, label).toBeNull()
+                    expect(result.certificates, label).toBeNull()
+                    expect(result.apiTokens, label).toBeNull()
+                }
+            }
+        } finally {
+            restoreBackgroundKey(previous)
+        }
+    })
+
+    it('resets on a valid tick and warns on a changed key', async () => {
+        const previous = withoutBackgroundKey()
+        process.env.OBSERVABILITY_BACKGROUND_API_KEY =
+            'dk_first_invalid_background_key'
+        try {
+            const service = new PlatformMetricsService.live()
+            const dynamic = switchableClients()
+            const warnings: string[] = []
+            const logger = warningLogger(warnings)
+
+            dynamic.setFailure(new Error('Invalid API key'))
+            await Effect.runPromise(snapshot(service, dynamic.port, logger))
+            expect(warnings).toHaveLength(1)
+
+            dynamic.setFailure(undefined)
+            await Effect.runPromise(snapshot(service, dynamic.port, logger))
+            expect(warnings).toHaveLength(1)
+
+            dynamic.setFailure(new Error('Authentication required'))
+            await Effect.runPromise(snapshot(service, dynamic.port, logger))
+            expect(warnings).toHaveLength(2)
+
+            process.env.OBSERVABILITY_BACKGROUND_API_KEY =
+                'dk_second_invalid_background_key'
+            await Effect.runPromise(snapshot(service, dynamic.port, logger))
+            expect(warnings).toHaveLength(3)
+            expect(warnings.join('\n')).not.toContain(
+                'dk_first_invalid_background_key'
+            )
+            expect(warnings.join('\n')).not.toContain(
+                'dk_second_invalid_background_key'
             )
         } finally {
             restoreBackgroundKey(previous)
@@ -198,18 +387,56 @@ describe('platform metrics background credential', () => {
     it('does not degrade a request-context snapshot', async () => {
         const previous = withoutBackgroundKey()
         try {
-            const { port, calls } = clients()
+            const { port, calls } = clients({
+                failure: new Error('Authentication required'),
+            })
             const service = new PlatformMetricsService.live()
+            const warnings: string[] = []
+            const logger = warningLogger(warnings)
             const result = await runWithServiceAuth({}, () =>
-                Effect.runPromise(snapshot(service, port))
+                Effect.runPromise(snapshot(service, port, logger))
             )
 
             expect(calls.length).toBeGreaterThan(0)
             expect(result.notChecked).toEqual(
                 expect.arrayContaining([...SKIPPED_SOURCES])
             )
+            expect(
+                warnings.some((warning) =>
+                    warning.includes('OBSERVABILITY_BACKGROUND_API_KEY is not set')
+                )
+            ).toBe(false)
+            // The five failed legs are summarized once, not logged per source.
+            expect(warnings).toHaveLength(1)
         } finally {
             restoreBackgroundKey(previous)
         }
+    })
+})
+
+describe('credential refusal classification', () => {
+    it('recognises ORPCError/ApiError shapes and nested causes', () => {
+        expect(isCredentialRefusal({ code: 'UNAUTHORIZED' })).toBe(true)
+        expect(isCredentialRefusal({ status: 401 })).toBe(true)
+        expect(isCredentialRefusal({ statusCode: 403 })).toBe(true)
+        expect(isCredentialRefusal({ data: { code: 'FORBIDDEN' } })).toBe(true)
+        expect(isCredentialRefusal({ data: { status: 401 } })).toBe(true)
+        expect(isCredentialRefusal(new Error('Invalid API key'))).toBe(true)
+        expect(
+            isCredentialRefusal(new Error('Authentication required'))
+        ).toBe(true)
+        expect(
+            isCredentialRefusal({
+                cause: { cause: { statusCode: 403, message: 'nope' } },
+            })
+        ).toBe(true)
+        expect(isCredentialRefusal(new Error('database is down'))).toBe(false)
+        expect(isCredentialRefusal({ code: 'NOT_FOUND' })).toBe(false)
+    })
+
+    it('bounds failure reasons', () => {
+        expect(boundedReason(new Error('x'.repeat(1_000))).length).toBeLessThanOrEqual(
+            240
+        )
     })
 })

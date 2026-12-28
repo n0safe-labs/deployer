@@ -30,8 +30,10 @@ address for its peer door (`NODE_AGENT_BIND_ADDRESS`, the overlay address when t
 deployment uses WireGuard), so a rule that lets the port in on every interface
 re-opens the exposure the bind closed. A node that still dials its peers over the
 LAN substitutes that interface (`ufw allow in on eth0 to any port 3106 proto tcp`)
-and must say so: the agent refuses a non-loopback peer door without
-`NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true`.
+and must say so. Plaintext over the LAN is a development-only opt-in: the agent
+refuses a non-loopback plaintext peer door unless both `NODE_ENV=development` and
+`NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true` are set. Production, unset `NODE_ENV`
+and any other environment refuse it even when the allow is `true`.
 
 ## ufw
 
@@ -87,6 +89,46 @@ the `80/443` rules above still apply — but a service published with
 `-p 8080:8080` is reachable even with `ufw deny 8080`. Restrict that with the
 `DOCKER-USER` chain or by binding the published port to `127.0.0.1`, not by
 assuming ufw covers it.
+
+## Plaintext peer door (development only)
+
+The peer door carries the swarm credential and relayed caller cookies over
+plaintext `ws://` unless it is bound to the WireGuard overlay. Loopback is always
+allowed; the overlay (`10.88.0.0/16`) is allowed only with
+`MESH_AGENT_DATAPLANE=wireguard`. Any other plaintext bind — LAN IP, hostname or
+wildcard — requires **both** `NODE_ENV=development` **and**
+`NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true`. Production, unset `NODE_ENV` and any
+other environment refuse the bind at boot (and `parseNodeAgentEnv` rejects the
+configuration first) even when `NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true`. A
+missing `NODE_ENV` fails closed.
+
+Secure production path: bind the WireGuard overlay and leave plaintext off:
+
+```bash
+MESH_AGENT_DATAPLANE=wireguard
+NODE_AGENT_BIND_ADDRESS=10.88.x.y
+# unset NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT or set it to false
+```
+
+The door then answers only on `deployer-mesh`, which the scoped `ufw` rule
+matches. mTLS/TLS for the peer transport is not implemented yet; do not run a
+production node on a plaintext peer door until it is.
+
+Verify the exposure on the node:
+
+```bash
+scripts/install.sh --firewall-check        # fails if the 3106/deployer-mesh rule is missing
+ufw status | grep -E '3106/tcp.*on deployer-mesh'  # must show the scoped ALLOW rule
+ss -ltnp 'sport = :3106'                   # must bind loopback, the overlay, or (dev only) the pinned LAN IP
+# from an authorized non-peer host, the port must be unreachable (timeout or refused):
+nc -vz -w 3 <node-address> 3106
+```
+
+Be careful with `ufw`, `DOCKER-USER`, host-network containers and Docker
+publishes: a published port (`-p 3106:3106`) bypasses ufw's `INPUT` rules, and a
+cloud security group or firewall in front of the host is a second gate. Never
+publish `3106`; the host-network agent must be reachable only through the
+interface-scoped rule and the WireGuard overlay.
 
 ## What the checks report
 

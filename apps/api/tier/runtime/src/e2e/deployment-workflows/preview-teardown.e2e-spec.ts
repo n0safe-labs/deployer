@@ -93,9 +93,13 @@ describe('preview teardown e2e: no dangling runner resource', () => {
         expect(result.cancelled).toBe(true)
         expect(result.resourceRemoved).toBe(true)
         expect(result.alreadyGone).toBe(false)
-        expect((await harness.repository.findById(deployment.id))?.status).toBe(
-            'cancelled'
-        )
+        expect(
+            (
+                await Effect.runPromise(
+                    harness.repository.findById(deployment.id)
+                )
+            )?.status
+        ).toBe('cancelled')
         expect(await isRunning()).toBe(false)
 
         // A retried teardown neither fails nor claims to have cancelled again.

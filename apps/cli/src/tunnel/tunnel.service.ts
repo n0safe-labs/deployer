@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 
 import { createORPCClient } from '@orpc/client'
+import { createEffectClient, type EffectClient } from '@orpc/effect'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 import { Context, Effect, Option, Redacted } from 'effect'
 
@@ -93,7 +94,9 @@ type PreparedSession = {
     readonly expiresAt: number
 }
 
-type ControlClient = ContractRouterClient<typeof configuratorControlContract>
+type ControlClient = EffectClient<
+    ContractRouterClient<typeof configuratorControlContract>
+>
 
 class TunnelServiceImpl implements TunnelServiceShape {
     createSession(
@@ -116,27 +119,28 @@ class TunnelServiceImpl implements TunnelServiceShape {
             })
 
             const client = createControlClient(origin)
-            const created = yield* Effect.tryPromise({
-                try: () =>
-                    client.session.create({
-                        sessionId: prepared.sessionId,
-                        uiVersion: prepared.uiVersion,
-                        protocolVersion: prepared.protocolVersion,
-                        deploymentVersion: prepared.deploymentVersion,
-                        mode: prepared.mode,
-                        idempotencyKey: input.idempotencyKey ?? randomUUID(),
-                        claimCommitment: prepared.claimCommitment,
-                        cliPublicKey: prepared.cliPublicKey,
-                        cliNonce: prepared.cliNonce,
-                        keyMac: prepared.keyMac,
-                        expiresAt: prepared.expiresAt,
-                    }),
-                catch: (cause) =>
-                    relayError(
-                        'The relay did not create the setup session.',
-                        cause
-                    ),
-            })
+            const created = yield* client.session
+                .create({
+                    sessionId: prepared.sessionId,
+                    uiVersion: prepared.uiVersion,
+                    protocolVersion: prepared.protocolVersion,
+                    deploymentVersion: prepared.deploymentVersion,
+                    mode: prepared.mode,
+                    idempotencyKey: input.idempotencyKey ?? randomUUID(),
+                    claimCommitment: prepared.claimCommitment,
+                    cliPublicKey: prepared.cliPublicKey,
+                    cliNonce: prepared.cliNonce,
+                    keyMac: prepared.keyMac,
+                    expiresAt: prepared.expiresAt,
+                })
+                .pipe(
+                    Effect.mapError((cause) =>
+                        relayError(
+                            'The relay did not create the setup session.',
+                            cause
+                        )
+                    )
+                )
 
             if (created.sessionId !== prepared.sessionId) {
                 return yield* Effect.fail(
@@ -307,8 +311,10 @@ export function formatPairingCode(code: string): string {
 }
 
 function createControlClient(origin: string): ControlClient {
-    return createORPCClient<ControlClient>(
-        new OpenAPILink(configuratorControlContract, { origin })
+    return createEffectClient(
+        createORPCClient<ContractRouterClient<typeof configuratorControlContract>>(
+            new OpenAPILink(configuratorControlContract, { origin })
+        )
     )
 }
 

@@ -1,7 +1,15 @@
-import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
+import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
-
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { AnalyticsController } from './controllers/analytics.controller'
 import { AnalyticsRepository } from './repositories/analytics.repository'
@@ -21,22 +29,38 @@ export class AnalyticsDomainModule extends createModuleContext(
     {
         controllers: [AnalyticsController],
         imports: [EnvModule],
+        exports: [
+            AnalyticsService,
+            AnalyticsRepository,
+            ReportDeliveryPort,
+            ReportScheduler,
+        ],
         providers: [
             { provide: AnalyticsService, useClass: AnalyticsService.live },
             {
                 provide: AnalyticsRepository,
-                useClass: AnalyticsRepository.live,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new AnalyticsRepository.live(
+                        new PeerReads(services, secrets, 'svc-identity')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
             },
             {
                 provide: ReportDeliveryPort,
                 useClass: ReportDeliveryPort.live,
             },
+            // Periodic report delivery runs through the internal identity worker-task
+            // contract (`analytics-reports-run`); the API registers no loop.
             {
                 provide: ReportScheduler,
                 useClass: ReportScheduler.live,
             },
-            serviceLifecycle(ReportScheduler),
         ],
     },
-    DatabasePort
+    DatabasePort,
+    ServiceClients,
+    PlatformSecret
 ) {}

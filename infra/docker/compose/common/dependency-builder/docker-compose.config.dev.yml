@@ -82,8 +82,15 @@ x-watch-ignore: &watch-ignore
   - "**/.DS_Store"
   - "**/Thumbs.db"
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   dependency-builder:
+    logging: *logging
     build:
       context: ../../../../..
       # ONE dev Dockerfile, two targets. The `builder` target is the same
@@ -123,7 +130,14 @@ services:
       - sh
       - -c
       - >-
-        bun --bun src/main.ts build --root /app
+        for dir in /app/vendor/packages/* /app/vendor/tooling/*; do
+        [ -f "$$dir/package.json" ] || continue;
+        name=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$$dir/package.json" | head -1);
+        [ -n "$$name" ] || continue;
+        mkdir -p "/app/node_modules/$(dirname "$$name")" "/app/tooling/dependency-builder/node_modules/$(dirname "$$name")";
+        ln -sfn "$$dir" "/app/node_modules/$$name";
+        ln -sfn "$$dir" "/app/tooling/dependency-builder/node_modules/$$name";
+        done && bun --bun src/repair-published-output.ts --root /app --output /app/dep-output && exec bun --bun src/main.ts build --root /app
     volumes:
       # The shared output. This container is its only writer; the applications
       # mount it read-only.
@@ -140,23 +154,10 @@ services:
       # `dist/` symlinks inside their `/app` — Turbopack has the same
       # boundary rule as Turbo.
       - dep_output_dev:/app/dep-output
-      # ── THE BAKED CACHE, PERSISTED ACROSS IMAGE REBUILDS ─────────────────
-      # `cacheDirFor()` returns `/opt/turbo-cache` whenever it exists, and the
-      # image bakes it there. Persisting it in a volume keeps the entries the
-      # runtime `turbo watch` ADDS (every package edited while the stack ran)
-      # alive through `up --build`; in the image layer they died with the
-      # container.
-      #
-      # Docker seeds a NEW empty volume from the image's `/opt/turbo-cache`, so
-      # the first start inherits the bake for free. It does NOT refresh on a
-      # later rebuild — the volume is already populated — and that is fine:
-      # stale entries only miss, and the fresh bake is still in the new layer
-      # copy that seeds a NEW volume if this one is removed.
-      #
-      # ONLY THIS SERVICE MOUNTS IT. If an application mounted it too, the
-      # volume could be created empty before the builder's image existed to seed
-      # it, and the bake would be lost on the first start.
-      - dep_builder_turbo_cache_dev:/opt/turbo-cache
+      # No named turbo-cache volume: the image's `/opt/turbo-cache` is the source
+      # of truth. A named volume predating a rebuilt image shadows the fresh bake
+      # (old entries, measured 0 cached / 2m8s), so runtime writes stay in the
+      # container's writable layer: persisted across restarts, fresh on recreate.
     develop:
       watch:
         # ── Sources: THE WORKSPACE TREES, NEVER THE REPOSITORY ROOT ───────────
@@ -241,4 +242,4 @@ services:
       # Not `service_healthy` gating on the applications, so that value is the
       # only thing standing between a cold start and a false failure.
       start_period: 600s
-    restart: unless-stopped
+    restart: on-failure:5

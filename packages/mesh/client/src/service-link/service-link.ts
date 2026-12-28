@@ -13,7 +13,7 @@ import { relayLink } from '../relay-link/relay-link'
 import { SWARM_CIDR } from '../swarm-cidr/swarm-cidr'
 import { openWebSocketConnection } from '../websocket-link'
 
-import type { ClientContext, ClientLink } from '@orpc/client'
+import type { ClientContext, ClientLink, ClientOptions } from '@orpc/client'
 
 /**
  * Where the agent of a node keeps its socket: its data directory is a mount point of the deployment, and the socket is a
@@ -145,8 +145,8 @@ export function serviceLink<C extends ClientContext>(
         // the overlay, and every caller of this link honours it without threading an option through the client layer.
         swarmCidr:
             options.swarmCidr ?? process.env.MESH_SWARM_CIDR ?? SWARM_CIDR,
-        direct: (grant) =>
-            pooledLink<C>({
+        direct: (grant) => {
+            const direct = pooledLink<C>({
                 target: grant.replicaId,
                 maxConnections: 2,
                 multiplex: 64,
@@ -159,7 +159,37 @@ export function serviceLink<C extends ClientContext>(
                             reconnectDelayMs: 250,
                         })
                     ),
-            }),
+            })
+            // The grant follower replays the call it was handed (the unprefixed path) directly on
+            // the replica, so this link must add what the relayed path carried: the contract-id
+            // prefix and the caller's per-call credentials (the replica authenticates the call
+            // exactly as if the agent had relayed it).
+            return {
+                call: (
+                    path: string[],
+                    input: unknown,
+                    callOptions: ClientOptions<C>
+                ) => {
+                    const existing = (
+                        callOptions.context as {
+                            readonly headers?: Readonly<Record<string, string>>
+                        }
+                    ).headers
+                    const headers = {
+                        ...(existing ?? {}),
+                        ...(options.headers?.() ?? {}),
+                    }
+                    const context =
+                        Object.keys(headers).length === 0
+                            ? callOptions.context
+                            : { ...callOptions.context, headers }
+                    return direct.call([id, ...path], input, {
+                        ...callOptions,
+                        context,
+                    })
+                },
+            }
+        },
     })
     // The grant follower replays the call it was given on the replica, which serves the same prefixed path.
     return withPlugins(followed, options.plugins)

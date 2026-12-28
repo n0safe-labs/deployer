@@ -1,12 +1,12 @@
-import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
+import { listServiceMigrations } from '../../migrations'
+
 import { deploymentLogs, deployments } from './deployment'
 import { deploymentQueueJobs } from './deployment-queue'
-import { GLOBAL_MIGRATIONS_DIR } from '../../migrations'
 
 /**
  * EFF-234 + DEPLOY-080 performance: these are the reads that run on every queue tick and every
@@ -71,16 +71,8 @@ describe('deployment read indexes', () => {
     })
 
     it('ships a migration that creates every one of them', () => {
-        const sql = readdirSync(GLOBAL_MIGRATIONS_DIR, {
-            withFileTypes: true,
-        })
-            .filter((entry) => entry.isDirectory())
-            .map((entry) =>
-                readFileSync(
-                    join(GLOBAL_MIGRATIONS_DIR, entry.name, 'migration.sql'),
-                    'utf8'
-                )
-            )
+        const sql = listServiceMigrations('runtime')
+            .map((migration) => readFileSync(migration.sqlPath, 'utf8'))
             .join('\n')
         for (const name of [
             'deployments_status_created_idx',

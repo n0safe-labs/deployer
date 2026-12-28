@@ -8,8 +8,8 @@ import {
 
 /**
  * Backup artifacts are encrypted CLIENT-SIDE with AES-256-GCM before they touch
- * the disk (FEAT-012). The key is derived from the node's platform secret, so a
- * copied backup directory is useless without the node's secret.
+ * the disk (FEAT-012). The key is derived from the node's backup purpose secret,
+ * so a copied backup directory is useless without the node's secret.
  *
  * File format: `DBK1` | salt(16) | iv(12) | tag(16) | ciphertext.
  */
@@ -60,6 +60,36 @@ export function openBackup(sealed: Buffer, secret: string): Buffer {
     decipher.setAuthTag(tag)
     // A wrong key or a corrupted artifact fails here, not silently: GCM authenticates.
     return Buffer.concat([decipher.update(ciphertext), decipher.final()])
+}
+
+/** Seal with the first available key; no key fails closed instead of writing plaintext. */
+export function sealBackupWithKeys(
+    plaintext: Buffer,
+    keys: readonly string[]
+): Buffer {
+    const key = keys[0]
+    if (key === undefined) {
+        throw new Error('No backup encryption key is available')
+    }
+    return sealBackup(plaintext, key)
+}
+
+/** Open with the first key that authenticates; candidate order puts the current purpose key first. */
+export function openBackupWithKeys(
+    sealed: Buffer,
+    keys: readonly string[]
+): Buffer {
+    let lastError: unknown = null
+    for (const key of keys) {
+        try {
+            return openBackup(sealed, key)
+        } catch (error) {
+            lastError = error
+        }
+    }
+    throw lastError instanceof Error
+        ? lastError
+        : new Error('No backup decryption key is available')
 }
 
 /**

@@ -1,7 +1,5 @@
 import { Context, Effect, Result } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import type { RuntimeLogRetentionPolicy } from '../logs.parse'
 import { resolveRuntimeLogRetention } from '../logs.parse'
 import { RuntimeLogsRepositoryPort } from '../logs.ports'
@@ -42,18 +40,9 @@ export class RuntimeLogRetention extends Context.Service<
         effective(): ReturnType<RuntimeLogRetentionShape['effective']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* RuntimeLogsRepositoryPort
-                const loaded = yield* fromAbortable(
-                    async (signal) => {
-                        // The port delegates to drizzle, which takes no signal;
-                        // check on both sides of the read so an interrupted fiber
-                        // stops before issuing and after the result resolves.
-                        signal.throwIfAborted()
-                        const policy = await repository.readRetentionPolicy()
-                        signal.throwIfAborted()
-                        return policy
-                    },
-                    (cause) => cause
-                ).pipe(Effect.result)
+                const loaded = yield* Effect.result(
+                    repository.readRetentionPolicy()
+                )
 
                 if (Result.isFailure(loaded)) {
                     if (!this.warned) {

@@ -42,7 +42,6 @@
         "@n0safe-labs/config-vitest": "^1.0.0",
         "@n0safe-labs/pkg-build": "^1.0.3",
         "eslint": "catalog:linting",
-        "prettier": "catalog:linting",
         "rimraf": "catalog:build",
         "typescript": "catalog:build",
         "vitest": "catalog:testing"

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { templateListRegistryManifestsContract } from '@deployer/project-contracts/modules/template/registry'
 
+import { aiControlContract, aiStatusContract } from './ai/ai'
 import {
     billingAccountGetContract,
     billingAccountPaymentMethodsContract,
@@ -53,6 +54,14 @@ function contractInputSchema(contract: BuiltContract): StandardSchemaLike {
 }
 
 const zeroInputGets: { name: string; contract: BuiltContract }[] = [
+    {
+        name: 'aiStatusContract GET /ai/status',
+        contract: aiStatusContract,
+    },
+    {
+        name: 'aiControlContract GET /ai/control',
+        contract: aiControlContract,
+    },
     {
         name: 'billingMetaGetContract GET /meta',
         contract: billingMetaGetContract,

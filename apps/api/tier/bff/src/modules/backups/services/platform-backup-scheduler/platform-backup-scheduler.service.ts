@@ -7,7 +7,8 @@ import {
     platformDbBackupContract,
     type PlatformDbBackup,
 } from '@deployer/runtime-contracts'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { BackupsClientsPort } from '../../backups.clients.port'
 import { BackupRunRepository } from '../../repositories/backup-run.repository'
@@ -159,7 +160,7 @@ export type PlatformBackupSchedulerRequirements =
     | BackupScheduleRepository
     | BackupRunRepository
     | BackupsClientsPort
-    | DatabasePort
+    | ServiceClients | PlatformSecret
 
 export type PlatformBackupSchedulerShape =
     ServiceLifecycleShape<PlatformBackupSchedulerRequirements> & {
@@ -333,7 +334,7 @@ export class PlatformBackupScheduler extends Context.Service<
                     return
                 }
 
-                const runtime = clients.effectFor(
+                const runtime = clients.bindEffect(
                     'runtime',
                     platformDbBackupContract
                 )
@@ -384,7 +385,7 @@ export class PlatformBackupScheduler extends Context.Service<
             runId: string,
             backup: PlatformDbBackup,
             finishedAt: Date
-        ): Effect.Effect<void, unknown, BackupRunRepository | DatabasePort> {
+        ): Effect.Effect<void, unknown, BackupRunRepository | ServiceClients | PlatformSecret> {
             return Effect.gen(function* () {
                 const runs = yield* BackupRunRepository
                 yield* runs.finishRun({
@@ -409,7 +410,7 @@ export class PlatformBackupScheduler extends Context.Service<
         ): Effect.Effect<
             void,
             unknown,
-            BackupRunRepository | BackupScheduleRepository | DatabasePort
+            BackupRunRepository | BackupScheduleRepository | ServiceClients | PlatformSecret
         > {
             return Effect.gen(function* () {
                 const runs = yield* BackupRunRepository
@@ -445,12 +446,12 @@ export class PlatformBackupScheduler extends Context.Service<
         ): Effect.Effect<
             'passed' | 'failed',
             unknown,
-            BackupsClientsPort | BackupRunRepository | DatabasePort
+            BackupsClientsPort | BackupRunRepository | ServiceClients | PlatformSecret
         > {
             return Effect.gen(function* () {
                 const clients = yield* BackupsClientsPort
                 const runs = yield* BackupRunRepository
-                const runtime = clients.effectFor(
+                const runtime = clients.bindEffect(
                     'runtime',
                     platformDbBackupContract
                 )
@@ -488,11 +489,11 @@ export class PlatformBackupScheduler extends Context.Service<
         ): Effect.Effect<
             PruneOutcome,
             unknown,
-            BackupsClientsPort | DatabasePort
+            BackupsClientsPort | ServiceClients | PlatformSecret
         > {
             return Effect.gen(function* () {
                 const clients = yield* BackupsClientsPort
-                const runtime = clients.effectFor(
+                const runtime = clients.bindEffect(
                     'runtime',
                     platformDbBackupContract
                 )

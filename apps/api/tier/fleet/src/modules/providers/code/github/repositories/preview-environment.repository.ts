@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm'
+import { and, desc, eq, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -6,13 +6,14 @@ import {
     previewDependencySeedSchema,
 } from '@deployer/runtime-contracts'
 import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
-import {
-    projects,
-    serviceDependencies,
-    services,
-} from '@deployer/schema/global/project/deployment'
-import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
+import { storage } from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 import { FleetDb } from '@/core/database/fleet-db'
 import type { PreviewDependencyEdge } from '@/modules/previews/preview-run-plan'
@@ -121,29 +122,54 @@ function edgeOf(row: {
     }
 }
 
+type RuntimeDeploymentFact = {
+    readonly id: string
+    readonly serviceId: string
+    readonly status: string
+    readonly containerName: string | null
+    readonly containerImage: string | null
+}
+
+function fetchDeploymentsByIds(peer: PeerReads, ids: readonly string[]) {
+    const unique = [...new Set(ids)]
+    return Effect.gen(function* () {
+        const byId = new Map<string, RuntimeDeploymentFact>()
+        for (let index = 0; index < unique.length; index += 500) {
+            const { rows } = yield* peer.call(
+                'runtime',
+                runtimeInternalReadsContract,
+                (client) =>
+                    client.deploymentsByIds({
+                        ids: unique.slice(index, index + 500),
+                    })
+            )
+            for (const row of rows) byId.set(row.id, row)
+        }
+        return byId
+    })
+}
+
 /**
  * Data access for the preview environment lifecycle (`preview_environments` + `deployments`).
- * Drizzle only: no constructor DI, every method yields `FleetDb` when it runs.
+ * Drizzle only: every method yields `FleetDb` when it reads the preview table.
  */
 export class PreviewEnvironmentStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     /** The active preview row for a preview name (subdomain), if any. */
     findActiveBySubdomain(subdomain: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
+            const [row] = yield* storage(database, (db) =>
+                db
                     .select({
                         id: previewEnvironments.id,
                         deploymentId: previewEnvironments.deploymentId,
-                        serviceId: deployments.serviceId,
                         fullDomain: previewEnvironments.fullDomain,
                         metadata: previewEnvironments.metadata,
                     })
                     .from(previewEnvironments)
-                    .innerJoin(
-                        deployments,
-                        eq(deployments.id, previewEnvironments.deploymentId)
-                    )
                     .where(
                         and(
                             eq(previewEnvironments.subdomain, subdomain),
@@ -151,23 +177,40 @@ export class PreviewEnvironmentStoreImpl {
                         )
                     )
                     .limit(1)
-                return row === undefined
-                    ? null
-                    : { ...row, runId: runIdOf(row.metadata) }
-            })
+            )
+            if (row === undefined) return null
+            const peer = yield* requirePeerReads(peerReads)
+            const { rows } = yield* peer.call(
+                'runtime',
+                runtimeInternalReadsContract,
+                (client) =>
+                    client.deploymentsByIds({ ids: [row.deploymentId] })
+            )
+            const deployment = rows.find(
+                (candidate) => candidate.id === row.deploymentId
+            )
+            if (deployment === undefined) return null
+            return {
+                id: row.id,
+                deploymentId: row.deploymentId,
+                serviceId: deployment.serviceId,
+                fullDomain: row.fullDomain,
+                metadata: row.metadata,
+                runId: runIdOf(row.metadata),
+            }
         })
     }
 
     /** A preview row by id, whatever its state (destroy is idempotent). */
     findById(previewId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
+            const [row] = yield* storage(database, (db) =>
+                db
                     .select({
                         id: previewEnvironments.id,
                         deploymentId: previewEnvironments.deploymentId,
-                        serviceId: deployments.serviceId,
                         subdomain: previewEnvironments.subdomain,
                         fullDomain: previewEnvironments.fullDomain,
                         expiresAt: previewEnvironments.expiresAt,
@@ -175,16 +218,32 @@ export class PreviewEnvironmentStoreImpl {
                         metadata: previewEnvironments.metadata,
                     })
                     .from(previewEnvironments)
-                    .innerJoin(
-                        deployments,
-                        eq(deployments.id, previewEnvironments.deploymentId)
-                    )
                     .where(eq(previewEnvironments.id, previewId))
                     .limit(1)
-                return row === undefined
-                    ? null
-                    : { ...row, runId: runIdOf(row.metadata) }
-            })
+            )
+            if (row === undefined) return null
+            const peer = yield* requirePeerReads(peerReads)
+            const { rows } = yield* peer.call(
+                'runtime',
+                runtimeInternalReadsContract,
+                (client) =>
+                    client.deploymentsByIds({ ids: [row.deploymentId] })
+            )
+            const deployment = rows.find(
+                (candidate) => candidate.id === row.deploymentId
+            )
+            if (deployment === undefined) return null
+            return {
+                id: row.id,
+                deploymentId: row.deploymentId,
+                serviceId: deployment.serviceId,
+                subdomain: row.subdomain,
+                fullDomain: row.fullDomain,
+                expiresAt: row.expiresAt,
+                isActive: row.isActive,
+                metadata: row.metadata,
+                runId: runIdOf(row.metadata),
+            }
         })
     }
 
@@ -192,14 +251,16 @@ export class PreviewEnvironmentStoreImpl {
     extendExpiry(previewId: string, expiresAt: Date) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .update(previewEnvironments)
-                    .set({ expiresAt, updatedAt: new Date() })
-                    .where(eq(previewEnvironments.id, previewId))
-                    .returning({ id: previewEnvironments.id })
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(previewEnvironments)
+                        .set({ expiresAt, updatedAt: new Date() })
+                        .where(eq(previewEnvironments.id, previewId))
+                        .returning({ id: previewEnvironments.id })
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -215,31 +276,33 @@ export class PreviewEnvironmentStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select({
-                        id: previewEnvironments.id,
-                        metadata: previewEnvironments.metadata,
-                    })
-                    .from(previewEnvironments)
-                    .where(eq(previewEnvironments.subdomain, subdomain))
-                    .limit(1)
-                if (row === undefined) return null
-                const metadata: PreviewMetadata = {
-                    ...(row.metadata ?? {}),
-                    provisioningStatus: status,
-                }
-                if (error === undefined) {
-                    delete metadata.provisioningError
-                } else {
-                    metadata.provisioningError = error
-                }
-                await db
-                    .update(previewEnvironments)
-                    .set({ metadata, updatedAt: new Date() })
-                    .where(eq(previewEnvironments.id, row.id))
-                return row.id
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select({
+                            id: previewEnvironments.id,
+                            metadata: previewEnvironments.metadata,
+                        })
+                        .from(previewEnvironments)
+                        .where(eq(previewEnvironments.subdomain, subdomain))
+                        .limit(1)
+                    if (row === undefined) return null
+                    const metadata: PreviewMetadata = {
+                        ...(row.metadata ?? {}),
+                        provisioningStatus: status,
+                    }
+                    if (error === undefined) {
+                        delete metadata.provisioningError
+                    } else {
+                        metadata.provisioningError = error
+                    }
+                    yield* db
+                        .update(previewEnvironments)
+                        .set({ metadata, updatedAt: new Date() })
+                        .where(eq(previewEnvironments.id, row.id))
+                    return row.id
+                })
+            )
         })
     }
 
@@ -247,12 +310,12 @@ export class PreviewEnvironmentStoreImpl {
     deactivateById(previewId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            yield* database.use(async (db) => {
-                await db
+            yield* storage(database, (db) =>
+                db
                     .update(previewEnvironments)
                     .set({ isActive: false, updatedAt: new Date() })
                     .where(eq(previewEnvironments.id, previewId))
-            })
+            )
         })
     }
 
@@ -260,32 +323,30 @@ export class PreviewEnvironmentStoreImpl {
     deactivateByFullDomain(fullDomain: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            yield* database.use(async (db) => {
-                await db
+            yield* storage(database, (db) =>
+                db
                     .update(previewEnvironments)
                     .set({ isActive: false, updatedAt: new Date() })
                     .where(eq(previewEnvironments.fullDomain, fullDomain))
-            })
+            )
         })
     }
 
     /** Active preview environments that have expired (expiresAt < now). */
     findExpired(now: Date = new Date()) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
             const database = yield* FleetDb
-            return yield* database.use(async (db) =>
+            const rows = yield* storage(database, (db) =>
                 db
                     .select({
                         id: previewEnvironments.id,
-                        serviceId: deployments.serviceId,
+                        deploymentId: previewEnvironments.deploymentId,
                         subdomain: previewEnvironments.subdomain,
                         fullDomain: previewEnvironments.fullDomain,
                     })
                     .from(previewEnvironments)
-                    .innerJoin(
-                        deployments,
-                        eq(deployments.id, previewEnvironments.deploymentId)
-                    )
                     .where(
                         and(
                             eq(previewEnvironments.isActive, true),
@@ -293,6 +354,23 @@ export class PreviewEnvironmentStoreImpl {
                         )
                     )
             )
+            if (rows.length === 0) return []
+            const deployments = yield* fetchDeploymentsByIds(
+                peer,
+                rows.map((row) => row.deploymentId)
+            )
+            return rows.flatMap((row) => {
+                const deployment = deployments.get(row.deploymentId)
+                if (deployment === undefined) return []
+                return [
+                    {
+                        id: row.id,
+                        serviceId: deployment.serviceId,
+                        subdomain: row.subdomain,
+                        fullDomain: row.fullDomain,
+                    },
+                ]
+            })
         })
     }
 
@@ -303,50 +381,64 @@ export class PreviewEnvironmentStoreImpl {
      * expiry, orphanhood is not a point in time.
      */
     findOrphaned() {
+        const peerReads = this.peer
         return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
             const database = yield* FleetDb
-            return yield* database.use(async (db) =>
+            const rows = yield* storage(database, (db) =>
                 db
                     .select({
                         id: previewEnvironments.id,
-                        serviceId: deployments.serviceId,
+                        deploymentId: previewEnvironments.deploymentId,
                         subdomain: previewEnvironments.subdomain,
                         fullDomain: previewEnvironments.fullDomain,
+                        expiresAt: previewEnvironments.expiresAt,
                     })
                     .from(previewEnvironments)
-                    .innerJoin(
-                        deployments,
-                        eq(deployments.id, previewEnvironments.deploymentId)
-                    )
-                    .where(
-                        and(
-                            eq(previewEnvironments.isActive, true),
-                            or(
-                                inArray(deployments.status, [
-                                    'failed',
-                                    'cancelled',
-                                ]),
-                                isNull(previewEnvironments.expiresAt)
-                            )
-                        )
-                    )
+                    .where(eq(previewEnvironments.isActive, true))
             )
+            if (rows.length === 0) return []
+            const deployments = yield* fetchDeploymentsByIds(
+                peer,
+                rows.map((row) => row.deploymentId)
+            )
+            return rows.flatMap((row) => {
+                const deployment = deployments.get(row.deploymentId)
+                if (deployment === undefined) return []
+                if (
+                    deployment.status !== 'failed' &&
+                    deployment.status !== 'cancelled' &&
+                    row.expiresAt !== null
+                ) {
+                    return []
+                }
+                return [
+                    {
+                        id: row.id,
+                        serviceId: deployment.serviceId,
+                        subdomain: row.subdomain,
+                        fullDomain: row.fullDomain,
+                    },
+                ]
+            })
         })
     }
 
     /** Latest deployment for a service (used to attach preview rows). */
     findLatestDeploymentByService(serviceId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [deployment] = await db
-                    .select({ id: deployments.id })
-                    .from(deployments)
-                    .where(eq(deployments.serviceId, serviceId))
-                    .orderBy(desc(deployments.createdAt))
-                    .limit(1)
-                return deployment ?? null
-            })
+            const peer = yield* requirePeerReads(peerReads)
+            const { rows } = yield* peer.call(
+                'runtime',
+                runtimeInternalReadsContract,
+                (client) =>
+                    client.latestDeploymentsByService({
+                        serviceIds: [serviceId],
+                    })
+            )
+            const deployment = rows[0]
+            return deployment === undefined ? null : { id: deployment.id }
         })
     }
 
@@ -358,50 +450,19 @@ export class PreviewEnvironmentStoreImpl {
      * cross-project edge is refused by the planner instead of being silently dropped here.
      */
     findDependencyGraphForService(serviceId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [root] = await db
-                    .select({ projectId: services.projectId })
-                    .from(services)
-                    .where(eq(services.id, serviceId))
-                    .limit(1)
-                if (!root) return null
-
-                const siblings = await db
-                    .select({ id: services.id })
-                    .from(services)
-                    .where(eq(services.projectId, root.projectId))
-                if (siblings.length === 0) {
-                    return { projectId: root.projectId, edges: [] }
-                }
-
-                const rows = await db
-                    .select({
-                        serviceId: serviceDependencies.serviceId,
-                        dependsOnServiceId:
-                            serviceDependencies.dependsOnServiceId,
-                        isRequired: serviceDependencies.isRequired,
-                        dependsOnProjectId: services.projectId,
-                        targetConfig: serviceDependencies.targetConfig,
-                    })
-                    .from(serviceDependencies)
-                    .innerJoin(
-                        services,
-                        eq(services.id, serviceDependencies.dependsOnServiceId)
-                    )
-                    .where(
-                        inArray(
-                            serviceDependencies.serviceId,
-                            siblings.map((sibling) => sibling.id)
-                        )
-                    )
-
-                return {
-                    projectId: root.projectId,
-                    edges: rows.map((row) => edgeOf(row)),
-                }
-            })
+            const peer = yield* requirePeerReads(peerReads)
+            const { graph } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.previewGraph({ serviceId })
+            )
+            if (graph === null || graph.projectId === null) return null
+            return {
+                projectId: graph.projectId,
+                edges: graph.dependencies.map((row) => edgeOf(row)),
+            }
         })
     }
 
@@ -420,48 +481,50 @@ export class PreviewEnvironmentStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            yield* database.use(async (db) => {
-                const now = new Date()
-                const expiresAt = new Date(
-                    now.getTime() + input.ttlHours * 3_600_000
-                )
-                const metadata = {
-                    branchName: input.branchName ?? undefined,
-                    pullRequestUrl: input.pullRequestUrl ?? undefined,
-                    provisioningStatus:
-                        input.provisioningStatus ?? 'provisioning',
-                    ...(input.runId === undefined
-                        ? {}
-                        : { runId: input.runId }),
-                } as PreviewMetadata
+            yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const now = new Date()
+                    const expiresAt = new Date(
+                        now.getTime() + input.ttlHours * 3_600_000
+                    )
+                    const metadata = {
+                        branchName: input.branchName ?? undefined,
+                        pullRequestUrl: input.pullRequestUrl ?? undefined,
+                        provisioningStatus:
+                            input.provisioningStatus ?? 'provisioning',
+                        ...(input.runId === undefined
+                            ? {}
+                            : { runId: input.runId }),
+                    } as PreviewMetadata
 
-                await db
-                    .insert(previewEnvironments)
-                    .values({
-                        deploymentId: input.deploymentId,
-                        subdomain: input.subdomain,
-                        fullDomain: input.fullDomain,
-                        sslEnabled: true,
-                        isActive: true,
-                        webhookTriggered: true,
-                        expiresAt,
-                        metadata,
-                        createdAt: now,
-                        updatedAt: now,
-                    })
-                    .onConflictDoUpdate({
-                        target: previewEnvironments.subdomain,
-                        set: {
+                    yield* db
+                        .insert(previewEnvironments)
+                        .values({
+                            deploymentId: input.deploymentId,
+                            subdomain: input.subdomain,
                             fullDomain: input.fullDomain,
                             sslEnabled: true,
                             isActive: true,
                             webhookTriggered: true,
                             expiresAt,
                             metadata,
+                            createdAt: now,
                             updatedAt: now,
-                        },
-                    })
-            })
+                        })
+                        .onConflictDoUpdate({
+                            target: previewEnvironments.subdomain,
+                            set: {
+                                fullDomain: input.fullDomain,
+                                sslEnabled: true,
+                                isActive: true,
+                                webhookTriggered: true,
+                                expiresAt,
+                                metadata,
+                                updatedAt: now,
+                            },
+                        })
+                })
+            )
         })
     }
 
@@ -472,48 +535,84 @@ export class PreviewEnvironmentStoreImpl {
      * uses for the values it shows, so the stored settings are what runs.
      */
     findPolicyForService(serviceId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            const settings = yield* database.use(async (db) => {
-                const [row] = await db
-                    .select({ settings: projects.settings })
-                    .from(services)
-                    .innerJoin(projects, eq(projects.id, services.projectId))
-                    .where(eq(services.id, serviceId))
-                    .limit(1)
-                return row?.settings ?? null
-            })
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ ids: [serviceId] })
+            )
+            const owner = services[0]
+            if (owner === undefined) return resolvePreviewPolicy(null)
+            const { projects } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectRefs({ ids: [owner.projectId] })
+            )
+            const settings = projects[0]?.settings ?? null
             return resolvePreviewPolicy(settings)
         })
     }
 
     /** Active previews of the project that owns `serviceId` (quota check). */
     countActiveForServiceProject(serviceId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
+            const { services: owners } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ ids: [serviceId] })
+            )
+            const owner = owners[0]
+            if (owner === undefined) return 0
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [owner] = await db
-                    .select({ projectId: services.projectId })
-                    .from(services)
-                    .where(eq(services.id, serviceId))
-                    .limit(1)
-                if (!owner) return 0
-                const rows = await db
-                    .select({ id: previewEnvironments.id })
+            const rows = yield* storage(database, (db) =>
+                db
+                    .select({ deploymentId: previewEnvironments.deploymentId })
                     .from(previewEnvironments)
-                    .innerJoin(
-                        deployments,
-                        eq(deployments.id, previewEnvironments.deploymentId)
+                    .where(eq(previewEnvironments.isActive, true))
+            )
+            if (rows.length === 0) return 0
+            const deployments = yield* fetchDeploymentsByIds(
+                peer,
+                rows.map((row) => row.deploymentId)
+            )
+            const serviceIds = [
+                ...new Set(
+                    [...deployments.values()].map(
+                        (deployment) => deployment.serviceId
                     )
-                    .innerJoin(services, eq(services.id, deployments.serviceId))
-                    .where(
-                        and(
-                            eq(previewEnvironments.isActive, true),
-                            eq(services.projectId, owner.projectId)
-                        )
-                    )
-                return rows.length
-            })
+                ),
+            ]
+            const projectByService = new Map<string, string>()
+            for (let index = 0; index < serviceIds.length; index += 500) {
+                const { services } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) =>
+                        client.serviceRefs({
+                            ids: serviceIds.slice(index, index + 500),
+                        })
+                )
+                for (const service of services) {
+                    projectByService.set(service.id, service.projectId)
+                }
+            }
+            let count = 0
+            for (const row of rows) {
+                const deployment = deployments.get(row.deploymentId)
+                if (deployment === undefined) continue
+                if (
+                    projectByService.get(deployment.serviceId) !==
+                    owner.projectId
+                ) {
+                    continue
+                }
+                count += 1
+            }
+            return count
         })
     }
 
@@ -523,67 +622,74 @@ export class PreviewEnvironmentStoreImpl {
      * chip). Read-only projection; the lifecycle stays in the services.
      */
     listByProject(projectId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<ProjectPreviewRow[]> => {
-                    const rows = await db
-                        .select({
-                            id: previewEnvironments.id,
-                            subdomain: previewEnvironments.subdomain,
-                            fullDomain: previewEnvironments.fullDomain,
-                            isActive: previewEnvironments.isActive,
-                            webhookTriggered:
-                                previewEnvironments.webhookTriggered,
-                            expiresAt: previewEnvironments.expiresAt,
-                            deploymentId: previewEnvironments.deploymentId,
-                            serviceId: deployments.serviceId,
-                            serviceName: services.name,
-                            previewMetadata: previewEnvironments.metadata,
-                            deploymentStatus: deployments.status,
-                            containerName: deployments.containerName,
-                            containerImage: deployments.containerImage,
-                            createdAt: previewEnvironments.createdAt,
-                            updatedAt: previewEnvironments.updatedAt,
-                        })
-                        .from(previewEnvironments)
-                        .innerJoin(
-                            deployments,
-                            eq(deployments.id, previewEnvironments.deploymentId)
-                        )
-                        .innerJoin(
-                            services,
-                            eq(services.id, deployments.serviceId)
-                        )
-                        .where(eq(services.projectId, projectId))
-                        .orderBy(desc(previewEnvironments.createdAt))
-
-                    return rows.map((row) => {
-                        const provisioning = provisioningOf(row.previewMetadata)
-                        return {
-                            id: row.id,
-                            subdomain: row.subdomain,
-                            fullDomain: row.fullDomain,
-                            isActive: row.isActive,
-                            webhookTriggered: row.webhookTriggered,
-                            expiresAt: row.expiresAt,
-                            deploymentId: row.deploymentId,
-                            serviceId: row.serviceId,
-                            serviceName: row.serviceName,
-                            branchName: row.previewMetadata?.branchName ?? null,
-                            pullRequestUrl:
-                                row.previewMetadata?.pullRequestUrl ?? null,
-                            deploymentStatus: row.deploymentStatus,
-                            provisioningStatus: provisioning.status,
-                            provisioningError: provisioning.error,
-                            containerName: row.containerName ?? null,
-                            containerImage: row.containerImage ?? null,
-                            createdAt: row.createdAt,
-                            updatedAt: row.updatedAt,
-                        }
-                    })
-                }
+            const peer = yield* requirePeerReads(peerReads)
+            const { services: projectServices } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({ projectId, limit: 500 })
             )
+            const serviceNames = new Map(
+                projectServices.map((service) => [
+                    service.id,
+                    service.name,
+                ])
+            )
+            const database = yield* FleetDb
+            const rows = yield* storage(database, (db) =>
+                db
+                    .select({
+                        id: previewEnvironments.id,
+                        subdomain: previewEnvironments.subdomain,
+                        fullDomain: previewEnvironments.fullDomain,
+                        isActive: previewEnvironments.isActive,
+                        webhookTriggered: previewEnvironments.webhookTriggered,
+                        expiresAt: previewEnvironments.expiresAt,
+                        deploymentId: previewEnvironments.deploymentId,
+                        previewMetadata: previewEnvironments.metadata,
+                        createdAt: previewEnvironments.createdAt,
+                        updatedAt: previewEnvironments.updatedAt,
+                    })
+                    .from(previewEnvironments)
+                    .orderBy(desc(previewEnvironments.createdAt))
+            )
+            if (rows.length === 0) return []
+            const deployments = yield* fetchDeploymentsByIds(
+                peer,
+                rows.map((row) => row.deploymentId)
+            )
+            return rows.flatMap((row): ProjectPreviewRow[] => {
+                const deployment = deployments.get(row.deploymentId)
+                if (deployment === undefined) return []
+                const serviceName = serviceNames.get(deployment.serviceId)
+                if (serviceName === undefined) return []
+                const provisioning = provisioningOf(row.previewMetadata)
+                return [
+                    {
+                        id: row.id,
+                        subdomain: row.subdomain,
+                        fullDomain: row.fullDomain,
+                        isActive: row.isActive,
+                        webhookTriggered: row.webhookTriggered,
+                        expiresAt: row.expiresAt,
+                        deploymentId: row.deploymentId,
+                        serviceId: deployment.serviceId,
+                        serviceName,
+                        branchName: row.previewMetadata?.branchName ?? null,
+                        pullRequestUrl:
+                            row.previewMetadata?.pullRequestUrl ?? null,
+                        deploymentStatus: deployment.status,
+                        provisioningStatus: provisioning.status,
+                        provisioningError: provisioning.error,
+                        containerName: deployment.containerName ?? null,
+                        containerImage: deployment.containerImage ?? null,
+                        createdAt: row.createdAt,
+                        updatedAt: row.updatedAt,
+                    },
+                ]
+            })
         })
     }
 }

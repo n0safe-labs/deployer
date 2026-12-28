@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm'
+import { Effect } from 'effect'
 
 import {
     SYSTEM_ROLES_TABLE,
@@ -6,17 +7,19 @@ import {
     type CapabilitySet,
     type Permission,
 } from '@deployer/auth/authz'
-import type {
-    ScopeCapabilityQuery,
-    ScopeCapabilitySource,
-} from '@deployer/nest-effect'
 import {
     projectCollaborators,
     projects,
 } from '@deployer/schema/global/project/deployment'
 import { environments } from '@deployer/schema/global/project/environment'
 
+import { storage, type StorageFailure } from '../../modules/database/storage'
+
 import type { GlobalDatabase } from '../../modules/database/global/global-database/global-database.service'
+import type {
+    EffectScopeCapabilitySource,
+    ScopeCapabilityQuery,
+} from '../scope-capability-source'
 
 const NONE: CapabilitySet = { permissions: [], sources: [] }
 
@@ -29,18 +32,25 @@ const NONE: CapabilitySet = { permissions: [], sources: [] }
  * `SYSTEM_ROLES_TABLE` + `permissionsInRoles` — so no second role table exists here.
  */
 export class ProjectScopeCapabilitySource {
-    static readonly live = class ProjectScopeCapabilitySourceImpl implements ScopeCapabilitySource {
+    static readonly live = class ProjectScopeCapabilitySourceImpl implements EffectScopeCapabilitySource {
         constructor(
             private readonly database: { readonly db: GlobalDatabase }
         ) {}
 
-        async capabilities({
+        /**
+         * Effect-native capability answer, consumed by the `access-policy` union adapter.
+         */
+        capabilities({
             actorId,
             scope,
-        }: ScopeCapabilityQuery): Promise<CapabilitySet | null> {
+        }: ScopeCapabilityQuery): Effect.Effect<
+            CapabilitySet | null,
+            StorageFailure
+        > {
             // Only this tier's own scope kind; anything else keeps the platform fallback.
-            if (scope.kind !== 'project' || scope.id === undefined) return null
-            return this.projectCapabilities(actorId, scope.id)
+            if (scope.kind !== 'project' || scope.id === undefined)
+                return Effect.succeed(null)
+            return this.projectCapabilitiesEffect(actorId, scope.id)
         }
 
         /**
@@ -51,51 +61,67 @@ export class ProjectScopeCapabilitySource {
          * It reads only the tables this source already owns; it does not become a second membership
          * rule.
          */
-        async projectCapabilities(
+        projectCapabilitiesEffect(
             actorId: string,
             projectId: string
-        ): Promise<CapabilitySet | null> {
-            const [row] = await this.database.db
-                .select({
-                    ownerId: projects.ownerId,
-                    role: projectCollaborators.role,
-                })
-                .from(projects)
-                .leftJoin(
-                    projectCollaborators,
-                    and(
-                        eq(projectCollaborators.projectId, projects.id),
-                        eq(projectCollaborators.userId, actorId)
-                    )
+        ): Effect.Effect<CapabilitySet | null, StorageFailure> {
+            const database = this.database
+            return Effect.gen(function* () {
+                const [row] = yield* storage(database, (db) =>
+                    db
+                        .select({
+                            ownerId: projects.ownerId,
+                            role: projectCollaborators.role,
+                        })
+                        .from(projects)
+                        .leftJoin(
+                            projectCollaborators,
+                            and(
+                                eq(
+                                    projectCollaborators.projectId,
+                                    projects.id
+                                ),
+                                eq(
+                                    projectCollaborators.userId,
+                                    actorId
+                                )
+                            )
+                        )
+                        .where(eq(projects.id, projectId))
+                        .limit(1)
                 )
-                .where(eq(projects.id, projectId))
-                .limit(1)
 
-            // An id nobody owns is not a member: an explicit empty answer, never a fallback that could widen.
-            if (!row) return NONE
-            const role = row.ownerId === actorId ? 'owner' : row.role
-            if (role === null) return NONE
+                // An id nobody owns is not a member: an explicit empty answer, never a fallback that could widen.
+                if (!row) return NONE
+                const role = row.ownerId === actorId ? 'owner' : row.role
+                if (role === null) return NONE
 
-            return {
-                permissions: permissionsInRoles(
-                    SYSTEM_ROLES_TABLE,
-                    role,
-                    'project'
-                ) as readonly Permission[],
-                sources: [`project ${role}`],
-            }
+                return {
+                    permissions: permissionsInRoles(
+                        SYSTEM_ROLES_TABLE,
+                        role,
+                        'project'
+                    ) as readonly Permission[],
+                    sources: [`project ${role}`],
+                }
+            })
         }
 
         /** The project an environment belongs to, or null when the environment does not exist. */
-        async environmentProjectId(
+        environmentProjectIdEffect(
             environmentId: string
-        ): Promise<string | null> {
-            const [row] = await this.database.db
-                .select({ projectId: environments.projectId })
-                .from(environments)
-                .where(eq(environments.id, environmentId))
-                .limit(1)
-            return row?.projectId ?? null
+        ): Effect.Effect<string | null, StorageFailure> {
+            const database = this.database
+            return Effect.gen(function* () {
+                const [row] = yield* storage(database, (db) =>
+                    db
+                        .select({ projectId: environments.projectId })
+                        .from(environments)
+                        .where(eq(environments.id, environmentId))
+                        .limit(1)
+                )
+                return row?.projectId ?? null
+            })
         }
     }
 }

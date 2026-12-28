@@ -13,10 +13,9 @@ import type {
     ReleaseTriggerInput,
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts/modules/releases'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import type { Jwks } from '../workload-identity/jwt'
 
@@ -117,7 +116,7 @@ export type ChatopsStoreReads = {
     ) => Effect.Effect<
         readonly ChatopsConnectionRecord[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findConnectionById: (
         id: string,
@@ -125,7 +124,7 @@ export type ChatopsStoreReads = {
     ) => Effect.Effect<
         ChatopsConnectionRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     /**
      * The webhook lookup: provider + workspace, preferring the request's tenant
@@ -139,11 +138,15 @@ export type ChatopsStoreReads = {
     ) => Effect.Effect<
         ChatopsConnectionRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly createConnection: (
         input: NewChatopsConnection
-    ) => Effect.Effect<ChatopsConnectionRecord, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        ChatopsConnectionRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updateConnection: (
         id: string,
         organizationId: string,
@@ -151,30 +154,38 @@ export type ChatopsStoreReads = {
     ) => Effect.Effect<
         ChatopsConnectionRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly insertInvocation: (
         input: NewChatopsInvocation
-    ) => Effect.Effect<ChatopsInvocationRecord, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        ChatopsInvocationRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findInvocationByEvent: (
         connectionId: string,
         providerEventId: string
     ) => Effect.Effect<
         ChatopsInvocationRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly updateInvocation: (
         id: string,
         patch: ChatopsInvocationPatch
-    ) => Effect.Effect<ChatopsInvocationRecord, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        ChatopsInvocationRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly listInvocations: (
         connectionId: string | undefined,
         limit: number
     ) => Effect.Effect<
         readonly ChatopsInvocationRecord[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
 }
 

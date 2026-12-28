@@ -49,6 +49,41 @@ describe('DatabaseHandle', () => {
         )
     })
 
+    it('runs an Effect-style `execute` and reports its failure as unhealthy', async () => {
+        const execute = vi.fn(() =>
+            Effect.fail(new Error('effect connection refused'))
+        )
+        const handle = new DatabaseHandle('G', { execute } as never)
+        expect(await Effect.runPromise(handle.healthy)).toBe(false)
+        const failure = await failureOf(handle.probe)
+        expect(failure).toBeInstanceOf(DatabaseUnhealthy)
+        expect((failure as DatabaseUnhealthy).reason).toContain(
+            'effect connection refused'
+        )
+        expect(execute).toHaveBeenCalled()
+    })
+
+    it('succeeds when Effect-style `execute` succeeds', async () => {
+        const handle = new DatabaseHandle('G', {
+            execute: () => Effect.succeed({ rows: [] }),
+        } as never)
+        expect(await Effect.runPromise(handle.healthy)).toBe(true)
+        await expect(Effect.runPromise(handle.probe)).resolves.toBeUndefined()
+    })
+
+    it('reports an execute that throws synchronously as unhealthy', async () => {
+        const handle = new DatabaseHandle('G', {
+            execute: () => {
+                throw new Error('sync execute failure')
+            },
+        } as never)
+        const failure = await failureOf(handle.probe)
+        expect(failure).toBeInstanceOf(DatabaseUnhealthy)
+        expect((failure as DatabaseUnhealthy).reason).toContain(
+            'sync execute failure'
+        )
+    })
+
     it('reports unhealthy for an unsupported handle and for no handle', async () => {
         expect(
             await Effect.runPromise(

@@ -54,41 +54,59 @@ function timestampOf(line: string, fallback: Date): { at: Date; text: string } {
 }
 
 /**
- * Parse one container's engine read into contract lines.
+ * One engine frame as a contract line, or null when the frame is only
+ * whitespace.
  *
- * The engine's RFC 3339 prefix is the event time; a line without one is
- * stamped with `readAt`, the time this page was read. The stream comes from
+ * The engine's RFC 3339 prefix is the event time; a frame without one is
+ * stamped with `readAt`, the time this read happened. The stream comes from
  * the engine's framing (`LogFrame`), never from the text, because stderr is
  * not a level: a warning on stdout and a bare message on stderr are both what
  * the writer said.
  *
- * `id` combines the container, the event time and the frame's index in THIS
- * read, so two identical lines are distinct within a page. The index is the
- * frame's original position, including frames dropped for being blank.
+ * `id` combines the container, the event time and `index`, the frame's
+ * position in THIS read, so two identical lines are distinct within a page.
+ * A stream counts frames, not kept lines: a dropped blank frame still leaves
+ * the next id distinct.
+ */
+export function parseRuntimeLogFrame(input: {
+    readonly container: RuntimeLogContainer
+    readonly frame: LogFrame
+    readonly readAt: Date
+    readonly index: number
+}): RuntimeLogLine | null {
+    const containerId = input.container.id
+    const containerName = input.container.name ?? containerId
+    const { at, text: raw } = timestampOf(input.frame.line, input.readAt)
+    const text = raw.trimEnd()
+    if (text.trim() === '') return null
+    const timestamp = at.toISOString()
+    return {
+        id: `${containerId}:${timestamp}:${String(input.index)}`,
+        containerId,
+        containerName,
+        at: timestamp,
+        stream: input.frame.stream,
+        level: runtimeLogLevelOf(text),
+        text,
+    }
+}
+
+/**
+ * Parse one container's engine read into contract lines, dropping blank
+ * frames while keeping their original index in the id.
  */
 export function parseRuntimeLogFrames(input: {
     readonly container: RuntimeLogContainer
     readonly frames: readonly LogFrame[]
     readonly readAt: Date
 }): RuntimeLogsPage['lines'] {
-    const containerId = input.container.id
-    const containerName = input.container.name ?? containerId
-
     return input.frames.flatMap((frame, index) => {
-        const { at, text: raw } = timestampOf(frame.line, input.readAt)
-        const text = raw.trimEnd()
-        if (text.trim() === '') return []
-        const timestamp = at.toISOString()
-        return [
-            {
-                id: `${containerId}:${timestamp}:${String(index)}`,
-                containerId,
-                containerName,
-                at: timestamp,
-                stream: frame.stream,
-                level: runtimeLogLevelOf(text),
-                text,
-            },
-        ]
+        const line = parseRuntimeLogFrame({
+            container: input.container,
+            frame,
+            readAt: input.readAt,
+            index,
+        })
+        return line === null ? [] : [line]
     })
 }

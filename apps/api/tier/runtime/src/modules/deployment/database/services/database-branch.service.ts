@@ -13,14 +13,14 @@ import type {
     DatabaseBranchMode,
     DatabaseBranchStatus,
 } from '@deployer/runtime-contracts/modules/database/branching'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import { backupChecksum, openBackup } from '../../../database/backup/backup.rules'
+import { loadBackupKeys } from '../../../database/backup/backup-keys'
+import { backupChecksum, openBackupWithKeys } from '../../../database/backup/backup.rules'
 import { managedDatabaseTargetServiceName } from '../../../database/managed-database/managed-database.rules'
 import { ManagedDatabaseStore } from '../../../database/repositories/managed-database.repository'
 import { databaseBackupRoot } from '../../../database/services/database-backup.service'
@@ -851,26 +851,16 @@ export class DatabaseBranchServiceImpl {
                     })
                 )
             }
-            const secretService = yield* PlatformSecret
-            const secret = yield* secretService.get().pipe(
-                Effect.mapError(
-                    (cause) =>
-                        new RuntimeConflict({
-                            reason: `The platform secret is unavailable: ${safeBranchError(
-                                reasonOf(cause)
-                            )}`,
-                        })
-                )
-            )
-            if (secret === null || secret.length === 0) {
+            const keys = yield* loadBackupKeys()
+            if (keys.accepted.length === 0) {
                 return yield* Effect.fail(
                     new RuntimeConflict({
-                        reason: 'The platform secret is unavailable; the artifact cannot be decrypted',
+                        reason: 'The backup purpose secret is unavailable; the artifact cannot be decrypted',
                     })
                 )
             }
             return yield* Effect.try({
-                try: () => openBackup(sealed, secret),
+                try: () => openBackupWithKeys(sealed, keys.accepted),
                 catch: (cause) =>
                     new RuntimeConflict({
                         reason: `The artifact could not be decrypted: ${safeBranchError(

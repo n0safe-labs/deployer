@@ -165,7 +165,6 @@ export function registerPreviewStatusConsumer(
                     connectionsStore
                 ),
                 Effect.provideService(FleetDb, fleetDb),
-                // `FleetDb.use` runs on the pool `DatabasePort` yields.
                 Effect.provideService(DatabasePort, databasePort),
                 Effect.provideService(GitProviderClientRegistry, registry),
                 Effect.provideService(GitHub, gitHub),

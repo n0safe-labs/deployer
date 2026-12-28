@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { databaseContract } from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
@@ -70,7 +70,8 @@ function assertManageAccess(databaseId: string, context: AuthContext) {
 function assertDatabaseListAccess(
     databaseId: string | undefined,
     context: AuthContext,
-    roles: readonly ('owner' | 'maintainer' | 'deployer' | 'member')[]
+    roles: readonly ('owner' | 'maintainer' | 'deployer' | 'member')[],
+    projectFiltered = false
 ) {
     return Effect.gen(function* () {
         if (databaseId === undefined) {
@@ -84,8 +85,12 @@ function assertDatabaseListAccess(
             return
         }
         const userId = callerId(context)
-        const databases = yield* ManagedDatabaseService
         const access = yield* ProjectAccessService
+        if (projectFiltered) {
+            yield* access.assertProjectAccess(databaseId, userId, [...roles])
+            return
+        }
+        const databases = yield* ManagedDatabaseService
         const database = yield* databases.findById(databaseId)
         yield* access.assertProjectAccess(database.projectId, userId, [
             ...roles,
@@ -101,7 +106,7 @@ const READ_SCOPE_REASON =
     'the database service requires project membership on the database or project it returns'
 
 const MANAGE_SCOPE_REASON =
-    'the database service checks project manage access before it starts, stops or removes anything'
+    'the database handler checks project manage access on the stored database before creating, changing, restoring or removing it or its backups'
 
 /**
  * The database surface (FEAT-006) and its backups (FEAT-012).
@@ -117,11 +122,16 @@ export class DatabaseController {
     list() {
         return procedure(databaseContract.list)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const filter = input.query.filter
                 const projectId = eqValue<string>(filter?.projectId)
-                yield* assertDatabaseListAccess(projectId, context, READ_ROLES)
+                yield* assertDatabaseListAccess(
+                    projectId,
+                    context,
+                    READ_ROLES,
+                    true
+                )
                 const databases = yield* ManagedDatabaseService
                 return yield* databases.list(input.query)
             })
@@ -131,7 +141,7 @@ export class DatabaseController {
     create() {
         return procedure(databaseContract.create)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const access = yield* ProjectAccessService
@@ -147,7 +157,7 @@ export class DatabaseController {
     findById() {
         return procedure(databaseContract.findById)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const userId = callerId(context)
                 const databases = yield* ManagedDatabaseService
@@ -164,7 +174,7 @@ export class DatabaseController {
     delete() {
         return procedure(databaseContract.delete)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const lifecycle = yield* ManagedDatabaseLifecycleService
@@ -183,7 +193,7 @@ export class DatabaseController {
     operations() {
         return procedure(databaseContract.operations)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseListAccess(
                     input.params.id,
@@ -202,7 +212,7 @@ export class DatabaseController {
     operation() {
         return procedure(databaseContract.operation)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseListAccess(
                     input.params.id,
@@ -222,7 +232,7 @@ export class DatabaseController {
     health() {
         return procedure(databaseContract.health)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseListAccess(
                     input.params.id,
@@ -238,7 +248,7 @@ export class DatabaseController {
     resize() {
         return procedure(databaseContract.resize)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const lifecycle = yield* ManagedDatabaseLifecycleService
@@ -255,7 +265,7 @@ export class DatabaseController {
     upgradeEngine() {
         return procedure(databaseContract.upgradeEngine)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const lifecycle = yield* ManagedDatabaseLifecycleService
@@ -271,7 +281,7 @@ export class DatabaseController {
     rotateCredentials() {
         return procedure(databaseContract.rotateCredentials)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const lifecycle = yield* ManagedDatabaseLifecycleService
@@ -286,7 +296,7 @@ export class DatabaseController {
     restore() {
         return procedure(databaseContract.restore)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const lifecycle = yield* ManagedDatabaseLifecycleService
@@ -302,7 +312,7 @@ export class DatabaseController {
     deletePlan() {
         return procedure(databaseContract.deletePlan)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const lifecycle = yield* ManagedDatabaseLifecycleService
@@ -317,7 +327,7 @@ export class DatabaseController {
     start() {
         return procedure(databaseContract.start)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const databases = yield* ManagedDatabaseService
@@ -329,7 +339,7 @@ export class DatabaseController {
     stop() {
         return procedure(databaseContract.stop)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const databases = yield* ManagedDatabaseService
@@ -341,7 +351,7 @@ export class DatabaseController {
     restart() {
         return procedure(databaseContract.restart)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const databases = yield* ManagedDatabaseService
@@ -353,7 +363,7 @@ export class DatabaseController {
     connectionString() {
         return procedure(databaseContract.connectionString)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const databases = yield* ManagedDatabaseService
@@ -365,7 +375,7 @@ export class DatabaseController {
     connectionHelper() {
         return procedure(databaseContract.connectionHelper)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseListAccess(
                     input.params.id,
@@ -383,7 +393,7 @@ export class DatabaseController {
     backupScheduleList() {
         return procedure(databaseContract.backupScheduleList)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseListAccess(
                     input.query.databaseId,
@@ -399,7 +409,7 @@ export class DatabaseController {
     backupScheduleCreate() {
         return procedure(databaseContract.backupScheduleCreate)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.databaseId, context)
                 const backups = yield* DatabaseBackupService
@@ -414,7 +424,7 @@ export class DatabaseController {
     backupScheduleDelete() {
         return procedure(databaseContract.backupScheduleDelete)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const store = yield* ManagedDatabaseStore
                 const schedule = yield* store.findScheduleById(input.params.id)
@@ -438,7 +448,7 @@ export class DatabaseController {
     backupExecutionList() {
         return procedure(databaseContract.backupExecutionList)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseListAccess(
                     input.query.databaseId,
@@ -460,7 +470,7 @@ export class DatabaseController {
     backupDrill() {
         return procedure(databaseContract.backupDrill)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const drills = yield* DatabaseBackupDrillService
@@ -475,7 +485,7 @@ export class DatabaseController {
     backupRun() {
         return procedure(databaseContract.backupRun)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const lifecycle = yield* ManagedDatabaseLifecycleService

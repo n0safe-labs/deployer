@@ -49,11 +49,11 @@ function spawn(command: string, args: readonly string[], input?: string) {
                 await proc.stdin.write(input)
                 await proc.stdin.end()
             }
-            const [stdout, stderr, code] = await Promise.all([
-                new Response(proc.stdout).text(),
-                new Response(proc.stderr).text(),
-                proc.exited,
-            ])
+            const { stdout, stderr, code } = await Promise.allKeyed({
+                stdout: new Response(proc.stdout).text(),
+                stderr: new Response(proc.stderr).text(),
+                code: proc.exited,
+            })
             return { code, stdout, stderr }
         } catch (error: unknown) {
             // A missing binary throws rather than reporting an exit code; 127 is the shell's convention.

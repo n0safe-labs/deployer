@@ -7,8 +7,9 @@ import type {
     InboxBell,
     InboxFilter,
 } from '@deployer/bff-contracts'
-import type { AttentionItemSourceType } from '@deployer/schema/global/platform/attention-item'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { IdentityAttentionItemSourceType as AttentionItemSourceType } from '@deployer/identity-contracts'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import {
     groupIncidents,
@@ -35,7 +36,10 @@ import {
 } from '../../merge-attention-items/merge-attention-items'
 import { AttentionItemRepository } from '../../repositories/attention-item.repository'
 
-import { AttentionService } from '../attention/attention.service'
+import {
+    ATTENTION_AGGREGATE_BUDGET_MS,
+    AttentionService,
+} from '../attention/attention.service'
 
 import type {
     AttentionRow,
@@ -129,7 +133,9 @@ class AttentionInboxServiceImpl {
         | AttentionClientsPort
         | IncidentRepository
         | AttentionItemRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const attention = yield* AttentionService
@@ -140,7 +146,14 @@ class AttentionInboxServiceImpl {
             const [conditions, incidentPage, reviews, deliveries] =
                 yield* Effect.all(
                     [
-                        optional(sections, 'attention', attention.conditions()),
+                        // Aggregate budget > the 2 s per-leg budget so the outer
+                        // deadline cannot race the inner leg deadlines.
+                        optional(
+                            sections,
+                            'attention',
+                            attention.conditions(),
+                            { timeoutMs: ATTENTION_AGGREGATE_BUDGET_MS }
+                        ),
                         optional(
                             sections,
                             'incidents',
@@ -256,7 +269,7 @@ class AttentionInboxServiceImpl {
             readonly userRows: AttentionRow[]
         } | null,
         never,
-        AttentionItemRepository | DatabasePort
+        AttentionItemRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* AttentionItemRepository
@@ -285,7 +298,9 @@ class AttentionInboxServiceImpl {
         | AttentionClientsPort
         | IncidentRepository
         | AttentionItemRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const now = new Date()
@@ -354,7 +369,9 @@ class AttentionInboxServiceImpl {
         | AttentionClientsPort
         | IncidentRepository
         | AttentionItemRepository
-        | DatabasePort
+        | ServiceClients | PlatformSecret
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const now = new Date()

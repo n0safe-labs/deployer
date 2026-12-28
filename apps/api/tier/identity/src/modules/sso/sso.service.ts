@@ -4,11 +4,11 @@ import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import {
-    openSsoSecret,
     sealSsoSecret,
     summarizeSsoProviders,
     type SsoProviderConfig,
 } from '@deployer/auth/server'
+import { openSsoSecretWithKeys } from '@deployer/shared/config/auth/sso'
 import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
@@ -49,12 +49,20 @@ export function ssoRestartRequired(
     return rows.some((row) => row.updatedAt > providersLoadedAt)
 }
 
-/** The platform secret that seals provider credentials. It is set by the auth module on boot. */
+/**
+ * The sso purpose secret that seals provider credentials. The auth module publishes it on boot
+ * (`DEPLOYER_SSO_SECRET`); `AUTH_SECRET`/`BETTER_AUTH_SECRET` remain a legacy fallback for nodes whose auth
+ * module has not published it yet.
+ */
 function platformSecret(): string {
-    const secret = process.env.AUTH_SECRET ?? process.env.BETTER_AUTH_SECRET
-    if (secret === undefined || secret === '') {
+    const secret = [
+        process.env.DEPLOYER_SSO_SECRET,
+        process.env.AUTH_SECRET,
+        process.env.BETTER_AUTH_SECRET,
+    ].find((value) => value !== undefined && value !== '')
+    if (secret === undefined) {
         throw new SsoInvalid({
-            reason: 'the node platform secret is not available; restart the auth module',
+            reason: 'the node SSO purpose secret is not available; restart the auth module',
         })
     }
     return secret
@@ -66,7 +74,7 @@ function platformSecretEffect(): Effect.Effect<string, SsoInvalid> {
         Effect.catchCause(() =>
             Effect.fail(
                 new SsoInvalid({
-                    reason: 'the node platform secret is not available; restart the auth module',
+                    reason: 'the node SSO purpose secret is not available; restart the auth module',
                 })
             )
         )
@@ -117,10 +125,11 @@ export function loadSsoProviderConfigs(rows: readonly SsoProviderRecord[]): {
                     ? {}
                     : { userInfoUrl: row.userInfoUrl }),
                 clientId: row.clientId,
-                clientSecret: openSsoSecret(
-                    platformSecret(),
-                    row.clientSecretSealed
-                ),
+                clientSecret: openSsoSecretWithKeys(row.clientSecretSealed, {
+                    sso: [platformSecret()],
+                    session: [],
+                    legacy: [],
+                }),
                 scopes: row.scopes,
                 emailDomains: row.emailDomains,
                 groupClaim: row.groupClaim,
@@ -445,6 +454,7 @@ export class SsoService extends Context.Service<SsoService, SsoServiceShape>()(
         }
 
         probe(discoveryUrl: string): ReturnType<SsoServiceShape['probe']> {
+            // External HTTP boundary: `probeSsoDiscovery` is Promise-based; keep the bridge narrow here.
             return fromAbortable(
                 () => probeSsoDiscovery(discoveryUrl),
                 (cause) =>
@@ -487,6 +497,7 @@ function guardSsoEndpoints(endpoints: {
     readonly tokenUrl?: string | null | undefined
     readonly userInfoUrl?: string | null | undefined
 }): Effect.Effect<void, SsoFailure> {
+    // External SSRF boundary: the resolver-based guard is Promise-based; keep the bridge narrow here.
     return fromAbortable(
         () =>
             assertSafeSsoEndpoints([

@@ -17,7 +17,10 @@ import {
 } from '@deployer/schema/global/project/variable-group'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { ProjectDb } from '@project/core/database/project-db'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 
 export type VariableGroupVariableWrite = {
     key: string
@@ -107,8 +110,7 @@ export class VariableGroupStoreImpl {
     /** Every group visible to a project: its own plus platform-global ones. */
     listVisible(projectId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const groups = yield* database.use((db) =>
+            const groups = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(variableGroups)
@@ -128,14 +130,14 @@ export class VariableGroupStoreImpl {
             )
             if (groups.length === 0) return [] as VariableGroup[]
             const ids = groups.map((group) => group.id)
-            const variables = yield* database.use((db) =>
+            const variables = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(variableGroupVariables)
                     .where(inArray(variableGroupVariables.groupId, ids))
                     .orderBy(asc(variableGroupVariables.key))
             )
-            const attachments = yield* database.use((db) =>
+            const attachments = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(variableGroupAttachments)
@@ -159,8 +161,7 @@ export class VariableGroupStoreImpl {
     /** One group, with its rows. Visibility/ownership is the service's call. */
     findById(groupId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [group] = yield* database.use((db) =>
+            const [group] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(variableGroups)
@@ -176,14 +177,14 @@ export class VariableGroupStoreImpl {
                     .limit(1)
             )
             if (!group) return null
-            const variables = yield* database.use((db) =>
+            const variables = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(variableGroupVariables)
                     .where(eq(variableGroupVariables.groupId, groupId))
                     .orderBy(asc(variableGroupVariables.key))
             )
-            const attachments = yield* database.use((db) =>
+            const attachments = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(variableGroupAttachments)
@@ -209,8 +210,7 @@ export class VariableGroupStoreImpl {
         environmentId: string
     }) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select({
                         groupId: variableGroups.id,
@@ -301,48 +301,41 @@ export class VariableGroupStoreImpl {
         createdBy: string
     }) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const aggregate = yield* database.transaction(
+            const aggregate = yield* projectTransaction((tx) =>
                 Effect.gen(function* () {
-                    const [group] = yield* database.use((db) =>
-                        db
-                            .insert(variableGroups)
-                            .values({
-                                id: randomUUID(),
-                                organizationId: currentOrganizationId(),
-                                projectId: input.projectId,
-                                name: input.name,
-                                description: input.description,
-                                createdBy: input.createdBy,
-                                createdAt: new Date(),
-                                updatedAt: new Date(),
-                            })
-                            .returning()
-                    )
+                    const [group] = yield* tx
+                        .insert(variableGroups)
+                        .values({
+                            id: randomUUID(),
+                            organizationId: currentOrganizationId(),
+                            projectId: input.projectId,
+                            name: input.name,
+                            description: input.description,
+                            createdBy: input.createdBy,
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        .returning()
                     if (!group) return null
                     if (input.variables.length > 0) {
-                        yield* database.use((db) =>
-                            db.insert(variableGroupVariables).values(
-                                input.variables.map((variable) => ({
-                                    id: randomUUID(),
-                                    groupId: group.id,
-                                    key: variable.key,
-                                    value: variable.value,
-                                    isSecret: variable.isSecret,
-                                    description: variable.description ?? null,
-                                    createdAt: new Date(),
-                                    updatedAt: new Date(),
-                                }))
-                            )
+                        yield* tx.insert(variableGroupVariables).values(
+                            input.variables.map((variable) => ({
+                                id: randomUUID(),
+                                groupId: group.id,
+                                key: variable.key,
+                                value: variable.value,
+                                isSecret: variable.isSecret,
+                                description: variable.description ?? null,
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            }))
                         )
                     }
-                    const variables = yield* database.use((db) =>
-                        db
-                            .select()
-                            .from(variableGroupVariables)
-                            .where(eq(variableGroupVariables.groupId, group.id))
-                            .orderBy(asc(variableGroupVariables.key))
-                    )
+                    const variables = yield* tx
+                        .select()
+                        .from(variableGroupVariables)
+                        .where(eq(variableGroupVariables.groupId, group.id))
+                        .orderBy(asc(variableGroupVariables.key))
                     return {
                         group,
                         variables,
@@ -365,118 +358,97 @@ export class VariableGroupStoreImpl {
         patch: UpdateVariableGroupInput
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const aggregate = yield* database.transaction(
+            const aggregate = yield* projectTransaction((tx) =>
                 Effect.gen(function* () {
-                    const [group] = yield* database.use((db) =>
-                        db
-                            .update(variableGroups)
-                            .set({
-                                ...(patch.name !== undefined
-                                    ? { name: patch.name }
-                                    : {}),
-                                ...(patch.description !== undefined
-                                    ? { description: patch.description }
-                                    : {}),
-                                updatedAt: new Date(),
-                            })
-                            .where(
-                                and(
-                                    eq(variableGroups.id, groupId),
-                                    eq(variableGroups.projectId, projectId),
-                                    eq(
-                                        variableGroups.organizationId,
-                                        currentOrganizationId()
-                                    )
+                    const [group] = yield* tx
+                        .update(variableGroups)
+                        .set({
+                            ...(patch.name !== undefined
+                                ? { name: patch.name }
+                                : {}),
+                            ...(patch.description !== undefined
+                                ? { description: patch.description }
+                                : {}),
+                            updatedAt: new Date(),
+                        })
+                        .where(
+                            and(
+                                eq(variableGroups.id, groupId),
+                                eq(variableGroups.projectId, projectId),
+                                eq(
+                                    variableGroups.organizationId,
+                                    currentOrganizationId()
                                 )
                             )
-                            .returning()
-                    )
+                        )
+                        .returning()
                     if (!group) return null
 
                     if (patch.variables !== undefined) {
-                        const existing = yield* database.use((db) =>
-                            db
-                                .select()
-                                .from(variableGroupVariables)
-                                .where(
-                                    eq(variableGroupVariables.groupId, groupId)
-                                )
-                        )
+                        const existing = yield* tx
+                            .select()
+                            .from(variableGroupVariables)
+                            .where(
+                                eq(variableGroupVariables.groupId, groupId)
+                            )
                         const byKey = new Map(
                             existing.map((row) => [row.key, row])
                         )
                         for (const variable of patch.variables) {
                             const current = byKey.get(variable.key)
                             if (current) {
-                                yield* database.use((db) =>
-                                    db
-                                        .update(variableGroupVariables)
-                                        .set({
-                                            // A masked secret (`value: null`) keeps
-                                            // the stored value; the caller that
-                                            // wants to clear a key omits it.
-                                            value:
-                                                variable.value ?? current.value,
-                                            isSecret: variable.isSecret,
-                                            description:
-                                                variable.description ?? null,
-                                            updatedAt: new Date(),
-                                        })
-                                        .where(
-                                            eq(
-                                                variableGroupVariables.id,
-                                                current.id
-                                            )
+                                yield* tx
+                                    .update(variableGroupVariables)
+                                    .set({
+                                        // A masked secret (`value: null`) keeps
+                                        // the stored value; the caller that
+                                        // wants to clear a key omits it.
+                                        value: variable.value ?? current.value,
+                                        isSecret: variable.isSecret,
+                                        description:
+                                            variable.description ?? null,
+                                        updatedAt: new Date(),
+                                    })
+                                    .where(
+                                        eq(
+                                            variableGroupVariables.id,
+                                            current.id
                                         )
-                                )
+                                    )
                                 byKey.delete(variable.key)
                                 continue
                             }
-                            yield* database.use((db) =>
-                                db.insert(variableGroupVariables).values({
-                                    id: randomUUID(),
-                                    groupId,
-                                    key: variable.key,
-                                    value: variable.value ?? '',
-                                    isSecret: variable.isSecret,
-                                    description: variable.description ?? null,
-                                    createdAt: new Date(),
-                                    updatedAt: new Date(),
-                                })
-                            )
+                            yield* tx.insert(variableGroupVariables).values({
+                                id: randomUUID(),
+                                groupId,
+                                key: variable.key,
+                                value: variable.value ?? '',
+                                isSecret: variable.isSecret,
+                                description: variable.description ?? null,
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            })
                         }
                         const stale = [...byKey.values()].map((row) => row.id)
                         if (stale.length > 0) {
-                            yield* database.use((db) =>
-                                db
-                                    .delete(variableGroupVariables)
-                                    .where(
-                                        inArray(
-                                            variableGroupVariables.id,
-                                            stale
-                                        )
-                                    )
-                            )
+                            yield* tx
+                                .delete(variableGroupVariables)
+                                .where(
+                                    inArray(variableGroupVariables.id, stale)
+                                )
                         }
                     }
 
-                    const variables = yield* database.use((db) =>
-                        db
-                            .select()
-                            .from(variableGroupVariables)
-                            .where(eq(variableGroupVariables.groupId, groupId))
-                            .orderBy(asc(variableGroupVariables.key))
-                    )
-                    const attachments = yield* database.use((db) =>
-                        db
-                            .select()
-                            .from(variableGroupAttachments)
-                            .where(
-                                eq(variableGroupAttachments.groupId, groupId)
-                            )
-                            .orderBy(asc(variableGroupAttachments.priority))
-                    )
+                    const variables = yield* tx
+                        .select()
+                        .from(variableGroupVariables)
+                        .where(eq(variableGroupVariables.groupId, groupId))
+                        .orderBy(asc(variableGroupVariables.key))
+                    const attachments = yield* tx
+                        .select()
+                        .from(variableGroupAttachments)
+                        .where(eq(variableGroupAttachments.groupId, groupId))
+                        .orderBy(asc(variableGroupAttachments.priority))
                     return {
                         group,
                         variables,
@@ -495,52 +467,43 @@ export class VariableGroupStoreImpl {
      */
     delete(groupId: string, projectId: string, detach: boolean) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            return yield* database.transaction(
+            return yield* projectTransaction((tx) =>
                 Effect.gen(function* () {
-                    const [group] = yield* database.use((db) =>
-                        db
-                            .select()
-                            .from(variableGroups)
-                            .where(
-                                and(
-                                    eq(variableGroups.id, groupId),
-                                    eq(variableGroups.projectId, projectId),
-                                    eq(
-                                        variableGroups.organizationId,
-                                        currentOrganizationId()
-                                    )
+                    const [group] = yield* tx
+                        .select()
+                        .from(variableGroups)
+                        .where(
+                            and(
+                                eq(variableGroups.id, groupId),
+                                eq(variableGroups.projectId, projectId),
+                                eq(
+                                    variableGroups.organizationId,
+                                    currentOrganizationId()
                                 )
                             )
-                            .limit(1)
-                    )
+                        )
+                        .limit(1)
                     if (!group) return null
 
-                    const attachments = yield* database.use((db) =>
-                        db
-                            .select()
-                            .from(variableGroupAttachments)
-                            .where(
-                                eq(variableGroupAttachments.groupId, groupId)
-                            )
-                    )
+                    const attachments = yield* tx
+                        .select()
+                        .from(variableGroupAttachments)
+                        .where(eq(variableGroupAttachments.groupId, groupId))
                     if (attachments.length > 0 && !detach) {
                         return { deleted: false as const, attachments }
                     }
 
-                    yield* database.use((db) =>
-                        db
-                            .delete(variableGroups)
-                            .where(
-                                and(
-                                    eq(variableGroups.id, groupId),
-                                    eq(
-                                        variableGroups.organizationId,
-                                        currentOrganizationId()
-                                    )
+                    yield* tx
+                        .delete(variableGroups)
+                        .where(
+                            and(
+                                eq(variableGroups.id, groupId),
+                                eq(
+                                    variableGroups.organizationId,
+                                    currentOrganizationId()
                                 )
                             )
-                    )
+                        )
                     return {
                         deleted: true as const,
                         detachedServiceIds: attachments
@@ -558,8 +521,7 @@ export class VariableGroupStoreImpl {
     /** Attach a group to a service or an environment. Duplicate is refused above. */
     attach(groupId: string, input: AttachVariableGroupInput) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .insert(variableGroupAttachments)
                     .values({
@@ -584,8 +546,7 @@ export class VariableGroupStoreImpl {
 
     detach(groupId: string, attachmentId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .delete(variableGroupAttachments)
                     .where(

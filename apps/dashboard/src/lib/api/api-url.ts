@@ -9,12 +9,12 @@
 /**
  * The API origin for the page that is loaded.
  *
- * The browser ALWAYS calls the app it was served from, under `/api`. Next rewrites that
- * path to the API over `API_URL` (the private network in compose, the API URL otherwise),
- * so the call is same-origin: no CORS, no per-domain configuration, and the console works
- * on `web.<domain>`, the loopback ports and a public host alike. A deployment's API
- * surface settings still publish a direct API host for non-browser clients; the console
- * does not depend on them.
+ * The browser ALWAYS calls the app it was served from, under `/api`. The catch-all Route
+ * Handler proxies that path to the API over `API_URL` (the private network in compose, the
+ * API URL otherwise), so the call is same-origin: no CORS, no per-domain configuration, and
+ * the console works on `web.<domain>`, the loopback ports and a public host alike. A
+ * deployment's API surface settings still publish a direct API host for non-browser
+ * clients; the console does not depend on them.
  */
 export function browserApiOrigin(): string {
     if (typeof window === 'undefined') return process.env.API_URL ?? ''
@@ -40,7 +40,7 @@ export function getBaseApiUrl(): string {
  *
  * The client only appends its `basePath` when the `baseURL` has NO path, so
  * `origin/api` + a basePath was truncated to `origin/api/get-session`. Naming the full
- * `/api/api/auth` (which the `/api` rewrite strips to the API's `/api/auth`) is the
+ * `/api/api/auth` (which the `/api` route handler strips to the API's `/api/auth`) is the
  * shape the client expects.
  */
 export function getAuthBaseUrl(): string {

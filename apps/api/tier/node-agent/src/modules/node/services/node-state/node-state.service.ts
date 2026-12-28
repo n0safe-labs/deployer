@@ -14,10 +14,15 @@ import {
     withLegacyDefaults,
 } from '@deployer/node-agent-contracts'
 
+import { resolveSecretsDir } from '../../../../config/node-agent.env'
 import {
     AgentStore,
     type AgentStoreError,
 } from '../../../../local/agent-store/agent-store'
+import {
+    NodeSecretsProjectionWriteFailed,
+    writeNodeSecretsProjection,
+} from '../../../../local/projection/node-secrets-projection'
 import { NodeIdentity } from '../../../mesh/services/node-identity.service'
 import { secretInventoryOf } from '../../secret-inventory'
 import { SecretRotationRefused } from '../../secret-rotation.errors'
@@ -80,7 +85,10 @@ export type NodeStateShape = {
      */
     readonly rotatePlatformSecret: () => Effect.Effect<
         { readonly generation: number },
-        NodeConfigUnreadable | AgentStoreError | SecretRotationRefused,
+        | NodeConfigUnreadable
+        | AgentStoreError
+        | SecretRotationRefused
+        | NodeSecretsProjectionWriteFailed,
         AgentStore | NodeIdentity
     >
     /**
@@ -91,7 +99,10 @@ export type NodeStateShape = {
         generation: number
     ) => Effect.Effect<
         { readonly generation: number | null },
-        NodeConfigUnreadable | AgentStoreError | SecretRotationRefused,
+        | NodeConfigUnreadable
+        | AgentStoreError
+        | SecretRotationRefused
+        | NodeSecretsProjectionWriteFailed,
         AgentStore | NodeIdentity
     >
     /** Applies a patch and returns the result: the only way a node is created or changed. */
@@ -99,9 +110,16 @@ export type NodeStateShape = {
         patch: MeshNodeConfigureInput
     ) => Effect.Effect<
         MeshNodeState,
-        NodeConfigUnreadable | AgentStoreError,
+        | NodeConfigUnreadable
+        | AgentStoreError
+        | NodeSecretsProjectionWriteFailed,
         AgentStore | NodeIdentity
     >
+}
+
+/** Where the projection writer publishes; injectable so specs never touch the deployment's projection volume. */
+export type NodeStateOptions = {
+    readonly secretsDir?: string
 }
 
 /**
@@ -115,6 +133,17 @@ export class NodeState extends Context.Service<NodeState, NodeStateShape>()(
     'node-agent/NodeState'
 ) {
     static readonly live = class NodeStateImpl implements NodeStateShape {
+        private readonly secretsDir: string
+
+        constructor(options: NodeStateOptions = {}) {
+            this.secretsDir =
+                options.secretsDir ??
+                resolveSecretsDir({
+                    // eslint-disable-next-line turbo/no-undeclared-env-vars -- deployment mount point read at construction, not a build input
+                    NODE_AGENT_SECRETS_DIR: process.env.NODE_AGENT_SECRETS_DIR,
+                })
+        }
+
         state() {
             return readState()
         }
@@ -147,6 +176,7 @@ export class NodeState extends Context.Service<NodeState, NodeStateShape>()(
         }
 
         rotatePlatformSecret() {
+            const secretsDir = this.secretsDir
             return Effect.gen(function* () {
                 const { config } = yield* readState()
                 if (config === null) {
@@ -168,17 +198,21 @@ export class NodeState extends Context.Service<NodeState, NodeStateShape>()(
                     config.platformSecret === null
                         ? 1
                         : config.platformSecretGeneration + 1
-                yield* applyPatch({
-                    platformSecret: randomBytes(32).toString('hex'),
-                    platformSecretUpdatedAt: new Date().toISOString(),
-                    platformSecretGeneration: generation,
-                    platformSecretPrevious: earlier,
-                })
+                yield* applyPatch(
+                    {
+                        platformSecret: randomBytes(32).toString('hex'),
+                        platformSecretUpdatedAt: new Date().toISOString(),
+                        platformSecretGeneration: generation,
+                        platformSecretPrevious: earlier,
+                    },
+                    secretsDir
+                )
                 return { generation }
             })
         }
 
         retirePlatformSecret(generation: number) {
+            const secretsDir = this.secretsDir
             return Effect.gen(function* () {
                 const { config } = yield* readState()
                 if (config?.platformSecret === null || config === null) {
@@ -191,18 +225,21 @@ export class NodeState extends Context.Service<NodeState, NodeStateShape>()(
                         reason: 'The current generation cannot be retired: rotate first',
                     })
                 }
-                yield* applyPatch({
-                    platformSecretPrevious:
-                        config.platformSecretPrevious.filter(
-                            (entry) => entry.generation !== generation
-                        ),
-                })
+                yield* applyPatch(
+                    {
+                        platformSecretPrevious:
+                            config.platformSecretPrevious.filter(
+                                (entry) => entry.generation !== generation
+                            ),
+                    },
+                    secretsDir
+                )
                 return { generation: config.platformSecretGeneration }
             })
         }
 
         configure(patch: MeshNodeConfigureInput) {
-            return applyPatch(patch)
+            return applyPatch(patch, this.secretsDir)
         }
     }
 }
@@ -227,7 +264,7 @@ const readState = () =>
     })
 
 /** A patch applied to the record: a named field replaces the stored one, an absent one keeps its value. */
-const applyPatch = (patch: MeshNodeConfigureInput) =>
+const applyPatch = (patch: MeshNodeConfigureInput, secretsDir: string) =>
     Effect.gen(function* () {
         const store = yield* AgentStore
         const identity = yield* NodeIdentity
@@ -243,6 +280,10 @@ const applyPatch = (patch: MeshNodeConfigureInput) =>
             updatedAt: now,
         }
 
+        // §6.5: publish the new generation first, before the agent's stored record (and the verifier reading it) switches.
+        // If the projection cannot be written the mutation fails and the store stays on the previous record, instead of
+        // switching the agent to a generation no reader can see.
+        yield* writeNodeSecretsProjection(secretsDir, next)
         yield* store.putNodeConfig(JSON.stringify(next), Date.parse(now))
         return {
             agentId: identity.nodeId,
@@ -251,9 +292,11 @@ const applyPatch = (patch: MeshNodeConfigureInput) =>
         }
     })
 
-const decode = (json: string) =>
+export const decodeNodeConfig = (json: string) =>
     Effect.try({
         try: () =>
             meshNodeConfigSchema.parse(withLegacyDefaults(JSON.parse(json))),
         catch: () => new NodeConfigUnreadable({}),
     })
+
+const decode = decodeNodeConfig

@@ -28,7 +28,7 @@ class PreviewsServiceImpl {
     list(query: ListPullRequestPreviewsQuery) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const previews = clients.effectFor(
+            const previews = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).previews
@@ -41,7 +41,7 @@ class PreviewsServiceImpl {
     get(id: string) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const previews = clients.effectFor(
+            const previews = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).previews
@@ -55,7 +55,7 @@ class PreviewsServiceImpl {
     remove(id: string, body: { reason?: string | undefined }) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const previews = clients.effectFor(
+            const previews = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).previews

@@ -5,6 +5,10 @@ import {
     cloudAccounts,
     type CloudAccountRow,
 } from '@deployer/schema/global/fleet/cloud'
+import {
+    StorageFailure,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
@@ -18,7 +22,7 @@ class CloudAccountsStoreImpl {
     list() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<CloudAccountRow[]> =>
+            return yield* storage(database, (db) =>
                 db.select().from(cloudAccounts).orderBy(cloudAccounts.label)
             )
         })
@@ -27,15 +31,15 @@ class CloudAccountsStoreImpl {
     findById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<CloudAccountRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(cloudAccounts)
                         .where(eq(cloudAccounts.id, id))
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -43,9 +47,9 @@ class CloudAccountsStoreImpl {
     findByProviderLabel(provider: string, label: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<CloudAccountRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(cloudAccounts)
                         .where(
@@ -56,7 +60,7 @@ class CloudAccountsStoreImpl {
                         )
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -69,17 +73,25 @@ class CloudAccountsStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<CloudAccountRow> => {
-                const rows = await db
-                    .insert(cloudAccounts)
-                    .values(values)
-                    .returning()
-                const row = rows[0]
-                if (row === undefined) {
-                    throw new Error('cloud_accounts insert returned no row')
-                }
-                return row
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .insert(cloudAccounts)
+                        .values(values)
+                        .returning()
+                    const row = rows[0]
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
+                                    'cloud_accounts insert returned no row'
+                                ),
+                            })
+                        )
+                    }
+                    return row
+                })
+            )
         })
     }
 
@@ -93,15 +105,15 @@ class CloudAccountsStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<CloudAccountRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(cloudAccounts)
                         .set(values)
                         .where(eq(cloudAccounts.id, id))
                         .returning()
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -109,13 +121,15 @@ class CloudAccountsStoreImpl {
     deleteById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<number> => {
-                const rows = await db
-                    .delete(cloudAccounts)
-                    .where(eq(cloudAccounts.id, id))
-                    .returning({ id: cloudAccounts.id })
-                return rows.length
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .delete(cloudAccounts)
+                        .where(eq(cloudAccounts.id, id))
+                        .returning({ id: cloudAccounts.id })
+                    return rows.length
+                })
+            )
         })
     }
 }

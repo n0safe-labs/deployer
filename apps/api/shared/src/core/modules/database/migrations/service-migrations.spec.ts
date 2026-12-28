@@ -1,3 +1,7 @@
+import { EffectDrizzleQueryError } from 'drizzle-orm/effect-core'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import { Cause, Effect } from 'effect'
+import { SqlError, UnknownError } from 'effect/sql/SqlError'
 import { describe, expect, it } from 'vitest'
 
 import { listServiceMigrations } from '@deployer/schema'
@@ -11,261 +15,371 @@ import {
     withMigrationLock,
 } from './service-migrations'
 
+import type { SQL } from 'drizzle-orm'
+import type { migrate as migrateEffect } from 'drizzle-orm/effect-postgres/migrator'
 import type { GlobalDatabase } from '../global/global-database/global-database.service'
-import type { Pool } from 'pg'
 
-/** A pool whose one connection records every statement, so the lock sequence can be read back. */
-function fakePool(failOn?: RegExp) {
-    const log: string[] = []
-    let released = 0
-    let connected = 0
-    const client = {
-        query: (sql: string, _params?: unknown[]) => {
-            log.push(sql)
-            return failOn?.test(sql) === true
-                ? Promise.reject(
-                      Object.assign(
-                          new Error('canceling statement due to lock timeout'),
-                          { code: '55P03' }
-                      )
-                  )
-                : Promise.resolve({ rows: [] })
-        },
-        release: () => {
-            released += 1
+const dialect = new PgDialect()
+
+type Migrate = typeof migrateEffect
+type RecordedQuery = {
+    readonly text: string
+    readonly params: readonly unknown[]
+}
+type FakeTransaction = {
+    readonly execute: (query: SQL) => Effect.Effect<unknown, unknown>
+}
+
+function migrateOf(
+    run: (
+        db: unknown,
+        config: { migrationsFolder: string }
+    ) => Effect.Effect<undefined, unknown>
+): Migrate {
+    return ((db: unknown, config: { migrationsFolder: string }) =>
+        run(db, config)) as unknown as Migrate
+}
+
+function driverError(code: string, message: string) {
+    return Object.assign(new Error(message), { code })
+}
+
+/** A database whose transaction records BEGIN/statement/COMMIT/ROLLBACK in order. */
+function fakeTransactionDatabase(failOn?: RegExp) {
+    const log: RecordedQuery[] = []
+    const tx: FakeTransaction = {
+        execute: (query) => {
+            const rendered = dialect.sqlToQuery(query)
+            log.push({ text: rendered.sql, params: rendered.params })
+            if (failOn?.test(rendered.sql) === true) {
+                return Effect.fail(
+                    Object.assign(
+                        new Error(
+                            'canceling statement due to lock timeout'
+                        ),
+                        { code: '55P03' }
+                    )
+                )
+            }
+            return Effect.succeed([])
         },
     }
-    // The fake records statements; it does not implement the rest of `PoolClient`.
-    const pool = {
-        connect: () => {
-            connected += 1
-            return Promise.resolve(client)
-        },
-    } as unknown as Pick<Pool, 'connect'>
+    const db = {
+        transaction: <A, E, R>(
+            work: (tx: FakeTransaction) => Effect.Effect<A, E, R>
+        ) =>
+            Effect.suspend(() => {
+                log.push({ text: 'BEGIN', params: [] })
+                return Effect.gen(function* () {
+                    const result = yield* work(tx)
+                    log.push({ text: 'COMMIT', params: [] })
+                    return result
+                }).pipe(
+                    Effect.catch((error: unknown) =>
+                        Effect.gen(function* () {
+                            log.push({ text: 'ROLLBACK', params: [] })
+                            return yield* Effect.fail(error)
+                        })
+                    )
+                )
+            }),
+    }
     return {
-        pool,
+        database: { db } as unknown as { readonly db: GlobalDatabase },
         log,
-        released: () => released,
-        connected: () => connected,
     }
 }
 
-// `applyServiceMigrations` only hands `db` to the injected `migrate`, which the specs below replace.
-const db = {} as GlobalDatabase
-
 describe('withMigrationLock', () => {
     it('holds the lock around the work and commits', async () => {
-        const { pool, log, released } = fakePool()
+        const { database, log } = fakeTransactionDatabase()
 
-        const result = await withMigrationLock(pool, () => {
-            log.push('<work>')
-            return Promise.resolve('done')
-        })
+        const result = await Effect.runPromise(
+            withMigrationLock(database, () =>
+                Effect.sync(() => {
+                    log.push({ text: '<work>', params: [] })
+                    return 'done'
+                })
+            )
+        )
 
         expect(result).toBe('done')
-        expect(log).toEqual([
+        expect(log.map(({ text }) => text)).toEqual([
             'BEGIN',
             "SET LOCAL lock_timeout = '120000ms'",
             'SELECT pg_advisory_xact_lock($1, $2)',
             '<work>',
             'COMMIT',
         ])
-        expect(released()).toBe(1)
+        expect(log[2]?.params).toEqual([0x0001_5eee, 1])
     })
 
-    it('rolls back, rethrows and releases the connection when the work fails', async () => {
-        const { pool, log, released } = fakePool()
+    it('rolls back and rethrows the original error when the work fails', async () => {
+        const { database, log } = fakeTransactionDatabase()
         const boom = new Error('boom')
 
-        await expect(
-            withMigrationLock(pool, () => Promise.reject(boom))
-        ).rejects.toBe(boom)
+        const failure = await Effect.runPromise(
+            withMigrationLock(database, () => Effect.fail(boom))
+        ).catch((error: unknown) => error)
 
-        expect(log.at(-1)).toBe('ROLLBACK')
-        expect(log).not.toContain('COMMIT')
-        expect(released()).toBe(1)
+        expect(failure).toBe(boom)
+        expect(log.at(-1)?.text).toBe('ROLLBACK')
+        expect(log.map(({ text }) => text)).not.toContain('COMMIT')
     })
 
     it('never runs the work when the lock cannot be taken in time', async () => {
-        const { pool, log, released } = fakePool(/pg_advisory_xact_lock/)
+        const { database, log } = fakeTransactionDatabase(
+            /pg_advisory_xact_lock/
+        )
         let ran = false
 
-        await expect(
-            withMigrationLock(pool, () => {
-                ran = true
-                return Promise.resolve()
-            })
-        ).rejects.toThrow(/lock timeout/)
+        const failure = await Effect.runPromise(
+            withMigrationLock(database, () =>
+                Effect.sync(() => {
+                    ran = true
+                })
+            )
+        ).catch((error: unknown) => error)
 
+        expect(failure).toBeInstanceOf(Error)
+        expect((failure as Error).message).toMatch(/lock timeout/)
         expect(ran).toBe(false)
-        expect(log.at(-1)).toBe('ROLLBACK')
-        expect(released()).toBe(1)
+        expect(log.at(-1)?.text).toBe('ROLLBACK')
+        expect(log.map(({ text }) => text)).not.toContain('COMMIT')
     })
 
     it('uses a transaction-scoped lock only: nothing to unlock that could leak on a pooled connection', async () => {
-        const { pool, log } = fakePool()
+        const { database, log } = fakeTransactionDatabase()
 
-        await withMigrationLock(pool, () => Promise.resolve())
+        await Effect.runPromise(withMigrationLock(database, () => Effect.void))
 
-        expect(log.join('\n')).not.toMatch(
-            /pg_advisory_lock\(|pg_advisory_unlock/
-        )
-        expect(log.join('\n')).toMatch(/pg_advisory_xact_lock/)
+        const text = log.map((query) => query.text).join('\n')
+        expect(text).not.toMatch(/pg_advisory_lock\(|pg_advisory_unlock/)
+        expect(text).toMatch(/pg_advisory_xact_lock/)
     })
 })
 
 describe('applyServiceMigrations', () => {
     it('refuses a service with no migration, without touching the database', async () => {
-        const { pool, connected } = fakePool()
+        const { database, log } = fakeTransactionDatabase()
 
-        await expect(
-            applyServiceMigrations({ service: 'billing', db, pool })
-        ).rejects.toBeInstanceOf(ServiceMigrationsMissingError)
+        const failure = await Effect.runPromise(
+            applyServiceMigrations({ service: 'billing', db: database.db })
+        ).catch((error: unknown) => error)
 
-        expect(connected()).toBe(0)
+        expect(failure).toBeInstanceOf(ServiceMigrationsMissingError)
+        expect(log).toEqual([])
     })
 
     it("applies the service's OWN folder, inside the lock", async () => {
-        const { pool, log } = fakePool()
+        const { database, log } = fakeTransactionDatabase()
         const folders: string[] = []
-
-        const outcome = await applyServiceMigrations({
-            service: 'health',
-            db,
-            pool,
-            migrate: (_db, config) => {
-                folders.push(
-                    (config as { migrationsFolder: string }).migrationsFolder
-                )
-                log.push('<migrate>')
-                return Promise.resolve()
-            },
+        const migrate = migrateOf((_db, config) => {
+            folders.push(config.migrationsFolder)
+            log.push({ text: '<migrate>', params: [] })
+            return Effect.succeed(undefined)
         })
+
+        const outcome = await Effect.runPromise(
+            applyServiceMigrations({
+                service: 'health',
+                db: database.db,
+                migrate,
+            })
+        )
 
         expect(outcome).toBe('applied')
         expect(folders).toHaveLength(1)
         expect(folders[0]!.endsWith('migrations/services/health')).toBe(true)
-        expect(log.indexOf('<migrate>')).toBeGreaterThan(
-            log.indexOf('SELECT pg_advisory_xact_lock($1, $2)')
-        )
-        expect(log.indexOf('<migrate>')).toBeLessThan(log.indexOf('COMMIT'))
+        expect(log.map(({ text }) => text)).toEqual([
+            'BEGIN',
+            "SET LOCAL lock_timeout = '120000ms'",
+            'SELECT pg_advisory_xact_lock($1, $2)',
+            '<migrate>',
+            'COMMIT',
+        ])
     })
 
     it('reports already-applied for a duplicate-object SQLSTATE, like the global set', async () => {
-        const { pool } = fakePool()
+        const { database, log } = fakeTransactionDatabase()
+        const migrate = migrateOf(() =>
+            Effect.fail(driverError('42P07', 'protocol "public" already exists'))
+        )
 
         await expect(
-            applyServiceMigrations({
-                service: 'health',
-                db,
-                pool,
-                migrate: () =>
-                    Promise.reject(
-                        Object.assign(new Error('exists'), { code: '42P07' })
-                    ),
-            })
+            Effect.runPromise(
+                applyServiceMigrations({
+                    service: 'health',
+                    db: database.db,
+                    migrate,
+                })
+            )
         ).resolves.toBe('already-applied')
+        expect(log.at(-1)?.text).toBe('COMMIT')
     })
 
     it('fails the boot with the service named on any other failure', async () => {
-        const { pool, log } = fakePool()
+        const { database, log } = fakeTransactionDatabase()
+        const original = driverError('42601', 'syntax error')
+        const migrate = migrateOf(() => Effect.fail(original))
 
-        const failure = await applyServiceMigrations({
-            service: 'health',
-            db,
-            pool,
-            migrate: () =>
-                Promise.reject(
-                    Object.assign(new Error('syntax error'), { code: '42601' })
-                ),
-        }).catch((error: unknown) => error)
+        const failure = await Effect.runPromise(
+            applyServiceMigrations({
+                service: 'health',
+                db: database.db,
+                migrate,
+            })
+        ).catch((error: unknown) => error)
 
         expect(failure).toBeInstanceOf(MigrationFailedError)
         expect((failure as MigrationFailedError).sqlState).toBe('42601')
+        expect((failure as MigrationFailedError).cause).toBe(original)
         expect((failure as MigrationFailedError).message).toMatch(
             /^Service \(health\) migrations failed \(SQLSTATE 42601\)/
         )
-        expect(log.at(-1)).toBe('ROLLBACK')
+        expect(log.at(-1)?.text).toBe('ROLLBACK')
+        expect(log.map(({ text }) => text)).not.toContain('COMMIT')
+    })
+
+    it('classifies a lock failure as MigrationFailedError with the service label', async () => {
+        const { database, log } = fakeTransactionDatabase(
+            /pg_advisory_xact_lock/
+        )
+        let ran = false
+        const migrate = migrateOf(() => {
+            ran = true
+            return Effect.succeed(undefined)
+        })
+
+        const failure = await Effect.runPromise(
+            applyServiceMigrations({
+                service: 'health',
+                db: database.db,
+                migrate,
+            })
+        ).catch((error: unknown) => error)
+
+        expect(failure).toBeInstanceOf(MigrationFailedError)
+        expect((failure as MigrationFailedError).sqlState).toBe('55P03')
+        expect((failure as MigrationFailedError).message).toMatch(
+            /^Service \(health\) migrations failed \(SQLSTATE 55P03\)/
+        )
+        expect(ran).toBe(false)
+        expect(log.at(-1)?.text).toBe('ROLLBACK')
+        expect(log.map(({ text }) => text)).not.toContain('COMMIT')
     })
 })
 
 describe('appliedServiceMigrations', () => {
-    // `Pool['query']` is an overload set (including a stream overload returning its argument), which a resolved literal
-    // cannot satisfy; the fake answers the one statement under test inside this single cast.
-    function fakeCountPool(result: number | string | Error) {
-        const queries: string[] = []
-        const pool = {
-            query: (sql: string) => {
-                queries.push(sql)
-                return result instanceof Error
-                    ? Promise.reject(result)
-                    : Promise.resolve({ rows: [{ applied: result }] })
+    function fakeCountDatabase(response: readonly unknown[] | Error) {
+        const queries: Array<{
+            readonly text: string
+            readonly params: readonly unknown[]
+            readonly mode: unknown
+        }> = []
+        const db = {
+            execute: (query: SQL, mode?: unknown) => {
+                const rendered = dialect.sqlToQuery(query)
+                queries.push({
+                    text: rendered.sql,
+                    params: rendered.params,
+                    mode,
+                })
+                return response instanceof Error
+                    ? Effect.fail(response)
+                    : Effect.succeed(response)
             },
-        } as unknown as Pick<Pool, 'query'>
-        return { pool, queries }
+        }
+        return { db: db as unknown as GlobalDatabase, queries }
     }
 
-    it("counts the journal rows of the pool's database", async () => {
-        const { pool, queries } = fakeCountPool(3)
+    it("counts the journal rows of the database's journal", async () => {
+        const { db, queries } = fakeCountDatabase([{ applied: 3 }])
 
-        await expect(appliedServiceMigrations(pool)).resolves.toBe(3)
+        await expect(
+            Effect.runPromise(appliedServiceMigrations(db))
+        ).resolves.toBe(3)
         expect(queries).toHaveLength(1)
-        expect(queries[0]).toMatch('drizzle.__drizzle_migrations')
+        expect(queries[0]?.text).toMatch('drizzle.__drizzle_migrations')
+        expect(queries[0]?.mode).toBe('objects')
     })
 
-    it('coerces a numeric string, and treats a non-number as none applied', async () => {
+    it('coerces a numeric string, and treats a non-number or empty result as none applied', async () => {
         await expect(
-            appliedServiceMigrations(fakeCountPool('2').pool)
+            Effect.runPromise(
+                appliedServiceMigrations(
+                    fakeCountDatabase([{ applied: '2' }]).db
+                )
+            )
         ).resolves.toBe(2)
         await expect(
-            appliedServiceMigrations(fakeCountPool('n/a').pool)
+            Effect.runPromise(
+                appliedServiceMigrations(
+                    fakeCountDatabase([{ applied: 'n/a' }]).db
+                )
+            )
+        ).resolves.toBe(0)
+        await expect(
+            Effect.runPromise(appliedServiceMigrations(fakeCountDatabase([]).db))
         ).resolves.toBe(0)
     })
 
     it('reads a missing journal as 0 applied: the database was never migrated', async () => {
-        const missing = Object.assign(new Error('relation does not exist'), {
-            code: '42P01',
-        })
+        const missing = driverError('42P01', 'relation does not exist')
 
         await expect(
-            appliedServiceMigrations(fakeCountPool(missing).pool)
+            Effect.runPromise(
+                appliedServiceMigrations(fakeCountDatabase(missing).db)
+            )
         ).resolves.toBe(0)
     })
 
-    it('rethows any other SQLSTATE instead of reporting an empty schema', async () => {
-        const failure = Object.assign(new Error('permission denied'), {
-            code: '42501',
+    it('walks the wrapped Effect SQL error to read a missing journal as 0 applied', async () => {
+        const wrapped = new EffectDrizzleQueryError({
+            query: 'SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations',
+            params: undefined,
+            cause: Cause.fail(
+                new SqlError({
+                    reason: new UnknownError({
+                        cause: driverError(
+                            '42P01',
+                            'relation "drizzle.__drizzle_migrations" does not exist'
+                        ),
+                        message: 'query failed',
+                        operation: 'query',
+                    }),
+                })
+            ),
         })
 
         await expect(
-            appliedServiceMigrations(fakeCountPool(failure).pool)
-        ).rejects.toBe(failure)
+            Effect.runPromise(
+                appliedServiceMigrations(fakeCountDatabase(wrapped).db)
+            )
+        ).resolves.toBe(0)
+    })
+
+    it('rethrows any other SQLSTATE instead of reporting an empty schema', async () => {
+        const failure = driverError('42501', 'permission denied')
+
+        const caught = await Effect.runPromise(
+            appliedServiceMigrations(fakeCountDatabase(failure).db)
+        ).catch((error: unknown) => error)
+
+        expect(caught).toBe(failure)
     })
 })
 
 describe('expectedServiceMigrations', () => {
-    it("is the size of the service's own folder in split mode", () => {
-        const expected = expectedServiceMigrations({
-            mode: 'split',
-            service: 'health',
-        })
+    it("is the size of the service's own folder", () => {
+        const expected = expectedServiceMigrations({ service: 'health' })
 
         expect(expected).toBeGreaterThan(0)
         expect(expected).toBe(listServiceMigrations('health').length)
     })
 
-    it('has no expectation on the shared database: the BFF migrates that one', () => {
-        expect(
-            expectedServiceMigrations({ mode: 'shared', service: 'health' })
-        ).toBeUndefined()
-    })
-
     it('has none without a service, or for one with no migrations yet', () => {
-        expect(
-            expectedServiceMigrations({ mode: 'split', service: undefined })
-        ).toBeUndefined()
-        expect(
-            expectedServiceMigrations({ mode: 'split', service: 'billing' })
-        ).toBeUndefined()
+        expect(expectedServiceMigrations({ service: undefined })).toBeUndefined()
+        expect(expectedServiceMigrations({ service: 'billing' })).toBeUndefined()
     })
 })

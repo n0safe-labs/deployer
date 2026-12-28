@@ -195,4 +195,10 @@ describe('containerHttpEdge', () => {
             containerHttpEdge(appWith([[MODULE_OPTIONS_TOKEN, undefined]]))
         ).toEqual([])
     })
+
+    it('mounts nothing when the options are null (AUTH_PROVIDER=remote)', () => {
+        expect(
+            containerHttpEdge(appWith([[MODULE_OPTIONS_TOKEN, null]]))
+        ).toEqual([])
+    })
 })

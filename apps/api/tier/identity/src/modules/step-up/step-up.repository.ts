@@ -4,7 +4,7 @@ import { Context, Effect } from 'effect'
 import type { StepUpMethod } from '@deployer/auth/authz'
 import { stepUpEvents } from '@deployer/schema/global/identity/step-up'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { DatabasePort, storage } from '@deployer/shared/core/modules/database/storage'
 
 /** The newest proof one session holds, if any arrived after `since`. */
 export type StepUpProof = {
@@ -37,30 +37,33 @@ export class StepUpRepository extends Context.Service<
         ): ReturnType<StepUpRepositoryShape['latestForSession']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
-                return yield* Effect.promise(async () => {
-                    const [row] = await database.db
-                        .select({
-                            id: stepUpEvents.id,
-                            method: stepUpEvents.method,
-                            verifiedAt: stepUpEvents.verifiedAt,
-                        })
-                        .from(stepUpEvents)
-                        .where(
-                            and(
-                                eq(stepUpEvents.sessionId, sessionId),
-                                gte(stepUpEvents.verifiedAt, since)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({
+                                id: stepUpEvents.id,
+                                method: stepUpEvents.method,
+                                verifiedAt: stepUpEvents.verifiedAt,
+                            })
+                            .from(stepUpEvents)
+                            .where(
+                                and(
+                                    eq(stepUpEvents.sessionId, sessionId),
+                                    gte(stepUpEvents.verifiedAt, since)
+                                )
                             )
-                        )
-                        .orderBy(desc(stepUpEvents.verifiedAt))
-                        .limit(1)
+                            .orderBy(desc(stepUpEvents.verifiedAt))
+                            .limit(1)
 
-                    if (row === undefined) return null
-                    return {
-                        id: row.id,
-                        method: row.method === 'totp' ? 'totp' : 'passkey',
-                        verifiedAt: row.verifiedAt,
-                    } satisfies StepUpProof
-                })
+                        if (row === undefined) return null
+                        return {
+                            id: row.id,
+                            method:
+                                row.method === 'totp' ? 'totp' : 'passkey',
+                            verifiedAt: row.verifiedAt,
+                        } satisfies StepUpProof
+                    })
+                ).pipe(Effect.orDie)
             })
         }
     }

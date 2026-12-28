@@ -1,0 +1,31 @@
+{
+  "name": "flags-evaluate-happy",
+  "description": "flags.evaluate accepts optional keys and subjectId query parameters and returns the evaluations envelope.",
+  "procedure": "flags.evaluate",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/flags",
+    "query": {
+      "keys": "new-ui,beta",
+      "subjectId": "user-1"
+    },
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-flags-evaluations.schema.json"
+  }
+}

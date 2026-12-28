@@ -1,7 +1,7 @@
 import { Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { RegistryCredentials } from './registry-credentials.service'
 import { provideTo } from './testing'
@@ -22,26 +22,20 @@ const row = (overrides: Partial<Row> = {}): Row => ({
 })
 
 /**
- * The service yields the database TAGS (`RuntimeDb` + `RuntimeDatabasePort`) inside its methods, so
- * the spec provides them instead of constructor arguments. The handle answers the exact query the
+ * The service yields `DatabasePort` inside its methods, so the spec provides it
+ * instead of constructor arguments. The handle answers the exact Effect query the
  * service runs — `db.select().from(registries)` — with the fixture rows.
  */
 const service = (rows: Row[]) =>
     provideTo(new RegistryCredentials.live(), (effect) =>
         effect.pipe(
-            Effect.provideService(RuntimeDb, {
-                use: (query: (db: unknown) => Promise<unknown>) =>
-                    Effect.promise(() =>
-                        query({
-                            select: () => ({
-                                from: () => Promise.resolve(rows),
-                            }),
-                        })
-                    ),
-            } as never),
-            // The handle above never reaches the pool, so the port is only here to satisfy the
-            // requirement channel the service declares.
-            Effect.provideService(RuntimeDatabasePort, {} as never)
+            Effect.provideService(DatabasePort, {
+                db: {
+                    select: () => ({
+                        from: () => Effect.succeed(rows),
+                    }),
+                } as never,
+            })
         )
     )
 

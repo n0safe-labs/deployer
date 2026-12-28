@@ -1,18 +1,21 @@
-import { and, asc, desc, eq, lte, sql } from 'drizzle-orm'
+import { desc, inArray, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
-import { services } from '@deployer/schema/global/project/deployment'
 import {
     deploymentScheduleStates,
     type DeploymentScheduleOutcome,
 } from '@deployer/schema/global/runtime/deployment-schedule-state'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 /** One service whose saved provider config says "deploy on a schedule". */
 export type DueDeploymentSchedule = {
@@ -52,8 +55,7 @@ export type DeploymentScheduleOutcomeInput = {
     readonly nextRunAt: Date | null
 }
 
-export type DeploymentScheduleRepositoryRequirements =
-    RuntimeDb | RuntimeDatabasePort
+export type DeploymentScheduleRepositoryRequirements = DatabasePort
 
 const toState = (
     row: typeof deploymentScheduleStates.$inferSelect
@@ -83,7 +85,7 @@ export type DeploymentScheduleRepositoryShape = {
         now: Date
     ) => Effect.Effect<
         DueDeploymentSchedule[],
-        DbError,
+        StorageFailure,
         DeploymentScheduleRepositoryRequirements
     >
     /** Upsert the one cursor row for a service; `row_version` moves on every write. */
@@ -91,7 +93,7 @@ export type DeploymentScheduleRepositoryShape = {
         input: DeploymentScheduleOutcomeInput
     ) => Effect.Effect<
         DeploymentScheduleState,
-        DbError,
+        StorageFailure,
         DeploymentScheduleRepositoryRequirements
     >
     /** Recent cursors, newest decision first, for diagnostics and tests. */
@@ -99,112 +101,146 @@ export type DeploymentScheduleRepositoryShape = {
         limit: number
     ) => Effect.Effect<
         DeploymentScheduleState[],
-        DbError,
+        StorageFailure,
         DeploymentScheduleRepositoryRequirements
     >
 }
 
 export class DeploymentScheduleRepositoryImpl implements DeploymentScheduleRepositoryShape {
-    private use<A>(
-        run: (db: GlobalDatabase) => Promise<A>
-    ): Effect.Effect<A, DbError, DeploymentScheduleRepositoryRequirements> {
+    constructor(private readonly peer?: PeerReads) {}
+
+    private use<A, E>(
+        run: (db: GlobalDatabase) => Effect.Effect<A, E>
+    ): Effect.Effect<
+        A,
+        StorageFailure,
+        DeploymentScheduleRepositoryRequirements
+    > {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(run)
+            const database = yield* DatabasePort
+            return yield* storage(database, run)
         })
     }
 
     dueSchedules(
         now: Date
     ): ReturnType<DeploymentScheduleRepositoryShape['dueSchedules']> {
-        return this.use(async (db) => {
-            const rows = await db
-                .select({
-                    serviceId: services.id,
-                    projectId: services.projectId,
-                    createdAt: services.createdAt,
-                    providerConfig: services.providerConfig,
-                    lastSlot: deploymentScheduleStates.lastSlot,
-                    lastRunAt: deploymentScheduleStates.lastRunAt,
-                    nextRunAt: deploymentScheduleStates.nextRunAt,
-                })
-                .from(services)
-                .leftJoin(
-                    deploymentScheduleStates,
-                    eq(deploymentScheduleStates.serviceId, services.id)
-                )
-                .where(
-                    and(
-                        eq(services.isActive, true),
-                        sql`${services.providerConfig}->>'releaseMode' = 'schedule'`,
-                        lte(services.createdAt, now)
+        const peerReads = this.peer
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ activeOnly: true, limit: 500 })
+            )
+            const scheduled = services.filter((service) => {
+                if (!service.isActive) return false
+                if (service.createdAt.getTime() > now.getTime()) return false
+                const config = service.providerConfig
+                return config !== null && config.releaseMode === 'schedule'
+            })
+            if (scheduled.length === 0) return []
+            const states = yield* this.use((db) =>
+                db
+                    .select({
+                        serviceId: deploymentScheduleStates.serviceId,
+                        lastSlot: deploymentScheduleStates.lastSlot,
+                        lastRunAt: deploymentScheduleStates.lastRunAt,
+                        nextRunAt: deploymentScheduleStates.nextRunAt,
+                    })
+                    .from(deploymentScheduleStates)
+                    .where(
+                        inArray(
+                            deploymentScheduleStates.serviceId,
+                            scheduled.map((service) => service.id)
+                        )
                     )
-                )
-                .orderBy(
-                    asc(
-                        sql`coalesce(${deploymentScheduleStates.nextRunAt}, ${services.createdAt})`
-                    ),
-                    asc(services.id)
-                )
-            return rows.map((row) => ({
-                serviceId: row.serviceId,
-                projectId: row.projectId,
-                createdAt: row.createdAt,
-                providerConfig: row.providerConfig ?? null,
-                lastSlot: row.lastSlot,
-                lastRunAt: row.lastRunAt,
-                nextRunAt: row.nextRunAt,
-            }))
+            )
+            const stateByService = new Map(
+                states.map((state) => [state.serviceId, state])
+            )
+            return scheduled
+                .map((service) => {
+                    const state = stateByService.get(service.id)
+                    return {
+                        serviceId: service.id,
+                        projectId: service.projectId,
+                        createdAt: service.createdAt,
+                        providerConfig: service.providerConfig ?? null,
+                        lastSlot: state?.lastSlot ?? null,
+                        lastRunAt: state?.lastRunAt ?? null,
+                        nextRunAt: state?.nextRunAt ?? null,
+                    }
+                })
+                .sort((left, right) => {
+                    const leftAt = (
+                        left.nextRunAt ?? left.createdAt
+                    ).getTime()
+                    const rightAt = (
+                        right.nextRunAt ?? right.createdAt
+                    ).getTime()
+                    if (leftAt !== rightAt) return leftAt - rightAt
+                    if (left.serviceId === right.serviceId) return 0
+                    return left.serviceId < right.serviceId ? -1 : 1
+                })
         })
     }
 
     recordOutcome(
         input: DeploymentScheduleOutcomeInput
     ): ReturnType<DeploymentScheduleRepositoryShape['recordOutcome']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .insert(deploymentScheduleStates)
-                .values({
-                    serviceId: input.serviceId,
-                    lastSlot: input.slot,
-                    lastRunAt: input.ranAt,
-                    lastDeploymentId: input.deploymentId ?? null,
-                    lastOutcome: input.outcome,
-                    lastReason: input.reason ?? null,
-                    nextRunAt: input.nextRunAt,
-                })
-                .onConflictDoUpdate({
-                    target: deploymentScheduleStates.serviceId,
-                    set: {
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .insert(deploymentScheduleStates)
+                    .values({
+                        serviceId: input.serviceId,
                         lastSlot: input.slot,
                         lastRunAt: input.ranAt,
                         lastDeploymentId: input.deploymentId ?? null,
                         lastOutcome: input.outcome,
                         lastReason: input.reason ?? null,
                         nextRunAt: input.nextRunAt,
-                        rowVersion: sql`${deploymentScheduleStates.rowVersion} + 1`,
-                        updatedAt: new Date(),
-                    },
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error('deployment schedule state wrote no row')
-            }
-            return toState(row)
-        })
+                    })
+                    .onConflictDoUpdate({
+                        target: deploymentScheduleStates.serviceId,
+                        set: {
+                            lastSlot: input.slot,
+                            lastRunAt: input.ranAt,
+                            lastDeploymentId: input.deploymentId ?? null,
+                            lastOutcome: input.outcome,
+                            lastReason: input.reason ?? null,
+                            nextRunAt: input.nextRunAt,
+                            rowVersion: sql`${deploymentScheduleStates.rowVersion} + 1`,
+                            updatedAt: new Date(),
+                        },
+                    })
+                    .returning()
+                if (row === undefined) {
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'deployment schedule state wrote no row'
+                        ),
+                    })
+                }
+                return toState(row)
+            })
+        )
     }
 
     listStates(
         limit: number
     ): ReturnType<DeploymentScheduleRepositoryShape['listStates']> {
-        return this.use(async (db) => {
-            const rows = await db
-                .select()
-                .from(deploymentScheduleStates)
-                .orderBy(desc(deploymentScheduleStates.updatedAt))
-                .limit(limit)
-            return rows.map(toState)
-        })
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
+                    .select()
+                    .from(deploymentScheduleStates)
+                    .orderBy(desc(deploymentScheduleStates.updatedAt))
+                    .limit(limit)
+                return rows.map(toState)
+            })
+        )
     }
 }
 

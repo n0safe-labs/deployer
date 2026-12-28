@@ -1,7 +1,5 @@
 import { Context, Effect } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import type {
     LogsExplorerPage,
     LogsExplorerQuery,
@@ -103,10 +101,7 @@ export class RuntimeLogsReadService extends Context.Service<
                 const retentionService = yield* RuntimeLogRetention
                 const retention = yield* retentionService.effective()
                 const now = this.options.now?.() ?? new Date()
-                const page = yield* fromAbortable(
-                    (signal) => repository.page(query, signal),
-                    (cause) => cause
-                )
+                const page = yield* repository.page(query)
                 return this.pageOf(
                     page,
                     now,
@@ -123,10 +118,7 @@ export class RuntimeLogsReadService extends Context.Service<
                 const retentionService = yield* RuntimeLogRetention
                 const retention = yield* retentionService.effective()
                 const now = this.options.now?.() ?? new Date()
-                const page = yield* fromAbortable(
-                    (signal) => repository.explore(query, signal),
-                    (cause) => cause
-                )
+                const page = yield* repository.explore(query)
                 return this.pageOf(
                     page,
                     now,

@@ -25,10 +25,15 @@ module couples the relay's release and its auth/database surface to the platform
 
 ## Build and checks
 
-The app runs from source (`bun --bun src/main.ts`); `build` is the type-check gate.
+`build` emits the real Bun bundle in `dist/`; `build:types` uses `pkg-build` for declarations
+(`pkg-build.config.ts` is `formats: false` because declarations are the only pkg-build pass this app
+needs). Production Docker compiles from source with `bun compile`; the runtime entrypoint remains TS
+source, so `dev`/`start`/`prod` run `bun --bun src/main.ts`.
 
 ```bash
-bun test
+bun run build
+bun run build:types
+bun --bun vitest run
 bun check --no-script
 bun lint
 ```

@@ -3,7 +3,6 @@ import { Context, Effect } from 'effect'
 import type { DeploymentHealthProbe } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeNotFound } from '../../../../core/runtime.errors'
 import { DeploymentProbePort } from '../../ports/deployment.ports'
 
@@ -46,11 +45,9 @@ export class DeploymentProbeService extends Context.Service<
 >()('runtime/DeploymentProbeService') {
     static readonly live = class DeploymentProbeServiceImpl implements DeploymentProbeShape {
         probe(deploymentId: string): ReturnType<DeploymentProbeShape['probe']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const rows = yield* DeploymentProbePort
-                const deployment = yield* attempt(() =>
-                    rows.findById(deploymentId)
-                )
+                const deployment = yield* rows.findById(deploymentId)
                 if (deployment === null) {
                     return yield* new RuntimeNotFound({
                         reason: `Deployment with id '${deploymentId}' not found`,
@@ -63,9 +60,9 @@ export class DeploymentProbeService extends Context.Service<
                 const record = (
                     probe: DeploymentHealthProbe
                 ): Effect.Effect<DeploymentHealthProbe, unknown> =>
-                    attempt(() =>
-                        rows.recordHealthProbe(deploymentId, probe)
-                    ).pipe(Effect.as(probe))
+                    rows
+                        .recordHealthProbe(deploymentId, probe)
+                        .pipe(Effect.as(probe))
 
                 if (url === '') {
                     return yield* record({

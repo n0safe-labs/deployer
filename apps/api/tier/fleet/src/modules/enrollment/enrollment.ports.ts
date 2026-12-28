@@ -37,7 +37,7 @@ export class SwarmGrants extends Context.Service<
 
 /** What a joiner is handed from this node's own configuration. */
 export type FleetConfigShape = {
-    /** The shared database URL a joiner points at, or null when this node was never set up. */
+    /** The global ops database URL (job queue/orchestrator control ops) a joiner is handed, or null when this node was never set up. */
     readonly databaseUrl: () => Effect.Effect<string | null, unknown>
     /**
      * The platform secret ring every node of the fleet shares (generated on first use), or null when this node has no config yet.

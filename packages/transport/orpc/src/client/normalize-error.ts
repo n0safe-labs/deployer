@@ -1,5 +1,5 @@
 import {
-    COMMON_ERROR_STATUS_MAP,
+    COMMON_ERROR_STATUSES,
     MalformedResponseError,
     ORPCError,
     ResponseError,
@@ -73,7 +73,7 @@ export function statusFromOrpcError(
         if (fromData !== undefined) return fromData
     }
     const fromCode = numberOrUndefined(
-        (COMMON_ERROR_STATUS_MAP as Record<string, number | undefined>)[
+        (COMMON_ERROR_STATUSES as Record<string, number | undefined>)[
             error.code
         ]
     )

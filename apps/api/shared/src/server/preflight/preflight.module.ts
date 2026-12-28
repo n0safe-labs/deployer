@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common'
-import { Effect } from 'effect'
+import { Effect, type Context } from 'effect'
 
 import { declareModule } from '@deployer/nest-effect'
 
@@ -14,7 +14,11 @@ import { WAIT_FOR_DEPENDENCIES, type PreflightPolicy } from './runner'
 import { formatPreflightReport } from './types'
 
 import type { PreflightDependency } from './types'
-import type { Pool } from 'pg'
+
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
 
 /**
  * Wires dependency preflight for one app.
@@ -71,12 +75,12 @@ export class PreflightModule {
                 providers: [
                     {
                         provide: PreflightService,
-                        // The pool is optional: an app that declares a database dependency without binding one gets a clear report.
-                        useFactory: (pool: Pool | undefined) =>
+                        // The client is optional: an app that declares a database dependency without binding one gets a clear report.
+                        useFactory: (client: PgClientShape | undefined) =>
                             new PreflightService.live({
                                 dependencies: options.dependencies,
                                 policy: options.policy ?? WAIT_FOR_DEPENDENCIES,
-                                pool,
+                                client,
                             }),
                         inject: [
                             { token: GLOBAL_DATABASE_POOL, optional: true },

@@ -9,7 +9,7 @@ import os
 import re
 from collections import defaultdict
 
-ROOT = "apps/api/src"
+ROOT = "apps/api/shared/src"
 CORE = os.path.join(ROOT, "core", "modules")
 
 GROUPS = {
@@ -25,9 +25,7 @@ GROUPS = {
 
 EXTRA_FILES = {
     "nodes": [
-        "setup/repositories/node-config.repository.ts",
-        "swarm/repositories/cluster-node.repository.ts",
-        "swarm/repositories/cluster-node-inventory.repository.ts",
+        "swarm/repositories/global-cluster-nodes.repository.ts",
     ],
 }
 

@@ -8,15 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
     buildLocalManifest,
     toComposeRelease,
+    type ReleaseManifest,
     type ReleaseResolution,
 } from '@deployer/release'
 
 import { DeploymentMode } from '../../runtime/config/deployment-mode'
+import { OrchestratorClient } from '../clients/orchestrator-client'
 
 import { BackupGate } from './backup-gate'
 import { ComposeStack } from './compose-stack'
 import { LifecycleService } from './lifecycle.service'
-import { OrchestratorClient } from '../clients/orchestrator-client'
 import { ReleaseService } from './release.service'
 
 import type { CommandResult } from '../../runtime/output-errors/cli-output'
@@ -36,7 +37,10 @@ function stateDir(): string {
 }
 
 function resolution(): ReleaseResolution {
-    const manifest = buildLocalManifest({ releaseVersion: '2.0.0' })
+    return manifestResolution(buildLocalManifest({ releaseVersion: '2.0.0' }))
+}
+
+function manifestResolution(manifest: ReleaseManifest): ReleaseResolution {
     return {
         source: 'local-build',
         environment: 'local',
@@ -46,9 +50,17 @@ function resolution(): ReleaseResolution {
         warnings: [],
         compose: toComposeRelease(manifest.images, {
             source: 'local-build',
-            releaseVersion: '2.0.0',
+            releaseVersion: manifest.release.version,
         }),
     }
+}
+
+/** health ships its own version; identity leaves it to the release version. */
+function perServiceResolution(): ReleaseResolution {
+    const manifest = buildLocalManifest({ releaseVersion: '2.0.0' })
+    manifest.images.health = { ...manifest.images.health, version: '2.1.0' }
+    delete manifest.images.identity.version
+    return manifestResolution(manifest)
 }
 
 const previousConfig = JSON.stringify({
@@ -60,6 +72,8 @@ const previousConfig = JSON.stringify({
                 DEPLOYER_SVC_HEALTH_IMAGE: 'deployer-svc-health:old',
                 DEPLOYER_RELEASE_VERSION: '1.0.0',
                 DEPLOYER_IMAGE_SOURCE: 'local-build',
+                DEPLOYER_BFF_VERSION: '1.0.1',
+                DEPLOYER_SVC_HEALTH_VERSION: '1.0.3',
             },
         },
     },
@@ -69,6 +83,7 @@ function makeLifecycle(
     options: {
         mode?: 'compose' | 'swarm'
         apply?: 'succeeded' | 'failed'
+        resolution?: ReleaseResolution
     } = {}
 ) {
     const dataPath = stateDir()
@@ -136,14 +151,21 @@ function makeLifecycle(
                 detail: null,
             })
         ),
-        upgradePlan: vi.fn(() =>
-            Effect.succeed({
-                planId: 'plan-1',
-                currentVersion: '1.0.0',
-                targetVersion: '2.0.0',
-                imageSource: 'local-build' as const,
-                images: [],
-            })
+        upgradePlan: vi.fn(
+            (_input: {
+                readonly images?: readonly {
+                    readonly key: string
+                    readonly ref: string
+                    readonly version?: string
+                }[]
+            }) =>
+                Effect.succeed({
+                    planId: 'plan-1',
+                    currentVersion: '1.0.0',
+                    targetVersion: '2.0.0',
+                    imageSource: 'local-build' as const,
+                    images: [],
+                })
         ),
         upgradeBegin: vi.fn(() =>
             Effect.succeed({
@@ -169,7 +191,7 @@ function makeLifecycle(
         run: vi.fn(() => Effect.succeed({ path: '/backups/pre-upgrade' })),
     }
     const release = {
-        resolve: vi.fn(() => Effect.succeed(resolution())),
+        resolve: vi.fn(() => Effect.succeed(options.resolution ?? resolution())),
     }
     const mode = {
         environment: 'local' as const,
@@ -262,6 +284,25 @@ describe('LifecycleService.upgrade', () => {
         expect(persisted.version).toBe('2.0.0')
     })
 
+    it('sends each image’s own manifest version, defaulting to the release', async () => {
+        const { run, orchestrator } = makeLifecycle({
+            resolution: perServiceResolution(),
+        })
+        await run(lifecycle().upgrade({ targetVersion: '2.0.0' }))
+
+        const planInput = orchestrator.upgradePlan.mock.calls.at(-1)?.[0]
+        const versions = new Map(
+            (planInput?.images ?? []).map((image) => [image.key, image.version])
+        )
+        expect(versions.get('health')).toBe('2.1.0')
+        expect(versions.get('health')).not.toBe('2.0.0')
+        expect(versions.get('identity')).toBe('2.0.0')
+        expect(versions.get('bff')).toBe('2.0.0')
+        expect(planInput?.images?.length).toBe(
+            Object.keys(perServiceResolution().images).length
+        )
+    })
+
     it('restores the previous images when apply fails', async () => {
         const { run, compose, orchestrator } = makeLifecycle({
             apply: 'failed',
@@ -279,6 +320,8 @@ describe('LifecycleService.upgrade', () => {
             { services: string[]; env: Record<string, string> } | undefined
         expect(rollbackCall?.services).toEqual(['svc-orchestrator'])
         expect(rollbackCall?.env.DEPLOYER_RELEASE_VERSION).toBe('1.0.0')
+        expect(rollbackCall?.env.DEPLOYER_BFF_VERSION).toBe('1.0.1')
+        expect(rollbackCall?.env.DEPLOYER_SVC_HEALTH_VERSION).toBe('1.0.3')
     })
 
     it('refuses a Compose-owned stack before taking a backup', async () => {

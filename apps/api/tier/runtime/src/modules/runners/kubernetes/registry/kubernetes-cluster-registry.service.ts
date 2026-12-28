@@ -1,14 +1,12 @@
-import { trimTrailingSlash } from '@deployer/shared-utils/strings'
 import { Context, Effect } from 'effect'
+
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { trimTrailingSlash } from '@deployer/shared-utils/strings'
 
 import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 import { RunnerEnvPort } from '../../runners.ports'
 import { KubernetesApiClient } from '../kubernetes-api-client/kubernetes-api-client'
 import {
@@ -73,8 +71,7 @@ export type KubernetesClusterUpdateInput = {
 export type KubernetesClusterRegistryRequirements =
     | KubernetesClusterRepository
     | RunnerEnvPort
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
 
 export type KubernetesClusterRegistryShape = {
     readonly list: () => Effect.Effect<

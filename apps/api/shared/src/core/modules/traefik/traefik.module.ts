@@ -9,6 +9,8 @@ import {
 } from '@deployer/supervision'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
+import { ServiceClients } from '../../../server/service-client/service-client'
+import { PlatformSecret } from '../auth/orpc/secrets'
 import { DatabaseModule } from '../database/database.module'
 import { CoreDockerModule } from '../docker/docker.module'
 import { CoreEdgeModule } from '../edge/edge.module'
@@ -25,6 +27,7 @@ import {
 } from '../managed-services'
 import { CorePlatformIngressModule } from '../platform-ingress/platform-ingress.module'
 import { HostnameService } from '../platform-ingress/services/hostname/hostname.service'
+import { PeerReads, peerReadSourceFromEnv } from '../peer-reads/peer-reads'
 import { SupervisorsModule } from '../supervision/index'
 
 import { TraefikIngressConfigController } from './controllers/traefik-ingress-config.controller'
@@ -46,6 +49,8 @@ import { TraefikValidationService } from './services/traefik-validation.service'
 import { TraefikVariableResolverService } from './services/traefik-variable-resolver.service'
 import { TraefikService } from './services/traefik.service'
 
+import type { ServiceClientRegistry } from '../../../server/service-client/service-client'
+import type { PlatformSecretShape } from '../auth/orpc/secrets'
 import type { TraefikIngressConfigServiceShape } from './services/traefik-ingress-config/traefik-ingress-config.service'
 
 /**
@@ -171,7 +176,21 @@ export class TraefikCoreModule extends createModuleContext({
             inject: [SupervisorOrchestrator],
         },
         // Repositories
-        { provide: TraefikRepository, useClass: TraefikRepository.live },
+        {
+            provide: TraefikRepository,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new TraefikRepository.live(
+                    new PeerReads(
+                        services,
+                        secrets,
+                        peerReadSourceFromEnv('svc-bff')
+                    )
+                ),
+            inject: [ServiceClients, PlatformSecret],
+        },
         {
             provide: TraefikTemplateRepository,
             useClass: TraefikTemplateRepository.live,

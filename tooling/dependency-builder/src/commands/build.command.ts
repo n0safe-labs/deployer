@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { Injectable } from '@nestjs/common'
 import { Command, CommandRunner, Option } from 'nest-commander'
 
+import { PublicationError } from '../core/errors'
 import { scopedLogger } from '../core/logger'
 import { ApplicationDetector } from '../services/application-detector/application-detector.service'
 import {
@@ -72,6 +73,7 @@ export class BuildCommand extends CommandRunner {
     }
 
     async run(_args: string[], options: BuildOptions): Promise<void> {
+        const startedAt = Date.now()
         // Absolute from here on: the root is the cwd for the Turbo child process
         // and the base for every package path, so a relative value would break
         // as soon as anything changed directory.
@@ -96,8 +98,9 @@ export class BuildCommand extends CommandRunner {
                 ? options.application
                 : await this.detector.detect(root)
 
-        this.logger.info(`repository root: ${root}`)
-        this.logger.info(`enabled applications: ${applications.join(', ')}`)
+        this.logger.info(
+            `build start: root=${root} output=${outputRoot} enabled applications: ${applications.join(', ')}`
+        )
 
         // ── INVALIDATE THE PREVIOUS RUN'S GATE BEFORE TOUCHING ANYTHING ─────
         // The marker lives in the SHARED VOLUME, so it survives a `compose up`
@@ -185,29 +188,56 @@ export class BuildCommand extends CommandRunner {
         // image was built has no output to serve) and for `--once`, which has no
         // watch to do the work.
         const cacheDir = cacheDirFor(outputRoot)
-        if (!published || options.once === true) {
+        const built = !published || options.once === true
+        if (built) {
             this.logger.info(
                 published
                     ? '--once given; building the union'
                     : 'volume was incomplete; building the union before opening the gate'
             )
-            await this.turbo.buildOnce(root, union, cacheDir, outputRoot)
+            try {
+                await this.turbo.buildOnce(root, union, cacheDir, outputRoot)
+            } catch (error) {
+                this.logger.error(
+                    `build failed; gate remains closed: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`
+                )
+                throw error
+            }
         } else {
             this.logger.info(
                 'image output adopted into the volume; opening the gate and letting `turbo watch` reconcile'
             )
         }
 
-        // 5 — the gate the applications wait on: every artifact is on the volume.
+        // 5 — verify publication before opening the gate the applications wait on.
+        // Every eligible union member must have a non-empty volume target and a
+        // `dist/` symlink resolving to it; otherwise writing the marker would let
+        // applications start against missing/empty/unlinked artifacts.
+        const missing = this.turbo.verifyPublished(root, union, outputRoot)
+        if (missing.length > 0) {
+            this.logger.error(
+                `build rejected: published output incomplete for ${String(missing.length)} package(s): ${missing.join(', ')}`
+            )
+            throw new PublicationError(missing)
+        }
+
+        this.logger.info(
+            `build summary: union=${String(union.length)} applications=${String(applications.length)} ` +
+                `(${applications.join(', ')}) publication=${built ? 'built' : 'adopted'} ` +
+                `elapsedMs=${String(Date.now() - startedAt)}`
+        )
         writeFileSync(marker, `${new Date().toISOString()}\n`)
         this.logger.info(`gate open (${marker})`)
 
         if (options.once === true) {
-            this.logger.info('--once given; exiting after the initial build')
+            this.logger.info('--once given; exiting after verified publication')
             return
         }
 
         // 6 — stay up, rebuilding the union as its sources change.
+        this.logger.info('watch mode: entering Turbo watch')
         await this.turbo.watch(root, union, outputRoot, cacheDir)
     }
 

@@ -75,7 +75,7 @@ export type PlanServiceTargetsInput = {
     readonly deployed: DeployedReleaseState
     /** Images the running process was started with, for the legacy env-only node. */
     readonly envImages: Readonly<Partial<Record<PlatformServiceName, string>>>
-    /** Services configured for their own database; only these run migrations. */
+    /** Services configured for their own database; every database owner is mandatory split. */
     readonly splitServices: ReadonlySet<PlatformServiceName>
     readonly hasMigrations: HasMigrations
     readonly migrationFor: MigrationFor
@@ -88,11 +88,13 @@ export type SeedDeployedReleaseInput = {
     readonly fallbackVersion?: string | null
 }
 
-/** The per-service image variable: the BFF is the single exception to the `SVC` prefix. */
+/** The per-service image variable: the BFF and standalone workers are the exceptions to the `SVC` prefix. */
 export const serviceImageEnv = (name: PlatformServiceName): string =>
     name === 'bff'
         ? 'DEPLOYER_BFF_IMAGE'
-        : `DEPLOYER_SVC_${name.toUpperCase()}_IMAGE`
+        : name.endsWith('-worker')
+          ? `DEPLOYER_WORKER_${name.slice(0, -'-worker'.length).toUpperCase()}_IMAGE`
+          : `DEPLOYER_SVC_${name.toUpperCase()}_IMAGE`
 
 const catalogOrder = (name: PlatformServiceName): number =>
     PLATFORM_SERVICE_ROLLOUT.indexOf(name)
@@ -220,14 +222,14 @@ export const planServiceTargets = (
             )
         }
 
-        // Only a changed service that owns a split database runs a migration; a
-        // shared service (and the BFF) stays on the one global database.
+        // Only a changed service that owns a database runs its migrations;
+        // every database owner (including the BFF) is mandatory split.
         let migration: string | null = null
         if (entry.database && input.splitServices.has(entry.name)) {
             if (!input.hasMigrations(entry.name)) {
                 return failure(
                     'UPGRADE_SERVICE_MIGRATION_MISSING',
-                    `Service '${entry.name}' is selected for a split database but has no committed migrations.`
+                    `Service '${entry.name}' owns a database but has no committed migrations.`
                 )
             }
             migration = input.migrationFor(entry.name)

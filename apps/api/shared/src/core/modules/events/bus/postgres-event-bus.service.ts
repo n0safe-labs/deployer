@@ -1,13 +1,18 @@
-import { Context, Effect, Queue, Stream } from 'effect'
-
-import { fromAbortable } from '@n0safe-labs/effect-core'
+import { Context, Effect, Stream } from 'effect'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
 import { StorageFailure } from '../../database/storage'
 
-import type { LocalEventOutboxRepositoryShape } from '../outbox/local-event-outbox.repository'
-import type { Pool } from 'pg'
+import type {
+    LocalEventOutboxRepositoryShape,
+    OutboxRow,
+} from '../outbox/local-event-outbox.repository'
+
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
 
 /** The LISTEN/NOTIFY channel every replica watches. */
 export const DOMAIN_EVENT_CHANNEL = 'deployer_domain_events'
@@ -52,9 +57,9 @@ export type PostgresEventBusShape = {
  * and re-reading the outbox row keeps the wire tiny and makes the DATABASE the payload's single copy — a notification
  * can be lost without losing the event, because the row is still there.
  *
- * ── WHY A DEDICATED CONNECTION ──────────────────────────────────────────────
- * LISTEN is session state: the notifications arrive on the connection that issued it, so the pool cannot be used
- * (`pool.query` may hand each statement a different session). The listener keeps one client for the stream's lifetime.
+ * ── WHY A DEDICATED SESSION ─────────────────────────────────────────────────
+ * LISTEN is session state: the notifications arrive on the connection that issued it, so a pooled statement cannot be
+ * used. The Effect `PgClient.listen` holds a dedicated connection inside its scope for the stream's lifetime.
  *
  * ── CEILING ─────────────────────────────────────────────────────────────────
  * Delivery is at-most-once per replica: a replica that is not listening when the notification fires misses it. The
@@ -67,131 +72,85 @@ export class PostgresEventBus extends Context.Service<
 >()('shared/PostgresEventBus') {
     static readonly live = class PostgresEventBusImpl implements PostgresEventBusShape {
         constructor(
-            private readonly pool: Pool,
+            private readonly client: PgClientShape,
             private readonly nodeId: string,
             private readonly outbox: EventRowLookup
         ) {}
 
         notify(eventId: string): ReturnType<PostgresEventBusShape['notify']> {
             // `pg_notify` runs on any pooled statement: the function itself has no session state.
-            return Effect.tryPromise({
-                try: () =>
-                    this.pool.query('SELECT pg_notify($1, $2)', [
-                        DOMAIN_EVENT_CHANNEL,
-                        eventId,
-                    ]),
-                catch: (cause) => new StorageFailure({ cause }),
-            }).pipe(Effect.asVoid)
+            return this.client
+                .notify(DOMAIN_EVENT_CHANNEL, eventId)
+                .pipe(Effect.mapError((cause) => new StorageFailure({ cause })))
         }
 
         notifyWake(
             signal: string
         ): ReturnType<PostgresEventBusShape['notifyWake']> {
-            return Effect.tryPromise({
-                try: () =>
-                    this.pool.query('SELECT pg_notify($1, $2)', [
-                        DOMAIN_WAKEUP_CHANNEL,
-                        signal,
-                    ]),
-                catch: (cause) => new StorageFailure({ cause }),
-            }).pipe(Effect.asVoid)
+            return this.client
+                .notify(DOMAIN_WAKEUP_CHANNEL, signal)
+                .pipe(Effect.mapError((cause) => new StorageFailure({ cause })))
         }
 
         subscribe(): ReturnType<PostgresEventBusShape['subscribe']> {
-            return Stream.callback<CoreDomainEventEnvelope, StorageFailure>(
-                (queue) =>
-                    Effect.gen({ self: this }, function* () {
-                        const client = yield* Effect.tryPromise({
-                            try: () => this.pool.connect(),
-                            catch: (cause) => new StorageFailure({ cause }),
-                        })
-
-                        const handle = (message: { payload?: string }) => {
-                            const eventId = message.payload
-                            if (eventId === undefined || eventId === '') return
-                            void Effect.runPromise(
-                                this.outbox.findByEventId(eventId)
-                            )
-                                .then((row) => {
-                                    // Our own row was already delivered to our consumers; the notification is for peers.
-                                    // Only a COMMITTED row travels: a dispatcher notifies after `markSent`, so a row
-                                    // that is still `dispatching` (or was dead-lettered) is not a domain event yet.
-                                    if (
-                                        row === null ||
-                                        row.nodeId === this.nodeId ||
-                                        row.state !== 'sent'
-                                    )
-                                        return
-                                    // The dispatcher validated this row when it accepted it.
-                                    Queue.offerUnsafe(
-                                        queue,
-                                        row.payload as CoreDomainEventEnvelope
-                                    )
-                                })
-                                .catch(() => undefined)
-                        }
-
-                        client.on('notification', handle)
-                        yield* Effect.tryPromise({
-                            try: () =>
-                                client.query(`LISTEN ${DOMAIN_EVENT_CHANNEL}`),
-                            catch: (cause) => new StorageFailure({ cause }),
-                        }).pipe(
-                            Effect.tapError(() =>
-                                Effect.sync(() => {
-                                    client.release()
-                                })
+            return Stream.unwrap(
+                Effect.gen({ self: this }, function* () {
+                    const notifications = yield* this.client
+                        .listen(DOMAIN_EVENT_CHANNEL)
+                        .pipe(
+                            Effect.mapError(
+                                (cause) => new StorageFailure({ cause })
                             )
                         )
 
-                        yield* Effect.addFinalizer(() =>
-                            Effect.sync(() => {
-                                client.removeListener('notification', handle)
-                                client.release()
-                            })
+                    return Stream.fromQueue(notifications).pipe(
+                        Stream.mapError(
+                            (cause) => new StorageFailure({ cause })
+                        ),
+                        Stream.filter((notification) => {
+                            const payload: string | undefined =
+                                notification.payload
+                            return payload !== undefined && payload !== ''
+                        }),
+                        Stream.mapEffect((notification) =>
+                            this.outbox
+                                .findByEventId(notification.payload)
+                                .pipe(
+                                    Effect.catch(() => Effect.succeed(null))
+                                )
+                        ),
+                        Stream.filter(
+                            (row): row is OutboxRow =>
+                                row !== null &&
+                                row.nodeId !== this.nodeId &&
+                                row.state === 'sent'
+                        ),
+                        // The dispatcher validated this row when it accepted it.
+                        Stream.map(
+                            (row) => row.payload as CoreDomainEventEnvelope
                         )
-                    })
+                    )
+                })
             )
         }
 
         wakeups(): ReturnType<PostgresEventBusShape['wakeups']> {
-            return Stream.callback<string, StorageFailure>((queue) =>
+            return Stream.unwrap(
                 Effect.gen({ self: this }, function* () {
-                    const client = yield* Effect.tryPromise({
-                        try: () => this.pool.connect(),
-                        catch: (cause) => new StorageFailure({ cause }),
-                    })
-
-                    const handle = (message: { payload?: string }) => {
-                        if (
-                            message.payload === undefined ||
-                            message.payload === ''
-                        )
-                            return
-                        Queue.offerUnsafe(queue, message.payload)
-                    }
-
-                    client.on('notification', handle)
-
-                    // Release on every exit path, including an interrupt during LISTEN.
-                    yield* Effect.addFinalizer(() =>
-                        Effect.sync(() => {
-                            client.removeListener('notification', handle)
-                            client.release()
-                        })
-                    )
-
-                    yield* fromAbortable(
-                        async (signal) => {
-                            // pg has no AbortSignal; stop at the call's boundaries.
-                            signal.throwIfAborted()
-                            const result = await client.query(
-                                `LISTEN ${DOMAIN_WAKEUP_CHANNEL}`
+                    const notifications = yield* this.client
+                        .listen(DOMAIN_WAKEUP_CHANNEL)
+                        .pipe(
+                            Effect.mapError(
+                                (cause) => new StorageFailure({ cause })
                             )
-                            signal.throwIfAborted()
-                            return result
-                        },
-                        (cause) => new StorageFailure({ cause })
+                        )
+
+                    return Stream.fromQueue(notifications).pipe(
+                        Stream.mapError(
+                            (cause) => new StorageFailure({ cause })
+                        ),
+                        Stream.map((notification) => notification.payload),
+                        Stream.filter((payload) => payload !== '')
                     )
                 })
             )

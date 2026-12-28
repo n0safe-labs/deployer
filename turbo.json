@@ -44,7 +44,6 @@
         "OBSERVABILITY_BACKGROUND_API_KEY",
         "NODE_AGENT_RUNTIME_ENABLED",
         "NODE_AGENT_RUNTIME_SOCKET",
-        "NODE_AGENT_RUNTIME_TOKENS_FILE",
         "VITEST_WORKER_ID",
         "VITEST_POOL_ID",
         "VITEST_MAX_WORKERS",
@@ -104,6 +103,13 @@
         "DEPLOYER_LOCAL_STACK",
         "DEPLOYER_RELEASE_REGISTRY",
         "DEPLOYER_RELEASE_VERSION",
+        "DEPLOYER_VERSION",
+        "DEPLOYER_SVC_*",
+        "DEPLOYER_BFF_*",
+        "SERVICE_DB_*",
+        "DEPLOYER_TEST_DATABASE_URL",
+        "DB_SERVICE",
+        "ROLE_CATALOGUE_SOURCE",
         "DEPLOYER_RELEASE_MANIFEST_URL",
         "DEPLOYER_RELEASE_PUBLIC_KEY",
         "DEPLOYER_RELEASE_CHANNEL",
@@ -226,7 +232,7 @@
             "inputs": ["src/**", "public/**", "*.config.*", "package.json"]
         },
         "build": {
-            "dependsOn": ["build:types", "^build"],
+            "dependsOn": ["^build"],
             "outputs": [
                 "dist/**",
                 ".next/**",

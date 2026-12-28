@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { PurposeSecrets } from '@deployer/shared/core/modules/node-state/purpose-secrets'
 
 import { DatabasePreDeploySnapshotService } from '../../../database/services/database-pre-deploy-snapshot.service'
 
@@ -32,12 +32,11 @@ describe('DeploymentExecutionWorkflow', () => {
     let deploymentEventService: {
         emit: ReturnType<typeof vi.fn>
     }
-    let domainRoutingService: {
-        resolveServiceUrls: ReturnType<typeof vi.fn>
-        resolvePrimaryUrl: ReturnType<typeof vi.fn>
-        syncServiceRoutes: ReturnType<typeof vi.fn>
-        buildVariableMap: ReturnType<typeof vi.fn>
+    let peerClient: {
+        ingressSyncServiceRoutes: ReturnType<typeof vi.fn>
+        ingressProvisionTlsCertificate: ReturnType<typeof vi.fn>
     }
+    let peer: { call: ReturnType<typeof vi.fn> }
 
     let service: {
         markBuildExecutionStarted: (
@@ -133,30 +132,32 @@ describe('DeploymentExecutionWorkflow', () => {
             }),
         }
         deploymentRepository = {
-            findById: vi.fn().mockResolvedValue({
-                id: 'deployment-1',
-                serviceId: 'service-1',
-                environment: 'production',
-                domainUrl: null,
-                metadata: {},
-                buildStartedAt: null,
-                deployStartedAt: null,
-                containerName: null,
-                containerImage: null,
-                healthCheckUrl: null,
-            }),
-            findLatestSuccessfulDeployment: vi.fn().mockResolvedValue(null),
-            getServiceProjectId: vi.fn().mockResolvedValue('project-1'),
-            getRuntimeConfigurationSeed: vi.fn().mockResolvedValue(null),
-            getProjectStorageBytes: vi.fn().mockResolvedValue(null),
-            getServiceStorageBytes: vi.fn().mockResolvedValue(null),
-            persistBuildArtifacts: vi.fn().mockResolvedValue(undefined),
-            insertLog: vi.fn().mockResolvedValue(undefined),
-            updateStatus: vi.fn().mockResolvedValue(undefined),
-            updatePhase: vi.fn().mockResolvedValue(undefined),
-            updateRollbackStatus: vi.fn().mockResolvedValue(undefined),
-            updateMetadata: vi.fn().mockResolvedValue(undefined),
-            recordSchemaMigration: vi.fn().mockResolvedValue(undefined),
+            findById: vi.fn(() =>
+                Effect.succeed({
+                    id: 'deployment-1',
+                    serviceId: 'service-1',
+                    environment: 'production',
+                    domainUrl: null,
+                    metadata: {},
+                    buildStartedAt: null,
+                    deployStartedAt: null,
+                    containerName: null,
+                    containerImage: null,
+                    healthCheckUrl: null,
+                })
+            ),
+            findLatestSuccessfulDeployment: vi.fn(() => Effect.succeed(null)),
+            getServiceProjectId: vi.fn(() => Effect.succeed('project-1')),
+            getRuntimeConfigurationSeed: vi.fn(() => Effect.succeed(null)),
+            getProjectStorageBytes: vi.fn(() => Effect.succeed(null)),
+            getServiceStorageBytes: vi.fn(() => Effect.succeed(null)),
+            persistBuildArtifacts: vi.fn(() => Effect.void),
+            insertLog: vi.fn(() => Effect.void),
+            updateStatus: vi.fn(() => Effect.void),
+            updatePhase: vi.fn(() => Effect.void),
+            updateRollbackStatus: vi.fn(() => Effect.void),
+            updateMetadata: vi.fn(() => Effect.void),
+            recordSchemaMigration: vi.fn(() => Effect.void),
         }
 
         runtimeRunnerRegistryService = {
@@ -209,10 +210,8 @@ describe('DeploymentExecutionWorkflow', () => {
             emit: vi.fn(),
         }
 
-        domainRoutingService = {
-            resolveServiceUrls: vi.fn(() => Effect.succeed([])),
-            resolvePrimaryUrl: vi.fn(() => Effect.succeed(null)),
-            syncServiceRoutes: vi.fn(() =>
+        peerClient = {
+            ingressSyncServiceRoutes: vi.fn(() =>
                 Effect.succeed({
                     success: false,
                     reason: 'no_domain_mappings',
@@ -220,7 +219,18 @@ describe('DeploymentExecutionWorkflow', () => {
                     primaryUrl: null,
                 })
             ),
-            buildVariableMap: vi.fn(() => Effect.succeed({})),
+            ingressProvisionTlsCertificate: vi.fn(() =>
+                Effect.succeed({ provisioned: false, host: null })
+            ),
+        }
+        peer = {
+            call: vi.fn(
+                (
+                    _service: string,
+                    _contract: unknown,
+                    run: (client: typeof peerClient) => Effect.Effect<unknown>
+                ) => run(peerClient)
+            ),
         }
 
         const workflow = new DeploymentExecutionWorkflow.live(
@@ -237,27 +247,9 @@ describe('DeploymentExecutionWorkflow', () => {
                         catch: (cause) => cause,
                     }),
             },
-            {
-                run: (effect) =>
-                    Effect.runPromise(
-                        (effect as Effect.Effect<never>).pipe(
-                            Effect.provideService(
-                                DatabasePreDeploySnapshotService,
-                                preDeploySnapshot as never
-                            ),
-                            Effect.provideService(PlatformSecret, {
-                                get: () =>
-                                    Effect.succeed('test-platform-secret'),
-                                accepted: () =>
-                                    Effect.succeed(['test-platform-secret']),
-                            })
-                        )
-                    ),
-                runUnwrapped: (effect) =>
-                    Effect.runPromise(effect as Effect.Effect<never>),
-            },
+            {} as never,
             deploymentEventService as never,
-            domainRoutingService as never,
+            peer as never,
             egress as never,
             {
                 run: (input) =>
@@ -274,25 +266,54 @@ describe('DeploymentExecutionWorkflow', () => {
             imageScan as never,
             operatorNotifier as never
         )
+        const run = <A, E>(effect: Effect.Effect<A, E, unknown>): Promise<A> =>
+            Effect.runPromise(
+                effect.pipe(
+                    Effect.provideService(
+                        DatabasePreDeploySnapshotService,
+                        preDeploySnapshot as never
+                    ),
+                    Effect.provideService(PurposeSecrets, {
+                        get: (purpose) =>
+                            Effect.succeed(
+                                purpose === 'workload'
+                                    ? 'test-platform-secret'
+                                    : null
+                            ),
+                        accepted: (purpose) =>
+                            Effect.succeed(
+                                purpose === 'workload'
+                                    ? ['test-platform-secret']
+                                    : []
+                            ),
+                        ring: (purpose) =>
+                            Effect.succeed(
+                                purpose === 'workload'
+                                    ? {
+                                          generation: 1,
+                                          current: 'test-platform-secret',
+                                          previous: [],
+                                      }
+                                    : null
+                            ),
+                    })
+                ) as Effect.Effect<A, E>
+            )
         service = {
             markBuildExecutionStarted: (...args) =>
-                Effect.runPromise(workflow.markBuildExecutionStarted(...args)),
+                run(workflow.markBuildExecutionStarted(...args)),
             persistBuildExecutionResult: (...args) =>
-                Effect.runPromise(
-                    workflow.persistBuildExecutionResult(...args)
-                ),
+                run(workflow.persistBuildExecutionResult(...args)),
             persistDeploymentExecutionFailure: (...args) =>
-                Effect.runPromise(
-                    workflow.persistDeploymentExecutionFailure(...args)
-                ),
+                run(workflow.persistDeploymentExecutionFailure(...args)),
             persistDeploymentRetry: (...args) =>
-                Effect.runPromise(workflow.persistDeploymentRetry(...args)),
+                run(workflow.persistDeploymentRetry(...args)),
             probeDeployedDomain: (...args) =>
-                Effect.runPromise(workflow.probeDeployedDomain(...args)),
+                run(workflow.probeDeployedDomain(...args)),
             executeRollbackDeployment: (...args) =>
-                Effect.runPromise(workflow.executeRollbackDeployment(...args)),
+                run(workflow.executeRollbackDeployment(...args)),
             deployFromManifest: (...args) =>
-                Effect.runPromise(workflow.deployFromManifest(...args)),
+                run(workflow.deployFromManifest(...args)),
         }
     })
 
@@ -386,7 +407,7 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('resolves the saved service health check into the runner and the route (DEPLOY-069)', async () => {
-        deploymentRepository.findById.mockResolvedValue({
+        deploymentRepository.findById.mockReturnValue(Effect.succeed({
             id: 'deployment-1',
             serviceId: 'service-1',
             metadata: {},
@@ -406,7 +427,7 @@ describe('DeploymentExecutionWorkflow', () => {
                     },
                 },
             },
-        })
+        }))
 
         await service.persistBuildExecutionResult('deployment-1', {
             runtimeRunner: 'swarm',
@@ -432,10 +453,10 @@ describe('DeploymentExecutionWorkflow', () => {
                 },
             })
         )
-        expect(domainRoutingService.syncServiceRoutes).toHaveBeenCalledWith(
-            'service-1',
-            { healthCheckPath: '/ready', port: 8080 }
-        )
+        expect(peerClient.ingressSyncServiceRoutes).toHaveBeenCalledWith({
+            serviceId: 'service-1',
+            options: { healthCheckPath: '/ready', port: 8080 },
+        })
         expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
             'deployment-1',
             expect.objectContaining({
@@ -485,7 +506,7 @@ describe('DeploymentExecutionWorkflow', () => {
         const useSealedPolicy = (
             securityScan: Record<string, unknown> = {}
         ): void => {
-            deploymentRepository.findById.mockResolvedValue({
+            deploymentRepository.findById.mockReturnValue(Effect.succeed({
                 id: 'deployment-1',
                 serviceId: 'service-1',
                 environment: 'production',
@@ -497,7 +518,7 @@ describe('DeploymentExecutionWorkflow', () => {
                 containerImage: null,
                 healthCheckUrl: null,
                 releaseManifest: sealedPolicy(securityScan),
-            })
+            }))
         }
 
         const scannerReport = (
@@ -1034,7 +1055,16 @@ describe('DeploymentExecutionWorkflow', () => {
             deployment: 'deployment-1',
             project: 'project-1',
             environment: 'production',
-            scopes: ['identity', 'discovery', 'logs.read'],
+            scopes: [
+                'identity',
+                'discovery',
+                'logs.read',
+                'metrics.read',
+                'config.read',
+                'flags.read',
+                'jobs.read',
+                'jobs.run',
+            ],
         })
 
         // The lifecycle (migration) container receives the shared user env
@@ -1051,7 +1081,7 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('mounts referenced swarm secrets instead of embedding values (DEPLOY-063)', async () => {
-        deploymentRepository.findById.mockResolvedValue({
+        deploymentRepository.findById.mockReturnValue(Effect.succeed({
             id: 'deployment-1',
             serviceId: 'service-1',
             metadata: {},
@@ -1065,7 +1095,7 @@ describe('DeploymentExecutionWorkflow', () => {
                     secretRefs: ['db-password', '  '],
                 },
             },
-        })
+        }))
 
         await service.persistBuildExecutionResult('deployment-1', {
             runtimeRunner: 'swarm',
@@ -1173,10 +1203,10 @@ describe('DeploymentExecutionWorkflow', () => {
                 return Promise.resolve()
             })
         })
-        deploymentRepository.updateStatus.mockResolvedValueOnce({
+        deploymentRepository.updateStatus.mockReturnValueOnce(Effect.succeed({
             id: 'deployment-1',
             status: 'failed',
-        })
+        }))
 
         await service.persistDeploymentExecutionFailure(
             'deployment-1',
@@ -1224,7 +1254,7 @@ describe('DeploymentExecutionWorkflow', () => {
     it('never overwrites the retry that already claimed the row (DEPLOY-019)', async () => {
         // The retry claimed the row first: its `building` write stamped `queueClaim.lockToken = lock-attempt-2`,
         // so the guarded write of the failed attempt matches nothing.
-        deploymentRepository.findById.mockResolvedValueOnce({
+        deploymentRepository.findById.mockReturnValueOnce(Effect.succeed({
             id: 'deployment-1',
             serviceId: 'service-1',
             status: 'building',
@@ -1240,8 +1270,8 @@ describe('DeploymentExecutionWorkflow', () => {
             containerName: null,
             containerImage: null,
             healthCheckUrl: null,
-        })
-        deploymentRepository.updateStatus.mockResolvedValueOnce(null)
+        }))
+        deploymentRepository.updateStatus.mockReturnValueOnce(Effect.succeed(null))
 
         const recorded = await service.persistDeploymentExecutionFailure(
             'deployment-1',
@@ -1339,15 +1369,17 @@ describe('DeploymentExecutionWorkflow', () => {
 
         beforeEach(() => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                id === 'deploy-target' ? target : rollback
+                Effect.succeed(id === 'deploy-target' ? target : rollback)
             )
         })
 
         it('fails loudly when the target image is gone; it never reports a success', async () => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                id === 'deploy-target'
-                    ? { ...target, containerImage: null }
-                    : rollback
+                Effect.succeed(
+                    id === 'deploy-target'
+                        ? { ...target, containerImage: null }
+                        : rollback
+                )
             )
 
             await expect(
@@ -1437,10 +1469,10 @@ describe('DeploymentExecutionWorkflow', () => {
         })
 
         it('replay fails loudly when the row has no sealed manifest', async () => {
-            deploymentRepository.findById.mockResolvedValue({
+            deploymentRepository.findById.mockReturnValue(Effect.succeed({
                 ...sealed,
                 releaseManifest: null,
-            })
+            }))
 
             await expect(
                 service.deployFromManifest({
@@ -1453,10 +1485,10 @@ describe('DeploymentExecutionWorkflow', () => {
         })
 
         it('replay fails loudly on a pruned image and never rebuilds', async () => {
-            deploymentRepository.findById.mockResolvedValue({
+            deploymentRepository.findById.mockReturnValue(Effect.succeed({
                 ...sealed,
                 containerImage: null,
-            })
+            }))
 
             await expect(
                 service.deployFromManifest({
@@ -1469,7 +1501,7 @@ describe('DeploymentExecutionWorkflow', () => {
         })
 
         it('replay redeploys the recorded image from the manifest, with no build', async () => {
-            deploymentRepository.findById.mockResolvedValue(sealed)
+            deploymentRepository.findById.mockReturnValue(Effect.succeed(sealed))
 
             const outcome = await service.deployFromManifest({
                 deploymentId: 'deploy-replay',
@@ -1497,13 +1529,13 @@ describe('DeploymentExecutionWorkflow', () => {
         })
 
         it('replay validates the manifest belongs to the deployment it replays', async () => {
-            deploymentRepository.findById.mockResolvedValue({
+            deploymentRepository.findById.mockReturnValue(Effect.succeed({
                 ...sealed,
                 releaseManifest: {
                     ...sealed.releaseManifest,
                     deploymentId: 'someone-else',
                 },
-            })
+            }))
 
             await expect(
                 service.deployFromManifest({
@@ -1586,7 +1618,9 @@ describe('DeploymentExecutionWorkflow', () => {
 
         it('a rollback replays the recorded digest reference, never the mutable tag', async () => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                id === 'deploy-target' ? targetRow() : rollbackRow
+                Effect.succeed(
+                    id === 'deploy-target' ? targetRow() : rollbackRow
+                )
             )
 
             const outcome = await service.executeRollbackDeployment({
@@ -1629,12 +1663,14 @@ describe('DeploymentExecutionWorkflow', () => {
 
         it('a row that only kept a tag replays the digest reference recorded on its manifest', async () => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                id === 'deploy-target'
-                    ? targetRow({
-                          containerImage: 'ghcr.io/acme/app:v1',
-                          imageDigest: null,
-                      })
-                    : rollbackRow
+                Effect.succeed(
+                    id === 'deploy-target'
+                        ? targetRow({
+                              containerImage: 'ghcr.io/acme/app:v1',
+                              imageDigest: null,
+                          })
+                        : rollbackRow
+                )
             )
 
             const outcome = await service.executeRollbackDeployment({
@@ -1687,12 +1723,8 @@ describe('DeploymentExecutionWorkflow', () => {
             service.probeDeployedDomain('deployment-1', url, 'corr-1')
 
         beforeEach(() => {
-            deploymentRepository.persistBuildArtifacts = vi
-                .fn()
-                .mockResolvedValue(undefined)
-            deploymentRepository.insertLog = vi
-                .fn()
-                .mockResolvedValue(undefined)
+            deploymentRepository.persistBuildArtifacts = vi.fn(() => Effect.void)
+            deploymentRepository.insertLog = vi.fn(() => Effect.void)
         })
 
         it('probes /health of the user-supplied domain through the external egress policy', async () => {
@@ -1775,9 +1807,9 @@ describe('DeploymentExecutionWorkflow', () => {
                 healthCheckUrl: null,
                 updatedAt: '2026-11-18T00:00:00.000Z',
             }
-            deploymentRepository.findById.mockImplementation(() => ({
-                ...row,
-            }))
+            deploymentRepository.findById.mockImplementation(() =>
+                Effect.succeed({ ...row })
+            )
             // Mirror the repository's write so the next read sees the transition it just made.
             deploymentRepository.persistBuildArtifacts.mockImplementation(
                 (_id: string, data: Record<string, unknown>) => {
@@ -1786,7 +1818,7 @@ describe('DeploymentExecutionWorkflow', () => {
                     if (data.phaseProgress !== undefined) {
                         row.phaseProgress = data.phaseProgress
                     }
-                    return { ...row }
+                    return Effect.succeed({ ...row })
                 }
             )
 
@@ -1854,7 +1886,7 @@ describe('DeploymentExecutionWorkflow', () => {
         })
 
         it('does not publish a transition the terminal guard refused', async () => {
-            deploymentRepository.findById.mockResolvedValue({
+            deploymentRepository.findById.mockReturnValue(Effect.succeed({
                 id: 'deployment-1',
                 serviceId: 'service-1',
                 status: 'cancelled',
@@ -1868,8 +1900,8 @@ describe('DeploymentExecutionWorkflow', () => {
                 containerImage: null,
                 healthCheckUrl: null,
                 updatedAt: '2026-11-18T00:00:00.000Z',
-            })
-            deploymentRepository.persistBuildArtifacts.mockResolvedValue(null)
+            }))
+            deploymentRepository.persistBuildArtifacts.mockReturnValue(Effect.succeed(null))
 
             await service.markBuildExecutionStarted(
                 'deployment-1',
@@ -1928,11 +1960,11 @@ describe('DeploymentExecutionWorkflow', () => {
 
         beforeEach(() => {
             deploymentRepository.findById.mockImplementation((id: string) =>
-                id === 'deploy-previous' ? previous : failed
+                Effect.succeed(id === 'deploy-previous' ? previous : failed)
             )
-            deploymentRepository.findLatestSuccessfulDeployment.mockResolvedValue(
+            deploymentRepository.findLatestSuccessfulDeployment.mockReturnValue(Effect.succeed(
                 previous
-            )
+            ))
             runtimeRunnerRegistryService.execute
                 .mockRejectedValueOnce(gateFailure)
                 .mockResolvedValueOnce({
@@ -2036,7 +2068,7 @@ describe('DeploymentExecutionWorkflow', () => {
         })
 
         it('restores a swarm deployment with the sealed plan runner', async () => {
-            deploymentRepository.findLatestSuccessfulDeployment.mockResolvedValue(
+            deploymentRepository.findLatestSuccessfulDeployment.mockReturnValue(Effect.succeed(
                 {
                     ...previous,
                     releaseManifest: {
@@ -2048,7 +2080,7 @@ describe('DeploymentExecutionWorkflow', () => {
                         },
                     },
                 }
-            )
+            ))
 
             await expect(
                 service.persistBuildExecutionResult('deployment-1', {
@@ -2072,10 +2104,10 @@ describe('DeploymentExecutionWorkflow', () => {
         })
 
         it('does not retry a restore when the failed attempt is itself a rollback', async () => {
-            deploymentRepository.findById.mockResolvedValue({
+            deploymentRepository.findById.mockReturnValue(Effect.succeed({
                 ...failed,
                 metadata: { rollbackFrom: 'deploy-original' },
-            })
+            }))
 
             await expect(
                 service.persistBuildExecutionResult('deployment-1', {

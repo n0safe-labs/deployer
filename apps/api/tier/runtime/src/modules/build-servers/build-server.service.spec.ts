@@ -6,8 +6,8 @@ import {
     buildServerConfigSchema,
     type BuildServerConfig,
 } from '@deployer/runtime-contracts'
+import { PlatformDatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../core/runtime.errors'
 
 import { sealBuildServer } from './build-server.model'
@@ -102,8 +102,7 @@ function harness(initial: Read) {
                 Effect.provideService(BuildServerSelector, selector as never),
                 Effect.provideService(BuildServerProbe, probe as never),
                 Effect.provideService(RemoteBuildEngineCache, cache as never),
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never)
+                Effect.provideService(PlatformDatabasePort, {} as never)
             ) as Effect.Effect<A, E>
         )
     return { service, run, saved, probe, selector, cache }

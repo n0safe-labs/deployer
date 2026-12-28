@@ -1,0 +1,27 @@
+{
+  "name": "config-get-happy",
+  "description": "config.get returns the deployment's non-secret configuration snapshot; secret values are withheld as null.",
+  "procedure": "config.get",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/config",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-config-snapshot.schema.json"
+  }
+}

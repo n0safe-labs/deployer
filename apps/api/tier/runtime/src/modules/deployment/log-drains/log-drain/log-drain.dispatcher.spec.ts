@@ -1,6 +1,8 @@
 import { Effect, Queue, Stream } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+
 import { LogDrainDispatcher } from './log-drain.dispatcher'
 import {
     LogDrainNotFoundError,
@@ -66,32 +68,37 @@ class FakeStore implements LogDrainStoreShape {
 
     constructor(public drains: LogDrainDestination[] = []) {}
 
-    list(): Promise<LogDrainDestination[]> {
+    list(): Effect.Effect<LogDrainDestination[], StorageFailure> {
         this.listCalls += 1
         return this.listError === null
-            ? Promise.resolve(this.drains)
-            : Promise.reject(this.listError)
+            ? Effect.succeed(this.drains)
+            : Effect.fail(new StorageFailure({ cause: this.listError }))
     }
 
-    findById(id: string): Promise<LogDrainDestination | null> {
-        return Promise.resolve(
+    findById(
+        id: string
+    ): Effect.Effect<LogDrainDestination | null, StorageFailure> {
+        return Effect.succeed(
             this.drains.find((candidate) => candidate.id === id) ?? null
         )
     }
 
-    insertDelivery(input: LogDrainDeliveryCreateInput): Promise<{
-        id: string
-        drainId: string
-        status: LogDrainDeliveryCreateInput['status']
-        batchSize: number
-        attempts: number
-        statusCode: number | null
-        error: string | null
-        firstAttemptAt: Date
-        lastAttemptAt: Date
-        deliveredAt: Date | null
-        createdAt: Date
-    }> {
+    insertDelivery(input: LogDrainDeliveryCreateInput): Effect.Effect<
+        {
+            id: string
+            drainId: string
+            status: LogDrainDeliveryCreateInput['status']
+            batchSize: number
+            attempts: number
+            statusCode: number | null
+            error: string | null
+            firstAttemptAt: Date
+            lastAttemptAt: Date
+            deliveredAt: Date | null
+            createdAt: Date
+        },
+        StorageFailure
+    > {
         this.next += 1
         const id = `delivery-${String(this.next)}`
         const row = {
@@ -108,17 +115,23 @@ class FakeStore implements LogDrainStoreShape {
             createdAt: input.firstAttemptAt,
         }
         this.deliveries.push(row)
-        return Promise.resolve(row)
+        return Effect.succeed(row)
     }
 
-    updateDelivery(id: string, patch: LogDrainDeliveryPatch): Promise<void> {
+    updateDelivery(
+        id: string,
+        patch: LogDrainDeliveryPatch
+    ): Effect.Effect<void, StorageFailure> {
         const row = this.deliveries.find((delivery) => delivery.id === id)
-        if (row === undefined) return Promise.reject(new Error('missing'))
+        if (row === undefined)
+            return Effect.fail(
+                new StorageFailure({ cause: new Error('missing') })
+            )
         if (patch.status !== undefined) row.status = patch.status
         if (patch.attempts !== undefined) row.attempts = patch.attempts
         if (patch.statusCode !== undefined) row.statusCode = patch.statusCode
         if (patch.error !== undefined) row.error = patch.error
-        return Promise.resolve()
+        return Effect.void
     }
 }
 
@@ -141,18 +154,18 @@ describe('LogDrainDispatcher', () => {
         const dispatcher = new LogDrainDispatcher(store, {
             sender: { send },
             now: () => clock,
-            sleep: (ms) => {
-                delays.push(ms)
-                clock += ms
-                return Promise.resolve()
-            },
+            sleep: (ms) =>
+                Effect.sync(() => {
+                    delays.push(ms)
+                    clock += ms
+                }),
             maxAttempts: 3,
             backoffBaseMs: 100,
             backoffMaxMs: 1_000,
             warn: () => undefined,
         })
         dispatcher.record(record())
-        await dispatcher.flushNow()
+        await Effect.runPromise(dispatcher.flushNow())
 
         expect(send).toHaveBeenCalledTimes(3)
         expect(delays).toEqual([100, 200])
@@ -171,13 +184,13 @@ describe('LogDrainDispatcher', () => {
         const dispatcher = new LogDrainDispatcher(store, {
             sender: { send },
             now: () => 1_000,
-            sleep: () => Promise.resolve(),
+            sleep: () => Effect.void,
             maxAttempts: 3,
             backoffBaseMs: 100,
             warn,
         })
         dispatcher.record(record())
-        await dispatcher.flushNow()
+        await Effect.runPromise(dispatcher.flushNow())
 
         expect(store.deliveries[0]).toMatchObject({
             status: 'dead-letter',
@@ -202,7 +215,9 @@ describe('LogDrainDispatcher', () => {
             dispatcher.record(record('2'))
             dispatcher.record(record('3'))
         }).not.toThrow()
-        await expect(dispatcher.flushNow()).resolves.toBeUndefined()
+        await expect(
+            Effect.runPromise(dispatcher.flushNow())
+        ).resolves.toBeUndefined()
         expect(dispatcher.snapshot()).toMatchObject({
             capacity: 2,
             dropped: 1,
@@ -223,7 +238,7 @@ describe('LogDrainDispatcher', () => {
             sender: { send },
             ticks: Stream.make(0),
             now: () => 1_000,
-            sleep: () => Promise.resolve(),
+            sleep: () => Effect.void,
             warn: () => undefined,
         })
 
@@ -251,7 +266,7 @@ describe('LogDrainDispatcher', () => {
             sender: { send },
             ticks: Stream.fromQueue(queue),
             now: () => 1_000,
-            sleep: () => Promise.resolve(),
+            sleep: () => Effect.void,
             warn: () => undefined,
         })
 
@@ -278,7 +293,7 @@ describe('LogDrainDispatcher', () => {
             now: () => 1_000,
             warn: () => undefined,
         })
-        const test = await dispatcher.sendTest('drain-a')
+        const test = await Effect.runPromise(dispatcher.sendTest('drain-a'))
         expect(test).toMatchObject({
             delivered: true,
             statusCode: 204,
@@ -297,8 +312,8 @@ describe('LogDrainDispatcher', () => {
             sender: { send: vi.fn() },
             warn: () => undefined,
         })
-        await expect(dispatcher.sendTest('missing')).rejects.toBeInstanceOf(
-            LogDrainNotFoundError
-        )
+        await expect(
+            Effect.runPromise(dispatcher.sendTest('missing'))
+        ).rejects.toBeInstanceOf(LogDrainNotFoundError)
     })
 })

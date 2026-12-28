@@ -1,9 +1,10 @@
-import { Context, Effect } from 'effect'
+import { Cause, Context, Effect } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { ApiEnvironment } from '@deployer/shared/config/env/env.module'
-
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { renderReportFile } from '../domain/analytics/analytics.report-render'
 import { reportIsDue, type ReportPeriod } from '../domain/analytics/analytics.schedule'
@@ -38,6 +39,8 @@ export type ReportSchedulerRequirements =
     | ReportDeliveryPort
     | DatabasePort
     | ApiEnvironment
+    | PlatformSecret
+    | ServiceClients
 
 export type ReportSchedulerShape =
     ServiceLifecycleShape<ReportSchedulerRequirements> & {
@@ -79,8 +82,19 @@ function sectionsOf(config: ReportConfigRow): {
 }
 
 function messageOf(cause: unknown): string {
-    const text = cause instanceof Error ? cause.message : String(cause)
-    return text.length > 500 ? `${text.slice(0, 500)}…` : text
+    const text =
+        cause instanceof Error
+            ? cause.message
+            : String(Cause.isCause(cause) ? Cause.squash(cause) : cause)
+    const cleaned = text
+        .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s"'`]+/gi, '$1***')
+        .replace(
+            /\b(password|passwd|secret|token|api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+/gi,
+            '$1=***'
+        )
+        .replace(/\s+/g, ' ')
+        .trim()
+    return cleaned.length > 500 ? `${cleaned.slice(0, 500)}…` : cleaned
 }
 
 /**
@@ -109,32 +123,19 @@ export class ReportScheduler extends Context.Service<
         }
 
         run(): Effect.Effect<void, unknown, ReportSchedulerRequirements> {
-            return Effect.forever(
-                this.runDue()
-                    .pipe(
-                        Effect.catchCause((cause) =>
-                            Effect.logWarning(
-                                `Scheduled reports failed: ${String(cause)}`
-                            ).pipe(
-                                Effect.as({
-                                    delivered: 0,
-                                    failed: 0,
-                                    skipped: 0,
-                                })
-                            )
-                        )
-                    )
-                    .pipe(
-                        Effect.andThen(
-                            Effect.sleep(
-                                this.options.intervalMs ?? DEFAULT_INTERVAL_MS
-                            )
-                        )
-                    )
-            )
+            const intervalMs = this.options.intervalMs ?? DEFAULT_INTERVAL_MS
+            return Effect.gen({ self: this }, function* () {
+                yield* Effect.logInfo(
+                    `Report scheduler started (intervalMs: ${String(intervalMs)})`
+                )
+                yield* Effect.forever(
+                    this.runDue().pipe(Effect.andThen(Effect.sleep(intervalMs)))
+                )
+            })
         }
 
         runDue(nowInput?: Date): ReturnType<ReportSchedulerShape['runDue']> {
+            const startedMs = Date.now()
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* AnalyticsRepository
                 const analytics = yield* AnalyticsService
@@ -161,28 +162,47 @@ export class ReportScheduler extends Context.Service<
                     { concurrency: 1 }
                 )
 
-                return results.reduce<ReportScheduleTickResult>(
-                    (total, result) => ({
+                const result = results.reduce<ReportScheduleTickResult>(
+                    (total, outcome) => ({
                         delivered:
-                            total.delivered + (result === 'delivered' ? 1 : 0),
-                        failed: total.failed + (result === 'failed' ? 1 : 0),
-                        skipped: total.skipped + (result === 'skipped' ? 1 : 0),
+                            total.delivered +
+                            (outcome === 'delivered' ? 1 : 0),
+                        failed:
+                            total.failed + (outcome === 'failed' ? 1 : 0),
+                        skipped:
+                            total.skipped + (outcome === 'skipped' ? 1 : 0),
                     }),
                     { delivered: 0, failed: 0, skipped: 0 }
                 )
+                if (
+                    result.delivered + result.failed + result.skipped >
+                    0
+                ) {
+                    yield* Effect.logInfo(
+                        `Scheduled report tick completed (delivered: ${String(result.delivered)}, failed: ${String(result.failed)}, skipped: ${String(result.skipped)}, durationMs: ${String(Date.now() - startedMs)})`
+                    )
+                }
+                return result
             }).pipe(
                 // A tick that cannot even read the configuration list is a failed tick,
                 // not a dead worker: the next interval retries it.
                 Effect.catchCause((cause) =>
-                    Effect.logWarning(
-                        `Scheduled report tick failed: ${String(cause)}`
-                    ).pipe(
-                        Effect.as({
-                            delivered: 0,
-                            failed: 0,
-                            skipped: 0,
-                        })
-                    )
+                    Cause.hasInterrupts(cause)
+                        ? Effect.failCause(cause as Cause.Cause<never>)
+                        : Effect.gen(function* () {
+                              yield* Effect.logWarning(
+                                  `Scheduled report tick failed: ${messageOf(cause)}`
+                              )
+                              const result = {
+                                  delivered: 0,
+                                  failed: 0,
+                                  skipped: 0,
+                              }
+                              yield* Effect.logInfo(
+                                  `Scheduled report tick completed (delivered: 0, failed: 0, skipped: 0, durationMs: ${String(Date.now() - startedMs)}, errors: 1)`
+                              )
+                              return result
+                          })
                 )
             )
         }
@@ -196,7 +216,11 @@ export class ReportScheduler extends Context.Service<
         ): Effect.Effect<
             'delivered' | 'failed' | 'skipped',
             never,
-            AnalyticsRepository | DatabasePort | ApiEnvironment
+            | AnalyticsRepository
+            | DatabasePort
+            | ApiEnvironment
+            | PlatformSecret
+            | ServiceClients
         > {
             return Effect.gen(function* () {
                 const latest = yield* repository.latestDelivery(config.id)
@@ -235,11 +259,16 @@ export class ReportScheduler extends Context.Service<
                     repository
                 )
                 yield* repository.completeDelivery(claim.id, outcome)
+                if (outcome.status === 'failed') {
+                    yield* Effect.logWarning(
+                        `Scheduled report ${config.id} failed: ${messageOf(outcome.errorMessage ?? 'The report could not be delivered.')}`
+                    )
+                }
                 return outcome.status
             }).pipe(
                 Effect.catchCause((cause) =>
                     Effect.logWarning(
-                        `Scheduled report ${config.id} failed: ${String(cause)}`
+                        `Scheduled report ${config.id} failed: ${messageOf(cause)}`
                     ).pipe(Effect.as('failed' as const))
                 )
             )
@@ -270,7 +299,11 @@ function selfAttempt(
         errorMessage: string | null
     },
     never,
-    AnalyticsRepository | DatabasePort | ApiEnvironment
+    | AnalyticsRepository
+    | DatabasePort
+    | ApiEnvironment
+    | PlatformSecret
+    | ServiceClients
 > {
     return Effect.gen(function* () {
         const report = yield* analytics.generateReport({

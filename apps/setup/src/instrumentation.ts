@@ -12,6 +12,8 @@ export async function register(): Promise<void> {
         // eslint-disable-next-line turbo/no-undeclared-env-vars -- Next's build marker, not a Deployer runtime env var
         process.env.NEXT_PHASE !== 'phase-production-build'
     ) {
+        const { install } = await import('./lib/server/log-line-prefix')
+        install('setup')
         const { bootSetup } = await import('./lib/server/boot')
         await bootSetup()
     }

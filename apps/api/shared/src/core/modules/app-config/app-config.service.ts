@@ -6,12 +6,13 @@
  * configurable at runtime (e.g. GitHub OAuth credentials).
  */
 import { eq } from 'drizzle-orm'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 import z from 'zod/v4'
 
 import { appConfig } from '@deployer/schema/global/platform/app-config'
 
-import { DatabasePort, storage } from '../database/storage'
+import { PlatformControlStore } from '../platform-control/platform-control.store'
+import { PlatformDatabasePort, storage } from '../database/storage'
 
 export type GitHubOAuthConfig = {
     clientId: string
@@ -40,13 +41,13 @@ export type AppConfigServiceShape = {
     readonly getGitHubOAuthConfig: () => Effect.Effect<
         GitHubOAuthConfig | null,
         never,
-        DatabasePort
+        PlatformDatabasePort
     >
     /** The stored GitHub webhook secret, or null when unset, malformed or unreadable (logged, never failed). */
     readonly getGitHubWebhookConfig: () => Effect.Effect<
         GitHubWebhookConfig | null,
         never,
-        DatabasePort
+        PlatformDatabasePort
     >
 }
 
@@ -60,23 +61,38 @@ export class AppConfigService extends Context.Service<
             key: string,
             label: string,
             schema: z.ZodType<T>
-        ): Effect.Effect<T | null, never, DatabasePort> {
+        ): Effect.Effect<T | null, never, PlatformDatabasePort> {
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                const rows = yield* storage(database, (db) =>
-                    db
-                        .select()
-                        .from(appConfig)
-                        .where(eq(appConfig.key, key))
-                        .limit(1)
-                ).pipe(
-                    Effect.catch((err: unknown) =>
-                        Effect.logWarning(
-                            `Failed to load ${label}: ${describeCause(err)}`
-                        ).pipe(Effect.as([] as { value: string | null }[]))
-                    )
+                const platform = yield* Effect.serviceOption(
+                    PlatformControlStore
                 )
-                const value = rows[0]?.value
+                let value: string | null | undefined
+                if (Option.isSome(platform)) {
+                    const row = yield* platform.value.getConfig(key).pipe(
+                        Effect.catch((err: unknown) =>
+                            Effect.logWarning(
+                                `Failed to load ${label}: ${describeCause(err)}`
+                            ).pipe(Effect.as(null))
+                        )
+                    )
+                    value = row?.value
+                } else {
+                    const database = yield* PlatformDatabasePort
+                    const rows = yield* storage(database, (db) =>
+                        db
+                            .select()
+                            .from(appConfig)
+                            .where(eq(appConfig.key, key))
+                            .limit(1)
+                    ).pipe(
+                        Effect.catch((err: unknown) =>
+                            Effect.logWarning(
+                                `Failed to load ${label}: ${describeCause(err)}`
+                            ).pipe(Effect.as([] as { value: string | null }[]))
+                        )
+                    )
+                    value = rows[0]?.value
+                }
                 if (!value) return null
                 const raw = yield* Effect.try({
                     try: () => JSON.parse(value) as unknown,

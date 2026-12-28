@@ -6,8 +6,8 @@ orchestrator's own invariants.
 ## Role
 
 The orchestrator is the boot authority: it decides whether this node is being
-configured and serves the setup wizard, cluster handover, one-shot install job
-and upgrades. Auth is never imported and the database is touched only by the
+configured and serves the setup wizard, cluster handover, in-process
+provisioning and upgrades. Auth is never imported and the database is touched only by the
 boot pipeline, which returns before its first query when the node is not
 `setup_done` — the local SQLite `node_config` row is available from the first
 millisecond. See `docs/architecture/14-orchestrator.md`.
@@ -28,10 +28,17 @@ millisecond. See `docs/architecture/14-orchestrator.md`.
 
 ## Install job
 
-`ORCHESTRATOR_RUNS_INSTALL=1` runs the identity app's `provision` script in a
-one-shot container. Inputs travel in the container environment, never argv, and
-the container is removed in a finalizer. A changed image or command must keep
-`install-job.config.ts`/`install-job.service.ts` and their specs in sync.
+Local provisioning always runs in-process via
+`InstallJobService.runLocalProvisioning` + `ServiceDatabaseProvisioner`: the
+global ops baseline, all split service databases, mandatory `platform_db`, and
+the first administrator seeded into `identity_db`. There is no feature flag, no
+one-shot container, no identity image or `provision` script, and no per-job
+image/network/volume environment configuration. The old config and output-parser
+files are deleted; the owned files are `install-job.service.ts`,
+`install-job.payload.ts`, `install-job.timeline.ts` and `install-job.redact.ts`
+(plus their specs). Inputs (admin credentials, join token, database URL) stay in
+memory only, never travel on argv, and are redacted from logs/errors. A changed
+provisioning flow must keep those files and their specs in sync.
 
 ## Build and checks
 

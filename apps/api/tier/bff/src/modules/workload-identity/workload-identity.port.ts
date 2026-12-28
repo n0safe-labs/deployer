@@ -1,10 +1,9 @@
 import { Context, Effect } from 'effect'
 
 import type { WorkloadIdentityStatus } from '@deployer/bff-contracts/modules/workload-identity'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import type { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
@@ -70,14 +69,14 @@ export type WorkloadIdentityStoreReads = {
     ) => Effect.Effect<
         readonly WorkloadIdentityRecord[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findById: (
         id: string
     ) => Effect.Effect<
         WorkloadIdentityRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findByIssuerSubject: (
         issuer: string,
@@ -85,14 +84,14 @@ export type WorkloadIdentityStoreReads = {
     ) => Effect.Effect<
         readonly WorkloadIdentityRecord[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly anyByIssuer: (
         issuer: string
-    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
+    ) => Effect.Effect<boolean, StorageFailure, ServiceClients | PlatformSecret>
     readonly create: (
         input: NewWorkloadIdentity
-    ) => Effect.Effect<WorkloadIdentityRecord, StorageFailure, DatabasePort>
+    ) => Effect.Effect<WorkloadIdentityRecord, StorageFailure, ServiceClients | PlatformSecret>
     readonly update: (
         id: string,
         organizationId: string,
@@ -100,12 +99,12 @@ export type WorkloadIdentityStoreReads = {
     ) => Effect.Effect<
         WorkloadIdentityRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly touchExchange: (
         id: string,
         at: Date
-    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
 }
 
 export class WorkloadIdentityStorePort extends Context.Service<

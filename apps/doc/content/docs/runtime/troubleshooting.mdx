@@ -1,0 +1,235 @@
+---
+title: Troubleshooting
+description: 'Diagnose runtime socket errors, token and scope failures, route versus service 404s, 413 limits, stream ends and SDK timeout behavior.'
+order: 4
+---
+
+Start with the concrete signal: an SDK error class/`kind`, an HTTP status, the
+raw body shape, and the `x-request-id` response header. The server has two error
+body families, so check whether the body has `requestId` (transport) or
+`defined`/`data` (contract) before choosing a fix.
+
+For quick checks with curl:
+
+```bash
+curl --unix-socket "$DEPLOYER_RUNTIME_SOCKET" -sS http://deployer/health
+curl --unix-socket "$DEPLOYER_RUNTIME_SOCKET" -sS \
+  -H "Authorization: Bearer $DEPLOYER_RUNTIME_TOKEN" \
+  -H "X-Deployer-Runtime-Version: 1" \
+  http://deployer/api/v1/meta/whoami
+```
+
+## Symptom → cause → fix
+
+| Symptom                                                                                                                                                  | Likely cause                                                                                                                                                                                      | Fix                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SDK throws `PlatformAbsentError` (`kind: 'platform-absent'`, `envVar` `DEPLOYER_RUNTIME_SOCKET` or `DEPLOYER_RUNTIME_TOKEN`), `isAvailable()` is `false` | App is not running on Deployer with the runtime injected, or socket/token env was not set; the constructor does not throw for absence                                                             | Check `DEPLOYER_RUNTIME_SOCKET` and `DEPLOYER_RUNTIME_TOKEN` are present in the workload environment (and socket is mounted). Supply explicit `socketPath`/`token` only for local tests. Do not treat absence as a transient error.                                               |
+| SDK throws `RuntimeProtocolError` (`kind: 'protocol'`, `retryable: false`, `expectedVersion`, `actualVersion`), before any request                       | `DEPLOYER_RUNTIME_PROTOCOL` declares a major other than `1` (the SDK checks locally before I/O)                                                                                                   | Set `DEPLOYER_RUNTIME_PROTOCOL=1` or upgrade/downgrade the SDK to match the runtime protocol major. The server does not enforce the version header yet; local mismatch fails loudly.                                                                                              |
+| `RuntimeNetworkError` `errno: 'ENOENT'`; socket missing                                                                                                  | Runtime door disabled (default `NODE_AGENT_RUNTIME_ENABLED` unset/not `true`/`1`), runtime volume not mounted, agent not started, or socket removed after shutdown                                | Ask the operator to enable `NODE_AGENT_RUNTIME_ENABLED=true` (or `1`) for the node and ensure the workload mounts `/run/deployer-runtime`. Non-retryable until fixed; confirm with `/health`.                                                                                     |
+| `errno: 'ECONNREFUSED'`                                                                                                                                  | Socket file exists but no process is accepting: agent starting/restarting, or a stale socket file left by a dead process                                                                          | Retry with bounded exponential backoff + jitter while the agent starts. A live bind replaces a stale socket automatically and refuses to steal a live one. If persistent, check the node-agent process/logs.                                                                      |
+| `errno: 'EACCES'`                                                                                                                                        | Workload identity cannot traverse the socket directory or connect to the `0660` socket; owner/group mismatch                                                                                      | Check socket directory mode (`0755` when created), socket owner (`NODE_AGENT_SOCKET_UID/GID`, default `0:0`) and group membership; ask the platform to align ownership/mount permissions. Non-retryable until fixed.                                                              |
+| `errno: 'EPIPE'` or connection reset / request closed before headers                                                                                     | Peer closed while writing: agent shutting down/restarting, half-closed connection, or stream cancelled                                                                                            | Treat as connection loss. Create a new client/transport after reconnecting; retry only if the caller decides the read is safe, with backoff. Do not reuse a closed client.                                                                                                        |
+| 401 transport `UNAUTHENTICATED` with message `Missing or malformed bearer token`                                                                         | No `Authorization` header, non-Bearer scheme, empty token, or trailing junk; regex requires `Bearer <one non-space run>`                                                                          | Send `Authorization: Bearer <DEPLOYER_RUNTIME_TOKEN>`. Check the client did not strip the header or add a second token. No `WWW-Authenticate` header is sent.                                                                                                                     |
+| 401 transport `UNAUTHENTICATED` with message `A valid workload token is required.`                                                                       | Token failed verification: malformed token, bad header/base64/JSON, missing claim, wrong audience/header, bad signature, retired signing secret, expired (`exp * 1000 <= now`), or tampered token | Use the current injected token and re-read it after redeploy; check workload clock/expiry and secret rotation. The server deliberately does not say whether it was expired/tampered/wrong-audience. A 7-day token is minted per deployment.                                       |
+| 403 contract `FORBIDDEN` (`defined: true`), message `Workload token lacks required scope: <scope>`                                                       | Token lacks `discovery` (discovery calls), `logs.read` (logs query/stream), or `metrics.read` (metrics snapshot)                                                                                  | Read `whoami().scopes`; re-deploy/obtain a token with the required scope. A caller cannot widen its own token.                                                                                                                                                                    |
+| 404 transport `NOT_FOUND` with `requestId`, message `The requested route does not exist`                                                                 | Path outside `/api`, unknown path under `/api` (after valid token), wrong HTTP method (there is no 405), or missing `/api` prefix                                                                 | Check exact path and method (`GET` only) and the `/api/v1/...` prefix. An unknown path without a token returns 401 first because auth precedes route matching.                                                                                                                    |
+| 404 contract `NOT_FOUND` (`defined: true`), message `Unknown service: '<name>'`                                                                          | `discovery.resolve` name is not in the node's mesh directory                                                                                                                                      | Resolve a name returned by `discovery.list` or check the service is registered on this node.                                                                                                                                                                                      |
+| 404 contract `NOT_FOUND` (`defined: true`), message `Deployment '<id>' was not found on this node`                                                       | Docker engine reported 404 for logs/stream/metrics for the token's deployment                                                                                                                     | The deployment may be scheduled elsewhere or removed; logs/metrics reads for zero matching containers normally return empty results, so this is an engine-level 404. Check deployment placement/state.                                                                            |
+| 400 contract `BAD_REQUEST` (`defined: false`), message `Input validation failed`, `data.issues`                                                          | Invalid query/path input: `limit` outside 1..2000, `tail` outside 0..2000, non-integer, invalid `since` date, service name not a lowercase DNS label, or malformed request body                   | Correct the input. Current procedures take no body; do not send one. Read `data.issues` for the field-level validation details.                                                                                                                                                   |
+| 413 transport `RESOURCE_EXHAUSTED`, message `The request body must be at most 16777216 bytes`, `connection: close`                                       | Precheck: declared `Content-Length` over 16 MiB, checked before auth                                                                                                                              | Send at most 16 MiB (16_777_216 bytes). Current procedures are `GET`s with no body; do not send request bodies. Not retryable with the same body.                                                                                                                                 |
+| 413 OpenAPI-shaped `{"defined":false,"code":"PAYLOAD_TOO_LARGE",...}` with no `data`                                                                     | Streamed/chunked body exceeded 16 MiB during the `BodyLimitPlugin` backstop (no over-limit `Content-Length` precheck)                                                                             | Same 16 MiB limit; keep bodies under it. This uses the OpenAPI error shape rather than the transport envelope.                                                                                                                                                                    |
+| 500 transport `WORKLOAD_TOKEN_SECRET_UNAVAILABLE`, message `The workload runtime door cannot verify tokens: this node has no platform secret.`           | Node state unavailable or no non-empty current platform secret; auth cannot verify any token                                                                                                      | Operator must configure/repair the node platform secret (and secret projection/state). Not retryable by the workload until fixed; this is an agent fault, not a bad token.                                                                                                        |
+| 500 transport `INTERNAL_SERVER_ERROR` (`Internal server error`) or contract `INTERNAL_SERVER_ERROR` (`defined: false`)                                   | Unexpected auth/context/transport failure, or unexpected defect escaping a procedure handler                                                                                                      | Quote the `x-request-id` and report to the platform operator; do not expose internals to callers. Contract errors can have `defined: false` and no `data`.                                                                                                                        |
+| 502 contract `BAD_GATEWAY` (`defined: true`), message `Could not read logs/metrics ...` or `Could not follow logs ...`                                   | Docker engine failed for a reason other than 404 while reading/following logs or metrics                                                                                                          | A transient node/Docker condition may clear; reads may be retried with bounded exponential backoff + jitter. The message includes the raw Docker error message (server has no redaction plugin yet), so do not surface it unfiltered to untrusted users.                          |
+| Stream ends normally with `event: close`                                                                                                                 | Zero matching containers on this node, or the generator ended                                                                                                                                     | Expected; not an error. A deployment on another node legitimately has no local containers.                                                                                                                                                                                        |
+| Stream ends with `event: error` then closes                                                                                                              | An error escaped the stream generator after headers were sent; `data` is a serialized oRPC error                                                                                                  | Parse the `data` JSON and handle its `code`/`message`; there is no HTTP status after headers. Report persistent errors with `x-request-id`. Per-container reader failures do **not** produce this frame; that container silently stops while others continue.                     |
+| Stream ends early without `event: close`/`event: error`                                                                                                  | Client broke/aborted/closed, socket dropped, or agent drained/restarted; a zero-container stream may close after `event: close`                                                                   | Check cancellation and agent shutdown. Resume by opening a new stream with `since` set to the last seen timestamp and deduplicating by line `id`. There is no cursor, `Last-Event-ID` handling, or automatic reconnect.                                                           |
+| SDK call hangs until `RuntimeTimeoutError`                                                                                                               | Server did not send response headers before `timeoutMs` (default 30_000); server has no request timeout                                                                                           | Check socket/agent health and pass an appropriate `timeoutMs` (or `0` to disable headers deadline). `timeoutMs` bounds headers only: an already-open SSE body is not cut and must be stopped via `break`, a per-call `signal`, or `close()`. Timeout is non-retryable by the SDK. |
+| SDK `RuntimeHttpError` has `retryable: true` on a 500/502                                                                                                | SDK marks network errors, 429, and status >= 500 except 501 retryable by default as advice; it never retries automatically                                                                        | Inspect `code` before retrying. Do not retry `WORKLOAD_TOKEN_SECRET_UNAVAILABLE` (500) until the node is configured. Retry read-only 500/502 only with bounded backoff + jitter.                                                                                                  |
+
+## Raw error body shapes
+
+**Transport** (auth, route, body-limit precheck, transport internal failure):
+`content-type: application/json; charset=utf-8`, body has no `defined`/`data`.
+
+```json
+{
+    "code": "UNAUTHENTICATED",
+    "message": "Missing or malformed bearer token",
+    "requestId": "4f4f0f0e-6a8c-4d5b-9a7e-2a5c0f3b9d10"
+}
+```
+
+```json
+{
+    "code": "UNAUTHENTICATED",
+    "message": "A valid workload token is required.",
+    "requestId": "4f4f0f0e-6a8c-4d5b-9a7e-2a5c0f3b9d10"
+}
+```
+
+```json
+{
+    "code": "WORKLOAD_TOKEN_SECRET_UNAVAILABLE",
+    "message": "The workload runtime door cannot verify tokens: this node has no platform secret.",
+    "requestId": "4f4f0f0e-6a8c-4d5b-9a7e-2a5c0f3b9d10"
+}
+```
+
+```json
+{
+    "code": "NOT_FOUND",
+    "message": "The requested route does not exist",
+    "requestId": "4f4f0f0e-6a8c-4d5b-9a7e-2a5c0f3b9d10"
+}
+```
+
+```json
+{
+    "code": "RESOURCE_EXHAUSTED",
+    "message": "The request body must be at most 16777216 bytes",
+    "requestId": "4f4f0f0e-6a8c-4d5b-9a7e-2a5c0f3b9d10"
+}
+```
+
+**Contract** (scope, discovery, logs/metrics, validation, unexpected procedure
+defect): `content-type: application/json` (no charset). `defined: true` with
+standard domain `data` for contract errors; `defined: false` for validation and
+unexpected errors.
+
+```json
+{
+    "defined": true,
+    "code": "FORBIDDEN",
+    "message": "Workload token lacks required scope: logs.read",
+    "data": {
+        "statusCode": 403,
+        "code": "FORBIDDEN",
+        "message": "Workload token lacks required scope: logs.read",
+        "orpcCode": "FORBIDDEN"
+    }
+}
+```
+
+```json
+{
+    "defined": true,
+    "code": "NOT_FOUND",
+    "message": "Unknown service: 'worker'",
+    "data": {
+        "statusCode": 404,
+        "code": "NOT_FOUND",
+        "message": "Unknown service: 'worker'",
+        "orpcCode": "NOT_FOUND"
+    }
+}
+```
+
+```json
+{
+    "defined": false,
+    "code": "BAD_REQUEST",
+    "message": "Input validation failed",
+    "data": {
+        "issues": []
+    }
+}
+```
+
+The `issues` array is populated with standard-schema issues in real validation
+failures.
+
+```json
+{
+    "defined": true,
+    "code": "BAD_GATEWAY",
+    "message": "Could not read logs for deployment 'dep_01': <error.message>",
+    "data": {
+        "statusCode": 502,
+        "code": "BAD_GATEWAY",
+        "message": "Could not read logs for deployment 'dep_01': <error.message>",
+        "orpcCode": "BAD_GATEWAY"
+    }
+}
+```
+
+The streamed body-limit backstop is OpenAPI-shaped but outside the contract
+error set:
+
+```json
+{
+    "defined": false,
+    "code": "PAYLOAD_TOO_LARGE",
+    "message": "Payload Too Large"
+}
+```
+
+## Stream diagnosis checklist
+
+1. **Before headers:** non-2xx is JSON, not SSE. Check 401/403/404/502 in the
+   standard shapes above.
+2. **Headers arrived `200 text/event-stream`:** parse frames; ignore `:` comment
+   lines (initial `: \n\n` and 15-second keep-alive comments).
+3. **No `event:` line:** default SSE event `message`; `data:` is one
+   `RuntimeLogLine` JSON. There is no `level` filter and no `event: heartbeat`.
+4. **`event: close`:** clean end. Zero local containers is a valid reason.
+5. **`event: error`:** read `data` as an oRPC error shape, then expect close.
+   A per-container reader failure is swallowed instead and other containers keep
+   producing lines.
+6. **Dropped without close:** resume via a new request with `since` (last seen
+   `at`, or slightly before) and dedupe by line `id`; do not look for
+   `Last-Event-ID` or cursor support.
+7. **Slow consumer:** there is no bounded buffer or slow-consumer close in the
+   agent; read continuously or cancel.
+
+## Transport, timeout, and timeout-vs-stream behavior
+
+- The SDK's `timeoutMs` defaults to `30_000` and bounds response headers only.
+  `timeoutMs: 0` disables it. `RuntimeTimeoutError` is non-retryable. A
+  followed stream body outlives the headers deadline.
+- Caller `AbortSignal` is forwarded by the SDK transport. `RuntimeClient.close()`
+  aborts in-flight calls/streams, destroys in-flight requests/responses and the
+  owned agent, is idempotent, and is also called by `Symbol.asyncDispose`.
+  After close, calls fail with `RuntimeAbortError`; `isAvailable()` is false.
+- The SDK never follows redirects, uses proxies, stores cookies, retries
+  automatically, or reconnects streams. Create a new client after a terminal
+  transport close; do not call a closed client.
+- The server has no request/header timeout, no rate limit, no idempotency keys,
+  no `X-Deployer-Timeout-Ms` deadline header, and no 503 drain response.
+
+## Not implemented yet: roadmap, not escape hatches
+
+Do not build retry/error handling that assumes these exist in runtime.v1:
+
+- **426 Upgrade Required / `FAILED_PRECONDITION`:** no server version-header
+  enforcement or negotiation error yet. The SDK only checks local
+  `DEPLOYER_RUNTIME_PROTOCOL` before I/O and does not call `meta.info`
+  automatically; clients should read `meta.info` themselves and fail loudly on
+  mismatch.
+- **429 / `Retry-After` / rate limits:** no rate limiting or `Retry-After`
+  header; no quota errors. Retry guidance above is client-side advice only.
+- **503 drain response:** draining stops accepting and closes after 10 seconds
+  (or when idle); there is no 503 body directing clients to retry later.
+- **405 Method Not Allowed:** wrong methods fall through the handler to a
+  transport 404 `NOT_FOUND`. Only `GET` procedures exist.
+- **Idempotency keys:** no idempotency key or replay cache exists. All current
+  procedures are read-only `GET`s, so this is not yet exercised.
+- **`Last-Event-ID` / SSE `id:` / cursor / `after`:** streams have no cursor,
+  no SSE `id:` or `retry:` fields, and no `Last-Event-ID` handling. Resume only
+  by opening a new stream with `since` and deduplicating by line `id`.
+- **`event: heartbeat`:** keep-alive is a comment frame `: \n\n` every 15
+  seconds, not a named heartbeat event. The planned 45-second client silence
+  timeout is not implemented.
+- **Bounded slow-consumer buffer/close:** the multiplexer queue is unbounded.
+- **Server-side redaction plugin:** the client SDK redacts tokens/secrets in
+  errors, but the server does not redact `BAD_GATEWAY` Docker messages or
+  arbitrary internal details.
+- **Token file issuance:** the SDK can read `/run/deployer-runtime/token` per
+  request, but the platform currently injects `DEPLOYER_RUNTIME_TOKEN` and does
+  not mint the file; it is planned for v1.1.
+- **Server version negotiation, server deadlines, second-language SDKs:** not
+  shipped. Python and Go are P1 after the conformance gate; see
+  [Security and roadmap](/docs/runtime/security-and-roadmap).
+
+The complete wire contract and roadmap boundaries are in
+`docs/protocol/runtime-v1.md` in the repository.

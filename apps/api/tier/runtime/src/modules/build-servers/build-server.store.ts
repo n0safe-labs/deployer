@@ -1,14 +1,17 @@
 import { eq } from 'drizzle-orm'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import { appConfig } from '@deployer/schema/global/platform/app-config'
+import { PlatformControlStore } from '@deployer/shared/core/modules/platform-control/platform-control.store'
+import {
+    PlatformDatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import {
     buildServerConfigSchema,
     type BuildServerConfig,
 } from '@deployer/runtime-contracts'
-
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 
 import {
     BUILD_SERVER_CONFIG_DESCRIPTION,
@@ -20,8 +23,6 @@ import {
     type BuildServerConfigRead,
     type StoredBuildServerRead,
 } from './build-server.model'
-
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 function iso(value: Date | string | null): string | null {
     if (value === null) return null
@@ -41,17 +42,17 @@ export type BuildServerConfigStoreShape = {
     readonly readStored: () => Effect.Effect<
         StoredBuildServerRead,
         never,
-        DbRequirements
+        PlatformDatabasePort
     >
     readonly read: () => Effect.Effect<
         BuildServerConfigRead,
         never,
-        DbRequirements
+        PlatformDatabasePort
     >
     readonly save: (
         config: BuildServerConfig,
         actorId: string | null
-    ) => Effect.Effect<BuildServerConfig, DbError, DbRequirements>
+    ) => Effect.Effect<BuildServerConfig, StorageFailure, PlatformDatabasePort>
 }
 
 export class BuildServerConfigStore extends Context.Service<
@@ -61,31 +62,63 @@ export class BuildServerConfigStore extends Context.Service<
     static readonly live = class BuildServerConfigStoreImpl implements BuildServerConfigStoreShape {
         readStored(): ReturnType<BuildServerConfigStoreShape['readStored']> {
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const loaded = yield* database
-                    .use(async (db) =>
-                        db
-                            .select({
-                                value: appConfig.value,
-                                updatedAt: appConfig.updatedAt,
-                            })
-                            .from(appConfig)
-                            .where(eq(appConfig.key, BUILD_SERVER_CONFIG_KEY))
-                            .limit(1)
-                    )
-                    .pipe(
-                        Effect.map((rows) => ({ ok: true, rows }) as const),
-                        Effect.catch((error: DbError) =>
-                            Effect.logWarning(
-                                `The build-server configuration could not be read: ${String(error)}`
-                            ).pipe(
-                                Effect.as({
-                                    ok: false,
-                                    reason: String(error),
-                                } as const)
-                            )
-                        )
-                    )
+                const platformOption = yield* Effect.serviceOption(
+                    PlatformControlStore
+                )
+                const loaded = yield* (Option.isSome(platformOption)
+                    ? platformOption.value
+                          .getConfig(BUILD_SERVER_CONFIG_KEY)
+                          .pipe(
+                              Effect.map(
+                                  (row) =>
+                                      ({
+                                          ok: true,
+                                          rows: row === null ? [] : [row],
+                                      }) as const
+                              ),
+                              Effect.catch((error) =>
+                                  Effect.logWarning(
+                                      `The build-server configuration could not be read: ${String(error)}`
+                                  ).pipe(
+                                      Effect.as({
+                                          ok: false,
+                                          reason: String(error),
+                                      } as const)
+                                  )
+                              )
+                          )
+                    : Effect.gen(function* () {
+                          const database = yield* PlatformDatabasePort
+                          return yield* storage(database, (db) =>
+                              Effect.gen(function* () {
+                                  const rows = yield* db
+                                      .select({
+                                          value: appConfig.value,
+                                          updatedAt: appConfig.updatedAt,
+                                      })
+                                      .from(appConfig)
+                                      .where(
+                                          eq(
+                                              appConfig.key,
+                                              BUILD_SERVER_CONFIG_KEY
+                                          )
+                                      )
+                                      .limit(1)
+                                  return { ok: true, rows } as const
+                              })
+                          ).pipe(
+                              Effect.catch((error: StorageFailure) =>
+                                  Effect.logWarning(
+                                      `The build-server configuration could not be read: ${String(error)}`
+                                  ).pipe(
+                                      Effect.as({
+                                          ok: false,
+                                          reason: String(error),
+                                      } as const)
+                                  )
+                              )
+                          )
+                      }))
                 if (!loaded.ok) {
                     return {
                         state: 'invalid',
@@ -156,26 +189,40 @@ export class BuildServerConfigStore extends Context.Service<
             return Effect.gen(function* () {
                 const normalized = buildServerConfigSchema.parse(config)
                 const stored = sealBuildServer(normalized)
-                const database = yield* RuntimeDb
-                yield* database.use(async (db) => {
-                    await db
-                        .insert(appConfig)
-                        .values({
-                            key: BUILD_SERVER_CONFIG_KEY,
-                            value: JSON.stringify(stored),
-                            description: BUILD_SERVER_CONFIG_DESCRIPTION,
-                            updatedBy: actorId,
-                        })
-                        .onConflictDoUpdate({
-                            target: appConfig.key,
-                            set: {
+                const platformOption = yield* Effect.serviceOption(
+                    PlatformControlStore
+                )
+                if (Option.isSome(platformOption)) {
+                    yield* platformOption.value.upsertConfig({
+                        key: BUILD_SERVER_CONFIG_KEY,
+                        value: JSON.stringify(stored),
+                        description: BUILD_SERVER_CONFIG_DESCRIPTION,
+                        updatedBy: actorId,
+                    })
+                    return normalized
+                }
+                const database = yield* PlatformDatabasePort
+                yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        yield* db
+                            .insert(appConfig)
+                            .values({
+                                key: BUILD_SERVER_CONFIG_KEY,
                                 value: JSON.stringify(stored),
                                 description: BUILD_SERVER_CONFIG_DESCRIPTION,
                                 updatedBy: actorId,
-                                updatedAt: new Date(),
-                            },
-                        })
-                })
+                            })
+                            .onConflictDoUpdate({
+                                target: appConfig.key,
+                                set: {
+                                    value: JSON.stringify(stored),
+                                    description: BUILD_SERVER_CONFIG_DESCRIPTION,
+                                    updatedBy: actorId,
+                                    updatedAt: new Date(),
+                                },
+                            })
+                    })
+                )
                 return normalized
             })
         }

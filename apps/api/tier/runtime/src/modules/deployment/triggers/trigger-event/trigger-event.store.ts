@@ -1,26 +1,15 @@
 import { desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import {
     deploymentTriggerEvents,
     type DeploymentTriggerEventRow,
 } from '@deployer/schema/global/runtime/deployment-trigger-event'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
-
-/**
- * The store's DB requirement union, exported so every service that records a
- * trigger outcome names it in its own requirement channel. The store yields
- * `RuntimeDb`; either tag satisfies the requirement.
- */
-export type DeploymentTriggerEventStoreRequirements =
-    RuntimeDb | RuntimeDatabasePort
-
-type DbRequirements = DeploymentTriggerEventStoreRequirements
+    DatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 /** What a dispatch decided. The ledger has exactly these three outcomes. */
 export type TriggerEventDecision = 'deployed' | 'skipped' | 'failed'
@@ -45,15 +34,15 @@ export type DeploymentTriggerEventStoreShape = {
      */
     readonly record: (
         events: readonly DeploymentTriggerEventInput[]
-    ) => Effect.Effect<void, DbError, DbRequirements>
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
     /** The latest outcomes for a service, for diagnostics/tests. */
     readonly recentForService: (
         serviceId: string,
         limit?: number
     ) => Effect.Effect<
         readonly DeploymentTriggerEventRow[],
-        DbError,
-        DbRequirements
+        StorageFailure,
+        DatabasePort
     >
 }
 
@@ -75,9 +64,9 @@ export class DeploymentTriggerEventStore extends Context.Service<
         ): ReturnType<DeploymentTriggerEventStoreShape['record']> {
             return Effect.gen(function* () {
                 if (events.length === 0) return
-                const database = yield* RuntimeDb
-                yield* database.use(async (db) => {
-                    await db.insert(deploymentTriggerEvents).values(
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
+                    db.insert(deploymentTriggerEvents).values(
                         events.map((event) => ({
                             provider: event.provider,
                             eventName: event.eventName,
@@ -90,7 +79,7 @@ export class DeploymentTriggerEventStore extends Context.Service<
                             deploymentId: event.deploymentId ?? null,
                         }))
                     )
-                })
+                )
             })
         }
 
@@ -99,8 +88,8 @@ export class DeploymentTriggerEventStore extends Context.Service<
             limit = 20
         ): ReturnType<DeploymentTriggerEventStoreShape['recentForService']> {
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) =>
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
                     db
                         .select()
                         .from(deploymentTriggerEvents)

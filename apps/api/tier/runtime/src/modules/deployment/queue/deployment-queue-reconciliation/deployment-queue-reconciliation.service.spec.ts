@@ -54,7 +54,9 @@ const deploymentRow = (
 describe('DeploymentQueueReconciliationService', () => {
     let repository: {
         findMany: ReturnType<
-            typeof vi.fn<(input: FindManyInput) => Promise<FindManyPage>>
+            typeof vi.fn<
+                (input: FindManyInput) => Effect.Effect<FindManyPage>
+            >
         >
         updateStatus: ReturnType<typeof vi.fn>
         insertLog: ReturnType<typeof vi.fn>
@@ -65,10 +67,10 @@ describe('DeploymentQueueReconciliationService', () => {
     /** Rows the fake `findMany` returns, keyed by the status filter it was asked for. */
     const rowsByStatus =
         (rows: Deployment[]) =>
-        (input: FindManyInput): Promise<FindManyPage> => {
+        (input: FindManyInput): Effect.Effect<FindManyPage> => {
             const status = input.filter?.status?.value
             const data = rows.filter((row) => row.status === status)
-            return Promise.resolve({
+            return Effect.succeed({
                 data,
                 meta: {
                     total: data.length,
@@ -102,9 +104,9 @@ describe('DeploymentQueueReconciliationService', () => {
 
     beforeEach(() => {
         repository = {
-            findMany: vi.fn<(input: FindManyInput) => Promise<FindManyPage>>(
+            findMany: vi.fn<(input: FindManyInput) => Effect.Effect<FindManyPage>>(
                 () =>
-                    Promise.resolve({
+                    Effect.succeed({
                         data: [],
                         meta: {
                             total: 0,
@@ -114,8 +116,8 @@ describe('DeploymentQueueReconciliationService', () => {
                         },
                     })
             ),
-            updateStatus: vi.fn(() => Promise.resolve(null)),
-            insertLog: vi.fn(() => Promise.resolve(undefined)),
+            updateStatus: vi.fn(() => Effect.succeed(null)),
+            insertLog: vi.fn(() => Effect.void),
         }
         queueLifecycle = {
             hasLiveJobForDeployment: vi.fn(() => Effect.succeed(false)),

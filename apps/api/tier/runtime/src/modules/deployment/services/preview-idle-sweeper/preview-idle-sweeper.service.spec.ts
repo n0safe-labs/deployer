@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
@@ -86,10 +87,10 @@ function setup(options: { previews?: unknown[]; stable?: unknown[] }) {
     )
     const repository = {
         listActivePreviewsWithDeployments: vi.fn(() =>
-            Promise.resolve(options.previews ?? [])
+            Effect.succeed(options.previews ?? [])
         ),
         listLatestSuccessfulNonPreviewDeployments: vi.fn(() =>
-            Promise.resolve(options.stable ?? [])
+            Effect.succeed(options.stable ?? [])
         ),
     }
 
@@ -113,6 +114,7 @@ function setup(options: { previews?: unknown[]; stable?: unknown[] }) {
                 // `sleep` is faked, so these are only the requirements of the
                 // real service method; none of them is yielded.
                 Effect.provideService(DeploymentService, {} as never),
+                Effect.provideService(ProjectAccessRepository, {} as never),
                 Effect.provideService(DockerEngine, {} as never),
                 Effect.provideService(TraefikConfigRefresher, {
                     refresh: vi.fn(),

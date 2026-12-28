@@ -22,6 +22,7 @@
 
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { createGlobalModule } from '@deployer/nest-effect'
+import { platformSecretRingOf } from '@deployer/node-state'
 
 import { EnvModule, EnvService } from '../../../../config/env/env.module'
 import { CoreDockerModule } from '../../docker/docker.module'
@@ -45,6 +46,11 @@ import {
     NodeConfigSnapshot,
     type NodeConfigSnapshotShape,
 } from '../../node-state/node-config.snapshot'
+import {
+    NodeSecretsProjectionReader,
+    projectionPurposeRing,
+} from '../../node-state/node-secrets-projection'
+import { derivePurposeKeyRing } from '../../node-state/purpose-keys'
 import { CorePlatformIngressModule } from '../../platform-ingress/platform-ingress.module'
 import {
     AppInstanceService,
@@ -113,6 +119,7 @@ export const SupervisorsPlatformModule = createGlobalModule({
             PublicEdgeService,
             NodeNetworkConfigRepository,
             NodeConfigSnapshot,
+            NodeSecretsProjectionReader,
         ],
         build: (
             engine: DockerEngineShape,
@@ -128,8 +135,22 @@ export const SupervisorsPlatformModule = createGlobalModule({
             appInstances: AppInstanceServiceShape,
             edge: PublicEdgeServiceShape,
             nodeConfigs: NodeNetworkConfigRepositoryShape,
-            nodeConfig: NodeConfigSnapshotShape
+            nodeConfig: NodeConfigSnapshotShape,
+            projectionReader: NodeSecretsProjectionReader
         ) => {
+            const ingressSecret = (): string | null => {
+                const projection = projectionReader.currentProjection()
+                if (projection !== null) {
+                    return (
+                        projectionPurposeRing(projection, 'ingress')?.current ??
+                        null
+                    )
+                }
+                const root = platformSecretRingOf(nodeConfig.current())
+                return root === null
+                    ? null
+                    : derivePurposeKeyRing(root, 'ingress').current
+            }
             const traefik = makeTraefikRegistration({
                 engine,
                 hostnameService,
@@ -141,8 +162,7 @@ export const SupervisorsPlatformModule = createGlobalModule({
                 platformConfig,
                 edges,
                 bus,
-                platformSecret: () =>
-                    nodeConfig.current()?.platformSecret ?? null,
+                ingressSecret,
             }).registration
 
             return [

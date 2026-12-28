@@ -4,26 +4,25 @@ import type {
     BillingAccountRow,
     BillingCheckoutSessionRow,
     BillingPaymentMethodRow,
-    BillingPlanPriceRow,
     BillingSubscriptionRow,
     BillingWebhookEventRow,
-} from '@deployer/schema/global/billing/account'
+} from '../repositories/billing-account.repository'
 import type {
+    BillingPlanPriceRow,
     BudgetAlertRow,
     BudgetRow,
     CostCentreAssignmentRow,
     CostCentreRow,
     PriceSheetRateRow,
     PriceSheetRow,
-} from '@deployer/schema/global/billing/cost-allocation'
+} from '../repositories/cost-allocation.repository'
 import type {
     BillingDunningAttemptRow,
     BillingInvoiceEventRow,
     BillingInvoiceLineRow,
     BillingInvoiceRow,
-} from '@deployer/schema/global/billing/invoice'
-
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+} from '../repositories/invoice.repository'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 import type { StripeProviderShape } from '../providers/stripe.provider'
 import type { BillingAccountRepositoryShape } from '../repositories/billing-account.repository'
@@ -498,7 +497,7 @@ export type FakeClientsOptions = {
 
 export function fakeClients(
     options: FakeClientsOptions = {}
-): Pick<ServiceClientRegistry, 'effectFor'> {
+): Pick<ServiceClientRegistry, 'bindEffect'> {
     const runtimeGet = () =>
         options.runtimeError === undefined
             ? Effect.succeed(options.runtime ?? meteringRead())
@@ -508,7 +507,7 @@ export function fakeClients(
             ? Effect.succeed(options.projects ?? projectPage())
             : Effect.fail(options.projectError)
     return {
-        effectFor: (name: string) =>
+        bindEffect: (name: string) =>
             name === 'runtime'
                 ? ({ get: runtimeGet } as never)
                 : ({ list: projectList } as never),

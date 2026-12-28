@@ -3,13 +3,20 @@ import {
     ProjectScope,
     ServiceScope,
 } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
-import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 import { DomainRouteSync } from '@deployer/shared/core/modules/traefik/ports/domain-route-sync.port'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
@@ -26,6 +33,7 @@ import { ProjectDomainController } from './controllers/project-domain.controller
 import { ServiceDomainController } from './controllers/service-domain.controller'
 import { DomainProjectService } from './services/domain-project/domain-project.service'
 import { DomainServiceService } from './services/domain-service/domain-service.service'
+import { FleetRouteSyncService } from './services/fleet-route-sync.service'
 
 /**
  * Domain assignment: which domains a project owns, and which of them a service
@@ -40,10 +48,9 @@ export class DomainModule extends createModuleContext({
         ProjectCoreModule,
         ConfigurationCoreModule,
         CorePlatformIngressModule,
-        CoreReachabilityModule,
         // `DnsProvider` (the gateway) and the service store a mapping's provider record is
         // released through are the project module's exports; the domain module never
-        // reaches fleet itself.
+        // reaches fleet's tables directly — route resync goes through its peer contract.
         ProjectDomainModule,
     ],
     controllers: [ProjectDomainController, ServiceDomainController],
@@ -63,9 +70,19 @@ export class DomainModule extends createModuleContext({
         },
         { provide: DomainProjectService, useValue: DomainProjectService.live },
         { provide: DomainServiceService, useValue: DomainServiceService.live },
-        // A mutation re-derives the routes through this port instead of reaching the Traefik
-        // controllers: the domain module says "sync this service", not how the ingress is built.
-        { provide: DomainRouteSync, useExisting: DomainRoutingService },
+        // A mutation re-derives the routes through this port instead of reaching Traefik:
+        // fleet owns ingress routes, so the adapter calls its internal peer contract.
+        {
+            provide: DomainRouteSync,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new FleetRouteSyncService(
+                    new PeerReads(services, secrets, 'svc-project')
+                ),
+            inject: [ServiceClients, PlatformSecret],
+        },
     ],
     exports: [],
 }) {}

@@ -5,11 +5,11 @@ import {
     projectRegistryCredentials,
     type ProjectRegistryCredentialRow,
 } from '@deployer/schema/global/runtime/project-registry-credential'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 /**
@@ -34,8 +34,7 @@ export type ProjectRegistryCredentialRecord = {
     readonly updatedAt: Date
 }
 
-export type ProjectRegistryCredentialStoreRequirements =
-    RuntimeDb | RuntimeDatabasePort
+export type ProjectRegistryCredentialStoreRequirements = DatabasePort
 
 export type ProjectRegistryCredentialStoreShape = {
     readonly list: (
@@ -149,20 +148,25 @@ class ProjectRegistryCredentialStoreImpl implements ProjectRegistryCredentialSto
     ): ReturnType<ProjectRegistryCredentialStoreShape['list']> {
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(projectRegistryCredentials)
-                        .where(
-                            eq(projectRegistryCredentials.projectId, projectId)
-                        )
-                        .orderBy(
-                            asc(projectRegistryCredentials.createdAt),
-                            asc(projectRegistryCredentials.id)
-                        )
-                    return rows.map(toRecord)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(projectRegistryCredentials)
+                            .where(
+                                eq(
+                                    projectRegistryCredentials.projectId,
+                                    projectId
+                                )
+                            )
+                            .orderBy(
+                                asc(projectRegistryCredentials.createdAt),
+                                asc(projectRegistryCredentials.id)
+                            )
+                        return rows.map(toRecord)
+                    })
+                )
             })
         )
     }
@@ -173,23 +177,26 @@ class ProjectRegistryCredentialStoreImpl implements ProjectRegistryCredentialSto
     ): ReturnType<ProjectRegistryCredentialStoreShape['findById']> {
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(projectRegistryCredentials)
-                        .where(
-                            and(
-                                eq(
-                                    projectRegistryCredentials.projectId,
-                                    projectId
-                                ),
-                                eq(projectRegistryCredentials.id, id)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(projectRegistryCredentials)
+                            .where(
+                                and(
+                                    eq(
+                                        projectRegistryCredentials.projectId,
+                                        projectId
+                                    ),
+                                    eq(projectRegistryCredentials.id, id)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return row === undefined ? null : toRecord(row)
-                })
+                            .limit(1)
+                        const row = rows[0]
+                        return row === undefined ? null : toRecord(row)
+                    })
+                )
             })
         )
     }
@@ -200,23 +207,26 @@ class ProjectRegistryCredentialStoreImpl implements ProjectRegistryCredentialSto
     ): ReturnType<ProjectRegistryCredentialStoreShape['findByHost']> {
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(projectRegistryCredentials)
-                        .where(
-                            and(
-                                eq(
-                                    projectRegistryCredentials.projectId,
-                                    projectId
-                                ),
-                                eq(projectRegistryCredentials.host, host)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(projectRegistryCredentials)
+                            .where(
+                                and(
+                                    eq(
+                                        projectRegistryCredentials.projectId,
+                                        projectId
+                                    ),
+                                    eq(projectRegistryCredentials.host, host)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return row === undefined ? null : toRecord(row)
-                })
+                            .limit(1)
+                        const row = rows[0]
+                        return row === undefined ? null : toRecord(row)
+                    })
+                )
             })
         )
     }
@@ -226,22 +236,27 @@ class ProjectRegistryCredentialStoreImpl implements ProjectRegistryCredentialSto
     ): ReturnType<ProjectRegistryCredentialStoreShape['insert']> {
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .insert(projectRegistryCredentials)
-                        .values({
-                            projectId: input.projectId,
-                            name: input.name,
-                            host: input.host,
-                            username: input.username,
-                            password: input.password,
-                            isActive: input.isActive,
-                        })
-                        .returning()
-                    if (row === undefined) throw credentialFailure()
-                    return toRecord(row)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .insert(projectRegistryCredentials)
+                            .values({
+                                projectId: input.projectId,
+                                name: input.name,
+                                host: input.host,
+                                username: input.username,
+                                password: input.password,
+                                isActive: input.isActive,
+                            })
+                            .returning()
+                        const row = rows[0]
+                        if (row === undefined) {
+                            return yield* Effect.fail(credentialFailure())
+                        }
+                        return toRecord(row)
+                    })
+                )
             })
         )
     }
@@ -252,33 +267,38 @@ class ProjectRegistryCredentialStoreImpl implements ProjectRegistryCredentialSto
     ): ReturnType<ProjectRegistryCredentialStoreShape['update']> {
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .update(projectRegistryCredentials)
-                        .set({
-                            ...(patch.name === undefined
-                                ? {}
-                                : { name: patch.name }),
-                            ...(patch.host === undefined
-                                ? {}
-                                : { host: patch.host }),
-                            ...(patch.username === undefined
-                                ? {}
-                                : { username: patch.username }),
-                            ...(patch.password === undefined
-                                ? {}
-                                : { password: patch.password }),
-                            ...(patch.isActive === undefined
-                                ? {}
-                                : { isActive: patch.isActive }),
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(projectRegistryCredentials.id, id))
-                        .returning()
-                    if (row === undefined) throw credentialFailure()
-                    return toRecord(row)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .update(projectRegistryCredentials)
+                            .set({
+                                ...(patch.name === undefined
+                                    ? {}
+                                    : { name: patch.name }),
+                                ...(patch.host === undefined
+                                    ? {}
+                                    : { host: patch.host }),
+                                ...(patch.username === undefined
+                                    ? {}
+                                    : { username: patch.username }),
+                                ...(patch.password === undefined
+                                    ? {}
+                                    : { password: patch.password }),
+                                ...(patch.isActive === undefined
+                                    ? {}
+                                    : { isActive: patch.isActive }),
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(projectRegistryCredentials.id, id))
+                            .returning()
+                        const row = rows[0]
+                        if (row === undefined) {
+                            return yield* Effect.fail(credentialFailure())
+                        }
+                        return toRecord(row)
+                    })
+                )
             })
         )
     }
@@ -289,24 +309,26 @@ class ProjectRegistryCredentialStoreImpl implements ProjectRegistryCredentialSto
     ): ReturnType<ProjectRegistryCredentialStoreShape['remove']> {
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .delete(projectRegistryCredentials)
-                        .where(
-                            and(
-                                eq(
-                                    projectRegistryCredentials.projectId,
-                                    projectId
-                                ),
-                                eq(projectRegistryCredentials.id, id)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .delete(projectRegistryCredentials)
+                            .where(
+                                and(
+                                    eq(
+                                        projectRegistryCredentials.projectId,
+                                        projectId
+                                    ),
+                                    eq(projectRegistryCredentials.id, id)
+                                )
                             )
-                        )
-                        .returning({
-                            id: projectRegistryCredentials.id,
-                        })
-                    return rows.length > 0
-                })
+                            .returning({
+                                id: projectRegistryCredentials.id,
+                            })
+                        return rows.length > 0
+                    })
+                )
             })
         )
     }
@@ -316,16 +338,18 @@ class ProjectRegistryCredentialStoreImpl implements ProjectRegistryCredentialSto
     ): ReturnType<ProjectRegistryCredentialStoreShape['markUsed']> {
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    await db
-                        .update(projectRegistryCredentials)
-                        .set({
-                            lastUsedAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(projectRegistryCredentials.id, id))
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        yield* db
+                            .update(projectRegistryCredentials)
+                            .set({
+                                lastUsedAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(projectRegistryCredentials.id, id))
+                    })
+                )
             })
         )
     }

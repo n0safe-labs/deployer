@@ -1,11 +1,10 @@
 import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
-import { TraefikService } from '@deployer/shared/core/modules/traefik/services/traefik.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { RuntimeInvalid } from '../../core/runtime.errors'
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 
 import { DelegatedRunner } from './base/delegated-runner'
 import { prepareBuildpackExecutionInput } from './buildpack/buildpack-runtime-runner.service'
@@ -70,11 +69,9 @@ export type RunnerRegistryServices =
     | KubernetesClusterRegistry
     | KubernetesClusterRepository
     | KubernetesClusterRegistryRequirements
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
     | NomadRuntimeRunner
     | DockerEngine
-    | TraefikService
     | SwarmCluster
     | RegistryCredentials
     | RegistryCredentialsRequirements
@@ -90,7 +87,7 @@ export class RuntimeRunnerRegistry extends Context.Service<
             runnerKind: string | null | undefined,
             input: RuntimeExecutionInput
         ) =>
-            Effect.gen(function* () {
+            Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerRuntimeRunner
                 const swarm = yield* SwarmRuntimeRunner
                 const compose = yield* ComposeRuntimeRunner

@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { dnsProviders } from '@deployer/schema/global/fleet/dns-providers'
+import { storage } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
@@ -17,15 +18,15 @@ export class DnsProvidersStoreImpl {
     findById(providerId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<DnsProviderRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(dnsProviders)
                         .where(eq(dnsProviders.id, providerId))
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -34,16 +35,12 @@ export class DnsProvidersStoreImpl {
     list(providerType?: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<DnsProviderRow[]> => {
-                    const query = db.select().from(dnsProviders)
-                    return providerType
-                        ? await query.where(
-                              eq(dnsProviders.providerType, providerType)
-                          )
-                        : await query
-                }
-            )
+            return yield* storage(database, (db) => {
+                const query = db.select().from(dnsProviders)
+                return providerType
+                    ? query.where(eq(dnsProviders.providerType, providerType))
+                    : query
+            })
         })
     }
 
@@ -51,14 +48,14 @@ export class DnsProvidersStoreImpl {
     create(values: DnsProviderInsert) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<DnsProviderRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .insert(dnsProviders)
                         .values(values)
                         .returning()
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -67,15 +64,15 @@ export class DnsProvidersStoreImpl {
     updateById(providerId: string, values: Partial<DnsProviderInsert>) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<DnsProviderRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(dnsProviders)
                         .set(values)
                         .where(eq(dnsProviders.id, providerId))
                         .returning()
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -84,11 +81,11 @@ export class DnsProvidersStoreImpl {
     deleteById(providerId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            yield* database.use(async (db) => {
-                await db
+            yield* storage(database, (db) =>
+                db
                     .delete(dnsProviders)
                     .where(eq(dnsProviders.id, providerId))
-            })
+            )
         })
     }
 }

@@ -1,7 +1,10 @@
-import { Effect } from 'effect'
+import { Effect, Fiber, Logger } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformControlStore } from '@deployer/shared/core/modules/platform-control/platform-control.store'
+
+import type { PlatformControlStoreShape } from '@deployer/shared/core/modules/platform-control/platform-control.store'
 
 import {
     AUTH_AUDIT_RETENTION_MAX_DAYS,
@@ -61,11 +64,24 @@ describe('the auth audit retention resolver', () => {
     })
 })
 
+function captureLogs() {
+    const logs: { readonly level: string; readonly message: string }[] = []
+    const logger = Logger.make<unknown, undefined>(({ logLevel, message }) => {
+        const parts = Array.isArray(message) ? message : [message]
+        logs.push({
+            level: String(logLevel),
+            message: parts.map(String).join(' '),
+        })
+    })
+    return { logs, logger }
+}
+
 function harness(
     policy: { enabled: boolean; retentionDays: number } | null,
     prune: AuditRetentionRepositoryShape['prune']
 ) {
     const runs: AuthAuditRunRecord[] = []
+    const { logs, logger } = captureLogs()
     const repository = {
         policy: vi.fn(() => Effect.succeed(policy)),
         prune,
@@ -98,15 +114,20 @@ function harness(
                     ),
                     Effect.provideService(DatabasePort, {
                         db: null as never,
-                    })
+                    }),
+                    Effect.provideService(
+                        PlatformControlStore,
+                        {} as PlatformControlStoreShape
+                    ),
+                    Effect.provide(Logger.layer([logger]))
                 )
         )
-    return { runs, repository, run }
+    return { runs, repository, run, logs, logger }
 }
 
 describe('the auth audit retention scheduler', () => {
     it('records a succeeded run with the prune counts', async () => {
-        const { runs, run } = harness(
+        const { runs, run, logs } = harness(
             { enabled: true, retentionDays: 30 },
             () =>
                 Effect.succeed({
@@ -128,10 +149,20 @@ describe('the auth audit retention scheduler', () => {
             deleted: 3,
             blockedByHold: 1,
         })
+        const summaries = logs.filter((entry) =>
+            entry.message.includes('Auth audit retention run completed')
+        )
+        expect(summaries).toHaveLength(1)
+        expect(summaries[0]?.level).toBe('Info')
+        expect(summaries[0]?.message).toContain('status: partial')
+        expect(summaries[0]?.message).toContain('eligible: 4')
+        expect(summaries[0]?.message).toContain('deleted: 3')
+        expect(summaries[0]?.message).toContain('blockedByHold: 1')
+        expect(summaries[0]?.message).toContain('durationMs:')
     })
 
-    it('records a failed run instead of throwing', async () => {
-        const { runs, run } = harness(
+    it('records a failed run instead of throwing and warns with the cause', async () => {
+        const { runs, run, logs } = harness(
             { enabled: true, retentionDays: 30 },
             () => Effect.fail(new Error('database unavailable'))
         )
@@ -142,10 +173,19 @@ describe('the auth audit retention scheduler', () => {
             status: 'failed',
             error: 'database unavailable',
         })
+        const warns = logs.filter((entry) => entry.level === 'Warn')
+        expect(warns).toHaveLength(1)
+        expect(warns[0]?.message).toContain('Auth audit retention failed')
+        expect(warns[0]?.message).toContain('database unavailable')
+        expect(
+            logs.filter((entry) =>
+                entry.message.includes('run completed')
+            )
+        ).toEqual([])
     })
 
-    it('writes no run when another replica holds the lock', async () => {
-        const { runs, run } = harness(
+    it('writes no run and stays quiet when another replica holds the lock', async () => {
+        const { runs, run, logs } = harness(
             { enabled: true, retentionDays: 30 },
             () =>
                 Effect.succeed({
@@ -161,10 +201,11 @@ describe('the auth audit retention scheduler', () => {
         await run()
 
         expect(runs).toHaveLength(0)
+        expect(logs).toEqual([])
     })
 
-    it('records a disabled policy as a successful no-op', async () => {
-        const { runs, run } = harness(
+    it('records a disabled policy as a successful no-op and logs its summary', async () => {
+        const { runs, run, logs } = harness(
             { enabled: false, retentionDays: 30 },
             () => Effect.die(new Error('prune must not run'))
         )
@@ -176,5 +217,56 @@ describe('the auth audit retention scheduler', () => {
             cutoff: null,
             deleted: 0,
         })
+        const summaries = logs.filter((entry) =>
+            entry.message.includes('Auth audit retention run completed')
+        )
+        expect(summaries).toHaveLength(1)
+        expect(summaries[0]?.message).toContain('status: succeeded')
+        expect(summaries[0]?.message).toContain('disabled: true')
+        expect(summaries[0]?.message).toContain('eligible: 0')
+        expect(summaries[0]?.message).toContain('deleted: 0')
+        expect(summaries[0]?.message).toContain('blockedByHold: 0')
+        expect(summaries[0]?.message).toContain('durationMs:')
+        expect(logs.filter((entry) => entry.level === 'Warn')).toEqual([])
+    })
+
+    it('logs the loop start once with its interval', async () => {
+        const { logs, logger } = captureLogs()
+        const repository = {
+            policy: vi.fn(() => Effect.never),
+            prune: vi.fn(() => Effect.never),
+            recordRun: vi.fn(() => Effect.never),
+        }
+        const scheduler = new AuthAuditRetentionScheduler.live({
+            now: () => NOW,
+            intervalMs: 5,
+        })
+        const fiber = Effect.runFork(
+            scheduler.run().pipe(
+                Effect.provideService(
+                    AuditRetentionRepository,
+                    repository as unknown as AuditRetentionRepository['Service']
+                ),
+                Effect.provideService(DatabasePort, {
+                    db: null as never,
+                }),
+                Effect.provideService(
+                    PlatformControlStore,
+                    {} as PlatformControlStoreShape
+                ),
+                Effect.provide(Logger.layer([logger]))
+            ) as unknown as Effect.Effect<void, unknown, never>
+        )
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        await Effect.runPromise(Fiber.interrupt(fiber))
+
+        const starts = logs.filter((entry) =>
+            entry.message.includes(
+                'Auth audit retention scheduler started'
+            )
+        )
+        expect(starts).toHaveLength(1)
+        expect(starts[0]?.level).toBe('Info')
+        expect(starts[0]?.message).toContain('intervalMs: 5')
     })
 })

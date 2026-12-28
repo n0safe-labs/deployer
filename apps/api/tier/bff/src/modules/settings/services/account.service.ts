@@ -34,8 +34,8 @@ class AccountServiceImpl {
     overview() {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
-            const user = clients.effectFor('identity', userContract)
-            const stepUp = clients.effectFor('identity', stepUpContract)
+            const user = clients.bindEffect('identity', userContract)
+            const stepUp = clients.bindEffect('identity', stepUpContract)
             const sections: Section[] = []
 
             const [exported, status, owned] = yield* Effect.all(
@@ -70,7 +70,7 @@ class AccountServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const status = yield* clients
-                .effectFor('identity', stepUpContract)
+                .bindEffect('identity', stepUpContract)
                 .status({})
             const result: SettingStepUp = toStepUp(status)
             return result
@@ -81,7 +81,7 @@ class AccountServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const exported = yield* clients
-                .effectFor('identity', userContract)
+                .bindEffect('identity', userContract)
                 .exportSelf({})
             const document: SettingAccountExport = toAccountExport(exported)
             return document
@@ -95,7 +95,7 @@ class AccountServiceImpl {
     deleteSelf(input: { acknowledgeOwnedResources?: boolean } = {}) {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
-            yield* clients.effectFor('identity', userContract).deleteSelf(input)
+            yield* clients.bindEffect('identity', userContract).deleteSelf(input)
             return { deleted: true as const }
         })
     }

@@ -2,11 +2,11 @@ import { desc, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { dockerImageSecurityScans } from '@deployer/schema/global/runtime/docker-security-scan'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import type { StoredScanRow } from '../project-registry-images/project-registry-images.policy'
 
@@ -25,7 +25,7 @@ export type ProjectRegistryScanStoreShape = {
     ) => Effect.Effect<
         StoredScanRow | null,
         RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort
+        DatabasePort
     >
 }
 
@@ -41,32 +41,29 @@ class ProjectRegistryScanStoreImpl implements ProjectRegistryScanStoreShape {
     ): ReturnType<ProjectRegistryScanStoreShape['latestFor']> {
         if (identifiers.length === 0) return Effect.succeed(null)
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const [row] = await db
-                        .select({
-                            vulnerabilities:
-                                dockerImageSecurityScans.vulnerabilities,
-                            scanSummary: dockerImageSecurityScans.scanSummary,
-                            scanStatus: dockerImageSecurityScans.scanStatus,
-                            lastUpdated: dockerImageSecurityScans.lastUpdated,
-                        })
-                        .from(dockerImageSecurityScans)
-                        .where(
-                            inArray(
-                                dockerImageSecurityScans.imageIdentifierNormalized,
-                                [...identifiers]
-                            )
+            const database = yield* DatabasePort
+            const rows = yield* storage(database, (db) =>
+                db
+                    .select({
+                        vulnerabilities: dockerImageSecurityScans.vulnerabilities,
+                        scanSummary: dockerImageSecurityScans.scanSummary,
+                        scanStatus: dockerImageSecurityScans.scanStatus,
+                        lastUpdated: dockerImageSecurityScans.lastUpdated,
+                    })
+                    .from(dockerImageSecurityScans)
+                    .where(
+                        inArray(
+                            dockerImageSecurityScans.imageIdentifierNormalized,
+                            [...identifiers]
                         )
-                        .orderBy(
-                            desc(dockerImageSecurityScans.imageGeneration),
-                            desc(dockerImageSecurityScans.lastUpdated)
-                        )
-                        .limit(1)
-                    return row ?? null
-                })
-                .pipe(Effect.mapError(() => scanFailure()))
+                    )
+                    .orderBy(
+                        desc(dockerImageSecurityScans.imageGeneration),
+                        desc(dockerImageSecurityScans.lastUpdated)
+                    )
+                    .limit(1)
+            ).pipe(Effect.mapError(() => scanFailure()))
+            return rows[0] ?? null
         })
     }
 }

@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { useDescribeSharedApiRuntime } from '@/e2e/runtime'
@@ -116,7 +117,9 @@ describe('deployment cancel e2e: mid-build', () => {
             'e2e cancel mid-build'
         )
 
-        const cancelled = await harness.repository.findById(deployment.id)
+        const cancelled = await Effect.runPromise(
+            harness.repository.findById(deployment.id)
+        )
         expect(cancelled?.status).toBe('cancelled')
 
         const job = (
@@ -130,8 +133,12 @@ describe('deployment cancel e2e: mid-build', () => {
 
         // Give the interrupted fiber time to try to write; the terminal guard must keep `cancelled`.
         await sleep(2_000)
-        expect((await harness.repository.findById(deployment.id))?.status).toBe(
-            'cancelled'
-        )
+        expect(
+            (
+                await Effect.runPromise(
+                    harness.repository.findById(deployment.id)
+                )
+            )?.status
+        ).toBe('cancelled')
     })
 })

@@ -1,4 +1,5 @@
 import { createORPCClient } from '@orpc/client'
+import { createEffectClient, type EffectClient } from '@orpc/effect'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 import { Context, Effect } from 'effect'
 
@@ -23,7 +24,7 @@ const meshClientRouter = meshContract
 export type MeshSetupSession = {
     readonly remoteNodeId: string
     readonly remoteBaseUrl: string
-    readonly client: ContractRouterClient<MeshClientContract>
+    readonly client: EffectClient<ContractRouterClient<MeshClientContract>>
     /**
      * Long-lived peer service token issued by the remote mesh during
      * `consumeJoinGrant`. Carried in `X-Mesh-Internal-Key` on every
@@ -37,14 +38,14 @@ export type MeshSetupSession = {
      * Null when no token was issued.
      */
     readonly peerServiceTokenExpiresAt: string | null
-    close(): Promise<void>
+    close(): Effect.Effect<void>
 }
 
 /** Opens a typed oRPC client on a remote mesh origin; a spec hands out a fake. */
 export type MeshClientFactory = (
     origin: string,
     internalHeaders?: Record<string, string>
-) => ContractRouterClient<MeshClientContract>
+) => EffectClient<ContractRouterClient<MeshClientContract>>
 
 /**
  * Create an oRPC client for a remote mesh node.
@@ -73,7 +74,9 @@ export const createRemoteMeshClient: MeshClientFactory = (
             return fetch(input, { ...init, headers })
         },
     })
-    return createORPCClient<ContractRouterClient<MeshClientContract>>(link)
+    return createEffectClient(
+        createORPCClient<ContractRouterClient<MeshClientContract>>(link)
+    )
 }
 
 export type MeshInitializationServiceShape = {
@@ -130,14 +133,26 @@ export function makeMeshInitializationService(
                 // The public `ping` endpoint validates connectivity: at bootstrap time there is neither a user session nor an
                 // internal mesh key, so the authenticated `getLocalNode` would 401. Anything beyond reachability is deferred to
                 // the post-enrollment steps where the local node has a valid `MeshSetupSession` client.
-                yield* Effect.tryPromise({
-                    try: () => createClient(origin).ping({}),
-                    catch: (cause) =>
-                        new MeshPeerUnreachable({
-                            url: origin,
-                            reason: reasonOf(cause),
-                        }),
-                })
+                yield* Effect.suspend(() =>
+                    createClient(origin).ping({})
+                ).pipe(
+                    Effect.catch((cause) =>
+                        Effect.fail(
+                            new MeshPeerUnreachable({
+                                url: origin,
+                                reason: reasonOf(cause),
+                            })
+                        )
+                    ),
+                    Effect.catchDefect((cause) =>
+                        Effect.fail(
+                            new MeshPeerUnreachable({
+                                url: origin,
+                                reason: reasonOf(cause),
+                            })
+                        )
+                    )
+                )
 
                 const peerServiceToken = options.peerServiceToken ?? ''
                 const client = createClient(
@@ -146,14 +161,26 @@ export function makeMeshInitializationService(
                         ? { 'x-mesh-internal-key': peerServiceToken }
                         : undefined
                 )
-                const remoteLocalNode = yield* Effect.tryPromise({
-                    try: () => client.getLocalNode({}),
-                    catch: (cause) =>
-                        new MeshPeerUnreachable({
-                            url: origin,
-                            reason: reasonOf(cause),
-                        }),
-                })
+                const remoteLocalNode = yield* Effect.suspend(() =>
+                    client.getLocalNode({})
+                ).pipe(
+                    Effect.catch((cause) =>
+                        Effect.fail(
+                            new MeshPeerUnreachable({
+                                url: origin,
+                                reason: reasonOf(cause),
+                            })
+                        )
+                    ),
+                    Effect.catchDefect((cause) =>
+                        Effect.fail(
+                            new MeshPeerUnreachable({
+                                url: origin,
+                                reason: reasonOf(cause),
+                            })
+                        )
+                    )
+                )
 
                 return {
                     remoteNodeId: remoteLocalNode.nodeId,
@@ -168,7 +195,7 @@ export function makeMeshInitializationService(
                                   Date.now() + 365 * 24 * 60 * 60 * 1000
                               ).toISOString()
                             : new Date(0).toISOString(),
-                    close: () => Promise.resolve(),
+                    close: () => Effect.void,
                 }
             }),
     }

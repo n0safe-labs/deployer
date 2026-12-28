@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import type { PlatformDbBackup } from '@deployer/runtime-contracts'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { BackupsClientsPort } from '../../backups.clients.port'
 import { BackupRunRepository } from '../../repositories/backup-run.repository'
@@ -59,14 +60,14 @@ const backup = (
 })
 
 const makeService = (runtime: Record<string, unknown>) => {
-    const effectFor = vi.fn(() => runtime)
+    const bindEffect = vi.fn(() => runtime)
     const recordManualStart = vi.fn(() => Effect.succeed({ id: RUN_ID }))
     const recordManualCompletion = vi.fn(() => Effect.void)
     const recordManualFailure = vi.fn(() => Effect.void)
     const service = provideTo(new BackupsService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(BackupsClientsPort, {
-                effectFor,
+                bindEffect,
             } as never),
             Effect.provideService(BackupScheduleService, {
                 recordManualStart,
@@ -77,12 +78,16 @@ const makeService = (runtime: Record<string, unknown>) => {
             // their shape; the fakes above do no I/O, so the tags only need to
             // be satisfied for the type, not called.
             Effect.provideService(BackupRunRepository, {} as never),
-            Effect.provideService(DatabasePort, {} as never)
+            Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
         )
     )
     return {
         service,
-        effectFor,
+        bindEffect,
         runtime,
         recordManualStart,
         recordManualCompletion,
@@ -99,7 +104,7 @@ describe('the backups screen mapping', () => {
             sha256: null,
             error: 'boom',
         })
-        const { service, effectFor } = makeService({
+        const { service, bindEffect } = makeService({
             list: vi.fn(() =>
                 Effect.succeed({
                     backups: [newerFailed, backup()],
@@ -145,7 +150,7 @@ describe('the backups screen mapping', () => {
 
         const result = await Effect.runPromise(service.list())
 
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
         expect(result.retentionKeep).toBe(5)
         expect(result.backups).toHaveLength(2)
         expect(result.lastBackup?.id).toBe(BACKUP_ID)

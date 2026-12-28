@@ -57,6 +57,7 @@
         "eslint": "catalog:linting",
         "rimraf": "catalog:build",
         "typescript": "catalog:build",
+        "vitest": "catalog:testing",
         "zod": "catalog:utils"
     }
 }

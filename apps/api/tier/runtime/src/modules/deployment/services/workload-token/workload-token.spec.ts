@@ -30,27 +30,45 @@ describe('mintWorkloadToken', () => {
         const parts = token.split('.')
 
         expect(parts).toHaveLength(3)
-        expect(decodePart(parts[0] as string)).toEqual({
+        expect(decodePart(parts[0]!)).toEqual({
             alg: 'HS256',
             typ: 'DEPLOYER-WORKLOAD',
         })
-        expect(decodePart(parts[1] as string)).toEqual({
+        expect(decodePart(parts[1]!)).toEqual({
             aud: 'deployer-runtime',
             sub: 'service-1',
             deployment: 'deployment-1',
             project: 'project-1',
             environment: 'production',
-            scopes: ['identity', 'discovery', 'logs.read'],
+            scopes: [
+                'identity',
+                'discovery',
+                'logs.read',
+                'metrics.read',
+                'config.read',
+                'flags.read',
+                'jobs.read',
+                'jobs.run',
+            ],
             iat: NOW,
             exp: NOW + 604800,
         })
     })
 
-    it('carries identity, discovery and logs.read scopes in order', () => {
+    it('carries the fixed workload scopes in exact order', () => {
         const token = mintWorkloadToken(SECRET, claims, NOW)
-        const payload = decodePart(token.split('.')[1] as string)
+        const payload = decodePart(token.split('.')[1]!)
 
-        expect(payload.scopes).toEqual(['identity', 'discovery', 'logs.read'])
+        expect(payload.scopes).toEqual([
+            'identity',
+            'discovery',
+            'logs.read',
+            'metrics.read',
+            'config.read',
+            'flags.read',
+            'jobs.read',
+            'jobs.run',
+        ])
     })
 
     it('signs header.payload with HMAC-SHA256 over the raw secret bytes', () => {
@@ -58,7 +76,7 @@ describe('mintWorkloadToken', () => {
         const [header, payload, signature] = token.split('.')
 
         const expected = createHmac('sha256', Buffer.from(SECRET, 'utf8'))
-            .update(`${header}.${payload}`)
+            .update(`${header ?? ''}.${payload ?? ''}`)
             .digest('base64url')
 
         expect(signature).toBe(expected)
@@ -66,7 +84,7 @@ describe('mintWorkloadToken', () => {
 
     it('expires exactly seven days after issue', () => {
         const token = mintWorkloadToken(SECRET, claims, NOW)
-        const payload = decodePart(token.split('.')[1] as string)
+        const payload = decodePart(token.split('.')[1]!)
 
         expect((payload.exp as number) - (payload.iat as number)).toBe(604800)
         expect(WORKLOAD_TOKEN_TTL_SECONDS).toBe(604800)

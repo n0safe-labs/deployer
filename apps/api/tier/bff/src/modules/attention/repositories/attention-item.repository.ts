@@ -1,35 +1,11 @@
-import {
-    and,
-    desc,
-    eq,
-    gte,
-    inArray,
-    isNull,
-    lte,
-    notInArray,
-    sql,
-} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    accessReviewCampaign,
-    accessReviewItem,
-} from '@deployer/schema/global/identity/access-review'
-import {
-    attentionItems,
-    type AttentionItemRow,
-    type AttentionItemSourceType,
-} from '@deployer/schema/global/platform/attention-item'
-import {
-    notificationChannels,
-    notificationDeliveries,
-    notificationIncidents,
-} from '@deployer/schema/global/platform/notifications'
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import { identityInternalContract } from '@deployer/identity-contracts'
+import type { EffectServiceClient } from '@deployer/service-client'
+import { identityInternalToken } from '@deployer/shared/core/authz/identity-internal-token'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import { ServiceClients } from '@deployer/shared/server'
 
 import type {
     AccessReviewSignal,
@@ -39,163 +15,98 @@ import type {
     AttentionUserWrite,
     FailedDeliveryRow,
 } from '../attention-item.model'
+import type { IdentityAttentionItemSourceType as AttentionItemSourceType } from '@deployer/identity-contracts'
 
-/** The queue is one row per open condition; a page this wide is already generous. */
-const ROW_CAP = 2_000
+type IdentityInternalClient = EffectServiceClient<
+    typeof identityInternalContract
+>['raw']
 
-/** One window of failed attempts; the merge collapses them per destination. */
-const FAILED_DELIVERY_CAP = 500
+const withIdentity = <A>(
+    run: (client: IdentityInternalClient) => Effect.Effect<A, unknown>
+): Effect.Effect<A, StorageFailure, ServiceClients | PlatformSecret> =>
+    Effect.gen(function* () {
+        const clients = yield* ServiceClients
+        const token = yield* identityInternalToken({ source: 'svc-bff' })
+        const client = clients.systemActorEffectFor(
+            'identity',
+            identityInternalContract,
+            token
+        )
+        return yield* run(client)
+    }).pipe(
+        Effect.mapError((cause) =>
+            cause instanceof StorageFailure
+                ? cause
+                : new StorageFailure({ cause })
+        )
+    )
 
-const CAMPAIGN_CAP = 500
-
-const iso = (value: Date | null): string | null =>
-    value === null ? null : value.toISOString()
-
-/**
- * The table row as the services read it.
- *
- * Exported for the repository spec: the date ↔ ISO conversion is the one place a
- * timezone bug can hide, and it is testable without a database.
- */
-export function toAttentionRow(row: AttentionItemRow): AttentionRow {
-    return {
-        userId: row.userId,
-        conditionId: row.conditionId,
-        fingerprint: row.fingerprint,
-        kind: row.kind,
-        sourceType: row.sourceType,
-        sourceId: row.sourceId,
-        projectId: row.projectId,
-        serviceId: row.serviceId,
-        severity: row.severity,
-        title: row.title,
-        detail: row.detail,
-        href: row.href,
-        ownerCapability: row.ownerCapability,
-        firstSeenAt: row.firstSeenAt.toISOString(),
-        lastSeenAt: row.lastSeenAt.toISOString(),
-        seenAt: iso(row.seenAt),
-        snoozedUntil: iso(row.snoozedUntil),
-        dismissedAt: iso(row.dismissedAt),
-        resolvedAt: iso(row.resolvedAt),
-    }
-}
-
-function toSharedInsert(row: AttentionSharedWrite) {
-    return {
-        userId: null,
-        conditionId: row.conditionId,
-        fingerprint: row.fingerprint,
-        kind: row.kind,
-        sourceType: row.sourceType,
-        sourceId: row.sourceId,
-        projectId: row.projectId,
-        serviceId: row.serviceId,
-        severity: row.severity,
-        title: row.title,
-        detail: row.detail,
-        href: row.href,
-        ownerCapability: row.ownerCapability,
-        firstSeenAt: new Date(row.firstSeenAt),
-        lastSeenAt: new Date(row.lastSeenAt),
-        resolvedAt: row.resolvedAt === null ? null : new Date(row.resolvedAt),
-    }
-}
-
-function toUserInsert(row: AttentionUserWrite) {
-    return {
-        ...toSharedInsert(row),
-        userId: row.userId,
-        seenAt: row.seenAt === null ? null : new Date(row.seenAt),
-        snoozedUntil:
-            row.snoozedUntil === null ? null : new Date(row.snoozedUntil),
-        dismissedAt:
-            row.dismissedAt === null ? null : new Date(row.dismissedAt),
-    }
-}
-
-/** The display columns a quiet write refreshes from the shared row it copied. */
-const REFRESHED_COLUMNS = {
-    conditionId: sql`excluded."condition_id"`,
-    kind: sql`excluded."kind"`,
-    sourceType: sql`excluded."source_type"`,
-    sourceId: sql`excluded."source_id"`,
-    projectId: sql`excluded."project_id"`,
-    serviceId: sql`excluded."service_id"`,
-    severity: sql`excluded."severity"`,
-    title: sql`excluded."title"`,
-    detail: sql`excluded."detail"`,
-    href: sql`excluded."href"`,
-    ownerCapability: sql`excluded."owner_capability"`,
-    resolvedAt: sql`excluded."resolved_at"`,
-} as const
-
-/**
- * The store for attention rows.
- *
- * ── WHY THE SHARED UPSERT USES `excluded` FOR EVERY COLUMN ─────────────────
- * The sync writes a batch. Each row carries the evidence of the instant it was
- * observed, so a per-row value in the `SET` clause would apply the last row to
- * all of them. `excluded` is the row being proposed; `first_seen_at` is the one
- * column deliberately NOT refreshed, because it is the condition's age.
- *
- * ── WHY `reopen` IS A FLAG ON THE WRITE ────────────────────────────────────
- * A derived row that reappears is the live source reporting the condition again,
- * so it reopens. An event redelivery is at-least-once traffic: the outbox may
- * hand a consumer a failure envelope AFTER the recovery was processed, and that
- * must not resurrect a resolved row. The flag is how the two callers state which
- * of those they are.
- */
 export type AttentionItemRepositoryShape = {
     /** Every open shared condition, newest observation first, bounded. */
     readonly listShared: () => Effect.Effect<
         AttentionRow[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     /** One person's override rows (state + the snapshot they copied). */
     readonly listUserRows: (
         userId: string
-    ) => Effect.Effect<AttentionRow[], StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        AttentionRow[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findShared: (
         fingerprint: string
-    ) => Effect.Effect<AttentionRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        AttentionRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /** Insert/refresh shared conditions; answers how many rows were written. */
     readonly upsertShared: (
         rows: readonly AttentionSharedWrite[],
         options: { readonly reopen: boolean }
-    ) => Effect.Effect<number, StorageFailure, DatabasePort>
+    ) => Effect.Effect<number, StorageFailure, ServiceClients | PlatformSecret>
     /** Upsert override rows applying only `patch`'s state columns on conflict. */
     readonly upsertUserRows: (
         rows: readonly AttentionUserWrite[],
         patch: AttentionUserPatch
-    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
     /** Clear the quiet fields of one person's row; absent is a no-op. */
     readonly updateUserState: (
         userId: string,
         fingerprint: string,
         patch: AttentionUserPatch
-    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
     /** Resolve shared rows of the synced families that the source no longer reports. */
     readonly resolveAbsent: (
         fingerprints: readonly string[],
         sourceTypes: readonly AttentionItemSourceType[],
         at: Date
-    ) => Effect.Effect<number, StorageFailure, DatabasePort>
+    ) => Effect.Effect<number, StorageFailure, ServiceClients | PlatformSecret>
     /** Resolve every open shared row of one source identity (an event recovery). */
     readonly resolveSource: (
         sourceType: AttentionItemSourceType,
         sourceId: string,
         at: Date
-    ) => Effect.Effect<number, StorageFailure, DatabasePort>
+    ) => Effect.Effect<number, StorageFailure, ServiceClients | PlatformSecret>
     /** Open/overdue campaigns that still have undecided grants. */
     readonly listAccessReviewSignals: (
         _now: Date
-    ) => Effect.Effect<AccessReviewSignal[], StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        AccessReviewSignal[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /** Failed attempts inside the window, newest first. */
     readonly listFailedDeliveries: (
         since: Date
-    ) => Effect.Effect<FailedDeliveryRow[], StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        FailedDeliveryRow[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
 }
 
 export class AttentionItemRepository extends Context.Service<
@@ -204,63 +115,29 @@ export class AttentionItemRepository extends Context.Service<
 >()('bff/AttentionItemRepository') {
     static readonly live = class AttentionItemRepositoryImpl implements AttentionItemRepositoryShape {
         listShared(): ReturnType<AttentionItemRepositoryShape['listShared']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) =>
-                    (
-                        await db
-                            .select()
-                            .from(attentionItems)
-                            .where(
-                                and(
-                                    isNull(attentionItems.userId),
-                                    isNull(attentionItems.resolvedAt)
-                                )
-                            )
-                            .orderBy(desc(attentionItems.lastSeenAt))
-                            .limit(ROW_CAP)
-                    ).map(toAttentionRow)
-                )
-            })
+            return withIdentity((client) =>
+                client
+                    .listAttentionShared({})
+                    .pipe(Effect.map((result) => [...result.rows]))
+            )
         }
 
         listUserRows(
             userId: string
         ): ReturnType<AttentionItemRepositoryShape['listUserRows']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) =>
-                    (
-                        await db
-                            .select()
-                            .from(attentionItems)
-                            .where(eq(attentionItems.userId, userId))
-                            .orderBy(desc(attentionItems.lastSeenAt))
-                            .limit(ROW_CAP)
-                    ).map(toAttentionRow)
-                )
-            })
+            return withIdentity((client) =>
+                client
+                    .listAttentionUserRows({ userId })
+                    .pipe(Effect.map((result) => [...result.rows]))
+            )
         }
 
         findShared(
             fingerprint: string
         ): ReturnType<AttentionItemRepositoryShape['findShared']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(attentionItems)
-                        .where(
-                            and(
-                                isNull(attentionItems.userId),
-                                eq(attentionItems.fingerprint, fingerprint)
-                            )
-                        )
-                        .limit(1)
-                    return row === undefined ? null : toAttentionRow(row)
-                })
-            })
+            return withIdentity((client) =>
+                client.findAttentionShared({ fingerprint })
+            )
         }
 
         upsertShared(
@@ -268,30 +145,14 @@ export class AttentionItemRepository extends Context.Service<
             options: { readonly reopen: boolean }
         ): ReturnType<AttentionItemRepositoryShape['upsertShared']> {
             if (rows.length === 0) return Effect.succeed(0)
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const written = await db
-                        .insert(attentionItems)
-                        .values(rows.map(toSharedInsert))
-                        .onConflictDoUpdate({
-                            target: attentionItems.fingerprint,
-                            targetWhere: sql`${attentionItems.userId} is null`,
-                            set: {
-                                ...REFRESHED_COLUMNS,
-                                // The age survives every later observation.
-                                firstSeenAt: sql`${attentionItems.firstSeenAt}`,
-                                lastSeenAt: sql`greatest(${attentionItems.lastSeenAt}, excluded."last_seen_at")`,
-                                resolvedAt: options.reopen
-                                    ? sql`null`
-                                    : sql`${attentionItems.resolvedAt}`,
-                                updatedAt: new Date(),
-                            },
-                        })
-                        .returning({ id: attentionItems.id })
-                    return written.length
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .upsertAttentionShared({
+                        rows: rows.map((row) => ({ ...row })),
+                        reopen: options.reopen,
+                    })
+                    .pipe(Effect.map((result) => result.written))
+            )
         }
 
         upsertUserRows(
@@ -299,40 +160,14 @@ export class AttentionItemRepository extends Context.Service<
             patch: AttentionUserPatch
         ): ReturnType<AttentionItemRepositoryShape['upsertUserRows']> {
             if (rows.length === 0) return Effect.void
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async (db) => {
-                    await db
-                        .insert(attentionItems)
-                        .values(rows.map(toUserInsert))
-                        .onConflictDoUpdate({
-                            target: [
-                                attentionItems.userId,
-                                attentionItems.fingerprint,
-                            ],
-                            targetWhere: sql`${attentionItems.userId} is not null`,
-                            set: {
-                                ...REFRESHED_COLUMNS,
-                                // Only the state column this write owns moves; a
-                                // mark-seen must not clear a dismissal.
-                                ...(patch.seenAt === undefined
-                                    ? {}
-                                    : { seenAt: sql`excluded."seen_at"` }),
-                                ...(patch.snoozedUntil === undefined
-                                    ? {}
-                                    : {
-                                          snoozedUntil: sql`excluded."snoozed_until"`,
-                                      }),
-                                ...(patch.dismissedAt === undefined
-                                    ? {}
-                                    : {
-                                          dismissedAt: sql`excluded."dismissed_at"`,
-                                      }),
-                                updatedAt: new Date(),
-                            },
-                        })
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .upsertAttentionUserRows({
+                        rows: rows.map((row) => ({ ...row })),
+                        patch: { ...patch },
+                    })
+                    .pipe(Effect.asVoid)
+            )
         }
 
         updateUserState(
@@ -340,46 +175,15 @@ export class AttentionItemRepository extends Context.Service<
             fingerprint: string,
             patch: AttentionUserPatch
         ): ReturnType<AttentionItemRepositoryShape['updateUserState']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async (db) => {
-                    await db
-                        .update(attentionItems)
-                        .set({
-                            ...(patch.seenAt === undefined
-                                ? {}
-                                : {
-                                      seenAt:
-                                          patch.seenAt === null
-                                              ? null
-                                              : new Date(patch.seenAt),
-                                  }),
-                            ...(patch.snoozedUntil === undefined
-                                ? {}
-                                : {
-                                      snoozedUntil:
-                                          patch.snoozedUntil === null
-                                              ? null
-                                              : new Date(patch.snoozedUntil),
-                                  }),
-                            ...(patch.dismissedAt === undefined
-                                ? {}
-                                : {
-                                      dismissedAt:
-                                          patch.dismissedAt === null
-                                              ? null
-                                              : new Date(patch.dismissedAt),
-                                  }),
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            and(
-                                eq(attentionItems.userId, userId),
-                                eq(attentionItems.fingerprint, fingerprint)
-                            )
-                        )
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .updateAttentionUserState({
+                        userId,
+                        fingerprint,
+                        patch: { ...patch },
+                    })
+                    .pipe(Effect.asVoid)
+            )
         }
 
         resolveAbsent(
@@ -388,30 +192,15 @@ export class AttentionItemRepository extends Context.Service<
             at: Date
         ): ReturnType<AttentionItemRepositoryShape['resolveAbsent']> {
             if (sourceTypes.length === 0) return Effect.succeed(0)
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const written = await db
-                        .update(attentionItems)
-                        .set({ resolvedAt: at, updatedAt: at })
-                        .where(
-                            and(
-                                isNull(attentionItems.userId),
-                                isNull(attentionItems.resolvedAt),
-                                inArray(attentionItems.sourceType, [
-                                    ...sourceTypes,
-                                ]),
-                                fingerprints.length === 0
-                                    ? undefined
-                                    : notInArray(attentionItems.fingerprint, [
-                                          ...fingerprints,
-                                      ])
-                            )
-                        )
-                        .returning({ id: attentionItems.id })
-                    return written.length
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .resolveAbsentAttentionItems({
+                        fingerprints: [...fingerprints],
+                        sourceTypes: [...sourceTypes],
+                        at,
+                    })
+                    .pipe(Effect.map((result) => result.resolved))
+            )
         }
 
         resolveSource(
@@ -419,142 +208,43 @@ export class AttentionItemRepository extends Context.Service<
             sourceId: string,
             at: Date
         ): ReturnType<AttentionItemRepositoryShape['resolveSource']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const written = await db
-                        .update(attentionItems)
-                        .set({ resolvedAt: at, updatedAt: at })
-                        .where(
-                            and(
-                                isNull(attentionItems.userId),
-                                isNull(attentionItems.resolvedAt),
-                                eq(attentionItems.sourceType, sourceType),
-                                eq(attentionItems.sourceId, sourceId),
-                                // A recovery only closes what existed when it
-                                // happened: an older, redelivered recovery must not
-                                // resolve a failure that came after it.
-                                lte(attentionItems.firstSeenAt, at)
-                            )
-                        )
-                        .returning({ id: attentionItems.id })
-                    return written.length
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .resolveAttentionSource({ sourceType, sourceId, at })
+                    .pipe(Effect.map((result) => result.resolved))
+            )
         }
 
-        /**
-         * ── WHY `_now` IS UNUSED ───────────────────────────────────────────────
-         * The query deliberately returns every active campaign that still has an
-         * undecided grant, including one due next month: open work is open before
-         * its deadline. The merge uses `now` to decide whether the row is overdue
-         * (blocking) or merely open (action), so the clock belongs there, not in
-         * this read.
-         */
         listAccessReviewSignals(
             _now: Date
         ): ReturnType<AttentionItemRepositoryShape['listAccessReviewSignals']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const campaigns = await db
-                        .select({
-                            id: accessReviewCampaign.id,
-                            name: accessReviewCampaign.name,
-                            dueAt: accessReviewCampaign.dueAt,
-                        })
-                        .from(accessReviewCampaign)
-                        .where(eq(accessReviewCampaign.status, 'active'))
-                        .orderBy(accessReviewCampaign.dueAt)
-                        .limit(CAMPAIGN_CAP)
-                    if (campaigns.length === 0) return []
-
-                    const counts = await db
-                        .select({
-                            campaignId: accessReviewItem.campaignId,
-                            total: sql<number>`count(*)::int`,
-                            pending: sql<number>`count(*) filter (where ${accessReviewItem.decision} is null)::int`,
-                        })
-                        .from(accessReviewItem)
-                        .where(
-                            inArray(
-                                accessReviewItem.campaignId,
-                                campaigns.map((campaign) => campaign.id)
-                            )
-                        )
-                        .groupBy(accessReviewItem.campaignId)
-
-                    const byCampaign = new Map(
-                        counts.map((row) => [row.campaignId, row])
-                    )
-                    return campaigns.flatMap((campaign) => {
-                        const count = byCampaign.get(campaign.id)
-                        const pending = count?.pending ?? 0
-                        if (pending === 0) return []
-                        return [
-                            {
-                                campaignId: campaign.id,
-                                name: campaign.name,
-                                dueAt: iso(campaign.dueAt),
-                                pending,
-                                total: count?.total ?? pending,
-                            },
-                        ]
-                    })
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .accessReviewSignals({})
+                    .pipe(Effect.map((result) => [...result.signals]))
+            )
         }
 
         listFailedDeliveries(
             since: Date
         ): ReturnType<AttentionItemRepositoryShape['listFailedDeliveries']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const rows = await db
-                        .select({
-                            id: notificationDeliveries.id,
-                            channelId: notificationDeliveries.channelId,
-                            channelName: notificationChannels.name,
-                            resourceKey: notificationIncidents.resourceKey,
-                            error: notificationDeliveries.error,
-                            statusCode: notificationDeliveries.statusCode,
-                            createdAt: notificationDeliveries.createdAt,
-                        })
-                        .from(notificationDeliveries)
-                        .leftJoin(
-                            notificationChannels,
-                            eq(
-                                notificationChannels.id,
-                                notificationDeliveries.channelId
-                            )
+            return withIdentity((client) =>
+                client
+                    .listFailedNotificationDeliveries({ since })
+                    .pipe(
+                        Effect.map(({ deliveries }) =>
+                            deliveries.map((row) => ({
+                                id: row.id,
+                                channelId: row.channelId,
+                                channelName: row.channelName ?? null,
+                                resourceKey: row.resourceKey ?? null,
+                                error: row.error,
+                                statusCode: row.statusCode,
+                                createdAt: row.createdAt.toISOString(),
+                            }))
                         )
-                        .leftJoin(
-                            notificationIncidents,
-                            eq(
-                                notificationIncidents.id,
-                                notificationDeliveries.incidentId
-                            )
-                        )
-                        .where(
-                            and(
-                                eq(notificationDeliveries.status, 'failed'),
-                                gte(notificationDeliveries.createdAt, since)
-                            )
-                        )
-                        .orderBy(desc(notificationDeliveries.createdAt))
-                        .limit(FAILED_DELIVERY_CAP)
-                    return rows.map((row) => ({
-                        id: row.id,
-                        channelId: row.channelId,
-                        channelName: row.channelName ?? null,
-                        resourceKey: row.resourceKey ?? null,
-                        error: row.error,
-                        statusCode: row.statusCode,
-                        createdAt: row.createdAt.toISOString(),
-                    }))
-                })
-            })
+                    )
+            )
         }
     }
 }

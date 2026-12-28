@@ -1,3 +1,6 @@
+import { readdirSync } from 'node:fs'
+import path from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { fleetServiceContract } from '@deployer/fleet-contracts'
@@ -6,6 +9,7 @@ import {
     controllerDeclarations,
     type AccessAudit,
 } from '@deployer/nest-effect'
+import { MeshController as CoreMeshController } from '@deployer/shared/core/modules/mesh/controllers/mesh.controller'
 import {
     readDeclarationViolations,
     requiredPermissions,
@@ -14,6 +18,8 @@ import {
 import { CloudController } from './modules/cloud/controllers/cloud.controller'
 import { ClusterController } from './modules/cluster/controllers/cluster.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
+import { InternalReadsInternalController } from './modules/internal-reads/controllers/internal-reads-internal.controller'
+import { InternalWritesInternalController } from './modules/internal-writes/controllers/internal-writes-internal.controller'
 import { GitProviderConnectionsController } from './modules/git-providers/controllers/git-provider-connections.controller'
 import { GitProviderWebhooksController } from './modules/git-providers/previews/controllers/git-provider-webhooks.controller'
 import { PreviewsController } from './modules/git-providers/previews/controllers/previews.controller'
@@ -33,6 +39,18 @@ import { RegistriesController } from './modules/providers/registry/controllers/r
 import { ReachabilityController } from './modules/reachability/controllers/reachability.controller'
 import { SecretInventoryController } from './modules/secrets/secret-inventory.controller'
 import { StatusChecksController } from './modules/status-checks/controllers/status-checks.controller'
+import { EnrollmentController } from './modules/enrollment/enrollment.controller'
+import { EventsController } from './modules/events/events.controller'
+import { AppInstancesInternalController } from './modules/platform/controllers/app-instances-internal.controller'
+import { BitbucketAppsController } from './modules/providers/code/bitbucket/controllers/bitbucket-account.controller'
+import { BitbucketRepositoriesController } from './modules/providers/code/bitbucket/controllers/bitbucket-repositories.controller'
+import { BitbucketWebhooksController } from './modules/providers/code/bitbucket/controllers/bitbucket.webhooks.controller'
+import { GiteaAppsController } from './modules/providers/code/gitea/controllers/gitea-account.controller'
+import { GiteaRepositoriesController } from './modules/providers/code/gitea/controllers/gitea-repositories.controller'
+import { GiteaWebhooksController } from './modules/providers/code/gitea/controllers/gitea.webhooks.controller'
+import { GithubDeploymentRulesController } from './modules/providers/code/github/controllers/github-deployment-rules.controller'
+import { GithubDeploymentRulesInternalController } from './modules/providers/code/github/controllers/github-deployment-rules.internal.controller'
+import { WorkerTasksController } from './modules/worker-tasks/controllers/worker-tasks.controller'
 
 /**
  * Every procedure this service exposes declares what it requires (`AUTHZ-012`, `SEC-064`).
@@ -83,7 +101,14 @@ const converted = new Map<string, AccessAudit>([
             auditController(new GitlabWebhooksController(), 'providers'),
             auditController(new DnsProvidersController(), 'providers'),
             auditController(new CloudflareController(), 'providers'),
-            auditController(new RegistriesController(), 'providers')
+            auditController(new RegistriesController(), 'providers'),
+            auditController(new BitbucketAppsController(), 'providers'),
+            auditController(new BitbucketRepositoriesController(), 'providers'),
+            auditController(new BitbucketWebhooksController(), 'providers'),
+            auditController(new GiteaAppsController(), 'providers'),
+            auditController(new GiteaRepositoriesController(), 'providers'),
+            auditController(new GiteaWebhooksController(), 'providers'),
+            auditController(new GithubDeploymentRulesController(), 'providers')
         ),
     ],
     [
@@ -114,12 +139,103 @@ const PENDING = new Map<string, string>()
 
 const mesh = auditController(new MeshViewController(), 'mesh')
 
+/**
+ * Separate-contract controllers mounted by fleet: enrollment, event-sync, peer-only internal contracts, and the
+ * shared mesh controller from `MeshCoreModule`. They are audited alongside the namespaces above but are not part of
+ * `fleetServiceContract`, so they live outside the namespace accounting map.
+ */
+const extra = new Map<string, AccessAudit>([
+    ['enrollment', auditController(new EnrollmentController(), 'enrollment')],
+    ['events', auditController(new EventsController(), 'events')],
+    [
+        'internal',
+        merge(
+            auditController(new AppInstancesInternalController(), 'internal'),
+            auditController(
+                new GithubDeploymentRulesInternalController(),
+                'internal'
+            ),
+            auditController(new WorkerTasksController(), 'internal'),
+            auditController(new InternalReadsInternalController(), 'internal'),
+            auditController(new InternalWritesInternalController(), 'internal')
+        ),
+    ],
+    ['sharedMesh', auditController(new CoreMeshController(), 'coreMesh')],
+])
+
+const allGroups = new Map<string, AccessAudit>([
+    ...converted,
+    ['mesh', mesh],
+    ...extra,
+])
+
+/** Every fleet-owned controller file discovered under `src`; new files fail the coverage guard until added here. */
+const auditedControllerFiles = [
+    'modules/cloud/controllers/cloud.controller.ts',
+    'modules/cluster/controllers/cluster.controller.ts',
+    'modules/enrollment/enrollment.controller.ts',
+    'modules/events/events.controller.ts',
+    'modules/fleet/controllers/fleet.controller.ts',
+    'modules/git-providers/controllers/git-provider-connections.controller.ts',
+    'modules/git-providers/previews/controllers/git-provider-webhooks.controller.ts',
+    'modules/git-providers/previews/controllers/previews.controller.ts',
+    'modules/ingress/controllers/ingress.controller.ts',
+    'modules/internal-reads/controllers/internal-reads-internal.controller.ts',
+    'modules/internal-writes/controllers/internal-writes-internal.controller.ts',
+    'modules/mesh-view/mesh-view.controller.ts',
+    'modules/platform/controllers/app-instances-internal.controller.ts',
+    'modules/platform/controllers/platform-managed-web.controller.ts',
+    'modules/platform/controllers/platform.controller.ts',
+    'modules/provider-schema/controllers/provider-schema.controller.ts',
+    'modules/providers/code/bitbucket/controllers/bitbucket-account.controller.ts',
+    'modules/providers/code/bitbucket/controllers/bitbucket-repositories.controller.ts',
+    'modules/providers/code/bitbucket/controllers/bitbucket.webhooks.controller.ts',
+    'modules/providers/code/gitea/controllers/gitea-account.controller.ts',
+    'modules/providers/code/gitea/controllers/gitea-repositories.controller.ts',
+    'modules/providers/code/gitea/controllers/gitea.webhooks.controller.ts',
+    'modules/providers/code/github/controllers/github-account.controller.ts',
+    'modules/providers/code/github/controllers/github-deployment-rules.controller.ts',
+    'modules/providers/code/github/controllers/github-deployment-rules.internal.controller.ts',
+    'modules/providers/code/github/controllers/github.webhooks.controller.ts',
+    'modules/providers/code/github/controllers/preview.controller.ts',
+    'modules/providers/code/gitlab/controllers/gitlab-account.controller.ts',
+    'modules/providers/code/gitlab/controllers/gitlab.webhooks.controller.ts',
+    'modules/providers/dns/cloudflare/controllers/cloudflare.controller.ts',
+    'modules/providers/registry/controllers/registries.controller.ts',
+    'modules/reachability/controllers/reachability.controller.ts',
+    'modules/secrets/secret-inventory.controller.ts',
+    'modules/status-checks/controllers/status-checks.controller.ts',
+    'modules/worker-tasks/controllers/worker-tasks.controller.ts',
+    'shared/dns/controllers/dns-providers.controller.ts',
+]
+
 describe('fleet authz declarations', () => {
     it('declares access on every procedure it mounts', () => {
-        const undeclared = [...converted.values(), mesh].flatMap(
+        const undeclared = [...allGroups.values()].flatMap(
             (audit) => audit.undeclared
         )
         expect(undeclared).toEqual([])
+        const ambiguous = [...allGroups.values()].flatMap(
+            (audit) => audit.ambiguous
+        )
+        expect(ambiguous).toEqual([])
+    })
+
+    it('walks every controller file fleet mounts under src', () => {
+        const discovered = (
+            readdirSync(import.meta.dirname, { recursive: true }) as string[]
+        )
+            .filter((file) => file.endsWith('.controller.ts'))
+            .map((file) => file.split(path.sep).join('/'))
+            .sort()
+        expect(discovered).toEqual([...auditedControllerFiles].sort())
+        // 36 fleet-owned controllers + the shared MeshController (8 procedures).
+        expect(
+            [...allGroups.values()].reduce(
+                (total, audit) => total + audit.declared.length,
+                0
+            )
+        ).toBe(272)
     })
 
     it('covers every converted namespace with a real declaration', () => {
@@ -144,6 +260,8 @@ describe('fleet authz declarations', () => {
             'platform:platform.state',
             'providers:providers.receive',
             'providers:providers.receiveGitlab',
+            'providers:providers.receiveBitbucket',
+            'providers:providers.receiveGitea',
             'statusChecks:statusChecks.publicView',
             'gitProviders:gitProviders.webhook',
         ])
@@ -152,6 +270,58 @@ describe('fleet authz declarations', () => {
         expect(mesh.publicSurface.map((entry) => entry.path)).toEqual([
             'mesh.describeAdmission',
         ])
+    })
+
+    it('keeps every audited group declared and every delegated/public reason non-empty', () => {
+        for (const [name, audit] of allGroups) {
+            expect(audit.declared.length, name).toBeGreaterThan(0)
+            expect(audit.undeclared, name).toEqual([])
+            expect(audit.ambiguous, name).toEqual([])
+            for (const entry of audit.delegated) {
+                expect(entry.reason.trim(), `${name}:${entry.path}`).not.toBe(
+                    ''
+                )
+            }
+            for (const entry of audit.publicSurface) {
+                expect(entry.reason.trim(), `${name}:${entry.path}`).not.toBe(
+                    ''
+                )
+            }
+        }
+        expect(
+            [...allGroups].flatMap(([name, audit]) =>
+                audit.publicSurface.map((entry) => `${name}:${entry.path}`)
+            )
+        ).toEqual([
+            'platform:platform.register',
+            'platform:platform.heartbeat',
+            'platform:platform.state',
+            'providers:providers.receive',
+            'providers:providers.receiveGitlab',
+            'providers:providers.receiveBitbucket',
+            'providers:providers.receiveGitea',
+            'statusChecks:statusChecks.publicView',
+            'gitProviders:gitProviders.webhook',
+            'mesh:mesh.describeAdmission',
+            'enrollment:enrollment.describe',
+            'enrollment:enrollment.enroll',
+            'sharedMesh:coreMesh.ping',
+        ])
+    })
+
+    it('has no fleet-owned deferred procedures; only the shared MeshController exception is deferred', () => {
+        const deferred = [...allGroups].flatMap(([name, audit]) =>
+            audit.deferred.map((entry) => `${name}:${entry}`)
+        )
+        // Every mounted fleet controller, including shared MeshController.getNodeConfig,
+        // now declares access statically; no deferred procedures remain.
+        expect(deferred).toEqual([])
+        for (const [name, audit] of [...converted, ['mesh', mesh] as const]) {
+            expect(audit.deferred, name).toEqual([])
+        }
+        expect(extra.get('enrollment')?.deferred).toEqual([])
+        expect(extra.get('events')?.deferred).toEqual([])
+        expect(extra.get('internal')?.deferred).toEqual([])
     })
 
     it('keeps the converted surface whole: a dropped method fails here before the boot does', () => {
@@ -164,13 +334,22 @@ describe('fleet authz declarations', () => {
             ['previews', 3],
             ['platform', 10],
             ['providerSchema', 8],
-            ['providers', 47],
+            // Existing 47 + Bitbucket 9 + Gitea 8 + GitHub deployment rules 4.
+            ['providers', 68],
             ['reachability', 17],
             ['secrets', 4],
             ['ingress', 25],
             ['statusChecks', 4],
             // 9 connection procedures + 3 previews + 1 public webhook.
             ['gitProviders', 13],
+        ])
+        expect(
+            [...extra].map(([name, audit]) => [name, audit.declared.length])
+        ).toEqual([
+            ['enrollment', 2],
+            ['events', 3],
+            ['internal', 35],
+            ['sharedMesh', 8],
         ])
     })
 

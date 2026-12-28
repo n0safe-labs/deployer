@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
+import { eq } from 'drizzle-orm'
+import { Context, Effect, Result } from 'effect'
 
 import {
     MASKED_ENV_VALUE,
@@ -21,8 +22,10 @@ import {
     type SecretScanPolicy,
 } from '@deployer/shared/core/modules/secrets/scan'
 
+import { projects } from '@deployer/schema/global/project/deployment'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
+import { projectStorage } from '@project/core/database/project-db'
 
 import {
     resolveVariableTemplates,
@@ -192,7 +195,7 @@ function retirePreviousGenerations(
 ): Effect.Effect<
     EnvironmentVariableRecord[],
     AttemptFailure,
-    ProjectStore | EnvironmentVariableStore | DatabasePort | ProjectDb
+    ProjectStore | EnvironmentVariableStore | DatabasePort
 > {
     return Effect.gen(function* () {
         const pending = rows.filter(
@@ -338,7 +341,7 @@ const loadDependencyScope = (
 ): Effect.Effect<
     DependencyScope,
     AttemptFailure,
-    DatabasePort | EnvironmentVariableStore | ProjectDb
+    DatabasePort | EnvironmentVariableStore
 > =>
     Effect.gen(function* () {
         const store = yield* EnvironmentVariableStore
@@ -433,7 +436,7 @@ const resolveDynamicRows = (
 ): Effect.Effect<
     DynamicResolution,
     AttemptFailure,
-    DatabasePort | EnvironmentVariableStore | ProjectDb
+    DatabasePort | EnvironmentVariableStore
 > =>
     Effect.gen(function* () {
         const store = yield* EnvironmentVariableStore
@@ -1636,16 +1639,127 @@ export class EnvironmentVariableServiceImpl {
         serviceId: string,
         requesterId: string,
         requiredKeys: readonly string[],
+        previewNodes?: ReadonlyMap<string, ResolvedPreviewNode>
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            return yield* this.resolveForServiceCore(
+                projectId,
+                serviceId,
+                requiredKeys,
+                previewNodes
+            )
+        })
+    }
+
+    /**
+     * The workload-facing snapshot: identity comes from the verified signed
+     * token, so there is no user session to check here.
+     *
+     * The token's project id is looked up across organizations to find the
+     * project's tenant, then the shared graph resolution runs under
+     * `runWithTenant` so every tenant-scoped store sees that organization even
+     * when the mesh call carries no tenant header.
+     */
+    resolveForWorkload(input: {
+        projectId: string
+        serviceId: string
+        environment: string
+    }) {
+        const { projectId, serviceId, environment } = input
+        return Effect.gen({ self: this }, function* () {
+            const projectStore = yield* ProjectStore
+            const variableStore = yield* EnvironmentVariableStore
+            const groupStore = yield* VariableGroupStore
+            const databasePort = yield* DatabasePort
+
+            const [projectRow] = yield* projectStorage((db) =>
+                db
+                    .select({ organizationId: projects.organizationId })
+                    .from(projects)
+                    .where(eq(projects.id, projectId))
+                    .limit(1)
+            )
+            if (!projectRow) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+
+            const context = Context.make(ProjectStore, projectStore).pipe(
+                Context.add(EnvironmentVariableStore, variableStore),
+                Context.add(VariableGroupStore, groupStore),
+                Context.add(DatabasePort, databasePort)
+            )
+
+            const resolution = this.resolveForServiceCore(
+                projectId,
+                serviceId,
+                [],
+                undefined,
+                environment
+            )
+            const result = yield* Effect.promise(() =>
+                runWithTenant(projectRow.organizationId, () =>
+                    Effect.runPromise(
+                        resolution.pipe(
+                            Effect.provideContext(context),
+                            Effect.result
+                        )
+                    )
+                )
+            )
+            if (Result.isFailure(result)) {
+                return yield* Effect.fail(result.failure)
+            }
+            const target = result.success.environments[0]
+            if (!target) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Environment',
+                        id: environment,
+                    })
+                )
+            }
+            return {
+                environment: {
+                    id: target.environmentId,
+                    name: target.environmentName,
+                    kind: target.environmentKind,
+                },
+                entries: target.entries.map((entry) => ({
+                    key: entry.key,
+                    source: entry.source,
+                    scope: entry.scope,
+                    isSecret: entry.isSecret,
+                    value: entry.isSecret ? null : entry.value,
+                })),
+            }
+        })
+    }
+
+    /**
+     * The shared resolution core behind `resolveForService` and
+     * `resolveForWorkload`: no caller-session check, so the workload path can
+     * run it under the project's organization after validating the token.
+     *
+     * `environmentMatch` narrows the result to one environment (by name or id)
+     * for a workload snapshot; absent means every environment of the project.
+     */
+    private resolveForServiceCore(
+        projectId: string,
+        serviceId: string,
+        requiredKeys: readonly string[],
         /**
          * The preview engine's resolved hops, keyed by the DEPENDENCY's service
          * id. Optional: when the preview agent has not run, the edge's own
          * PROJ-164 policy decides. This resolver never re-implements preview
          * topology — it imports the type and reads the hop.
          */
-        previewNodes?: ReadonlyMap<string, ResolvedPreviewNode>
+        previewNodes?: ReadonlyMap<string, ResolvedPreviewNode>,
+        environmentMatch?: string
     ) {
         return Effect.gen(function* () {
-            yield* assertProjectAccess(projectId, requesterId, 'read')
             const projectStore = yield* ProjectStore
             const variableStore = yield* EnvironmentVariableStore
             const groupStore = yield* VariableGroupStore
@@ -1734,7 +1848,7 @@ export class EnvironmentVariableServiceImpl {
             ): Effect.Effect<
                 AttachedVariableGroup[],
                 AttemptFailure,
-                ProjectDb | DatabasePort
+                DatabasePort
             > => {
                 const cacheKey = `${serviceId}:${environmentId}`
                 const cached = groupCache.get(cacheKey)
@@ -1762,6 +1876,30 @@ export class EnvironmentVariableServiceImpl {
             const environmentById = new Map(
                 environments.map((environment) => [environment.id, environment])
             )
+
+            const targetEnvironment =
+                environmentMatch === undefined
+                    ? undefined
+                    : environments.find(
+                          (environment) =>
+                              environment.name === environmentMatch ||
+                              environment.id === environmentMatch
+                      )
+            if (
+                environmentMatch !== undefined &&
+                targetEnvironment === undefined
+            ) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Environment',
+                        id: environmentMatch,
+                    })
+                )
+            }
+            const environmentsToResolve =
+                targetEnvironment === undefined
+                    ? environments
+                    : [targetEnvironment]
 
             /** Build the node for `serviceId` as it resolves inside `environmentId`. */
             const buildNode = (
@@ -1857,7 +1995,6 @@ export class EnvironmentVariableServiceImpl {
                         | ResourceNotFound
                         | AttemptFailure,
                         | DatabasePort
-                        | ProjectDb
                         | ProjectStore
                         | EnvironmentVariableStore
                         | VariableGroupStore
@@ -1906,7 +2043,7 @@ export class EnvironmentVariableServiceImpl {
                 })
 
             const resolved = yield* Effect.forEach(
-                environments,
+                environmentsToResolve,
                 (environment) =>
                     Effect.gen(function* () {
                         const nodes = yield* buildGraph(environment.id)

@@ -1,4 +1,5 @@
 import {
+    createHash,
     randomBytes,
     timingSafeEqual as nodeTimingSafeEqual,
 } from 'node:crypto'
@@ -17,8 +18,9 @@ export { SETUP_CLAIM_COOKIE, SETUP_CLAIM_HEADER }
  *
  * ── WHAT THIS IS, AND WHAT IT IS NOT ─────────────────────────────────────────
  * An EDGE guard, not application auth: no user, no session, no database. It compares one bearer
- * value, printed once (installer output / the setup log), against `SETUP_CLAIM_TOKEN`. Every
- * `/setup/*` call is still forwarded byte-for-byte; this only decides whether a request may pass.
+ * value (printed by the installer, held in `SETUP_CLAIM_TOKEN`, or logged masked at boot) against
+ * `SETUP_CLAIM_TOKEN`. Every `/setup/*` call is still forwarded byte-for-byte; this only decides
+ * whether a request may pass.
  *
  * A claim URL (`/?claim=<token>`) is exchanged for an HttpOnly cookie so the token does not stay
  * in the address bar, history or Referer. The LINK is single-use: redeeming it once, or a
@@ -69,6 +71,10 @@ export const isUsableClaimToken = (
 /** A URL-safe token, for the case where no `SETUP_CLAIM_TOKEN` was supplied. */
 export const generateClaimToken = (): string =>
     randomBytes(32).toString('base64url')
+
+/** Short, non-reversible fingerprint for correlating a claim across logs without revealing it. */
+export const claimTokenFingerprint = (token: string): string =>
+    createHash('sha256').update(token).digest('hex').slice(0, 8)
 
 /** Constant-time comparison; a length mismatch is refused without leaking through an exception. */
 export function claimsMatch(left: string, right: string): boolean {
@@ -140,9 +146,21 @@ export interface ClaimCookie {
     secure: boolean
 }
 
+export type ClaimRefusalReason =
+    | 'expired'
+    | 'completed'
+    | 'reused'
+    | 'invalid_token'
+    | 'missing_claim'
+
 export type ClaimDecision =
     | { action: 'pass' }
-    | { action: 'refuse'; status: 401 | 410; message: string }
+    | {
+          action: 'refuse'
+          status: 401 | 410
+          reason: ClaimRefusalReason
+          message: string
+      }
     | { action: 'exchange'; redirectTo: string; cookie: ClaimCookie }
 
 const EXPIRED_MESSAGE =
@@ -167,11 +185,17 @@ export function decideClaim(
     const link = request.searchParams.get('claim')
     if (link !== null && link.length > 0) {
         if (expired)
-            return { action: 'refuse', status: 410, message: EXPIRED_MESSAGE }
+            return {
+                action: 'refuse',
+                status: 410,
+                reason: 'expired',
+                message: EXPIRED_MESSAGE,
+            }
         if (state.completed) {
             return {
                 action: 'refuse',
                 status: 410,
+                reason: 'completed',
                 message:
                     'Setup already completed on this node; the claim link is no longer usable.',
             }
@@ -180,6 +204,7 @@ export function decideClaim(
             return {
                 action: 'refuse',
                 status: 410,
+                reason: 'reused',
                 message:
                     'This setup claim link was already used. Keep the wizard open on this origin: its claim cookie is still valid for this run.',
             }
@@ -188,6 +213,7 @@ export function decideClaim(
             return {
                 action: 'refuse',
                 status: 401,
+                reason: 'invalid_token',
                 message: 'Invalid setup claim token.',
             }
         }
@@ -220,13 +246,27 @@ export function decideClaim(
     if (!isClaimedPath(request.pathname)) return { action: 'pass' }
 
     if (expired)
-        return { action: 'refuse', status: 410, message: EXPIRED_MESSAGE }
+        return {
+            action: 'refuse',
+            status: 410,
+            reason: 'expired',
+            message: EXPIRED_MESSAGE,
+        }
 
     const presented = presentedClaim(request.headerClaim, request.cookieHeader)
-    if (presented === undefined || !claimsMatch(presented, token)) {
+    if (presented === undefined) {
         return {
             action: 'refuse',
             status: 401,
+            reason: 'missing_claim',
+            message: `A setup claim token is required. Open the claim URL printed by the installer (${SETUP_CLAIM_HEADER} header or claim cookie).`,
+        }
+    }
+    if (!claimsMatch(presented, token)) {
+        return {
+            action: 'refuse',
+            status: 401,
+            reason: 'invalid_token',
             message: `A setup claim token is required. Open the claim URL printed by the installer (${SETUP_CLAIM_HEADER} header or claim cookie).`,
         }
     }
@@ -242,6 +282,9 @@ export function markTriggerOutcome(
     pathname: string,
     status: number,
     state: ClaimState
-): void {
-    if (isTriggerPath(pathname) && status < 400) state.completed = true
+): boolean {
+    if (!isTriggerPath(pathname) || status >= 400) return false
+    const newlyCompleted = !state.completed
+    state.completed = true
+    return newlyCompleted
 }

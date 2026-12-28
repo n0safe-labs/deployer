@@ -19,6 +19,11 @@
             "import": "./src/server/index.ts",
             "default": "./src/server/index.ts"
         },
+        "./server/*": {
+            "types": "./src/server/*.ts",
+            "import": "./src/server/*.ts",
+            "default": "./src/server/*.ts"
+        },
         "./e2e-harness/*": {
             "types": "./src/e2e-harness/*.ts",
             "import": "./src/e2e-harness/*.ts",
@@ -37,6 +42,7 @@
         "lint:fix": "bun lint --no-script --fix --type-aware",
         "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
         "type-check": "bun check --no-script",
+        "build": "bun --bun pkg-build",
         "test": "bun --bun vitest run",
         "test:watch": "bun --bun vitest",
         "test:coverage": "bun --bun vitest run --coverage"
@@ -44,6 +50,7 @@
     "dependencies": {
         "@deployer/auth": "*",
         "@deployer/bff-contracts": "*",
+        "@deployer/capabilities": "*",
         "@deployer/contracts-common": "*",
         "@deployer/contracts-entities": "*",
         "@deployer/database": "*",
@@ -58,12 +65,15 @@
         "@deployer/fleet-contracts": "*",
         "@deployer/health-contracts": "*",
         "@deployer/identity-contracts": "*",
+        "@deployer/jobs-contracts": "*",
         "@deployer/mesh-client": "*",
         "@deployer/nest-effect": "*",
         "@deployer/schema": "*",
+        "@deployer/service-client": "*",
         "@deployer/node-agent-container": "*",
         "@deployer/node-agent-contracts": "*",
         "@deployer/node-state": "*",
+        "@deployer/orchestrator-contracts": "*",
         "@deployer/orpc-utils": "*",
         "@deployer/platform-supervisors": "*",
         "@deployer/project-contracts": "*",
@@ -136,6 +146,7 @@
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
         "@n0safe-labs/config-vitest": "^1.0.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
         "eslint": "catalog:linting",
         "supertest": "^7.3.2",
         "testcontainers": "^12.2.2",

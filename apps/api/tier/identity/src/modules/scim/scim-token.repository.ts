@@ -3,14 +3,17 @@ import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import {
     scimTokens,
     type ScimTokenRow,
 } from '@deployer/schema/global/identity/scim'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+    StorageFailure,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { ScimRepositoryFailure } from './scim.errors'
 
@@ -48,12 +51,20 @@ function toRecord(row: ScimTokenRow): ScimTokenRecord {
     }
 }
 
-function attempt<T>(
-    operation: () => Promise<T>
-): Effect.Effect<T, ScimRepositoryFailure> {
-    return fromAbortable(
-        operation,
-        (cause) => new ScimRepositoryFailure({ cause })
+function toRepositoryFailure(cause: unknown): ScimRepositoryFailure {
+    const underlying = cause instanceof StorageFailure ? cause.cause : cause
+    return underlying instanceof ScimRepositoryFailure
+        ? underlying
+        : new ScimRepositoryFailure({ cause: underlying })
+}
+
+/** One Effect query boundary; driver errors become the typed failure. */
+function attempt<A, E, R>(
+    database: DatabaseShape,
+    operation: (db: DatabaseShape['db']) => Effect.Effect<A, E, R>
+): Effect.Effect<A, ScimRepositoryFailure, R> {
+    return storage(database, operation).pipe(
+        Effect.mapError(toRepositoryFailure)
     )
 }
 
@@ -92,8 +103,8 @@ export class ScimTokenRepository extends Context.Service<
     static readonly live = class ScimTokenRepositoryImpl implements ScimTokenRepositoryShape {
         list(): ReturnType<ScimTokenRepositoryShape['list']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimTokens)
@@ -107,13 +118,13 @@ export class ScimTokenRepository extends Context.Service<
             input: Parameters<ScimTokenRepositoryShape['create']>[0]
         ): ReturnType<ScimTokenRepositoryShape['create']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db.insert(scimTokens).values(input).returning()
                 )
                 const row = rows[0]
                 if (row === undefined) {
-                    throw new ScimRepositoryFailure({
+                    return yield* new ScimRepositoryFailure({
                         cause: 'insert returned no row',
                     })
                 }
@@ -123,8 +134,8 @@ export class ScimTokenRepository extends Context.Service<
 
         revoke(id: string): ReturnType<ScimTokenRepositoryShape['revoke']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .update(scimTokens)
                         .set({ revokedAt: new Date() })
@@ -144,8 +155,8 @@ export class ScimTokenRepository extends Context.Service<
             tokenHash: string
         ): ReturnType<ScimTokenRepositoryShape['findActiveByHash']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimTokens)
@@ -167,8 +178,8 @@ export class ScimTokenRepository extends Context.Service<
             at: Date
         ): ReturnType<ScimTokenRepositoryShape['touch']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db
                         .update(scimTokens)
                         .set({ lastUsedAt: at })

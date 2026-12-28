@@ -1,20 +1,20 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { OnCallRepository } from '@deployer/shared/core/modules/notifications/index'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
+
+import { OnCallRepository } from './remote/on-call.repository'
 
 import { OnCallController } from './controllers/on-call.controller'
 import { OnCallService } from './services/on-call.service'
 
-import type { Context } from 'effect'
-
 /**
  * Settings → On-call.
  *
- * The rows live in the notification domain (`@deployer/shared`), because the
- * escalation worker and this screen must resolve the same rotation. The BFF builds
- * the store over its own global database; it does NOT import `NotificationsModule`,
- * which would register the outbox consumer and the worker a second time in this
- * process.
+ * The rows live in identity's notification domain, because the escalation
+ * worker and this screen must resolve the same rotation. This module reaches
+ * them through the remote `OnCallRepository` adapter with signed system-actor
+ * claims; it does not import the shared notifications module, which would
+ * register the outbox consumer and worker a second time in this process.
  */
 export class OnCallModule extends createModuleContext(
     {
@@ -22,10 +22,7 @@ export class OnCallModule extends createModuleContext(
         providers: [
             {
                 provide: OnCallRepository,
-                useFactory: (
-                    database: Context.Service.Shape<typeof DatabasePort>
-                ) => new OnCallRepository.live(database),
-                inject: [DatabasePort],
+                useClass: OnCallRepository.live,
             },
             {
                 provide: OnCallService,
@@ -33,5 +30,6 @@ export class OnCallModule extends createModuleContext(
             },
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

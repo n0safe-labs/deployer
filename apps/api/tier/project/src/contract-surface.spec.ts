@@ -1,17 +1,18 @@
-/// <reference types="vite/client" />
-import { readdirSync } from 'node:fs'
-import path from 'node:path'
-
 import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
     configRepoContract,
+    declarativeContract,
     domainContract,
     groupAccessContract,
     groupContract,
     manifestContract,
     projectContract,
+    projectInternalContract,
+    projectInternalReadsContract,
+    projectWorkloadConfigContract,
+    projectWorkerTasksContract,
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
@@ -41,6 +42,9 @@ const contract = oc.router({
     manifest: manifestContract,
     project: projectContract,
     service: serviceContract,
+    // Peer-only, mesh-exposed contract served beside the public surface.
+    projectInternal: projectInternalContract,
+    projectInternalReads: projectInternalReadsContract,
     domain: domainContract,
     group: groupContract,
     groupAccess: groupAccessContract,
@@ -49,6 +53,9 @@ const contract = oc.router({
     projectTransfer: projectTransferContract,
     // Served here, owned by the BFF's package: the template catalogue.
     template: templateContract,
+    workloadConfig: projectWorkloadConfigContract,
+    declarative: declarativeContract,
+    workerTasks: projectWorkerTasksContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */
@@ -68,17 +75,10 @@ const KNOWN_GAPS: readonly string[] = [
  */
 const KNOWN_UNCONTRACTED: readonly string[] = []
 
-const controllerFiles = (
-    readdirSync(import.meta.dirname, { recursive: true }) as string[]
-).filter((file) => file.endsWith('.controller.ts'))
-
-// `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
-const controllers = (
-    await Promise.all(
-        controllerFiles.map(
-            (file) => import(path.join(import.meta.dirname, file))
-        )
-    )
+const controllers = Object.values(
+    import.meta.glob<Record<string, unknown>>('./**/*.controller.ts', {
+        eager: true,
+    })
 )
     .flatMap((module) => Object.values(module))
     .filter(

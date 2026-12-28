@@ -1,15 +1,17 @@
 import { and, desc, eq, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import {
     authEmailDeliveries,
     authEmailOutbox,
     type AuthEmailOutboxRow,
 } from '@deployer/schema/global/identity/auth-email'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 /** A durable failure of the outbox store, not of a delivery. */
 export class EmailOutboxFailure {
@@ -42,10 +44,14 @@ function toPending(row: AuthEmailOutboxRow): PendingEmail {
     }
 }
 
-function attempt<T>(
-    operation: () => Promise<T>
-): Effect.Effect<T, EmailOutboxFailure> {
-    return fromAbortable(operation, (cause) => new EmailOutboxFailure(cause))
+/** One Effect query boundary; driver errors become the typed failure. */
+function attempt<A, E, R>(
+    database: DatabaseShape,
+    operation: (db: DatabaseShape['db']) => Effect.Effect<A, E, R>
+): Effect.Effect<A, EmailOutboxFailure, R> {
+    return storage(database, operation).pipe(
+        Effect.mapError((failure) => new EmailOutboxFailure(failure.cause))
+    )
 }
 
 export type EnqueueEmailInput = {
@@ -120,37 +126,39 @@ export class EmailOutboxRepository extends Context.Service<
             input: EnqueueEmailInput
         ): ReturnType<EmailOutboxRepositoryShape['enqueue']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
-                    db
-                        .insert(authEmailOutbox)
-                        .values({
-                            kind: input.kind,
-                            template: input.template,
-                            recipient: input.recipient,
-                            subject: input.subject,
-                            bodyText: input.bodyText,
-                            bodyHtml: input.bodyHtml,
-                            ...(input.payload === undefined
-                                ? {}
-                                : { payload: input.payload }),
-                            dedupeKey: input.dedupeKey,
-                        })
-                        .onConflictDoNothing({
-                            target: authEmailOutbox.dedupeKey,
-                        })
-                        .returning({ id: authEmailOutbox.id })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .insert(authEmailOutbox)
+                            .values({
+                                kind: input.kind,
+                                template: input.template,
+                                recipient: input.recipient,
+                                subject: input.subject,
+                                bodyText: input.bodyText,
+                                bodyHtml: input.bodyHtml,
+                                ...(input.payload === undefined
+                                    ? {}
+                                    : { payload: input.payload }),
+                                dedupeKey: input.dedupeKey,
+                            })
+                            .onConflictDoNothing({
+                                target: authEmailOutbox.dedupeKey,
+                            })
+                            .returning({ id: authEmailOutbox.id })
+                        const created = rows[0]
+                        if (created !== undefined) return { id: created.id }
+                        const existing = yield* db
+                            .select({ id: authEmailOutbox.id })
+                            .from(authEmailOutbox)
+                            .where(
+                                eq(authEmailOutbox.dedupeKey, input.dedupeKey)
+                            )
+                            .limit(1)
+                        return { id: existing[0]?.id ?? '' }
+                    })
                 )
-                const created = rows[0]
-                if (created !== undefined) return { id: created.id }
-                const existing = yield* attempt(() =>
-                    db
-                        .select({ id: authEmailOutbox.id })
-                        .from(authEmailOutbox)
-                        .where(eq(authEmailOutbox.dedupeKey, input.dedupeKey))
-                        .limit(1)
-                )
-                return { id: existing[0]?.id ?? '' }
             })
         }
 
@@ -159,8 +167,8 @@ export class EmailOutboxRepository extends Context.Service<
             now: Date
         ): ReturnType<EmailOutboxRepositoryShape['due']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(authEmailOutbox)
@@ -172,8 +180,7 @@ export class EmailOutboxRepository extends Context.Service<
                         )
                         .orderBy(authEmailOutbox.nextAttemptAt)
                         .limit(Math.min(Math.max(limit, 1), 100))
-                )
-                return rows.map(toPending)
+                ).pipe(Effect.map((rows) => rows.map(toPending)))
             })
         }
 
@@ -181,8 +188,8 @@ export class EmailOutboxRepository extends Context.Service<
             id: string
         ): ReturnType<EmailOutboxRepositoryShape['markSending']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db
                         .update(authEmailOutbox)
                         .set({
@@ -198,8 +205,8 @@ export class EmailOutboxRepository extends Context.Service<
             id: string
         ): ReturnType<EmailOutboxRepositoryShape['markSent']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db
                         .update(authEmailOutbox)
                         .set({
@@ -221,8 +228,8 @@ export class EmailOutboxRepository extends Context.Service<
             }
         ): ReturnType<EmailOutboxRepositoryShape['markFailed']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db
                         .update(authEmailOutbox)
                         .set({
@@ -239,8 +246,8 @@ export class EmailOutboxRepository extends Context.Service<
             input: Parameters<EmailOutboxRepositoryShape['recordDelivery']>[0]
         ): ReturnType<EmailOutboxRepositoryShape['recordDelivery']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db.insert(authEmailDeliveries).values({
                         outboxId: input.outboxId,
                         status: input.status,
@@ -256,8 +263,8 @@ export class EmailOutboxRepository extends Context.Service<
             limit: number
         ): ReturnType<EmailOutboxRepositoryShape['recent']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
                     db
                         .select({
                             id: authEmailOutbox.id,
@@ -274,7 +281,6 @@ export class EmailOutboxRepository extends Context.Service<
                         .orderBy(desc(authEmailOutbox.createdAt))
                         .limit(Math.min(Math.max(limit, 1), 100))
                 )
-                return rows
             })
         }
     }

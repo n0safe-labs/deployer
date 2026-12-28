@@ -1,6 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { DockerCleanupController } from './controllers/docker-cleanup.controller'
 import { DockerCleanupClientsPort } from './docker-cleanup.clients.port'

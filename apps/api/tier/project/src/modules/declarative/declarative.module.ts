@@ -1,6 +1,15 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { ConfigRepoModule } from '@/modules/config-repo/config-repo.module'
 import { GroupStore } from '@/modules/group/repositories/group.repository'
@@ -13,7 +22,10 @@ import { ServiceDomainModule } from '@/modules/service/service.module'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { DeclarativeController } from './controllers/declarative.controller'
-import { DeclarativePlanRepository } from './repositories/declarative-plan.repository'
+import {
+    DeclarativePlanRepository,
+    DeclarativePlanRepositoryImpl,
+} from './repositories/declarative-plan.repository'
 import { EnvironmentMatrixRepository } from './repositories/environment-matrix.repository'
 import { SecretReferenceRepository } from './repositories/secret-reference.repository'
 import { DeclarativeEnvironmentService } from './services/declarative-environment.service'
@@ -57,7 +69,14 @@ export class DeclarativeDomainModule extends createModuleContext(
             },
             {
                 provide: DeclarativePlanRepository,
-                useValue: DeclarativePlanRepository.live,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new DeclarativePlanRepositoryImpl(
+                        new PeerReads(services, secrets, 'svc-project')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
             },
             {
                 provide: SecretReferenceRepository,

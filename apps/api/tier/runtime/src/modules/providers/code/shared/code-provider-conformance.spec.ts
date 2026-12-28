@@ -6,17 +6,16 @@ import { Effect } from 'effect'
 import { describe, it, expect, vi } from 'vitest'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
-import { GlobalDatabaseService } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import {
     GitService,
     type GitServiceShape,
 } from '@deployer/shared/core/modules/git/services/git.service'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 import { SourceGitPort } from '../../providers.ports'
 import { BitbucketCredentials } from '../bitbucket/services/bitbucket-credentials.service'
 import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
@@ -36,8 +35,8 @@ import { UploadSourceProvider } from '../upload/services/upload-source-provider.
 
 import type { CodeProviderRequirements } from './code-provider.interface'
 
-/** The database these cases never read: an uninitialised handle, so an accidental read throws. */
-const neverUsedDatabase = new GlobalDatabaseService.live()
+/** The database these cases never read: an empty handle, so an accidental read throws. */
+const neverUsedDatabase = { db: {} } as unknown as DatabaseShape
 
 const tempDir = (prefix: string): string => mkdtempSync(join(tmpdir(), prefix))
 
@@ -84,8 +83,7 @@ const provideAll = <A, E>(
             forRepository: () => Effect.succeed(null),
         }),
         Effect.provideService(GitHubService, new GitHubService.live()),
-        Effect.provideService(RuntimeDb, RuntimeDb.live),
-        Effect.provideService(RuntimeDatabasePort, neverUsedDatabase),
+        Effect.provideService(DatabasePort, neverUsedDatabase),
         Effect.provideService(
             UploadBundleRegistry,
             overrides.uploadBundles ??

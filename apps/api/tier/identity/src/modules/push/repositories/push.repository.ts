@@ -11,11 +11,14 @@ import {
     relationPredicates,
 } from '@deployer/shared/core/modules/database/query/relation-predicates'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { PushRepositoryFailure } from '../push.failures'
 
-import { attempt } from './push.repository.utils'
+import { mapPushRepositoryFailure } from './push.repository.utils'
 
 import type {
     NewSubscription,
@@ -91,39 +94,49 @@ export class PushRepository extends Context.Service<
         findByEndpoint(
             endpoint: string
         ): ReturnType<PushRepositoryShape['findByEndpoint']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(pushSubscription)
-                        .where(eq(pushSubscription.endpoint, endpoint))
-                        .limit(1)
-                    return rows[0] ?? null
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select()
+                                .from(pushSubscription)
+                                .where(
+                                    eq(pushSubscription.endpoint, endpoint)
+                                )
+                                .limit(1)
+                            return rows[0] ?? null
+                        })
+                    )
                 })
-            })
+            )
         }
 
         listByUser(
             userId: string,
             onlyActive: boolean
         ): ReturnType<PushRepositoryShape['listByUser']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const where = allOf(
-                        eq(pushSubscription.userId, userId),
-                        onlyActive
-                            ? eq(pushSubscription.isActive, true)
-                            : undefined
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const where = allOf(
+                                eq(pushSubscription.userId, userId),
+                                onlyActive
+                                    ? eq(pushSubscription.isActive, true)
+                                    : undefined
+                            )
+                            return yield* db
+                                .select()
+                                .from(pushSubscription)
+                                .where(where)
+                                .orderBy(desc(pushSubscription.createdAt))
+                        })
                     )
-                    return db
-                        .select()
-                        .from(pushSubscription)
-                        .where(where)
-                        .orderBy(desc(pushSubscription.createdAt))
                 })
-            })
+            )
         }
 
         /**
@@ -134,22 +147,26 @@ export class PushRepository extends Context.Service<
             userId: string,
             onlyActive: boolean
         ): ReturnType<PushRepositoryShape['countByUser']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const where = allOf(
-                        eq(pushSubscription.userId, userId),
-                        onlyActive
-                            ? eq(pushSubscription.isActive, true)
-                            : undefined
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const where = allOf(
+                                eq(pushSubscription.userId, userId),
+                                onlyActive
+                                    ? eq(pushSubscription.isActive, true)
+                                    : undefined
+                            )
+                            const rows = yield* db
+                                .select({ value: count() })
+                                .from(pushSubscription)
+                                .where(where)
+                            return rows[0]?.value ?? 0
+                        })
                     )
-                    const rows = await db
-                        .select({ value: count() })
-                        .from(pushSubscription)
-                        .where(where)
-                    return rows[0]?.value ?? 0
                 })
-            })
+            )
         }
 
         /**
@@ -165,26 +182,33 @@ export class PushRepository extends Context.Service<
         countDeliverable(): ReturnType<
             PushRepositoryShape['countDeliverable']
         > {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rel = relationPredicates(db)
-                    const rows = await db
-                        .select({ value: count() })
-                        .from(pushSubscription)
-                        .where(
-                            allOf(
-                                eq(pushSubscription.isActive, true),
-                                rel.existsIn(
-                                    user,
-                                    eq(user.id, pushSubscription.userId),
-                                    eq(user.banned, false)
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rel = relationPredicates(db)
+                            const rows = yield* db
+                                .select({ value: count() })
+                                .from(pushSubscription)
+                                .where(
+                                    allOf(
+                                        eq(pushSubscription.isActive, true),
+                                        rel.existsIn(
+                                            user,
+                                            eq(
+                                                user.id,
+                                                pushSubscription.userId
+                                            ),
+                                            eq(user.banned, false)
+                                        )
+                                    )
                                 )
-                            )
-                        )
-                    return rows[0]?.value ?? 0
+                            return rows[0]?.value ?? 0
+                        })
+                    )
                 })
-            })
+            )
         }
 
         /**
@@ -198,49 +222,57 @@ export class PushRepository extends Context.Service<
         upsert(
             input: NewSubscription
         ): ReturnType<PushRepositoryShape['upsert']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const now = new Date()
-                    const rows = await db
-                        .insert(pushSubscription)
-                        .values({
-                            id: crypto.randomUUID(),
-                            userId: input.userId,
-                            endpoint: input.endpoint,
-                            p256dh: input.p256dh,
-                            auth: input.auth,
-                            deviceName: input.deviceName ?? null,
-                            userAgent: input.userAgent ?? null,
-                            isActive: true,
-                            createdAt: now,
-                            updatedAt: now,
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    const rows = yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const now = new Date()
+                            return yield* db
+                                .insert(pushSubscription)
+                                .values({
+                                    id: crypto.randomUUID(),
+                                    userId: input.userId,
+                                    endpoint: input.endpoint,
+                                    p256dh: input.p256dh,
+                                    auth: input.auth,
+                                    deviceName: input.deviceName ?? null,
+                                    userAgent: input.userAgent ?? null,
+                                    isActive: true,
+                                    createdAt: now,
+                                    updatedAt: now,
+                                })
+                                .onConflictDoUpdate({
+                                    target: pushSubscription.endpoint,
+                                    set: {
+                                        userId: input.userId,
+                                        p256dh: input.p256dh,
+                                        auth: input.auth,
+                                        deviceName: input.deviceName ?? null,
+                                        userAgent: input.userAgent ?? null,
+                                        isActive: true,
+                                        updatedAt: now,
+                                    },
+                                })
+                                .returning()
                         })
-                        .onConflictDoUpdate({
-                            target: pushSubscription.endpoint,
-                            set: {
-                                userId: input.userId,
-                                p256dh: input.p256dh,
-                                auth: input.auth,
-                                deviceName: input.deviceName ?? null,
-                                userAgent: input.userAgent ?? null,
-                                isActive: true,
-                                updatedAt: now,
-                            },
-                        })
-                        .returning()
+                    )
 
                     const row = rows[0]
                     if (row === undefined) {
                         // `returning()` on a successful insert always yields a row; its absence is
                         // a driver-contract violation, not a user error.
-                        throw new Error(
-                            'upsert into push_subscription returned no row'
+                        return yield* Effect.fail(
+                            new PushRepositoryFailure({
+                                cause: new Error(
+                                    'upsert into push_subscription returned no row'
+                                ),
+                            })
                         )
                     }
                     return row
                 })
-            })
+            )
         }
 
         /** Delete one endpoint, scoped to its owner so a caller cannot remove another's. */
@@ -248,34 +280,46 @@ export class PushRepository extends Context.Service<
             userId: string,
             endpoint: string
         ): ReturnType<PushRepositoryShape['deleteByEndpointForUser']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .delete(pushSubscription)
-                        .where(
-                            and(
-                                eq(pushSubscription.userId, userId),
-                                eq(pushSubscription.endpoint, endpoint)
-                            )
-                        )
-                        .returning({ id: pushSubscription.id })
-                    return rows.length > 0
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .delete(pushSubscription)
+                                .where(
+                                    and(
+                                        eq(pushSubscription.userId, userId),
+                                        eq(
+                                            pushSubscription.endpoint,
+                                            endpoint
+                                        )
+                                    )
+                                )
+                                .returning({ id: pushSubscription.id })
+                            return rows.length > 0
+                        })
+                    )
                 })
-            })
+            )
         }
 
         /** Record that a delivery succeeded, so "last used" reflects reality. */
         markUsed(id: string): ReturnType<PushRepositoryShape['markUsed']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    await db
-                        .update(pushSubscription)
-                        .set({ lastUsedAt: new Date(), updatedAt: new Date() })
-                        .where(eq(pushSubscription.id, id))
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    yield* storage(database, (db) =>
+                        db
+                            .update(pushSubscription)
+                            .set({
+                                lastUsedAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(pushSubscription.id, id))
+                    )
                 })
-            })
+            )
         }
 
         /**
@@ -287,38 +331,44 @@ export class PushRepository extends Context.Service<
          * from the delivery set.
          */
         deactivate(id: string): ReturnType<PushRepositoryShape['deactivate']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    await db
-                        .update(pushSubscription)
-                        .set({ isActive: false, updatedAt: new Date() })
-                        .where(eq(pushSubscription.id, id))
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    yield* storage(database, (db) =>
+                        db
+                            .update(pushSubscription)
+                            .set({ isActive: false, updatedAt: new Date() })
+                            .where(eq(pushSubscription.id, id))
+                    )
                 })
-            })
+            )
         }
 
         findVapidKeys(
             userId: string
         ): ReturnType<PushRepositoryShape['findVapidKeys']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(userVapidKeys)
-                        .where(eq(userVapidKeys.userId, userId))
-                        .limit(1)
-                    const row = rows[0]
-                    if (row === undefined) return null
-                    return {
-                        userId: row.userId,
-                        publicKey: row.publicKey,
-                        privateKey: row.privateKey,
-                        subject: row.subject ?? '',
-                    }
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select()
+                                .from(userVapidKeys)
+                                .where(eq(userVapidKeys.userId, userId))
+                                .limit(1)
+                            const row = rows[0]
+                            if (row === undefined) return null
+                            return {
+                                userId: row.userId,
+                                publicKey: row.publicKey,
+                                privateKey: row.privateKey,
+                                subject: row.subject ?? '',
+                            }
+                        })
+                    )
                 })
-            })
+            )
         }
 
         /**
@@ -332,45 +382,58 @@ export class PushRepository extends Context.Service<
         insertVapidKeys(
             keys: VapidKeys
         ): ReturnType<PushRepositoryShape['insertVapidKeys']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    await db
-                        .insert(userVapidKeys)
-                        .values({
-                            // `id` is the primary key and is NOT database-defaulted, so it must be
-                            // supplied — and generated next to the insert that needs it, so a caller
-                            // cannot propose one.
-                            id: crypto.randomUUID(),
-                            userId: keys.userId,
-                            publicKey: keys.publicKey,
-                            privateKey: keys.privateKey,
-                            subject: keys.subject,
-                            createdAt: new Date(),
-                        })
-                        .onConflictDoNothing({ target: userVapidKeys.userId })
+            return mapPushRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    const stored = yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            yield* db
+                                .insert(userVapidKeys)
+                                .values({
+                                    // `id` is the primary key and is NOT database-defaulted, so it must be
+                                    // supplied — and generated next to the insert that needs it, so a caller
+                                    // cannot propose one.
+                                    id: crypto.randomUUID(),
+                                    userId: keys.userId,
+                                    publicKey: keys.publicKey,
+                                    privateKey: keys.privateKey,
+                                    subject: keys.subject,
+                                    createdAt: new Date(),
+                                })
+                                .onConflictDoNothing({
+                                    target: userVapidKeys.userId,
+                                })
 
-                    const rows = await db
-                        .select()
-                        .from(userVapidKeys)
-                        .where(eq(userVapidKeys.userId, keys.userId))
-                        .limit(1)
-                    const stored = rows[0]
-                    if (stored === undefined) {
+                            const rows = yield* db
+                                .select()
+                                .from(userVapidKeys)
+                                .where(eq(userVapidKeys.userId, keys.userId))
+                                .limit(1)
+                            const row = rows[0]
+                            if (row === undefined) return null
+                            return {
+                                userId: row.userId,
+                                publicKey: row.publicKey,
+                                privateKey: row.privateKey,
+                                subject: row.subject ?? '',
+                            }
+                        })
+                    )
+
+                    if (stored === null) {
                         // No conflict reported and no row present: the constraint and the read
                         // disagree, which is a real inconsistency rather than a race worth retrying.
-                        throw new Error(
-                            `VAPID keys for ${keys.userId} were not stored and do not exist`
+                        return yield* Effect.fail(
+                            new PushRepositoryFailure({
+                                cause: new Error(
+                                    `VAPID keys for ${keys.userId} were not stored and do not exist`
+                                ),
+                            })
                         )
                     }
-                    return {
-                        userId: stored.userId,
-                        publicKey: stored.publicKey,
-                        privateKey: stored.privateKey,
-                        subject: stored.subject ?? '',
-                    }
+                    return stored
                 })
-            })
+            )
         }
     }
 }

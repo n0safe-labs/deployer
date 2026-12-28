@@ -1,7 +1,30 @@
 # Local trace store. The explorer queries Tempo's HTTP API on :3200; the
 # collector delivers OTLP/HTTP on :4318. `/ready` is what the status card probes.
+#
+# log_level: error suppresses an upstream Tempo 2.6.1 false warning on every
+# boot: tempodb/wal.New creates `<wal.path>/blocks` itself, then RescanBlocks
+# logs `unowned file entry ignored during wal replay file=blocks`. Resetting
+# the volume does not fix it; error level keeps boot logs clean while real
+# errors still surface.
+#
+# Expected benign Tempo 2.6.1 noise with this minimal single-binary config:
+# - ~20x `gRPC queue is stopped` during graceful shutdown.
+# - `metrics-generator is not configured` (metrics generator intentionally
+#   disabled; no metrics generator/storage blocks are enabled here).
+# - `Worker address is empty in single binary mode... automatic worker
+#   configuration`.
+# Keep log_level: error; do not add metrics-generator/storage just to silence
+# expected shutdown/noise lines.
+#
+# BIND WARNING (DL-095): 0.0.0.0 is the CONTAINER-internal listen address so
+# the collector and tier explorer reach Tempo across both Docker bridge
+# networks (deployer_platform + app_network_dev). Never publish these ports on
+# the host beyond loopback (compose publishes 127.0.0.1:3200 only). Dev-only
+# single-host isolation; production must isolate/firewall the tier networks so
+# only platform containers can dial Tempo.
 server:
   http_listen_port: 3200
+  log_level: error
 
 distributor:
   receivers:

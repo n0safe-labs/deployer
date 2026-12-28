@@ -16,6 +16,7 @@ export * from './modules/builds'
 export * from './modules/observability'
 export * from './modules/logs'
 export * from './modules/schedule'
+export * from './modules/internal-reads'
 export * from './modules/storage'
 export * from './modules/preview'
 export * from './modules/registry'
@@ -27,6 +28,8 @@ export * from './modules/automation'
 export * from './modules/secret-rotation'
 export * from './modules/edge'
 export * from './modules/cdn'
+export * from './modules/workload'
+export * from './modules/flags'
 
 import { oc } from '@orpc/contract'
 
@@ -53,6 +56,8 @@ import { webhookContract } from './modules/webhooks'
 import { secretsProviderContract } from './modules/secrets-providers'
 import { scheduleContract } from './modules/schedule'
 import { storageProductContract } from './modules/storage'
+import { runtimeWorkloadContract } from './modules/workload'
+import { runtimeFlagsContract } from './modules/flags'
 
 /**
  * The WHOLE runtime service, as one contract.
@@ -90,6 +95,8 @@ export const runtimeContract: {
     secretRotation: typeof secretRotationContract
     edgeFunctions: typeof edgeFunctionContract
     cdn: typeof cdnContract
+    workload: typeof runtimeWorkloadContract
+    flags: typeof runtimeFlagsContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
@@ -111,6 +118,8 @@ export const runtimeContract: {
     secretRotation: secretRotationContract,
     edgeFunctions: edgeFunctionContract,
     cdn: cdnContract,
+    workload: runtimeWorkloadContract,
+    flags: runtimeFlagsContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

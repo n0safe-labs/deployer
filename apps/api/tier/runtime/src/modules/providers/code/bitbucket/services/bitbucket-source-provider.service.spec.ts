@@ -1,13 +1,12 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { SourceGitPort } from '../../../providers.ports'
 import { GiteaCredentials } from '../../gitea/services/gitea-credentials.service'
@@ -33,11 +32,11 @@ const credential = {
 }
 
 /**
- * `RuntimeDb.use` names the Nest-owned database service. A unit spec has no
+ * `DatabasePort` names the Nest-owned database service. A unit spec has no
  * pool and the Bitbucket branch never reads it, so this is the tag's shape and
  * nothing else — not `as never`, which would hide a genuinely missing provider.
  */
-const globalDatabase = {} as unknown as GlobalDatabaseServiceShape
+const globalDatabase = { db: {} } as unknown as DatabaseShape
 
 describe('BitbucketSourceProvider', () => {
     const gitService = {
@@ -81,8 +80,7 @@ describe('BitbucketSourceProvider', () => {
                     forRepository: () => Effect.succeed(null),
                 }),
                 Effect.provideService(GitHubService, new GitHubService.live()),
-                Effect.provideService(RuntimeDb, RuntimeDb.live),
-                Effect.provideService(RuntimeDatabasePort, globalDatabase),
+                Effect.provideService(DatabasePort, globalDatabase),
                 Effect.provideService(UploadBundleRegistry, {
                     register: () => Effect.die('not used by this spec'),
                     findByUploadId: () => Effect.succeed(null),

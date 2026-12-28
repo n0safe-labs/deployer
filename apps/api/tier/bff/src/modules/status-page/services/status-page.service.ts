@@ -21,8 +21,9 @@ import type {
     StatusCheckView,
 } from '@deployer/fleet-contracts'
 import type { GroupTreeView } from '@deployer/project-contracts'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
@@ -252,7 +253,8 @@ export type StatusPageServiceShape = {
         | IncidentService
         | IncidentRepository
         | AttentionClientsPort
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     /**
      * The settings screen's preview: the SAME projection as `get`, composed from the
@@ -270,7 +272,8 @@ export type StatusPageServiceShape = {
         | IncidentService
         | IncidentRepository
         | AttentionClientsPort
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     /** Validate and reserve an address before the tree save. */
     readonly validate: (
@@ -278,7 +281,10 @@ export type StatusPageServiceShape = {
     ) => Effect.Effect<
         { readonly ok: true },
         unknown,
-        StatusPageProjectPort | ProjectReadsPort | DatabasePort
+        | StatusPageProjectPort
+        | ProjectReadsPort
+        | ServiceClients
+        | PlatformSecret
     >
     /** Subscribe a visitor address to a published page; starts `pending`. */
     readonly subscribe: (
@@ -287,7 +293,10 @@ export type StatusPageServiceShape = {
     ) => Effect.Effect<
         { readonly subscribed: true; readonly status: 'pending' },
         unknown,
-        StatusPageProjectPort | StatusPageStorePort | DatabasePort
+        | StatusPageProjectPort
+        | StatusPageStorePort
+        | ServiceClients
+        | PlatformSecret
     >
     /** Spend a confirmation token inside its window. */
     readonly confirmSubscription: (
@@ -295,7 +304,7 @@ export type StatusPageServiceShape = {
     ) => Effect.Effect<
         { readonly confirmed: true },
         unknown,
-        StatusPageStorePort | DatabasePort
+        StatusPageStorePort | ServiceClients | PlatformSecret
     >
     /** Stop a subscription with its unsubscribe token. */
     readonly unsubscribe: (
@@ -303,7 +312,7 @@ export type StatusPageServiceShape = {
     ) => Effect.Effect<
         { readonly unsubscribed: true },
         unknown,
-        StatusPageStorePort | DatabasePort
+        StatusPageStorePort | ServiceClients | PlatformSecret
     >
     /** The operator's persisted incidents for one root (tree-verified). */
     readonly listIncidents: (
@@ -311,7 +320,7 @@ export type StatusPageServiceShape = {
     ) => Effect.Effect<
         { items: StatusPageIncidentAdmin[] },
         unknown,
-        ProjectReadsPort | StatusPageStorePort | DatabasePort
+        ProjectReadsPort | StatusPageStorePort | ServiceClients | PlatformSecret
     >
     /** Open a persisted incident on the caller's own root. */
     readonly createIncident: (
@@ -320,7 +329,7 @@ export type StatusPageServiceShape = {
     ) => Effect.Effect<
         StatusPageIncidentAdmin,
         unknown,
-        ProjectReadsPort | StatusPageStorePort | DatabasePort
+        ProjectReadsPort | StatusPageStorePort | ServiceClients | PlatformSecret
     >
     /** Append an update and notify confirmed subscribers. */
     readonly createIncidentUpdate: (
@@ -329,7 +338,7 @@ export type StatusPageServiceShape = {
     ) => Effect.Effect<
         StatusPageIncidentUpdateViewAdmin,
         unknown,
-        ProjectReadsPort | StatusPageStorePort | DatabasePort
+        ProjectReadsPort | StatusPageStorePort | ServiceClients | PlatformSecret
     >
     /** Clear the public cache for the saved/unpublished address and record the audit. */
     readonly invalidate: (
@@ -341,10 +350,7 @@ export type StatusPageServiceShape = {
             readonly action: 'status-page.publish' | 'status-page.unpublish'
         },
         unknown,
-        | ProjectReadsPort
-        | PlatformAuditService
-        | PlatformAuditRepository
-        | DatabasePort
+        ProjectReadsPort | PlatformAuditService | PlatformAuditRepository
     >
     /** The operator view, forwarded from fleet. Hosts and errors are allowed here. */
     readonly checks: (
@@ -824,7 +830,10 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
     ): Effect.Effect<
         ResolvedPage | null,
         unknown,
-        StatusPageStorePort | StatusPageProjectPort | DatabasePort
+        | StatusPageStorePort
+        | StatusPageProjectPort
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen(function* () {
             const store = yield* StatusPageStorePort
@@ -865,7 +874,7 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
     ): Effect.Effect<
         ResolvedPage,
         unknown,
-        ProjectReadsPort | StatusPageStorePort | DatabasePort
+        ProjectReadsPort | StatusPageStorePort | ServiceClients | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const { tree, root } = yield* this.requireRoot(rootId)

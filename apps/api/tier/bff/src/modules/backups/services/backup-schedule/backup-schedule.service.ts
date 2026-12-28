@@ -14,7 +14,8 @@ import {
     type PlatformBackupRunRow,
     type PlatformBackupScheduleRow,
 } from '@deployer/schema/global/platform/platform-backup'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { BackupRunRepository } from '../../repositories/backup-run.repository'
 import {
@@ -122,7 +123,7 @@ export type BackupScheduleServiceShape = {
     readonly get: () => Effect.Effect<
         BackupsSchedule,
         unknown,
-        BackupScheduleRepository | DatabasePort
+        BackupScheduleRepository | ServiceClients | PlatformSecret
     >
 
     /**
@@ -137,13 +138,13 @@ export type BackupScheduleServiceShape = {
     ) => Effect.Effect<
         BackupsSchedule,
         unknown,
-        BackupScheduleRepository | DatabasePort
+        BackupScheduleRepository | ServiceClients | PlatformSecret
     >
 
     /** The attempt ledger, newest first. */
     readonly listRuns: (
         limit: number
-    ) => Effect.Effect<BackupsRuns, unknown, BackupRunRepository | DatabasePort>
+    ) => Effect.Effect<BackupsRuns, unknown, BackupRunRepository | ServiceClients | PlatformSecret>
 
     /**
      * Open a manual attempt.
@@ -156,20 +157,20 @@ export type BackupScheduleServiceShape = {
     readonly recordManualStart: () => Effect.Effect<
         PlatformBackupRunRow,
         unknown,
-        BackupRunRepository | DatabasePort
+        BackupRunRepository | ServiceClients | PlatformSecret
     >
 
     /** Close a manual attempt that produced an archive. */
     readonly recordManualCompletion: (
         runId: string,
         result: ManualBackupResult
-    ) => Effect.Effect<void, unknown, BackupRunRepository | DatabasePort>
+    ) => Effect.Effect<void, unknown, BackupRunRepository | ServiceClients | PlatformSecret>
 
     /** Close a manual attempt that was refused or failed. */
     readonly recordManualFailure: (
         runId: string,
         error: string
-    ) => Effect.Effect<void, unknown, BackupRunRepository | DatabasePort>
+    ) => Effect.Effect<void, unknown, BackupRunRepository | ServiceClients | PlatformSecret>
 }
 
 /**

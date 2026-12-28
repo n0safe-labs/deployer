@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm'
+import { desc, eq, inArray, lt, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -6,17 +6,17 @@ import {
     healthChecks,
     serviceHealthConfigs,
 } from '@deployer/schema/global/health/health'
-import { services } from '@deployer/schema/global/project/deployment'
-// The environment name in per-check history is a project-owned row read by id.
-import { environments } from '@deployer/schema/global/project/environment'
-// A probe is attributed to the newest successful deployment's environment, so
-// the probe reads one runtime row it does not own. Read-only and keyed by service.
-import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     DatabasePort,
     StorageFailure,
     storage,
 } from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 import {
     nextRun,
@@ -45,9 +45,9 @@ import {
  *
  * ── WHY `ensureConfig` NEVER UPDATES ────────────────────────────────────────
  * The row's switch and alert fields belong to whoever edits them (`alertOnFailure`,
- * `alertWebhookUrl`, the cadence). The sweep only needs a row to exist so the identity
- * notification dispatcher can find it; `ON CONFLICT DO NOTHING` mirrors the declared
- * probe once and never overwrites an operator's later decision.
+ * `alertWebhookUrl`, the cadence). The sweep reads them to decide whether it publishes
+ * a transition and what `alertConfig` rides on it; `ON CONFLICT DO NOTHING` mirrors the
+ * declared probe once and never overwrites an operator's later decision.
  */
 
 /** One active service and its declared (container-local) probe fields. */
@@ -71,7 +71,7 @@ export type ServiceHealthServiceRow = {
     readonly healthCheckCommand: string | null
 }
 
-/** The config fields the sweep and the identity dispatcher actually read. */
+/** The config fields the sweep actually reads. */
 export type ServiceHealthConfigRecord = {
     readonly serviceId: string
     readonly enabled: boolean
@@ -135,8 +135,7 @@ export type ServiceHealthJobRow = {
 export type ServiceHealthRepositoryShape = {
     readonly listActiveServices: () => Effect.Effect<
         ServiceHealthServiceRow[],
-        StorageFailure,
-        DatabasePort
+        StorageFailure
     >
     readonly listConfigs: (
         serviceIds: readonly string[]
@@ -157,8 +156,7 @@ export type ServiceHealthRepositoryShape = {
         serviceIds: readonly string[]
     ) => Effect.Effect<
         Map<string, ServiceHealthEnvironment>,
-        StorageFailure,
-        DatabasePort
+        StorageFailure
     >
     readonly insertCheck: (
         row: ServiceHealthCheckInsert
@@ -198,42 +196,64 @@ const declarationOf = (
     expectedText: service.healthCheckExpectedText,
 })
 
+/** Peer read contracts cap every id list and the active-service limit at this many rows. */
+const PEER_READS_MAX_IDS = 500
+
+function chunksOf<T>(items: readonly T[], size: number): T[][] {
+    const chunks: T[][] = []
+    for (let index = 0; index < items.length; index += size) {
+        chunks.push(items.slice(index, index + size))
+    }
+    return chunks
+}
+
 export class ServiceHealthRepository extends Context.Service<
     ServiceHealthRepository,
     ServiceHealthRepositoryShape
 >()('health/ServiceHealthRepository') {
     static readonly live = class ServiceHealthRepositoryImpl implements ServiceHealthRepositoryShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         listActiveServices(): ReturnType<
             ServiceHealthRepositoryShape['listActiveServices']
         > {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, (db) =>
-                    db
-                        .select({
-                            id: services.id,
-                            projectId: services.projectId,
-                            name: services.name,
-                            port: services.port,
-                            healthCheckPath: services.healthCheckPath,
-                            healthCheckInterval: services.healthCheckInterval,
-                            healthCheckTimeout: services.healthCheckTimeout,
-                            healthCheckRetries: services.healthCheckRetries,
-                            healthCheckMethod: services.healthCheckMethod,
-                            healthCheckScheme: services.healthCheckScheme,
-                            healthCheckHost: services.healthCheckHost,
-                            healthCheckPort: services.healthCheckPort,
-                            healthCheckStartPeriod:
-                                services.healthCheckStartPeriod,
-                            healthCheckExpectedStatus:
-                                services.healthCheckExpectedStatus,
-                            healthCheckExpectedText:
-                                services.healthCheckExpectedText,
-                            healthCheckCommand: services.healthCheckCommand,
+                const peer = yield* requirePeerReads(peerReads)
+                const { services } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) =>
+                        client.serviceHealthRefs({
+                            // The project contract caps this read at 500; the sweep's
+                            // own bound is larger, so take what the peer can answer.
+                            limit: Math.min(
+                                SERVICE_HEALTH_MAX_SERVICES,
+                                PEER_READS_MAX_IDS
+                            ),
                         })
-                        .from(services)
-                        .where(eq(services.isActive, true))
-                        .limit(SERVICE_HEALTH_MAX_SERVICES)
+                )
+                return services.map(
+                    (service): ServiceHealthServiceRow => ({
+                        id: service.id,
+                        projectId: service.projectId,
+                        name: service.name,
+                        port: service.port,
+                        healthCheckPath: service.healthCheckPath,
+                        healthCheckInterval: service.healthCheckInterval,
+                        healthCheckTimeout: service.healthCheckTimeout,
+                        healthCheckRetries: service.healthCheckRetries,
+                        healthCheckMethod: service.healthCheckMethod,
+                        healthCheckScheme: service.healthCheckScheme,
+                        healthCheckHost: service.healthCheckHost,
+                        healthCheckPort: service.healthCheckPort,
+                        healthCheckStartPeriod: service.healthCheckStartPeriod,
+                        healthCheckExpectedStatus:
+                            service.healthCheckExpectedStatus,
+                        healthCheckExpectedText:
+                            service.healthCheckExpectedText,
+                        healthCheckCommand: service.healthCheckCommand,
+                    })
                 )
             })
         }
@@ -314,43 +334,62 @@ export class ServiceHealthRepository extends Context.Service<
         latestEnvironments(
             serviceIds: readonly string[]
         ): ReturnType<ServiceHealthRepositoryShape['latestEnvironments']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
                 if (serviceIds.length === 0) {
                     return new Map<string, ServiceHealthEnvironment>()
                 }
-                const database = yield* DatabasePort
-                const rows = yield* storage(database, (db) =>
-                    db
-                        .selectDistinctOn([deployments.serviceId], {
-                            serviceId: deployments.serviceId,
-                            environmentId: deployments.environmentId,
-                            environmentName: environments.name,
-                            deploymentEnvironment: deployments.environment,
-                        })
-                        .from(deployments)
-                        .leftJoin(
-                            environments,
-                            eq(environments.id, deployments.environmentId)
-                        )
-                        .where(
-                            and(
-                                inArray(deployments.serviceId, [...serviceIds]),
-                                eq(deployments.status, 'success')
-                            )
-                        )
-                        .orderBy(
-                            deployments.serviceId,
-                            desc(deployments.createdAt)
-                        )
-                )
+                const peer = yield* requirePeerReads(peerReads)
+                const deploymentRows: Array<{
+                    readonly serviceId: string
+                    readonly environmentId: string | null
+                    readonly environment: string
+                }> = []
+                for (const ids of chunksOf(serviceIds, PEER_READS_MAX_IDS)) {
+                    const { rows } = yield* peer.call(
+                        'runtime',
+                        runtimeInternalReadsContract,
+                        (client) =>
+                            client.latestSuccessfulEnvironmentByService({
+                                serviceIds: ids,
+                            })
+                    )
+                    deploymentRows.push(...rows)
+                }
+
+                const environmentIds = [
+                    ...new Set(
+                        deploymentRows
+                            .map((row) => row.environmentId)
+                            .filter((id): id is string => id !== null)
+                    ),
+                ]
+                const environmentNames = new Map<string, string>()
+                for (const ids of chunksOf(
+                    environmentIds,
+                    PEER_READS_MAX_IDS
+                )) {
+                    const { environments } = yield* peer.call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) => client.environmentRefs({ ids })
+                    )
+                    for (const environment of environments) {
+                        environmentNames.set(environment.id, environment.name)
+                    }
+                }
+
                 return new Map(
-                    rows.map((row) => [
+                    deploymentRows.map((row) => [
                         row.serviceId,
                         {
                             id: row.environmentId,
                             name:
-                                row.environmentName ??
-                                row.deploymentEnvironment,
+                                row.environmentId === null
+                                    ? row.environment
+                                    : (environmentNames.get(
+                                          row.environmentId
+                                      ) ?? row.environment),
                         },
                     ])
                 )

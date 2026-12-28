@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { databaseContract } from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
@@ -62,7 +62,7 @@ export class DatabaseImportController {
     importDump() {
         return procedure(databaseContract.importDump)
             .use(requireAuth())
-            .use(accessDeferred(IMPORT_SCOPE_REASON))
+            .use(accessDelegated(IMPORT_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseAccess(
                     input.params.id,
@@ -81,7 +81,7 @@ export class DatabaseImportController {
     importExecutionList() {
         return procedure(databaseContract.importExecutionList)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseAccess(
                     input.params.id,
@@ -104,7 +104,7 @@ export class DatabaseImportController {
     importExecutionGet() {
         return procedure(databaseContract.importExecutionGet)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseAccess(
                     input.params.id,
@@ -128,7 +128,7 @@ export class DatabaseImportController {
     importExecutionStream() {
         return procedure(databaseContract.importExecutionStream)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertDatabaseAccess(
                     input.params.id,

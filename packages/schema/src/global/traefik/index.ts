@@ -651,20 +651,18 @@ export const traefikServiceConfigs = pgTable(
         updatedAt: timestamp('updated_at').defaultNow(),
     },
     (table) => [
-        {
-            serviceIdIndex: index('traefik_service_configs_service_id_idx').on(
-                table.serviceId
-            ),
-            domainIndex: index('traefik_service_configs_domain_idx').on(
-                table.domain
-            ),
-            fullDomainIndex: index(
-                'traefik_service_configs_full_domain_idx'
-            ).on(table.fullDomain),
-            uniqueServiceConfig: uniqueIndex(
-                'traefik_service_configs_service_id_unique'
-            ).on(table.serviceId),
-        },
+        index('traefik_service_configs_service_id_idx').on(
+            table.serviceId
+        ),
+        index('traefik_service_configs_domain_idx').on(
+            table.domain
+        ),
+        index(
+            'traefik_service_configs_full_domain_idx'
+        ).on(table.fullDomain),
+        uniqueIndex(
+            'traefik_service_configs_service_id_unique'
+        ).on(table.serviceId),
     ]
 )
 
@@ -698,17 +696,15 @@ export const traefikDomainRoutes = pgTable(
         updatedAt: timestamp('updated_at').defaultNow(),
     },
     (table) => [
-        {
-            configIdIndex: index('traefik_domain_routes_config_id_idx').on(
-                table.configId
-            ),
-            hostRuleIndex: index('traefik_domain_routes_host_rule_idx').on(
-                table.hostRule
-            ),
-            priorityIndex: index('traefik_domain_routes_priority_idx').on(
-                table.priority
-            ),
-        },
+        index('traefik_domain_routes_config_id_idx').on(
+            table.configId
+        ),
+        index('traefik_domain_routes_host_rule_idx').on(
+            table.hostRule
+        ),
+        index('traefik_domain_routes_priority_idx').on(
+            table.priority
+        ),
     ]
 )
 
@@ -746,15 +742,13 @@ export const traefikServiceTargets = pgTable(
         updatedAt: timestamp('updated_at').defaultNow(),
     },
     (table) => [
-        {
-            configIdIndex: index('traefik_service_targets_config_id_idx').on(
-                table.configId
-            ),
-            urlIndex: index('traefik_service_targets_url_idx').on(table.url),
-            healthStatusIndex: index(
-                'traefik_service_targets_health_status_idx'
-            ).on(table.healthStatus),
-        },
+        index('traefik_service_targets_config_id_idx').on(
+            table.configId
+        ),
+        index('traefik_service_targets_url_idx').on(table.url),
+        index(
+            'traefik_service_targets_health_status_idx'
+        ).on(table.healthStatus),
     ]
 )
 
@@ -797,20 +791,18 @@ export const traefikSSLCertificates = pgTable(
         updatedAt: timestamp('updated_at').defaultNow(),
     },
     (table) => [
-        {
-            configIdIndex: index('traefik_ssl_certificates_config_id_idx').on(
-                table.configId
-            ),
-            domainIndex: index('traefik_ssl_certificates_domain_idx').on(
-                table.domain
-            ),
-            expiryIndex: index('traefik_ssl_certificates_expiry_idx').on(
-                table.notAfter
-            ),
-            uniqueDomainConfig: uniqueIndex(
-                'traefik_ssl_certificates_domain_config_unique'
-            ).on(table.configId, table.domain),
-        },
+        index('traefik_ssl_certificates_config_id_idx').on(
+            table.configId
+        ),
+        index('traefik_ssl_certificates_domain_idx').on(
+            table.domain
+        ),
+        index('traefik_ssl_certificates_expiry_idx').on(
+            table.notAfter
+        ),
+        uniqueIndex(
+            'traefik_ssl_certificates_domain_config_unique'
+        ).on(table.configId, table.domain),
     ]
 )
 
@@ -854,23 +846,21 @@ export const traefikConfigFiles = pgTable(
         updatedAt: timestamp('updated_at').defaultNow(),
     },
     (table) => [
-        {
-            configIdIndex: index('traefik_config_files_config_id_idx').on(
-                table.configId
-            ),
-            filePathIndex: index('traefik_config_files_file_path_idx').on(
-                table.filePath
-            ),
-            fileTypeIndex: index('traefik_config_files_file_type_idx').on(
-                table.fileType
-            ),
-            syncStatusIndex: index('traefik_config_files_sync_status_idx').on(
-                table.syncStatus
-            ),
-            uniqueConfigFile: uniqueIndex(
-                'traefik_config_files_config_file_unique'
-            ).on(table.configId, table.filePath),
-        },
+        index('traefik_config_files_config_id_idx').on(
+            table.configId
+        ),
+        index('traefik_config_files_file_path_idx').on(
+            table.filePath
+        ),
+        index('traefik_config_files_file_type_idx').on(
+            table.fileType
+        ),
+        index('traefik_config_files_sync_status_idx').on(
+            table.syncStatus
+        ),
+        uniqueIndex(
+            'traefik_config_files_config_file_unique'
+        ).on(table.configId, table.filePath),
     ]
 )
 
@@ -909,16 +899,14 @@ export const traefikMiddlewares = pgTable(
         updatedAt: timestamp('updated_at').defaultNow(),
     },
     (table) => [
-        {
-            nameIndex: index('traefik_middlewares_name_idx').on(table.name),
-            typeIndex: index('traefik_middlewares_type_idx').on(table.type),
-            serviceIdIndex: index('traefik_middlewares_service_id_idx').on(
-                table.serviceId
-            ),
-            uniqueServiceMiddleware: uniqueIndex(
-                'traefik_middlewares_service_name_unique'
-            ).on(table.serviceId, table.name),
-        },
+        index('traefik_middlewares_name_idx').on(table.name),
+        index('traefik_middlewares_type_idx').on(table.type),
+        index('traefik_middlewares_service_id_idx').on(
+            table.serviceId
+        ),
+        uniqueIndex(
+            'traefik_middlewares_service_name_unique'
+        ).on(table.serviceId, table.name),
     ]
 )
 

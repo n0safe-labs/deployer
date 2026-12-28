@@ -8,7 +8,8 @@ import type {
     InboxPostmortemCreateInput,
     InboxPostmortemUpdateInput,
 } from '@deployer/bff-contracts'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import {
     IncidentPostmortemActionNotFoundError,
@@ -72,7 +73,8 @@ type IncidentServiceReads =
     | IncidentService
     | IncidentPostmortemRepository
     | IncidentRepository
-    | DatabasePort
+    | ServiceClients
+    | PlatformSecret
 
 export type IncidentPostmortemServiceShape = {
     readonly get: (
@@ -146,7 +148,10 @@ class IncidentPostmortemServiceImpl implements IncidentPostmortemServiceShape {
     ): Effect.Effect<
         IncidentHead,
         unknown,
-        IncidentService | IncidentRepository | DatabasePort
+        | IncidentService
+        | IncidentRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen(function* () {
             const incidents = yield* IncidentService

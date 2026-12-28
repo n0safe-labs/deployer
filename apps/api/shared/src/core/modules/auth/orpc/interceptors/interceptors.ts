@@ -7,14 +7,25 @@ import zod from 'zod/v4'
 
 import { AppError } from '@n0safe-labs/errors'
 
+import {
+    buildInternalErrorRequestContext,
+    ensureInternalErrorRequestContext,
+    sanitizeInternalErrorId,
+    type InternalErrorRequestContext,
+} from '../../../../middlewares/internal-error/internal-error-context'
 import { isClientAbort } from '../../../../utils/client-abort'
 import { MeshBaseDomainError } from '../../../mesh/shared/domain/mesh-base-error'
+import { isRequestAuthDiagnosed } from '../auth-diagnostic'
 
-import type { InternalErrorInsightServiceShape } from '../../../../middlewares/internal-error/internal-error-insight.service'
+import type {
+    InternalErrorCaptureResult,
+    InternalErrorInsightServiceShape,
+} from '../../../../middlewares/internal-error/internal-error-insight.service'
 import type { Logger } from '@nestjs/common'
 import type { ORPCErrorCode } from '@orpc/client'
 import type { StandardHandlerInterceptor } from '@orpc/server/standard'
 import type { Interceptor } from '@orpc/shared'
+import type { Request } from 'express'
 
 /**
  * Transforms MeshBaseDomainError to ORPCError
@@ -127,14 +138,103 @@ export function logOrpcErrors(
     logger: Logger,
     internalErrorInsightService?: InternalErrorInsightServiceShape
 ): StandardHandlerInterceptor<DefaultInitialContext> {
-    const logError = (error: unknown, route?: string): void => {
-        if (error instanceof ORPCError) {
-            const isInternalServerError = error.code === 'INTERNAL_SERVER_ERROR'
-            const traceId = isInternalServerError
-                ? internalErrorInsightService?.capture(error, {
-                      source: 'orpc',
-                  }).traceId
+    const capture = (
+        error: unknown,
+        resolved: ResolvedErrorContext
+    ): InternalErrorCaptureResult | undefined => {
+        if (internalErrorInsightService === undefined) {
+            return undefined
+        }
+        return internalErrorInsightService.capture(error, {
+            source: 'orpc',
+            requestContext: resolved.requestContext,
+            ...(resolved.expressRequest === undefined
+                ? {}
+                : { request: resolved.expressRequest }),
+            ...(resolved.route === undefined
+                ? {}
+                : { route: resolved.route }),
+            correlationId: resolved.correlationId,
+        })
+    }
+
+    const logValidationError = (
+        code: string,
+        cause: ValidationError,
+        resolved: ResolvedErrorContext
+    ): void => {
+        const { route, correlationId, requestContext } = resolved
+        const zodError = new zod.ZodError(
+            cause.issues as zod.core.$ZodIssue[]
+        )
+        const method = requestContext.method
+        const location = [method, route ?? requestContext.path]
+            .filter((part) => typeof part === 'string' && part !== '')
+            .join(' ')
+        const traceId =
+            typeof correlationId === 'string' && correlationId.trim() !== ''
+                ? correlationId
                 : undefined
+        // NEVER spread the error: oRPC keeps the request on it, so every
+        // property dump wrote `headers.cookie` (session tokens) into the
+        // service log. Paths and messages are all an operator needs.
+        logger.warn(
+            `Validation Error [${code === 'BAD_REQUEST' ? 'INPUT' : 'OUTPUT'}]${location === '' ? '' : ` ${location}`}:`,
+            {
+                ...(traceId === undefined ? {} : { traceId }),
+                method,
+                ...(route === undefined || route === ''
+                    ? {}
+                    : { route }),
+                prettified: zod.prettifyError(zodError),
+                fields: (
+                    cause.issues as readonly {
+                        path?: readonly PropertyKey[]
+                    }[]
+                )
+                    .map((issue) =>
+                        (issue.path ?? [])
+                            .map((part) => String(part))
+                            .join('.')
+                    )
+                    .filter((path) => path !== ''),
+            }
+        )
+    }
+
+    const logError = (
+        error: unknown,
+        resolved: ResolvedErrorContext
+    ): void => {
+        const { route, correlationId, requestContext } = resolved
+        const routeSuffix =
+            route === undefined || route === '' ? '' : ` ${route}`
+        const traceSuffix =
+            correlationId === '' ? '' : ` [trace:${correlationId}]`
+
+        if (error instanceof ORPCError) {
+            const message = oneLine(error.message)
+            const validationCause =
+                error.cause instanceof ValidationError ? error.cause : undefined
+
+            if (error.code === 'INTERNAL_SERVER_ERROR') {
+                if (internalErrorInsightService !== undefined) {
+                    capture(error, resolved)
+                    return
+                }
+                if (validationCause !== undefined) {
+                    logValidationError(
+                        String(error.code),
+                        validationCause,
+                        resolved
+                    )
+                } else {
+                    logger.error(
+                        `Error [${String(error.code)}]${routeSuffix}${traceSuffix}: ${message}`
+                    )
+                }
+                return
+            }
 
             switch (error.code) {
                 // ── THE CALLER'S CONDITION, NOT A SERVER FAULT ─────────────
@@ -143,63 +243,60 @@ export function logOrpcErrors(
                 // real faults in the console, in every service at once.
                 case 'UNAUTHORIZED':
                 case 'FORBIDDEN': {
+                    if (isRequestAuthDiagnosed(resolved.expressRequest)) return
+                    const method =
+                        requestContext.method === 'UNKNOWN'
+                            ? ''
+                            : requestContext.method
+                    const location = [method, route ?? requestContext.path]
+                        .filter((part) => part !== '')
+                        .join(' ')
+                    const locationSuffix =
+                        location === '' ? '' : ` ${location}`
+                    const requestSuffix =
+                        requestContext.requestId === ''
+                            ? ''
+                            : ` [request:${requestContext.requestId}]`
                     logger.warn(
-                        `Refused [${String(error.code)}]: ${error.message}`
+                        `Refused [${String(error.code)}]${locationSuffix}${requestSuffix}${traceSuffix}: ${message}`
                     )
-                    break
+                    return
                 }
-                case 'BAD_REQUEST':
-                case 'INTERNAL_SERVER_ERROR': {
-                    if (error.cause instanceof ValidationError) {
-                        const zodError = new zod.ZodError(
-                            error.cause.issues as zod.core.$ZodIssue[]
+                case 'BAD_REQUEST': {
+                    if (validationCause !== undefined) {
+                        logValidationError(
+                            String(error.code),
+                            validationCause,
+                            resolved
                         )
-                        // NEVER spread the error: oRPC keeps the request on it, so every
-                        // property dump wrote `headers.cookie` (session tokens) into the
-                        // service log. Paths and messages are all an operator needs.
+                    } else {
                         logger.error(
-                            `Validation Error [${error.code === 'BAD_REQUEST' ? 'INPUT' : 'OUTPUT'}]${route === undefined ? '' : ` ${route}`}:`,
-                            {
-                                traceId,
-                                prettified: zod.prettifyError(zodError),
-                                fields: (
-                                    error.cause.issues as readonly {
-                                        path?: readonly PropertyKey[]
-                                    }[]
-                                )
-                                    .map((issue) =>
-                                        (issue.path ?? [])
-                                            .map((part) => String(part))
-                                            .join('.')
-                                    )
-                                    .filter((path) => path !== ''),
-                            }
+                            `Error [${String(error.code)}]${routeSuffix}${traceSuffix}: ${message}`
                         )
                     }
-                    break
+                    return
                 }
                 default:
                     // Same reason as above: log the code and the message, never the error's
                     // own properties (the request rides along, cookies included).
                     logger.error(
-                        `Error [${String(error.code)}]${traceId ? ` [trace:${traceId}]` : ''}: ${error.message}`
+                        `Error [${String(error.code)}]${routeSuffix}${traceSuffix}: ${message}`
                     )
-                    break
             }
-        } else if (error instanceof Error) {
-            // Fallback: log any non-ORPCError that wasn't transformed
-            const traceId = internalErrorInsightService?.capture(error, {
-                source: 'orpc',
-            }).traceId
+            return
+        }
+
+        if (error instanceof Error) {
+            if (internalErrorInsightService !== undefined) {
+                capture(error, resolved)
+                return
+            }
             logger.error(
-                `Unhandled error [${error.constructor.name}]${traceId ? ` [trace:${traceId}]` : ''}: ${error.message}`,
-                {
-                    traceId,
-                    stack: error.stack,
-                    name: error.constructor.name,
-                    message: error.message,
-                }
+                `Unhandled error [${error.constructor.name}]${routeSuffix}${traceSuffix}: ${oneLine(error.message)}`
             )
+            if (typeof logger.debug === 'function' && error.stack !== undefined) {
+                logger.debug(error.stack)
+            }
         }
     }
 
@@ -212,8 +309,166 @@ export function logOrpcErrors(
             // `@orpc/nest` dereference `result.response.status`, turning every
             // client abort into an internal-server-error log of its own.
             if (isClientAbort(error)) throw error
-            logError(error, `${options.request.method} ${options.request.url}`)
+            const resolved = resolveErrorContext(error, options)
+            echoRequestIdHeader(resolved.expressRequest, resolved.requestContext)
+            logError(error, resolved)
             throw error
         }
     }
+}
+
+type ResolvedErrorContext = {
+    route: string | undefined
+    requestContext: InternalErrorRequestContext
+    correlationId: string
+    expressRequest: Request | undefined
+}
+
+type OrpcErrorContextOptions = {
+    path?: readonly string[]
+    request?: {
+        method?: string
+        url?: string | URL
+        headers?: unknown
+    }
+    context?: unknown
+}
+
+function resolveErrorContext(
+    error: unknown,
+    options: OrpcErrorContextOptions
+): ResolvedErrorContext {
+    const route =
+        Array.isArray(options.path) && options.path.length > 0
+            ? options.path.map((part) => String(part)).join('.')
+            : undefined
+    const request = options.request
+    const method =
+        typeof request?.method === 'string' ? request.method : undefined
+    const context = isRecord(options.context) ? options.context : undefined
+    const rawRequest = context?.request
+    const expressRequest =
+        typeof rawRequest === 'object' && rawRequest !== null
+            ? (rawRequest as Request)
+            : undefined
+
+    let requestContext: InternalErrorRequestContext
+    if (expressRequest !== undefined) {
+        const stored = ensureInternalErrorRequestContext(expressRequest)
+        const fallback = buildInternalErrorRequestContext({
+            headers: request?.headers,
+            method,
+            url: request?.url,
+        })
+        const effectiveRoute = route ?? stored.route
+        const storedMethod =
+            typeof stored.method === 'string' &&
+            stored.method.length > 0 &&
+            stored.method !== 'UNKNOWN'
+                ? stored.method
+                : (method ?? stored.method)
+        const storedPath =
+            typeof stored.path === 'string' && stored.path.length > 0
+                ? stored.path
+                : fallback.path
+        requestContext = {
+            requestId: stored.requestId,
+            correlationId: stored.correlationId,
+            method: storedMethod,
+            path: storedPath,
+            ...(effectiveRoute === undefined
+                ? {}
+                : { route: effectiveRoute }),
+            ...(stored.ip === undefined ? {} : { ip: stored.ip }),
+            ...(stored.userAgent === undefined
+                ? {}
+                : { userAgent: stored.userAgent }),
+        }
+    } else {
+        const derived = buildInternalErrorRequestContext({
+            headers: request?.headers,
+            method,
+            url: request?.url,
+        })
+        requestContext = {
+            ...derived,
+            ...(route === undefined ? {} : { route }),
+        }
+    }
+
+    const errorCorrelationId = getOrpcCorrelationId(error)
+    return {
+        route: route ?? requestContext.route,
+        requestContext,
+        correlationId: errorCorrelationId ?? requestContext.correlationId,
+        expressRequest,
+    }
+}
+
+function getOrpcCorrelationId(error: unknown): string | undefined {
+    if (!(error instanceof ORPCError)) {
+        if (!isRecord(error)) {
+            return undefined
+        }
+        if (
+            typeof error.code !== 'string' &&
+            typeof error.status !== 'number'
+        ) {
+            return undefined
+        }
+    }
+    const data = isRecord(error) ? error.data : undefined
+    return isRecord(data)
+        ? sanitizeInternalErrorId(data.correlationId)
+        : undefined
+}
+
+function echoRequestIdHeader(
+    expressRequest: Request | undefined,
+    context: InternalErrorRequestContext
+): void {
+    if (expressRequest === undefined) {
+        return
+    }
+    const response = (expressRequest as unknown as { res?: unknown }).res
+    if (!isRecord(response) || response.headersSent === true) {
+        return
+    }
+    if (typeof response.setHeader !== 'function') {
+        return
+    }
+    if (typeof response.getHeader === 'function') {
+        try {
+            const existing = (
+                response as { getHeader(name: string): unknown }
+            ).getHeader('x-request-id')
+            if (existing !== undefined) {
+                return
+            }
+        } catch {
+            // Fall through and try to set the header below.
+        }
+    }
+    try {
+        ;(response as { setHeader(name: string, value: string): void }).setHeader(
+            'x-request-id',
+            context.requestId
+        )
+    } catch {
+        // Headers already flushed; keep the original error propagating.
+    }
+}
+
+function oneLine(value: string, maxLength = 500): string {
+    const collapsed = value
+        .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    return collapsed.length <= maxLength
+        ? collapsed
+        : `${collapsed.slice(0, maxLength - 3)}...`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null
 }

@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common'
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -10,12 +10,18 @@ import {
     apiServiceName,
     apiServicePort,
     DB_SERVICES,
+    resolvePlatformDbUrl,
     resolveServiceDbUrl,
-    serviceDbModeFor,
+    WORKER_SCOPES,
+    WORKER_SERVICES,
+    workerServiceName,
+    workerServicePort,
     type ApiEnv,
     type ApiServiceName,
     type DbService,
     type ManagedGlobalDbEnv,
+    type WorkerScopeName,
+    type WorkerServiceName,
 } from '@deployer/env'
 import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
 import {
@@ -23,6 +29,7 @@ import {
     NODE_AGENT_ADMIN_VOLUME,
     NODE_AGENT_RUN_DIR,
     NODE_AGENT_RUN_VOLUME,
+    projectionAppSecretsVolume,
 } from '@deployer/node-agent-container'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 
@@ -39,6 +46,32 @@ import { EnvService } from '@deployer/shared/config/env/env.module'
  * provisioner-scheduled, so adding it here would be inert.
  */
 const ADMIN_DOOR_APPS: ReadonlySet<string> = new Set(['fleet', 'runtime'])
+
+/** Tier apps that read secrets from the agent projection volume instead of the shared local DB (phase 3: all scheduled tier apps). */
+const PROJECTION_ENABLED_APPS: ReadonlySet<string> = new Set([
+    'health',
+    'identity',
+    'project',
+    'bff',
+    'fleet',
+    'runtime',
+    'jobs',
+    'agent',
+])
+
+/**
+ * Tier apps that still mount the shared local DB read-write at `/app/data`.
+ * Orchestrator is the one documented phase-4 exception (setup writer, compose-run
+ * and not scheduler-scheduled; no scheduled tier app gets `/app/data`).
+ */
+const LOCAL_DB_APPS: ReadonlySet<string> = new Set(['orchestrator'])
+
+/** Where a projection-enabled tier app mounts its OWN per-app secret volume, read-only. */
+export const PROJECTION_TIER_DIR = '/run/deployer-secrets'
+/** Each app gets its own volume (`deployer-node-secrets-<app>`), never the shared base volume. */
+export function projectionVolumeName(app: string): string {
+    return projectionAppSecretsVolume(app)
+}
 
 /** A configuration key this provisioner reads. */
 type EnvKey = keyof ApiEnv
@@ -94,6 +127,20 @@ export const SERVICE_TIER = [
         imageVar: 'DEPLOYER_SVC_RUNTIME_IMAGE',
         versionVar: 'DEPLOYER_SVC_RUNTIME_VERSION',
     },
+    {
+        name: 'jobs',
+        pkg: '@deployer/svc-jobs',
+        src: 'api/tier/jobs',
+        imageVar: 'DEPLOYER_SVC_JOBS_IMAGE',
+        versionVar: 'DEPLOYER_SVC_JOBS_VERSION',
+    },
+    {
+        name: 'agent',
+        pkg: '@deployer/svc-agent',
+        src: 'api/tier/agent',
+        imageVar: 'DEPLOYER_SVC_AGENT_IMAGE',
+        versionVar: 'DEPLOYER_SVC_AGENT_VERSION',
+    },
 ] as const satisfies readonly {
     name: ApiServiceName
     pkg: string
@@ -105,29 +152,80 @@ export const SERVICE_TIER = [
     versionVar: string
 }[]
 
-/** Every app the tier schedules, by bare name: the key an image override is looked up by. */
-export type TierAppName = (typeof SERVICE_TIER)[number]['name'] | 'bff'
+/** The base tier apps, before the standalone queue workers are added. */
+export type BaseAppName = (typeof SERVICE_TIER)[number]['name'] | 'bff'
+
+type WorkerCatalogName = `${WorkerScopeName}-worker`
+
+/** Every app the tier schedules, by catalog name: the key an image/version override is looked up by. */
+export type TierAppName = BaseAppName | WorkerCatalogName
 
 /**
  * The image to schedule for ONE app, when it differs from this process's own
  * environment: a single-service upgrade names one app and leaves the rest on the
- * tags the orchestrator already holds.
+ * tags the orchestrator already holds. Workers are addressed by their own
+ * catalog name (`execution-worker`, …), not their base app's.
  */
 export type TierImageOverrides = Partial<Record<TierAppName, string>>
 
 /**
  * The version to report for ONE app, when it differs from this process's own
  * environment: a single-service upgrade names one app, and every other app keeps
- * the version the orchestrator was started with.
+ * the version the orchestrator was started with. Workers are addressed by their
+ * own catalog name (`execution-worker`, …), not their base app's.
  */
 export type TierVersionOverrides = Partial<Record<TierAppName, string>>
+
+type WorkerServiceEntry = (typeof WORKER_SERVICES)[WorkerServiceName]
+
+/** One queue worker, derived from the env catalog so its scope, name and port have one source. */
+export interface WorkerTierEntry {
+    /** The catalog key (`execution-worker`, …). */
+    readonly name: WorkerCatalogName
+    readonly scope: WorkerScopeName
+    /** The worker's OWN image variable — standalone worker images, never a base tier image. */
+    readonly imageVar: WorkerServiceEntry['imageEnv']
+    /** The worker's OWN version variable, read from the process environment. */
+    readonly versionVar: WorkerServiceEntry['versionEnv']
+    /** The base app for mounts, DB, auth and door checks (`maintenance-worker` → `bff`). */
+    readonly bareName: BaseAppName
+    /** The in-container port the worker binds. */
+    readonly port: number
+}
+
+/** Purpose scope to the base tier app whose mounts, DB, auth and doors it inherits. */
+const WORKER_BASE_APP: Readonly<Record<WorkerScopeName, BaseAppName>> = {
+    execution: 'runtime',
+    delivery: 'identity',
+    maintenance: 'bff',
+    reconciliation: 'fleet',
+}
+
+export const WORKER_TIER: readonly WorkerTierEntry[] = WORKER_SCOPES.map(
+    (scope): WorkerTierEntry => {
+        const name: WorkerCatalogName = `${scope}-worker`
+        const service = WORKER_SERVICES[name]
+        return {
+            name,
+            scope,
+            imageVar: service.imageEnv,
+            versionVar: service.versionEnv,
+            bareName: WORKER_BASE_APP[scope],
+            port: workerServicePort(scope),
+        }
+    }
+)
 
 /** One scheduled app, as the provisioner needs to describe it. */
 export interface ScheduledApp {
     /** The swarm service name, which is also the DNS name on the overlay. */
     name: string
-    /** The bare catalog name (`health`, `bff`, …), used to choose the replica policy. */
-    bareName: TierAppName
+    /** The base catalog name (`health`, `bff`, …), used to choose mounts, DB, auth and doors. */
+    bareName: BaseAppName
+    /** The catalog key an image/version override targets (workers use their own worker key). */
+    catalogName: TierAppName
+    /** Set for queue workers only; base apps leave it undefined. */
+    workerScope?: WorkerScopeName
     /** The image tag the orchestrator schedules (built by compose, or pulled from a registry). */
     image: string
     /** The app's OWN version, or null when the deployment names none. Never a sibling's. */
@@ -149,12 +247,23 @@ export type TierReplicaFlags = {
     readonly sseFanout: 'local' | 'redis'
 }
 
-/** Apps whose request handling holds no stream: safe to replicate whenever HA is on. */
+/**
+ * Apps whose request handling holds no stream: safe to replicate whenever HA is on.
+ * `jobs` is deliberately not here: queue consumption stays conservative (non-stateless
+ * policy, so it does not scale with stateless HA) until job throughput policy is set.
+ */
 const STATELESS_TIER_APPS: ReadonlySet<string> = new Set([
     'health',
     'identity',
     'project',
 ])
+
+/**
+ * Apps that must never scale past one replica, regardless of HA or fan-out flags.
+ * `agent` keeps its plans and audit trail in process memory, so a second replica
+ * would hold a divergent plan store and duplicate audit records.
+ */
+const SINGLETON_TIER_APPS: ReadonlySet<string> = new Set(['agent'])
 
 /** Read the HA flags from an environment record (the process's own, by default). Pure, so a spec can drive it. */
 export function tierReplicaFlags(
@@ -183,6 +292,22 @@ export function tierReplicaFlags(
 }
 
 /**
+ * Auth mode for one tier app. Identity owns the auth tables in its own database,
+ * so identity keeps local Better Auth and every other app — including the BFF
+ * and every worker — must forward credentials to identity.
+ */
+export function tierAuthEnvironment(
+    appName: TierAppName,
+    prefix?: string | null
+): string[] {
+    if (appName === 'identity') return ['AUTH_PROVIDER=local']
+    return [
+        'AUTH_PROVIDER=remote',
+        `AUTH_SERVICE_URL=http://${apiServiceName('identity', prefix)}:${String(apiServicePort('identity'))}`,
+    ]
+}
+
+/**
  * How many replicas one tier app gets.
  *
  * ── WHY STATELESS APPS SCALE FIRST ──────────────────────────────────────────
@@ -198,9 +323,14 @@ export function tierReplicaFlags(
  * that the shared fan-out is wired, and only then do these apps take `statefulReplicas`. The singleton duties inside
  * them are leader-gated either way, so this is about event delivery, not about double execution.
  *
+ * ── WHY THE AGENT IS ALWAYS A SINGLETON ─────────────────────────────────────
+ * `agent` holds its plan store and audit state in memory, so a second replica would
+ * split both. It stays at one replica even when HA and Redis fan-out are enabled.
+ *
  * An app outside the catalog is treated as stateful: the conservative answer for a name this file does not know.
  */
 export function planTierReplicas(app: string, flags: TierReplicaFlags): number {
+    if (SINGLETON_TIER_APPS.has(app)) return 1
     if (!flags.ha) return 1
     if (STATELESS_TIER_APPS.has(app))
         return Math.max(1, Math.trunc(flags.statelessReplicas))
@@ -226,7 +356,7 @@ export function planTierReplicas(app: string, flags: TierReplicaFlags): number {
  * The BFF cannot schedule itself: it does not exist until it is scheduled. The
  * orchestrator is the process that owns the boot decision and is already running
  * when setup hands over, so it is what creates the tier. Once the tier is up the
- * BFF's own supervisors take over the stateful parts (database, Redis, ingress);
+ * BFF's own supervisors take over the stateful parts (Redis, ingress);
  * scheduling is a ONE-SHOT act, supervision is continuous, and they are
  * different jobs.
  *
@@ -240,8 +370,8 @@ export function planTierReplicas(app: string, flags: TierReplicaFlags): number {
  * `docker-compose.config.services.yml`.
  *
  * Two things are per-app by definition: the version identity (`DEPLOYER_VERSION`
- * names THIS image, never a sibling's) and, in split mode, the service's own
- * database name and credential.
+ * names THIS image, never a sibling's) and each DB-backed app's own database
+ * name and credential.
  */
 class ServicesTierProvisionerImpl {
     private readonly logger = new Logger('ServicesTierProvisioner')
@@ -306,6 +436,15 @@ class ServicesTierProvisionerImpl {
 
         const overlay = this.platformNetworkName()
         await this.ensureOverlay(overlay)
+        await runPromiseUnwrapped(
+            Effect.forEach(
+                [...PROJECTION_ENABLED_APPS].map((app) =>
+                    projectionVolumeName(app)
+                ),
+                (name) => this.docker.volumes.ensure(name),
+                { concurrency: 'unbounded' }
+            )
+        )
 
         const scheduled: ScheduledApp[] = []
 
@@ -318,6 +457,20 @@ class ServicesTierProvisionerImpl {
                 await this.ensureApp(
                     overlay,
                     this.serviceApp(service),
+                    managedWeb,
+                    imageOverrides,
+                    versionOverrides
+                )
+            )
+        }
+
+        // Standalone queue workers run after the base services and before the
+        // BFF, which stays the last service scheduled.
+        for (const worker of WORKER_TIER) {
+            scheduled.push(
+                await this.ensureApp(
+                    overlay,
+                    this.workerApp(worker),
                     managedWeb,
                     imageOverrides,
                     versionOverrides
@@ -346,6 +499,7 @@ class ServicesTierProvisionerImpl {
         return {
             name: this.serviceName('bff'),
             bareName: 'bff',
+            catalogName: 'bff',
             // OPTIONAL by schema so a dev stack that never schedules the tier need not set
             // it; `ApiServiceProvisioner` refuses to hand over in prod without it. Narrowed
             // to a string here because `ensureApp` rejects an empty image by name.
@@ -363,6 +517,7 @@ class ServicesTierProvisionerImpl {
         return {
             name: this.serviceName(service.name),
             bareName: service.name,
+            catalogName: service.name,
             // One tag per service, so an operator can pin ONE service without
             // rebuilding the other five. OPTIONAL by schema; an empty value is
             // rejected by name in `ensureApp` rather than becoming an unpullable
@@ -374,6 +529,22 @@ class ServicesTierProvisionerImpl {
             port: this.servicePort(service.name),
         }
     }
+    /** One queue worker, from its own standalone image and version variables. */
+    private workerApp(worker: WorkerTierEntry): ScheduledApp {
+        return {
+            name: workerServiceName(
+                worker.scope,
+                this.env.get('DEPLOYER_PREFIX')
+            ),
+            bareName: worker.bareName,
+            catalogName: worker.name,
+            workerScope: worker.scope,
+            image: this.env.get(worker.imageVar) ?? '',
+            version: versionOf(process.env[worker.versionVar]),
+            port: worker.port,
+        }
+    }
+
     /**
      * Prefix + name, from the catalog's one naming rule.
      *
@@ -383,6 +554,19 @@ class ServicesTierProvisionerImpl {
      * the app's own resolution (see the env builder), or the two sides disagree
      * and every call is `ENOTFOUND`.
      */
+    private managedGlobalEnv(): ManagedGlobalDbEnv {
+        return {
+            enabled: this.env.get('MANAGED_GLOBAL_DB_ENABLED'),
+            url: this.env.get('MANAGED_GLOBAL_DB_URL'),
+            host: this.env.get('MANAGED_GLOBAL_DB_HOST'),
+            port: this.env.get('MANAGED_GLOBAL_DB_PORT'),
+            user: this.env.get('MANAGED_GLOBAL_DB_USER'),
+            password: this.env.get('MANAGED_GLOBAL_DB_PASSWORD'),
+            name: this.env.get('MANAGED_GLOBAL_DB_NAME'),
+            image: this.env.get('MANAGED_GLOBAL_DB_IMAGE'),
+        }
+    }
+
     private serviceName(name: string): string {
         return apiServiceName(name, this.env.get('DEPLOYER_PREFIX'))
     }
@@ -412,14 +596,14 @@ class ServicesTierProvisionerImpl {
         // An override names ONE app for a single-service upgrade; every other app
         // keeps the tag from this process's own environment. `process.env` is never
         // written, so the ambient tags stay what the next convergence reads.
-        const override = imageOverrides[app.bareName]?.trim() ?? ''
+        const override = imageOverrides[app.catalogName]?.trim() ?? ''
         const image = override !== '' ? override : app.image
 
         // ── THE VERSION THAT MATCHES THE IMAGE ───────────────────────────────
         // A single-service upgrade moves one app to a new image, so the rest of the
         // tier must NOT start reporting that version. `app.version` is the ambient
         // answer from this process's own environment; a blank override is absent.
-        const versionOverride = versionOverrides[app.bareName]?.trim() ?? ''
+        const versionOverride = versionOverrides[app.catalogName]?.trim() ?? ''
         const version = versionOverride !== '' ? versionOverride : app.version
 
         // An EMPTY image (not undefined) is the failure mode: the schema already
@@ -441,7 +625,13 @@ class ServicesTierProvisionerImpl {
             // unless the operator has wired the Redis fan-out that makes a second replica
             // correct. Singleton duties are leader-gated either way, so the decision here
             // is about event delivery, not about double execution.
-            replicas: planTierReplicas(app.bareName, tierReplicaFlags()),
+            // Queue workers are pinned to ONE replica: their queue claims are lease-safe,
+            // so scaling is possible later, but one consumer per scope is the conservative
+            // default and keeps claim/ack ordering simple.
+            replicas:
+                app.workerScope !== undefined
+                    ? 1
+                    : planTierReplicas(app.bareName, tierReplicaFlags()),
             env: this.appEnvironment(app, managedWeb, version),
             // ── ROOT, FOR TWO STRUCTURAL REASONS ─────────────────────────────
             // 1. THE ENGINE SOCKET IS `root:docker`, and a SWARM SERVICE CANNOT be
@@ -450,9 +640,10 @@ class ServicesTierProvisionerImpl {
             //    therefore get `connect EACCES /var/run/docker.sock` as uid 1001:
             //    the supervisors never converge and the wizard's provisioning
             //    cannot run. Measured on a live prod tier.
-            // 2. THE NODE'S SQLITE IS SHARED by every app via `/app/data`, and
-            //    SQLite in WAL mode needs WRITE access to `-wal`/`-shm` for
-            //    readers too. Mixed uids on that volume produce
+            // 2. THE NODE'S SQLITE (`/app/data`) is still shared by the
+            //    compose-run orchestrator (the phase-4 exception), and SQLite in
+            //    WAL mode needs WRITE access to `-wal`/`-shm` for readers too.
+            //    Mixed uids on that volume produce
             //    `StorageFailure: The store is unavailable` (a write failure
             //    reported as an unreachable store) — so the tier must have ONE
             //    identity, and the socket already decides which.
@@ -467,21 +658,15 @@ class ServicesTierProvisionerImpl {
             mounts: this.appMounts(app.bareName),
             networks: [{ target: overlay, aliases: [app.name] }],
             // ── LIVENESS OF THIS APP, NOT OF THE TIER ─────────────────────────────
-            // `/health` is registered on Express BEFORE Nest boots (see `mountLiveness`), so it answers from the moment
-            // the port is bound and a slow module graph is not a dead process. `/health/ready` is deliberately NOT used:
-            // it stays 503 until the app's own dependencies pass, and the BFF's aggregate (`/health/platform/ready`) is
-            // 503 whenever ANY service is down — health-checking either would fail and roll back a service for a
-            // neighbour's fault. The engine needs a health state at all so an update can roll back a task that starts
-            // but cannot serve, instead of counting it as a successful rollout.
+            // The compiled API binary's `--healthcheck` flag probes the app's own liveness. `/health` is registered on
+            // Express BEFORE Nest boots (see `mountLiveness`), so it answers from the moment the port is bound and a
+            // slow module graph is not a dead process. `/health/ready` is deliberately NOT used: it stays 503 until
+            // the app's own dependencies pass, and the BFF's aggregate (`/health/platform/ready`) is 503 whenever ANY
+            // service is down — health-checking either would fail and roll back a service for a neighbour's fault.
+            // The engine needs a health state at all so an update can roll back a task that starts but cannot serve,
+            // instead of counting it as a successful rollout.
             healthcheck: {
-                test: [
-                    'CMD',
-                    'wget',
-                    '--no-verbose',
-                    '--tries=1',
-                    '--spider',
-                    `http://127.0.0.1:${String(app.port)}/health`,
-                ],
+                test: ['CMD', '/app/bin/app', '--healthcheck'],
                 intervalMs: 10_000,
                 timeoutMs: 5_000,
                 retries: 3,
@@ -545,7 +730,21 @@ class ServicesTierProvisionerImpl {
             // hoping the app reads the one that was set.
             `APP_PORT=${String(app.port)}`,
             `API_PORT=${String(app.port)}`,
-            `NODE_LOCAL_DB_PATH=/app/data/local.db`,
+            // Only queue workers carry the process-role contract; base services
+            // keep their existing environment unchanged.
+            ...(app.workerScope !== undefined
+                ? [
+                      `DEPLOYER_PROCESS_ROLE=worker`,
+                      `DEPLOYER_WORKER_SCOPE=${app.workerScope}`,
+                  ]
+                : []),
+            ...(PROJECTION_ENABLED_APPS.has(app.bareName)
+                ? [
+                      `NODE_CONFIG_SOURCE=projection`,
+                      `NODE_LOCAL_DB_ENABLED=false`,
+                      `NODE_CONFIG_PROJECTION_APP=${app.bareName}`,
+                  ]
+                : [`NODE_LOCAL_DB_PATH=/app/data/local.db`]),
         ]
 
         // ── THIS APP'S OWN VERSION IDENTITY ──────────────────────────────────
@@ -560,67 +759,83 @@ class ServicesTierProvisionerImpl {
         if (releaseVersion !== undefined && releaseVersion !== '')
             env.push(`DEPLOYER_RELEASE_VERSION=${releaseVersion}`)
 
-        // ── THE SERVICE'S OWN DATABASE (database-per-service) ────────────────
-        // The switch is PER SERVICE (`SERVICE_DB_<SVC>_MODE`, falling back to
-        // `SERVICE_DB_MODE`); `serviceDbModeFor` is the one place that reads it, so
-        // this file does not restate the precedence. Every service is TOLD its mode
-        // — `shared` is a real answer, not an absent one — while only a selected
-        // service gets a database name, its OWN URL and its OWN credential: never a
-        // sibling's, and none invented when the password is absent (SEC-020). The
-        // BFF owns no domain tables and is not a `DbService` at all, so it gets none
-        // of this: a name outside the catalog emits nothing rather than a guessed mode.
+        // ── THE SERVICE'S OWN DATABASE (database-per-service, mandatory) ─────
+        // Every DB-backed app — the five database services and the workers that
+        // inherit their base app's bare name — gets its OWN database name, URL
+        // and credential: never a sibling's, and no mode variable because split
+        // topology is the only topology. The stateless BFF (and its maintenance
+        // worker) owns no database and receives none of this. A swarm task
+        // inherits NONE of this process's `MANAGED_GLOBAL_DB_*`, so the URL is
+        // resolved HERE against the deployment's server: the explicit
+        // `SERVICE_DB_<SVC>_URL` wins when set, otherwise THIS service's own
+        // password builds it. A missing password throws by design (SEC-020):
+        // then no URL travels and the service fails by its own key, never an
+        // invented password.
         if (isDbService(app.bareName)) {
-            const dbMode = serviceDbModeFor(app.bareName, process.env)
-            env.push(`SERVICE_DB_MODE=${dbMode}`)
-            if (dbMode === 'split') {
-                env.push(`DB_SERVICE=${app.bareName}`)
-                // A swarm task inherits NONE of this process's `MANAGED_GLOBAL_DB_*`,
-                // so an app deriving its own URL falls back to `global-db:5432` — a
-                // host that does not resolve from the task. Resolve it HERE: the
-                // explicit `SERVICE_DB_<SVC>_URL` wins when set, otherwise THIS
-                // service's own password builds it against the deployment's server.
-                // A missing password throws by design (SEC-020): then no URL travels
-                // and the service fails by its own key, never an invented password.
-                const managedGlobal: ManagedGlobalDbEnv = {
-                    enabled: this.env.get('MANAGED_GLOBAL_DB_ENABLED'),
-                    url: this.env.get('MANAGED_GLOBAL_DB_URL'),
-                    host: this.env.get('MANAGED_GLOBAL_DB_HOST'),
-                    port: this.env.get('MANAGED_GLOBAL_DB_PORT'),
-                    user: this.env.get('MANAGED_GLOBAL_DB_USER'),
-                    password: this.env.get('MANAGED_GLOBAL_DB_PASSWORD'),
-                    name: this.env.get('MANAGED_GLOBAL_DB_NAME'),
-                    image: this.env.get('MANAGED_GLOBAL_DB_IMAGE'),
-                }
-                let url: string | null = null
-                try {
-                    url = resolveServiceDbUrl(
-                        app.bareName,
-                        { ...process.env },
-                        managedGlobal
-                    )
-                } catch {
-                    // Absent password: no URL is emitted for this service.
-                }
-                if (url !== null) env.push(`SERVICE_DB_URL=${url}`)
-                const password =
-                    process.env[
-                        `SERVICE_DB_${app.bareName.toUpperCase()}_PASSWORD`
-                    ]?.trim() ?? ''
-                if (password !== '')
-                    env.push(`SERVICE_DB_PASSWORD=${password}`)
-                // identity OWNS the role tables; the other four ask it for the
-                // catalogue instead of reading a database they no longer share.
-                if (app.bareName !== 'identity')
-                    env.push(`ROLE_CATALOGUE_SOURCE=identity`)
+            env.push(`DB_SERVICE=${app.bareName}`)
+            let url: string | null = null
+            try {
+                url = resolveServiceDbUrl(
+                    app.bareName,
+                    { ...process.env },
+                    this.managedGlobalEnv()
+                )
+            } catch {
+                // Missing credentials: no URL is emitted for this service.
             }
+            if (url !== null) env.push(`SERVICE_DB_URL=${url}`)
+            const password =
+                process.env[
+                    `SERVICE_DB_${app.bareName.toUpperCase()}_PASSWORD`
+                ]?.trim() ?? ''
+            if (password !== '') env.push(`SERVICE_DB_PASSWORD=${password}`)
+            // identity OWNS the role tables; every other DB service asks it for
+            // the catalogue instead of reading a database it does not own.
+            if (app.bareName !== 'identity')
+                env.push(`ROLE_CATALOGUE_SOURCE=identity`)
         }
+
+        // ── THE PLATFORM DATABASE (dedicated platform_db) ────────────────────
+        // Every database-backed scheduled workload and worker — not only
+        // `DbService`s — receives the platform connection. The stateless BFF
+        // receives no database credentials at all. Resolve the URL HERE for the
+        // same reason as a service URL: a task inherits none of this process's
+        // `MANAGED_GLOBAL_DB_*`. A missing password throws by design: then no
+        // URL travels and the consumer fails by its own key.
+        if (app.name !== this.serviceName('bff')) {
+            let platformUrl: string | null = null
+            try {
+                platformUrl = resolvePlatformDbUrl(
+                    { ...process.env },
+                    this.managedGlobalEnv()
+                )
+            } catch {
+                // Missing credentials with no explicit URL: emit no URL.
+            }
+            if (platformUrl !== null) env.push(`PLATFORM_DB_URL=${platformUrl}`)
+            const platformPassword =
+                process.env.PLATFORM_DB_PASSWORD?.trim() ?? ''
+            if (platformPassword !== '')
+                env.push(`PLATFORM_DB_PASSWORD=${platformPassword}`)
+        }
+
+        // ── AUTH: LOCAL ON IDENTITY, REMOTE EVERYWHERE ELSE ──────────────────
+        // Identity's database is the only one holding auth tables, so every
+        // other app — BFF and every worker included — forwards credentials to
+        // identity.
+        env.push(
+            ...tierAuthEnvironment(
+                app.bareName,
+                this.env.get('DEPLOYER_PREFIX')
+            )
+        )
 
         // ── THE DATABASE ─────────────────────────────────────────────────────
         // `MANAGED_GLOBAL_DB_ENABLED=false` is the correct answer ON A SUPERVISED
         // STACK, and it is the opposite of the compose-owned profile. There, compose
         // ran `global-db` and every app was told to derive its URL from env. Here the
-        // PLATFORM owns the database: the BFF's `GlobalDbSupervisorService` creates it
-        // as a swarm service (that is what "supervised" means), and the URL comes from
+        // platform owns the database: the mandatory service-release provisioner creates
+        // it as a supervised database (that is what "supervised" means), and the URL comes from
         // `node_config`, which setup has just written. Pinning a compose hostname here
         // would point every app at a container that does not exist in this profile.
         env.push(`MANAGED_GLOBAL_DB_ENABLED=false`)
@@ -634,8 +849,18 @@ class ServicesTierProvisionerImpl {
         // the probe and `dynamic-api.yml` asked for 3005, and every task was
         // killed as `unhealthy container` in a loop until the service was 0/1
         // and `api.<host>` returned 502.
-        if (app.name === this.serviceName('bff'))
+        // The BFF reads `BFF_PORT`; every purpose worker binds its own `APP_PORT`
+        // (3108..3111), including maintenance, so only the BFF service gets this.
+        if (app.name === this.serviceName('bff')) {
             env.push(`BFF_PORT=${String(app.port)}`)
+        }
+        // The maintenance worker runs BFF background workflows and dials the BFF
+        // over the overlay using the deployment's prefix-aware service name.
+        if (app.workerScope === 'maintenance') {
+            env.push(
+                `BFF_INTERNAL_URL=http://${this.serviceName('bff')}:${String(this.env.get('SETUP_API_PORT'))}`
+            )
+        }
 
         // ── THE MESH AGENT'S SOCKET ──────────────────────────────────────────
         // The node's agent is a plain host-network container setup starts. Its socket
@@ -681,9 +906,9 @@ class ServicesTierProvisionerImpl {
 
         // ── WHERE THE BFF FINDS ITS SERVICES ─────────────────────────────────
         // `apiServiceUrl()` derives `http://svc-<name>:<port>` by default, which is
-        // exactly the alias registered above, so no override is needed — with or
-        // without a prefix, because `apiServiceName()` is the single place that
-        // applies one and both sides read it.
+        // exactly the alias registered above on an unprefixed install. On a prefixed
+        // install the service alias and `AUTH_SERVICE_URL` carry `-<prefix>`; the
+        // prefix is forwarded here so each app's own resolution can apply it.
         const prefix = this.env.get('DEPLOYER_PREFIX')
         if (prefix !== '') env.push(`DEPLOYER_PREFIX=${prefix}`)
 
@@ -748,17 +973,24 @@ class ServicesTierProvisionerImpl {
         // ── THE BACKGROUND CREDENTIAL AND THE BACKUP POLICY ──────────────────
         // C04: the BFF's scheduled platform backup is a background fiber with no
         // AsyncLocalStorage session, so its only identity is the background key.
-        // The runtime is the only actor that writes platform archives, so the
-        // destination/encryption policy and the reachable database network must
-        // reach IT. A swarm task inherits nothing from the compose project.
-        if (app.name === this.serviceName('bff')) {
+        // The maintenance worker runs the same background workflows, so it gets
+        // the key too. The runtime is the only actor that writes platform archives,
+        // so the destination/encryption policy and the reachable database network
+        // must reach IT. A swarm task inherits nothing from the compose project.
+        if (
+            app.name === this.serviceName('bff') ||
+            app.workerScope === 'maintenance'
+        ) {
             const backgroundKey =
                 process.env.OBSERVABILITY_BACKGROUND_API_KEY?.trim()
             if (backgroundKey !== undefined && backgroundKey !== '') {
                 env.push(`OBSERVABILITY_BACKGROUND_API_KEY=${backgroundKey}`)
             }
         }
-        if (app.name === this.serviceName('runtime')) {
+        if (
+            app.name === this.serviceName('runtime') ||
+            app.workerScope === 'execution'
+        ) {
             const backupKeys = [
                 'BACKUP_S3_ENDPOINT',
                 'BACKUP_S3_REGION',
@@ -869,10 +1101,10 @@ class ServicesTierProvisionerImpl {
     /**
      * Volumes every app in the tier needs.
      *
-     * Shared on purpose: the local SQLite file is the ONE place `node_config`
-     * lives, and every app reads it (`databaseUrl`, the swarm participation
-     * decision, the mesh identity). A per-app copy would be a different database
-     * per app — the split-brain that made `svc-identity` unable to find `session`.
+     * All scheduled tier apps are projection-enabled: each gets its OWN per-app
+     * projection volume read-only instead of the shared SQLite file at `/app/data`.
+     * The orchestrator is the one documented phase-4 exception (setup writer,
+     * compose-run and not scheduler-scheduled; no scheduled app gets `/app/data`).
      */
     private appMounts(bareAppName: string): {
         type: 'volume' | 'bind'
@@ -881,12 +1113,26 @@ class ServicesTierProvisionerImpl {
         readOnly: boolean
     }[] {
         return [
-            {
-                type: 'volume',
-                source: this.env.get('NODE_LOCAL_DB_VOLUME'),
-                target: '/app/data',
-                readOnly: false,
-            },
+            ...(LOCAL_DB_APPS.has(bareAppName)
+                ? [
+                      {
+                          type: 'volume' as const,
+                          source: this.env.get('NODE_LOCAL_DB_VOLUME'),
+                          target: '/app/data',
+                          readOnly: false,
+                      },
+                  ]
+                : []),
+            ...(PROJECTION_ENABLED_APPS.has(bareAppName)
+                ? [
+                      {
+                          type: 'volume' as const,
+                          source: projectionVolumeName(bareAppName),
+                          target: PROJECTION_TIER_DIR,
+                          readOnly: true,
+                      },
+                  ]
+                : []),
             {
                 type: 'volume',
                 source: this.traefikConfigVolumeName(),
@@ -1004,9 +1250,9 @@ class ServicesTierProvisionerImpl {
 /**
  * Whether a scheduled app's bare name is one of the DB-backed services.
  *
- * The name arrives as a plain string; `serviceDbModeFor` takes a `DbService`, so
- * this is the one narrowing point. A name outside the catalog (the BFF, and any
- * future app that owns no domain tables) is NOT a service and gets no DB env.
+ * The name arrives as a plain string; `DB_SERVICES` is the typed catalog, so
+ * this is the one narrowing point. A name outside the catalog gets no database
+ * environment rather than a guessed one.
  */
 const isDbService = (name: string): name is DbService =>
     DB_SERVICES.some((service) => service === name)

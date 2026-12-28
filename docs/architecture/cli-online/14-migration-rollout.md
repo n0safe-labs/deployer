@@ -72,8 +72,8 @@ start` on fresh production nodes (the installer follows in Phase 6).**
 
 | Capability                                                                                | Evidence                                                                                                                                                                                                | Why it matters to the migration                                                                                                                              |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Orchestrator owns the gate, phase, cluster, install job, handover, ingress and withdrawal | `apps/api/tier/orchestrator/src/modules/setup-wizard/setup-gate.service.ts:141-279`; `setup-session/setup-session.service.ts:44-82`; `setup-handover/services/handover-orchestrator.service.ts:245-430` | The target engine already exists. The migration moves presentation/transport, not provisioning.                                                              |
-| Install job is already the default local executor in Compose                              | `docker-compose.prod.yml:295` (`ORCHESTRATOR_RUNS_INSTALL: ${ORCHESTRATOR_RUNS_INSTALL:-1}`); `docker-compose.services.dev.yml:195`; `setup-install/install-job.config.ts:20,58-63`                     | The BFF setup module's **provisioning** path is already a fallback; its read/verification paths are still used. Deletion is later than the trigger suggests. |
+| Orchestrator owns the gate, phase, cluster, in-process provisioning, handover, ingress and withdrawal | `apps/api/tier/orchestrator/src/modules/setup-wizard/setup-gate.service.ts:141-279`; `setup-session/setup-session.service.ts:44-82`; `setup-handover/services/handover-orchestrator.service.ts:245-430` | The target engine already exists. The migration moves presentation/transport, not provisioning.                                                              |
+| In-process provisioning is already the default local executor in Compose                  | `docker-compose.prod.yml:295` (`ORCHESTRATOR_RUNS_INSTALL: ${ORCHESTRATOR_RUNS_INSTALL:-1}`); `docker-compose.services.dev.yml:195`; `setup-install/install-job/install-job.config.ts:20,58-63`                     | The BFF setup module's **provisioning** path is already a fallback; its read/verification paths are still used. Deletion is later than the trigger suggests. |
 | Setup app is already unprivileged and stateless                                           | `apps/setup/AGENTS.md:5-34`; `apps/setup/src/lib/server/boot.ts:21-57`                                                                                                                                  | The local host can stay as a presentation/transport shell without widening permissions.                                                                      |
 | Setup surface is a typed oRPC contract                                                    | `packages/contracts/bff/modules/setup/app.contract.ts:161-381`; `wizard.controller.ts:154-536`                                                                                                          | The CLI adapter can call a real contract on day one; no scraping.                                                                                            |
 | Progress stream is already a replayable, sequenced event stream                           | `packages/contracts/entities/src/entities/setup/index.ts:300-342`; `wizard-stream.service.ts`                                                                                                           | It maps cleanly to an oRPC event iterator with `afterSequence`.                                                                                              |
@@ -117,9 +117,9 @@ These are not migration inventions; they are in the current tree. The
 `configuredAt`/single-predicate P0 must be fixed before Phase 2 (the first
 presenter that reads it); the remaining P1s can land in Phase 3.
 
-1. **`configuredAt` is not written on the install-job path.** `setup-completion.service.ts:42-73`
+1. **`configuredAt` is not written on the local provisioning path.** `setup-completion.service.ts:42-73`
    writes only `setupState = setup_done`; `local-initialization.service.ts:1176-1196`
-   is the only writer of `configuredAt`. A successful install job can leave
+   is the only writer of `configuredAt`. A successful provisioning run can leave
    `setup_done + databaseUrl + configuredAt = null`, which `wizard-state.service.ts:63-66`
    and `initialization.service.ts:50-53` read as "not configured". Report 10 §2.2
    calls this P0.
@@ -216,7 +216,7 @@ the **transport** session; the orchestrator owns the **setup run**.
 `LocalInitializationService` in `apps/api/shared` still write `node_config` on
 the legacy provisioning path (remote join, or `ORCHESTRATOR_RUNS_INSTALL=0`).
 During the compatibility window there are therefore two writers, but never on
-the same run: the install-job path is the orchestrator's, the legacy path is the
+the same run: the in-process provisioning path is the orchestrator's, the legacy path is the
 API's. Phase 7 removes the API writer; the target has one writer.
 
 ### 3.3 The first usable milestone (Phase 2)
@@ -272,7 +272,7 @@ What it does, in order:
 8. `implementation.start` → CLI calls `POST /setup/trigger` (or the new
    `session.apply`) with the same payload. The orchestrator persists
    `node_config`, opens the gate, founds the swarm (prod) or releases compose
-   (dev), and runs the install job.
+   (dev), and runs in-process provisioning.
 9. The CLI subscribes to the orchestrator progress stream and maps
    `SetupStreamEvent` to `implementation.*` events. The UI renders only what the
    stream reports.
@@ -289,7 +289,7 @@ Phase 3. The UI renders "not yet validated" rather than a green check it did not
 receive.
 
 What this milestone proves: a fresh node can be configured without the BFF
-**provisioning** path (the install job runs in the orchestrator), without a
+**provisioning** path (in-process provisioning runs in the orchestrator), without a
 relay, and without editing Compose. The BFF setup module remains for the
 legacy adapter's probe/verification reads until Phase 7; the old presenter still
 works when selected.
@@ -345,10 +345,8 @@ Phase 5 preconditions (all current blockers):
    contract.
 2. Add `DEPLOYER_SVC_ORCHESTRATOR_IMAGE` to the installer's image map and make
    `pull_policy: never` work after an explicit pull.
-3. Resolve `DEPLOYER_INSTALL_IMAGE` to the identity image ref (or make Compose
-   default it from `DEPLOYER_SVC_IDENTITY_IMAGE`).
-4. Fix `DEPLOYER_WEB_IMAGE` → `MANAGED_WEB_APP_IMAGE`.
-5. Include the setup UI artifact hash and `uiVersion` in the release manifest
+3. Fix `DEPLOYER_WEB_IMAGE` → `MANAGED_WEB_APP_IMAGE`.
+4. Include the setup UI artifact hash and `uiVersion` in the release manifest
    (report 05 §3.5, report 11).
 
 ---
@@ -469,7 +467,7 @@ the code value and a release-manifest pair, never a literal in env or a URL.
 ### 4.5 What is not duplicated
 
 - No second setup state machine: `SetupPhase` / `SetupRun` remain the only one.
-- No second migration runner: the install job remains the only one.
+- No second migration runner: in-process provisioning remains the only one.
 - No second Docker/swarm owner: the orchestrator remains the only one.
 - No second validation engine: the orchestrator's `session.validate` /
   `setupTriggerRefusal` is authoritative; the UI may shape-check only.
@@ -510,7 +508,7 @@ the code value and a release-manifest pair, never a literal in env or a URL.
 | `apps/api/tier/bff/src/modules/setup/**` (`SetupModule`, `SetupController`, `SetupDoneController`, services, README)                                                               | 7         | CLI adapter + orchestrator session contract; `/setup/done` served by the orchestrator/setup artifact                                                                                         | Remote join + local install e2e without the BFF setup controller (a separate BFF enrollment service may remain); `NON_CONTRACT_ROUTES` empty of setup |
 | `packages/contracts/bff/modules/setup/index.ts` (`setupContract`)                                                                                                                  | 7         | `@deployer/setup-contracts`                                                                                                                                                                  | `rg` shows no `setupContract`; `bun check` green                                                                                                      |
 | `packages/contracts/bff/modules/setup/app.contract.ts`                                                                                                                             | 1 (moved) | `@deployer/setup-contracts`                                                                                                                                                                  | `rg` shows no `setupAppContract` in bff-contracts                                                                                                     |
-| `apps/api/shared/src/core/modules/setup/services/{initialization,local-initialization}.service.ts`                                                                                 | 7         | Orchestrator session contract + install job; keep `RemoteInitializationService` (and the shared tracker/event utilities it needs) as the enrollment executor without the `node_config` write | Remote join e2e; no `node_config` write from the API; `rg` no `LocalInitializationService`                                                            |
+| `apps/api/shared/src/core/modules/setup/services/{initialization,local-initialization}.service.ts`                                                                                 | 7         | Orchestrator session contract + in-process provisioning; keep `RemoteInitializationService` (and the shared tracker/event utilities it needs) as the enrollment executor without the `node_config` write | Remote join e2e; no `node_config` write from the API; `rg` no `LocalInitializationService`                                                            |
 | `apps/api/shared/src/core/modules/setup/{initialization.module.ts,setup-claim.ts}`                                                                                                 | 7         | Keep only what remote enrollment needs; the claim belongs to the legacy local edge                                                                                                           | `rg` no `CoreInitializationModule` in BFF setup; claim path gone                                                                                      |
 | `apps/api/shared/src/core/orpc/app-contract.ts:16,58` (`setup` entry)                                                                                                              | 7         | Nothing; the surface is no longer part of the shared app contract                                                                                                                            | Type-check + e2e harness updated                                                                                                                      |
 | `apps/api/shared/src/e2e-harness/shared-api-runtime.ts:155-158` (`createSharedSetupOrpcClient`)                                                                                    | 7         | Session client                                                                                                                                                                               | `rg` shows no `createSharedSetupOrpcClient`                                                                                                           |
@@ -559,7 +557,6 @@ migration-specific additions and the values each phase expects.
 | `DEPLOYER_RELEASE_VERSION`          | unset                                                               | required in Phase 5+ for registry        | optional                                  | 5                                     | never                                       |
 | `DEPLOYER_SETUP_IMAGE`              | local build tag                                                     | registry digest                          | local build tag                           | 5                                     | never                                       |
 | `DEPLOYER_SVC_ORCHESTRATOR_IMAGE`   | `deployer-svc-orchestrator:local`                                   | registry digest                          | local build tag                           | 5                                     | never                                       |
-| `DEPLOYER_INSTALL_IMAGE`            | identity image ref                                                  | same as identity digest                  | local identity tag                        | 5                                     | never                                       |
 | `MANAGED_WEB_APP_IMAGE`             | `deployer-web:local`                                                | registry digest                          | local build tag                           | 5 (scripts fixed)                     | never                                       |
 | `ORCHESTRATOR_RUNS_INSTALL`         | `1` in Compose                                                      | `1`                                      | `1`                                       | existing                              | 8 (or keep as internal)                     |
 | `SETUP_CLAIM_TOKEN`                 | generated by installer                                              | legacy only                              | legacy only                               | existing                              | 8                                           |
@@ -597,7 +594,7 @@ operator            CLI                         compose/orchestrator            
   │                  ├ GET /setup/state, /preflight ───►│                            │
   │                  │◄── issues/snapshot ──────────────┤                            │
   │                  │◄── implementation.start ──────────────────────────────────────┤
-  │                  ├ POST /setup/trigger ────────────►│ gate + swarm + install job │
+  │                  ├ POST /setup/trigger ────────────►│ gate + swarm + provisioning│
   │                  ├ GET /setup/stream (event iter) ─►│                            │
   │                  │── implementation.progress/log ────────────────────────────────►│
   │                  │                                  │ handover + setup_done      │
@@ -629,7 +626,7 @@ No inbound connection to the node; the relay has no route to `/orchestrator/*`.
 2. CLI tunnel drop: the relay keeps the session until idle expiry; the browser
    shows "reconnecting to node"; the CLI reconnects with the same tunnel
    credential and re-reads the orchestrator phase.
-3. CLI restart mid-apply: the orchestrator owns the install job; the CLI reads
+3. CLI restart mid-apply: the orchestrator owns in-process provisioning; the CLI reads
    `session.snapshot` and either resumes rendering or reports
    `SETUP_ORCHESTRATOR_RESTARTED` if the run was lost. It never starts a second
    install because a socket reconnected.
@@ -707,7 +704,7 @@ No inbound connection to the node; the relay has no route to `/orchestrator/*`.
 | ------------------------------------------------------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | Relay unreachable in production                        | `session.create` | `RELAY_UNAVAILABLE`, prints the endpoint and the explicit `--transport cli-local` escape; no silent local fallback                                                                                 | Production fails closed                            |
 | Relay drops the CLI tunnel                             | relay/CLI        | session stays until idle expiry; browser shows reconnecting; CLI reconnects with the same credential; no second apply                                                                              | Same session, same operation                       |
-| CLI dies mid-apply                                     | CLI              | orchestrator continues the install job; on restart the CLI reads the snapshot; a lost run is `SETUP_ORCHESTRATOR_RESTARTED`, not auto-resumed                                                      | Engine owns the run                                |
+| CLI dies mid-apply                                     | CLI              | orchestrator continues in-process provisioning; on restart the CLI reads the snapshot; a lost run is `SETUP_ORCHESTRATOR_RESTARTED`, not auto-resumed                                              | Engine owns the run                                |
 | Browser refresh mid-apply                              | browser          | `session.snapshot` + `afterSequence` replay; no duplicate trigger                                                                                                                                  | Event iterator is replayable                       |
 | Duplicate apply (two tabs, old+new UI)                 | orchestrator     | `SETUP_RUN_IN_FLIGHT` / `SETUP_ALREADY_COMPLETE`; no second `node_config` write                                                                                                                    | One engine, one run guard                          |
 | Ingress swap                                           | setup UI/CLI     | stream drops; reconnect to the same host; final verification is authoritative                                                                                                                      | Do not render success before verification          |
@@ -793,7 +790,7 @@ D (registry) and E (deletion), as defined in `00-index.md`.
     - Fix the P0 completion defect: one `isConfigured` predicate, and
       `SetupCompletionService.markDone` writes `configuredAt` (or the single
       predicate is used by the gate, session and wizard). This is required before
-      Phase 2 reads `getState` after an install-job run.
+      Phase 2 reads `getState` after a provisioning run.
     - Add the local CLI session credential: a `0600` token file generated by the
       CLI, verified by the orchestrator for the setup surface on loopback/the
       platform network, separate from the browser claim and `AUTH_SECRET`. Without
@@ -806,7 +803,7 @@ D (registry) and E (deletion), as defined in `00-index.md`.
   re-export/shim).
 - **Exit criteria:** all importers compile; `bun check` green; the old setup e2e
   passes; the P0 test proves `setup_done + configuredAt + databaseUrl` agree
-  after an install-job run; `deployer doctor` reports the resolved mode/source
+  after a provisioning run; `deployer doctor` reports the resolved mode/source
   (before Phase 5 a production source resolves to `registry` and fails clearly if
   no manifest exists) and the endpoint it would use; no new user-facing setup
   path (the completion fix is the only intended behavior change).
@@ -858,7 +855,7 @@ D (registry) and E (deletion), as defined in `00-index.md`.
   default.
 - **Scope:**
     - Regression-test the Phase 1 completion predicate everywhere; fix the
-      remaining P1s: the gate/install job persists the full choice set
+      remaining P1s: the gate/in-process provisioning persists the full choice set
       (`swarmConfig`, `strategy`, and `managedWeb` in `app_config`),
       `setup_in_progress` is written at apply, and the gate is a latch
       (report 10 §2.2, §4.2.5).
@@ -1022,10 +1019,10 @@ D (registry) and E (deletion), as defined in `00-index.md`.
 
 | Path                                                                                                                                                       | When                                   | What proves the replacement                                                                                                                                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api/tier/bff/src/modules/setup/**` (`SetupModule`, controllers, services, README)                                                                    | Phase 7                                | Fresh local install with the install job; remote join e2e without BFF setup; `rg` no `SetupModule`; `NON_CONTRACT_ROUTES` has no setup route                                        |
+| `apps/api/tier/bff/src/modules/setup/**` (`SetupModule`, controllers, services, README)                                                                    | Phase 7                                | Fresh local install with in-process provisioning; remote join e2e without BFF setup; `rg` no `SetupModule`; `NON_CONTRACT_ROUTES` has no setup route                                        |
 | `packages/contracts/bff/modules/setup/index.ts` (`setupContract`)                                                                                          | Phase 7                                | `rg` no `setupContract`; `bun check`; the e2e harness uses the session client                                                                                                       |
 | `packages/contracts/bff/modules/setup/app.contract.ts`                                                                                                     | Phase 1 (moved out; no Phase 7 action) | `rg` no `setupAppContract` in `bff-contracts`; orchestrator imports `@deployer/setup-contracts`                                                                                     |
-| `apps/api/shared/src/core/modules/setup/services/{initialization,local-initialization}.service.ts`                                                         | Phase 7                                | Remote join + install-job e2e; no `node_config` write from the API; `rg` no `LocalInitializationService`; keep `RemoteInitializationService` and its shared tracker/event utilities |
+| `apps/api/shared/src/core/modules/setup/services/{initialization,local-initialization}.service.ts`                                                         | Phase 7                                | Remote join + provisioning e2e; no `node_config` write from the API; `rg` no `LocalInitializationService`; keep `RemoteInitializationService` and its shared tracker/event utilities |
 | `apps/api/shared/src/core/orpc/app-contract.ts:16,58` (`setup` entry)                                                                                      | Phase 7                                | Type-check + no `setup` in the shared app contract                                                                                                                                  |
 | `apps/api/shared/src/e2e-harness/shared-api-runtime.ts:155-158`                                                                                            | Phase 7                                | `rg` no `createSharedSetupOrpcClient`                                                                                                                                               |
 | `apps/setup/src/app/setup/[[...path]]/route.ts` (general pipe)                                                                                             | Phase 7                                | New UI e2e; the legacy escape is gone; `/setup/health` remains narrow                                                                                                               |
@@ -1064,7 +1061,7 @@ are the engine, not the presenter.
 | --- | ---------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | R1  | Two presenters write different choices or start two runs               | Medium / high       | One engine, one run guard, one payload schema; recommend one active presenter                                                                                                                                           | Two-presenter race test                       |
 | R2  | `setup_done` vs `configuredAt` divergence                              | High / high (P0)    | Phase 1 single predicate + `markDone` writes `configuredAt`; Phase 3 regression-tests every fixture                                                                                                                     | `configuredAt` e2e; `/health/ready` green     |
-| R3  | BFF setup deletion breaks remote join or `ORCHESTRATOR_RUNS_INSTALL=0` | Medium / high       | Keep BFF until remote join has a new path and the install job is default everywhere; gate deletion on both                                                                                                              | Remote join e2e; install-job e2e              |
+| R3  | BFF setup deletion breaks remote join or `ORCHESTRATOR_RUNS_INSTALL=0` | Medium / high       | Keep BFF until remote join has a new path and in-process provisioning is the default everywhere; gate deletion on both                                                                                                              | Remote join e2e; provisioning e2e              |
 | R4  | CLI cannot reach the orchestrator in the unchanged Compose stack       | High / medium       | Resolve direct `127.0.0.1:3100` (native) or the container IP (Linux) first; use the setup proxy only as a fallback; `DEPLOYER_SETUP_CONTRACT_URL` overrides; `doctor` reports the source; target loopback publish later | Local e2e on a clean VM; `doctor`             |
 | R5  | Compose files drift or the CLI rewrites them                           | Medium / high       | Read-only Compose contract test; no write API; runtime scale/stop only; normalized snapshot                                                                                                                             | `git diff` empty; mtime/hash test             |
 | R6  | Registry install cannot pull setup/orchestrator/install image          | High / high         | Phase 5 preconditions §3.5; add manifest entries; explicit digest failures                                                                                                                                              | Registry e2e from a clean node                |
@@ -1084,7 +1081,7 @@ The migration gate uses these:
 | ----- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | `contract-ownership.test.ts`              | No `setupAppContract` in `bff-contracts`; both contracts import the same entity schemas; old UI compiles                                                         |
 | 1     | `cli-runtime.test.ts`                     | Commander actions run through `EffectHost`; `version`/`mode`/`doctor` exit 0; no `make*` service                                                                 |
-| 1     | `configured-predicate.spec.ts`            | Install-job run writes `setup_done` + `configuredAt` + `databaseUrl`; gate/session/wizard agree; `/health/ready` green                                           |
+| 1     | `configured-predicate.spec.ts`            | In-process provisioning run writes `setup_done` + `configuredAt` + `databaseUrl`; gate/session/wizard agree; `/health/ready` green                               |
 | 1     | `local-session-auth.spec.ts`              | The CLI token authorizes the setup surface on loopback; the browser claim does not authorize CLI calls; the CLI token does not authorize the browser claim paths |
 | 2     | `scripts/e2e/cli-local.sh`                | Fresh local install via CLI + local UI + orchestrator; `status --json` mode/source/transport; no relay/registry call                                             |
 | 2     | `scripts/e2e/prod-handover.sh --build`    | The old Compose wizard still completes; `/setup/health` 200; setup exits 0                                                                                       |
@@ -1116,7 +1113,7 @@ The migration gate uses these:
       images resolve from the manifest; local build override works.
 - [ ] **Gate E (deletion):** full AC matrix with the old path disabled; upgrade
       from the previous release; deletion grep; rollback rehearsal.
-- [ ] The P0 `configuredAt`/single-predicate test passes on the install-job path.
+- [ ] The P0 `configuredAt`/single-predicate test passes on the local provisioning path.
 - [ ] Remote join passes on the new path, or the BFF setup module is explicitly
       retained for it.
 - [ ] `docker compose config -q` passes for prod, dev and services-dev; the
@@ -1186,9 +1183,9 @@ mandatory, and must not rewrite them at runtime. The migration meets it by:
    orchestrator endpoint; when it depends on the setup proxy, the service stays
    up.
 5. **Image selection through env.** The resolver passes `DEPLOYER_*_IMAGE`,
-   `MANAGED_WEB_APP_IMAGE`, `NODE_AGENT_IMAGE`, `DEPLOYER_SETUP_IMAGE` and
-   `DEPLOYER_INSTALL_IMAGE` to the Compose subprocess; it does not patch the
-   Compose file. The production Dockerfiles are the same in both modes.
+   `MANAGED_WEB_APP_IMAGE`, `NODE_AGENT_IMAGE` and `DEPLOYER_SETUP_IMAGE` to the
+   Compose subprocess; it does not patch the Compose file. In-process provisioning
+   needs no install-job image. The production Dockerfiles are the same in both modes.
 6. **The setup container remains valid.** Same service name, aliases, port
    `3016`, `/setup/health` and image recipe; only what it serves changes (static
    UI + local shim).
@@ -1357,7 +1354,7 @@ Only when D1–D10 pass may Phase 7 delete the old path.
 - `docs/architecture/14-orchestrator.md` — boot authority, gate, phases, compose/swarm modes.
 - `docs/architecture/15-configurator.md` — hosted UI/orchestrator split, versions, secrets.
 - `docs/runbooks/install.md`, `docs/runbooks/upgrade.md` — installer/upgrade ceiling.
-- `docs/setup-v2-proposal.md` — read; phases A–D and the one-shot install job.
+- `docs/setup-v2-proposal.md` — read; phases A–D and in-process provisioning.
 - `docs/setup-app-refactor-plan.md`, `docs/setup-lifecycle-complete.md`, `docs/setup-unification-plan.md`, `docs/startup-flow-explained.md` — existence/status confirmed; listed for deletion, not read in full.
 
 ### Code inspected

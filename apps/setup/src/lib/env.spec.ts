@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
     DEFAULT_SETUP_PORT,
+    DEV_SETUP_CLAIM_TOKEN,
     parseSetupEnv,
     SetupEnvError,
     setupPublicHost,
@@ -65,6 +66,49 @@ describe('parseSetupEnv', () => {
             parseSetupEnv({ ...valid, SETUP_CLAIM_TOKEN: 'a'.repeat(32) })
                 .SETUP_CLAIM_TOKEN
         ).toBe('a'.repeat(32))
+    })
+
+    it('accepts installer-format claim tokens in production', () => {
+        for (const token of [
+            'a'.repeat(32),
+            '0123456789abcdef0123456789abcdef',
+            'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-',
+        ]) {
+            expect(
+                parseSetupEnv({ ...valid, SETUP_CLAIM_TOKEN: token })
+                    .SETUP_CLAIM_TOKEN
+            ).toBe(token)
+        }
+    })
+
+    it('rejects the dev-only claim placeholder in production', () => {
+        try {
+            parseSetupEnv({
+                ...valid,
+                SETUP_CLAIM_TOKEN: DEV_SETUP_CLAIM_TOKEN,
+            })
+            expect.unreachable()
+        } catch (error) {
+            expect(error).toBeInstanceOf(SetupEnvError)
+            expect((error as SetupEnvError).issues.join('\n')).toContain(
+                'SETUP_CLAIM_TOKEN'
+            )
+            expect((error as SetupEnvError).message).not.toContain(
+                DEV_SETUP_CLAIM_TOKEN
+            )
+        }
+    })
+
+    it('keeps the dev-only claim placeholder accepted outside production', () => {
+        for (const NODE_ENV of ['development', 'test'] as const) {
+            expect(
+                parseSetupEnv({
+                    ...valid,
+                    NODE_ENV,
+                    SETUP_CLAIM_TOKEN: DEV_SETUP_CLAIM_TOKEN,
+                }).SETUP_CLAIM_TOKEN
+            ).toBe(DEV_SETUP_CLAIM_TOKEN)
+        }
     })
 
     it('coerces the port and bounds it', () => {

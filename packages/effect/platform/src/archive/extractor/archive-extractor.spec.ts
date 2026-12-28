@@ -152,6 +152,27 @@ describe('ArchiveExtractor: valid archives', () => {
         expect(files['empty.txt']).toBe('')
     })
 
+    it('extracts a zip produced by Bun.Archive', async () => {
+        const archive = await new Bun.Archive(
+            { 'hello.txt': 'hello', 'nested/data.txt': 'world' },
+            { format: 'zip' }
+        ).bytes()
+        const { exit, leaked, destExists } = await attempt(archive)
+        expect(tagOf(exit)).toBeUndefined()
+        expect(leaked).toEqual([])
+        expect(destExists).toBe(true)
+        const { report, files } = await extractOk(archive)
+        expect(report).toMatchObject({
+            format: 'zip',
+            files: 2,
+            directories: 0,
+        })
+        expect(files).toEqual({
+            'hello.txt': 'hello',
+            'nested/data.txt': 'world',
+        })
+    })
+
     it('extracts a tar and a tar.gz identically', async () => {
         const tar = buildTar(sampleTar())
         const plain = await extractOk(tar)

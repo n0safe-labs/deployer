@@ -21,6 +21,7 @@ src/
 ```
 
 - No flat files at `src/` root beyond the pinned entries above: a new module goes in the `core/<scope>/` that owns it, not next to `auth.ts`.
+- **One service-client stack.** `src/server/service-client/` is the only app-facing client module: `ServiceClientRegistry` extends `@deployer/service-client` with `systemActorEffectFor`, `ServiceClients` is the Effect tag, and `ServiceClientModule.forRoot(options?)` provides both globally. BFF and tiers use the same `bindEffect`/`bindEffectWithHeaders` API; never construct oRPC/mesh clients or local registries in app code. See [standardization](../../../docs/architecture/standardization.md) §1.
 - **Shared-once:** a concept already here must not be copied into a tier. The same concept in two tiers is a defect — lift it into `core/<scope>/` and import it.
 - A test spec stays beside its subject; split into a pair folder (`<name>/<name>.ts` + `<name>.spec.ts`) once a dir passes ~4 unrelated pairs.
 - Placement rules: [`docs/architecture/19-file-structure.md`](../../../docs/architecture/19-file-structure.md).
@@ -96,7 +97,8 @@ the global-db supervisor, so the two cannot drift into two different databases.
 The **orchestrator** is the supervisor host for a swarm-managed node. Its
 `BootstrapModule` imports `SupervisorsModule.forRoot({ leader: ControlPlaneLeaderService })`,
 `SupervisorsPlatformModule` and `SupervisorsDatabaseModule`, runs the boot pipeline
-(global migrations + optional default admin), and converges `SWARM_APP_WIRING` and the
+(global ops baseline, split service/platform DB provisioning, and optional default
+identity admin in-process), and converges `SWARM_APP_WIRING` and the
 global Postgres supervisor before the database guard waits. The BFF only consumes
 platform services; it does not host supervisors.
 
@@ -224,7 +226,8 @@ read) so the ledger/cooldown still apply. `preference-rules.ts` is the one pure
 planner: it decides immediate / quiet hold / digest with the zone's own DST
 rules, and `NotificationDigest` flushes due rows through the same dispatcher.
 The BFF module (`modules/notifications`) composes the self-scoped preferences
-screen; it builds the control repository over the global DB and does not import
+screen; its control repository reaches identity-owned preferences and maintenance
+windows through identity's peer-only notifications contract and does not import
 `NotificationsModule` (which would start the outbox consumer a second time).
 
 ### Maintenance windows
@@ -271,14 +274,15 @@ supply the dedupe.
 | Phase                                                           | Owner                             |
 | --------------------------------------------------------------- | --------------------------------- |
 | found or join the swarm, WireGuard, the wizard, the handover    | **`apps/setup`**                  |
-| DB provisioning, migrations, seed, admin, every product feature | **the API tier** (BFF + services) |
+| split DB provisioning, baseline, migrations, seed, admin        | **the orchestrator** (in-process) |
+| every product feature                                            | **the API tier** (BFF + services) |
 
 Rules that follow from this:
 
 - **Never make the API serve onboarding.** No wizard page, no `/setup` UI, no "pre-setup mode". The
-  BFF's `/setup/*` surface remains because it is the EXECUTOR (it has the schema, migrations and
-  auth): setup forwards the contract calls and the BFF produces the SSE stream. Setup owns the
-  wizard PAGE and the gate.
+  orchestrator owns setup state, initialization, split provisioning, and the setup stream. The BFF
+  keeps its `/setup/*` wire surface DB-free for setup's forwarded calls (projection state checks,
+  trigger accepted locally, heartbeat-only stream); setup owns the wizard PAGE and the gate.
 - **The tier starts BEHIND setup, not before it.** `GET /setup/health` means "the tier may start": an
   input to its existence, never a report about it. In dev, compose enforces the order
   (`depends_on: setup-dev: service_healthy`); in prod, setup schedules the tier when the gate opens.
@@ -289,18 +293,33 @@ Rules that follow from this:
   why `GlobalDatabaseModule` creates a placeholder pool rather than throwing.
 - **`BootstrapOrchestratorService` is the RESTART path, not the install path.** It runs only when
   `node_config.setupState === "setup_done"`; on a fresh install it logs why and stops, because the
-  WIZARD owns the first provisioning (the operator's credentials are in its trigger, not in the
-  environment). Running it earlier would create an admin from `DEFAULT_ADMIN_*` defaults nobody
-  chose and race the wizard's own `migrate`. The restart path it owns: swarm app wiring, DB probe,
-  pending global migrations, default admin.
+  WIZARD collects the operator's credentials and the orchestrator's local provisioning runs them
+  in-process (bootstrap service DBs/platform_db, global ops baseline, identity admin). Running it
+  earlier would create an admin from `DEFAULT_ADMIN_*` defaults nobody chose and race that install.
+  The restart path it owns: swarm app wiring, DB probe, pending global ops migrations, default
+  admin in `identity_db`.
 - **Do not reintroduce a sub-app runner.** Independent Nest contexts were the source of the "some DI
   works, some silently injects undefined" class of bug.
 
-## Run from source, do not bundle
+## Compiled production binaries
 
-The tier's images run `bun run start` from the pruned workspace (see
-`infra/docker/builder/api/Dockerfile.api.prod`); there is no bundling step. Bundling breaks Nest DI:
-bun emits some classes through the TC39 decorator path, which writes no `design:paramtypes`, so
-plain typed constructor parameters arrive `undefined`, and WHICH classes lose it varies with the
-module graph. Importing one file as both `@/core/x` and `./x` also loads it twice (two class
-objects, and Nest reports the provider as unresolvable), so keep one specifier style per file.
+The production tier compiles each app into a single standalone Bun executable with
+`bun compile --no-script --trim` in `infra/docker/builder/api/Dockerfile.api.prod` (the wrapper entry is
+`infra/docker/builder/api/compile-entry.ts`). Dev runs TypeScript from
+source; `bun --bun pkg-build` emits a real ESM bundle/artifact verification in `dist/esm` (`types: false`,
+see [standardization](../../../docs/architecture/standardization.md) §3). The runner is either
+`FROM scratch` (BFF, health, identity, orchestrator) or a tiny Alpine runner (project/fleet need
+git+ssh; runtime needs the Docker/buildpack CLIs). There is no `node_modules`, source tree or Bun
+installation in a runner.
+
+- Compile runs inside the app directory so Bun reads that app's tsconfig (`experimentalDecorators`
+  / `emitDecoratorMetadata` and `@/` paths). Validate boot of every compiled binary after changing
+  decorator metadata, DI imports or the module graph.
+- `packages/schema/migrations/{local,global,services}` is embedded with `--asset ./migrations`;
+  `packages/schema/src/migrations.ts` resolves it under `/$bunfs/root/migrations`. The shared
+  package.json is copied to `/package.json` for `deployer-version.ts`.
+- `--healthcheck` is answered by the binary itself (Compose/Dockerfile/Swarm healthchecks use it).
+- Keep module specifiers consistent (`@/core/x` and `./x` for the same file can still create two
+  module identities in a bundle) and keep variable dynamic imports out of production code — a
+  literal specifier is required for the bundler to include the module.
+- Dev images still run TypeScript from source.

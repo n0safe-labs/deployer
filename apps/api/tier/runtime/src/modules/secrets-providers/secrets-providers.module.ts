@@ -1,8 +1,19 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-
-import { RuntimeDatabaseModule } from '../../core/database/database.module'
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    DatabasePort,
+    PlatformDatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import {
     SecretsProviderProbe,
@@ -27,42 +38,50 @@ import { SecretsProvidersController } from './secrets-providers.controller'
  * `packages/contracts/runtime/index.ts` composes `secretsProviders` into the
  * runtime contract.
  */
-export class SecretsProvidersModule extends createModuleContext({
-    imports: [RuntimeDatabaseModule],
-    controllers: [SecretsProvidersController],
-    providers: [
-        // The store yields this tag when a method runs, so the module binds it in
-        // its own scope. `RuntimeDatabaseModule` supplies the global port behind it.
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
-        {
-            provide: SecretsProviderStore,
-            useClass: SecretsProviderStore.live,
-        },
-        {
-            provide: SecretsProviderProbe,
-            useClass: SecretsProviderProbe.live,
-        },
-        {
-            provide: SecretsProviderReferenceIndex,
-            useClass: SecretsProviderReferenceIndex.live,
-        },
-        {
-            provide: SecretsProviders,
-            // The console service needs the database to register the resolver used
-            // by the deployment path, which runs outside an Effect context. The
-            // probe is the module's singleton, so the resolver and the console
-            // share one client cache.
-            useFactory: (
-                database: GlobalDatabaseServiceShape,
-                probe: SecretsProviderProbeShape
-            ) => new SecretsProviders.live(database, probe),
-            inject: [RuntimeDatabasePort, SecretsProviderProbe],
-        },
-    ],
-    exports: [
-        SecretsProviderStore,
-        SecretsProviderProbe,
-        SecretsProviderReferenceIndex,
-        SecretsProviders,
-    ],
-}) {}
+export class SecretsProvidersModule extends createModuleContext(
+    {
+        imports: [DatabaseModule],
+        controllers: [SecretsProvidersController],
+        providers: [
+            {
+                provide: SecretsProviderStore,
+                useClass: SecretsProviderStore.live,
+            },
+            {
+                provide: SecretsProviderProbe,
+                useClass: SecretsProviderProbe.live,
+            },
+            {
+                provide: SecretsProviderReferenceIndex,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new SecretsProviderReferenceIndex.live(
+                        new PeerReads(services, secrets, 'svc-runtime')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+            {
+                provide: SecretsProviders,
+                // The console service needs the database to register the resolver used
+                // by the deployment path, which runs outside an Effect context. The
+                // probe is the module's singleton, so the resolver and the console
+                // share one client cache.
+                useFactory: (
+                    database: DatabaseShape,
+                    probe: SecretsProviderProbeShape
+                ) => new SecretsProviders.live(database, probe),
+                inject: [PlatformDatabasePort, SecretsProviderProbe],
+            },
+        ],
+        exports: [
+            SecretsProviderStore,
+            SecretsProviderProbe,
+            SecretsProviderReferenceIndex,
+            SecretsProviders,
+        ],
+    },
+    DatabasePort,
+    PlatformDatabasePort
+) {}

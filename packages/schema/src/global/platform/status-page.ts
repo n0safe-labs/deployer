@@ -19,13 +19,12 @@ import { groups } from '../project/group'
  * publishes, the append-only incident update ledger, subscribers and the
  * per-subscriber delivery ledger (migration 0173).
  *
- * ── WHY THE BFF OWNS THESE ROWS ─────────────────────────────────────────────
+ * ── WHY IDENTITY OWNS THESE ROWS ────────────────────────────────────────────
  * A status page is a console composition: it projects a group's services,
  * folds their incidents into a public timeline and notifies subscribers.
  * The service and incident ledgers stay with their owners (project and
- * identity respectively); this module is the public renderer and the only
- * writer, the same precedent as `incident_postmortems` (migration 0145).
- * The ownership registry entry (`owner: bff`) is applied at integration.
+ * identity respectively); identity owns these canonical rows and serves them
+ * to the BFF through its peer-only internal contract.
  *
  * ── WHY ONE PAGE PER ROOT GROUP, WITH A TENANT-UNIQUE SLUG ─────────────────
  * The page is a projection of exactly one top-level group (`root_group_id`

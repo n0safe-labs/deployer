@@ -15,10 +15,7 @@ import {
 } from '@deployer/supervision'
 
 import { EnvModule } from '../../../config/env/env.module'
-import {
-    GLOBAL_DATABASE_CONNECTION,
-    GLOBAL_DATABASE_POOL,
-} from '../database/database-connection'
+import { GLOBAL_DATABASE_CONNECTION } from '../database/database-connection'
 import { DatabaseModule } from '../database/database.module'
 import { GlobalDatabaseModule } from '../database/global/global-database.module'
 import {
@@ -42,7 +39,6 @@ import { SupervisorsPlatformModule } from '../supervisors/platform/platform-supe
 import { BootstrapOrchestratorService } from './bootstrap-orchestrator.service'
 
 import type { GlobalDatabase } from '../database/global/global-database/global-database.service'
-import type { Pool } from 'pg'
 
 /**
  * BootstrapModule — the global boot coordinator.
@@ -98,7 +94,6 @@ export const BootstrapModule = createGlobalModule({
         {
             provide: BootstrapOrchestratorService,
             useFactory: (
-                pool: Pool,
                 db: GlobalDatabase,
                 nodeConfigRepository: NodeConfigRepositoryShape,
                 lifecycle: AppLifecycleShape,
@@ -108,7 +103,6 @@ export const BootstrapModule = createGlobalModule({
                 managed: ManagedServicesShape
             ) =>
                 new BootstrapOrchestratorService.live({
-                    pool,
                     db,
                     nodeConfigRepository,
                     lifecycle,
@@ -118,7 +112,6 @@ export const BootstrapModule = createGlobalModule({
                     managed,
                 }),
             inject: [
-                GLOBAL_DATABASE_POOL,
                 GLOBAL_DATABASE_CONNECTION,
                 NodeConfigRepository,
                 AppLifecycle,

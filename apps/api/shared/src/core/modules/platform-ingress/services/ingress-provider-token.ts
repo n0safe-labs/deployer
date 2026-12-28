@@ -3,9 +3,9 @@
  *
  * The config endpoint is reachable through Traefik itself (`api.<host>` routes to
  * the API), so "only the overlay can reach it" is not true and the endpoint must
- * authenticate its caller. The token is DERIVED from the platform secret rather
- * than stored: every API replica computes the same value with no shared state, and
- * rotating the platform secret rotates it.
+ * authenticate its caller. The token is DERIVED from the ingress purpose secret
+ * rather than stored: every API replica computes the same value with no shared
+ * state, and rotating the secret rotates it.
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
@@ -19,16 +19,16 @@ export const INGRESS_TOKEN_HEADER = 'X-Deployer-Ingress-Token'
 const DERIVATION_LABEL = 'deployer:traefik-http-provider:v1'
 
 /**
- * The secret the token is derived from: the node's platform secret (`PlatformSecret`). Throws when there is none — an
- * ingress whose poll cannot be authenticated must fail loudly rather than accept a token derived from an empty key.
+ * The secret the token is derived from: the node's ingress purpose secret. Throws when there is none — an ingress
+ * whose poll cannot be authenticated must fail loudly rather than accept a token derived from an empty key.
  */
 export function requireIngressSecret(
-    platformSecret: string | null | undefined
+    ingressSecret: string | null | undefined
 ): string {
-    const secret = platformSecret?.trim()
+    const secret = ingressSecret?.trim()
     if (secret === undefined || secret === '') {
         throw new Error(
-            'The platform secret is not available — the ingress cannot authenticate its route poll'
+            'The ingress purpose secret is not available — the ingress cannot authenticate its route poll'
         )
     }
     return secret

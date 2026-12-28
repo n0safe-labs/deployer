@@ -14,6 +14,7 @@ import { NodeStateModule } from '../node-state/node-state.module'
 
 import { PublicAccessPointEventService } from './events/public-access-point-event.service'
 import { NodeNetworkConfigRepository } from './repositories/node-network-config.repository'
+import { NodeNetworkConfigRepositoryLocal } from './repositories/node-network-config.repository.local'
 import { PublicAccessPointService } from './services/public-access-point.service'
 import { PublicEdgeService } from './services/public-edge.service'
 import { ReachabilityService } from './services/reachability.service'
@@ -46,7 +47,7 @@ export const CoreReachabilityModule = createGlobalModule({
             provide: NodeNetworkConfigRepository,
             useFactory: (
                 database: Context.Service.Shape<typeof DatabasePort>
-            ) => new NodeNetworkConfigRepository.live(database),
+            ) => new NodeNetworkConfigRepositoryLocal(database),
             inject: [DatabasePort],
         },
         {

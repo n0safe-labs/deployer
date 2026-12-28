@@ -26,7 +26,10 @@ import {
     type SecretRotationTargetKind,
 } from '@deployer/schema/global/runtime/secret-rotation'
 
-import { RuntimeDb } from '../../../../core/database/runtime-db'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 import {
     RuntimeConflict,
     RuntimeNotFound,
@@ -244,8 +247,8 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to list rotation policies',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
                     const where = and(
                         input.targetKind === undefined
                             ? undefined
@@ -257,7 +260,7 @@ export class SecretRotationRepositoryImpl {
                             ? undefined
                             : eq(secretRotationPolicies.status, input.status)
                     )
-                    const rows = await db
+                    const rows = yield* db
                         .select()
                         .from(secretRotationPolicies)
                         .where(where)
@@ -267,7 +270,7 @@ export class SecretRotationRepositoryImpl {
                         )
                         .limit(input.limit)
                         .offset(input.offset)
-                    const [counted] = await db
+                    const [counted] = yield* db
                         .select({
                             total: sql<number>`count(*)::int`,
                         })
@@ -277,7 +280,7 @@ export class SecretRotationRepositoryImpl {
                         data: rows.map(toPolicy),
                         total: counted?.total ?? 0,
                     }
-                })
+                }))
             })
         )
     }
@@ -286,15 +289,15 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to read the rotation policy',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .select()
                         .from(secretRotationPolicies)
                         .where(eq(secretRotationPolicies.id, id))
                         .limit(1)
                     return row === undefined ? null : toPolicy(row)
-                })
+                }))
             })
         )
     }
@@ -315,9 +318,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to create the rotation policy',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) => Effect.gen(function* () {
+                    const [created] = yield* db
                         .insert(secretRotationPolicies)
                         .values({
                             organizationId: input.organizationId,
@@ -334,7 +337,7 @@ export class SecretRotationRepositoryImpl {
                         })
                         .returning()
                     return created ?? null
-                })
+                }))
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -370,9 +373,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to update the rotation policy',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .update(secretRotationPolicies)
                         .set({
                             ...(patch.name === undefined
@@ -419,7 +422,7 @@ export class SecretRotationRepositoryImpl {
                         )
                         .returning()
                     return row === undefined ? null : toPolicy(row)
-                })
+                }))
             })
         )
     }
@@ -429,8 +432,8 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to record the successful rotation',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use((db) =>
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
                     db
                         .update(secretRotationPolicies)
                         .set({
@@ -451,8 +454,8 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to record the failed rotation',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use((db) =>
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
                     db
                         .update(secretRotationPolicies)
                         .set({
@@ -474,8 +477,8 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to record the unsupported rotation',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use((db) =>
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
                     db
                         .update(secretRotationPolicies)
                         .set({
@@ -495,14 +498,14 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to delete the rotation policy',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .delete(secretRotationPolicies)
                         .where(eq(secretRotationPolicies.id, id))
                         .returning()
                     return row === undefined ? null : toPolicy(row)
-                })
+                }))
             })
         )
     }
@@ -511,9 +514,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to read due rotation policies',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(secretRotationPolicies)
                         .where(
@@ -529,7 +532,7 @@ export class SecretRotationRepositoryImpl {
                         .orderBy(asc(secretRotationPolicies.nextRotationAt))
                         .limit(limit)
                     return rows.map(toPolicy)
-                })
+                }))
             })
         )
     }
@@ -544,9 +547,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to start the rotation run',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) => Effect.gen(function* () {
+                    const [created] = yield* db
                         .insert(secretRotationRuns)
                         .values({
                             policyId: input.policyId,
@@ -556,7 +559,7 @@ export class SecretRotationRepositoryImpl {
                         })
                         .returning()
                     return created ?? null
-                })
+                }))
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -581,9 +584,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to finish the rotation run',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .update(secretRotationRuns)
                         .set({
                             status: input.status,
@@ -601,7 +604,7 @@ export class SecretRotationRepositoryImpl {
                         .where(eq(secretRotationRuns.id, id))
                         .returning()
                     return row === undefined ? null : toRun(row)
-                })
+                }))
             })
         )
     }
@@ -610,16 +613,16 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to list the rotation runs',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(secretRotationRuns)
                         .where(eq(secretRotationRuns.policyId, policyId))
                         .orderBy(desc(secretRotationRuns.createdAt))
                         .limit(limit)
                     return rows.map(toRun)
-                })
+                }))
             })
         )
     }
@@ -628,16 +631,16 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to read the latest rotation run',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .select()
                         .from(secretRotationRuns)
                         .where(eq(secretRotationRuns.policyId, policyId))
                         .orderBy(desc(secretRotationRuns.createdAt))
                         .limit(1)
                     return row === undefined ? null : toRun(row)
-                })
+                }))
             })
         )
     }
@@ -651,9 +654,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to record the lease event',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) => Effect.gen(function* () {
+                    const [created] = yield* db
                         .insert(secretRotationRuns)
                         .values({
                             policyId: input.policyId,
@@ -664,7 +667,7 @@ export class SecretRotationRepositoryImpl {
                         })
                         .returning()
                     return created ?? null
-                })
+                }))
                 return row === null ? null : toRun(row)
             })
         )
@@ -680,9 +683,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to supersede the active lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const rows = yield* db
                         .update(secretLeases)
                         .set({ status: 'expired', rotatedAt: now })
                         .where(
@@ -696,7 +699,7 @@ export class SecretRotationRepositoryImpl {
                         )
                         .returning({ id: secretLeases.id })
                     return rows.length
-                })
+                }))
             })
         )
     }
@@ -714,9 +717,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to issue the rotation lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) => Effect.gen(function* () {
+                    const [created] = yield* db
                         .insert(secretLeases)
                         .values({
                             policyId: input.policyId,
@@ -734,7 +737,7 @@ export class SecretRotationRepositoryImpl {
                         })
                         .returning(leaseViewColumns)
                     return created ?? null
-                })
+                }))
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -757,9 +760,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to expire stale leases',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const rows = yield* db
                         .update(secretLeases)
                         .set({ status: 'expired' })
                         .where(
@@ -772,7 +775,7 @@ export class SecretRotationRepositoryImpl {
                     return rows.map((row) =>
                         toLeaseView({ ...row, hasCredential: false })
                     )
-                })
+                }))
             })
         )
     }
@@ -786,8 +789,8 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to record the lease failure',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use((db) =>
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
                     db
                         .update(secretLeases)
                         .set({
@@ -805,9 +808,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to read the rotation lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .select({
                             id: secretLeases.id,
                             policyId: secretLeases.policyId,
@@ -828,7 +831,7 @@ export class SecretRotationRepositoryImpl {
                         .where(eq(secretLeases.id, id))
                         .limit(1)
                     return row === undefined ? null : toLeaseView(row)
-                })
+                }))
             })
         )
     }
@@ -837,9 +840,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to list the rotation leases',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const rows = yield* db
                         .select({
                             id: secretLeases.id,
                             policyId: secretLeases.policyId,
@@ -861,7 +864,7 @@ export class SecretRotationRepositoryImpl {
                         .orderBy(desc(secretLeases.issuedAt))
                         .limit(limit)
                     return rows.map(toLeaseView)
-                })
+                }))
             })
         )
     }
@@ -870,9 +873,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to read the active lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .select(leaseViewColumns)
                         .from(secretLeases)
                         .where(
@@ -886,7 +889,7 @@ export class SecretRotationRepositoryImpl {
                     return row === undefined
                         ? null
                         : toLeaseView({ ...row, hasCredential: false })
-                })
+                }))
             })
         )
     }
@@ -900,9 +903,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to read stale rotation policies',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const rows = yield* db
                         .select({
                             policyId: secretLeases.policyId,
                             status: secretLeases.status,
@@ -930,7 +933,7 @@ export class SecretRotationRepositoryImpl {
                         }
                     }
                     return stale
-                })
+                }))
             })
         )
     }
@@ -939,15 +942,15 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to revoke the leases of the policy',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const rows = yield* db
                         .update(secretLeases)
                         .set({ status: 'revoked', revokedAt: now })
                         .where(eq(secretLeases.policyId, policyId))
                         .returning({ id: secretLeases.id })
                     return rows.length
-                })
+                }))
             })
         )
     }
@@ -962,9 +965,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to reveal the lease credential',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [claimed] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [claimed] = yield* db
                         .update(secretLeases)
                         .set({ revealedAt: now })
                         .where(
@@ -989,7 +992,7 @@ export class SecretRotationRepositoryImpl {
                         }
                     }
 
-                    const [existing] = await db
+                    const [existing] = yield* db
                         .select({
                             revealedAt: secretLeases.revealedAt,
                             credential: secretLeases.credentialCiphertext,
@@ -1013,7 +1016,7 @@ export class SecretRotationRepositoryImpl {
                         ok: false as const,
                         reason: 'no_credential' as const,
                     }
-                })
+                }))
             })
         )
     }
@@ -1024,9 +1027,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to read the rotation scheduler state',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .select()
                         .from(secretRotationState)
                         .where(
@@ -1034,7 +1037,7 @@ export class SecretRotationRepositoryImpl {
                         )
                         .limit(1)
                     return row === undefined ? null : toState(row)
-                })
+                }))
             })
         )
     }
@@ -1052,10 +1055,10 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to acquire the rotation scheduler lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const expires = new Date(input.now.getTime() + input.ttlMs)
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .update(secretRotationState)
                         .set({
                             leaseOwner: input.owner,
@@ -1084,7 +1087,7 @@ export class SecretRotationRepositoryImpl {
                         )
                         .returning()
                     return row === undefined ? null : toState(row)
-                })
+                }))
             })
         )
     }
@@ -1093,8 +1096,8 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to release the rotation scheduler lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use((db) =>
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
                     db
                         .update(secretRotationState)
                         .set({
@@ -1121,8 +1124,8 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to record the successful rotation tick',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use((db) =>
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
                     db
                         .update(secretRotationState)
                         .set({
@@ -1143,8 +1146,8 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to record the rotation tick failure',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use((db) =>
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
                     db
                         .update(secretRotationState)
                         .set({
@@ -1171,9 +1174,9 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to read the managed database',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [row] = yield* db
                         .select({
                             id: managedDatabases.id,
                             projectId: managedDatabases.projectId,
@@ -1188,7 +1191,7 @@ export class SecretRotationRepositoryImpl {
                         .where(eq(managedDatabases.id, id))
                         .limit(1)
                     return row ?? null
-                })
+                }))
             })
         )
     }
@@ -1197,15 +1200,15 @@ export class SecretRotationRepositoryImpl {
         return wrap(
             'Failed to store the rotated database password',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const updated = yield* database.use(async (db) => {
-                    const rows = await db
+                const database = yield* DatabasePort
+                const updated = yield* storage(database, (db) => Effect.gen(function* () {
+                    const rows = yield* db
                         .update(managedDatabases)
                         .set({ password, updatedAt: new Date() })
                         .where(eq(managedDatabases.id, id))
                         .returning({ id: managedDatabases.id })
                     return rows.length > 0
-                })
+                }))
                 if (!updated) {
                     return yield* Effect.fail(
                         new RuntimeNotFound({

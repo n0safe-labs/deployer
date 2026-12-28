@@ -1,8 +1,6 @@
 import { and, asc, eq, like, notInArray, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import { apikey, session, user } from '@deployer/schema/global/identity/auth'
 import { authzGrants, authzRoles } from '@deployer/schema/global/identity/authz'
 import {
@@ -12,7 +10,12 @@ import {
     type ScimUserRow,
 } from '@deployer/schema/global/identity/scim'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+    StorageFailure,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { ScimRepositoryFailure } from './scim.errors'
 
@@ -60,12 +63,20 @@ function toGroupRecord(row: ScimGroupRow): ScimGroupRecord {
     }
 }
 
-function attempt<T>(
-    operation: () => Promise<T>
-): Effect.Effect<T, ScimRepositoryFailure> {
-    return fromAbortable(
-        operation,
-        (cause) => new ScimRepositoryFailure({ cause })
+function toRepositoryFailure(cause: unknown): ScimRepositoryFailure {
+    const underlying = cause instanceof StorageFailure ? cause.cause : cause
+    return underlying instanceof ScimRepositoryFailure
+        ? underlying
+        : new ScimRepositoryFailure({ cause: underlying })
+}
+
+/** One Effect query boundary; driver errors become the typed failure. */
+function attempt<A, E, R>(
+    database: DatabaseShape,
+    operation: (db: DatabaseShape['db']) => Effect.Effect<A, E, R>
+): Effect.Effect<A, ScimRepositoryFailure, R> {
+    return storage(database, operation).pipe(
+        Effect.mapError(toRepositoryFailure)
     )
 }
 
@@ -241,8 +252,8 @@ export class ScimRepository extends Context.Service<
             id: string
         ): ReturnType<ScimRepositoryShape['findUserMapping']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimUsers)
@@ -258,8 +269,8 @@ export class ScimRepository extends Context.Service<
             externalId: string
         ): ReturnType<ScimRepositoryShape['findUserMappingByExternalId']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimUsers)
@@ -275,8 +286,8 @@ export class ScimRepository extends Context.Service<
             userName: string
         ): ReturnType<ScimRepositoryShape['findUserMappingByUserName']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimUsers)
@@ -292,8 +303,8 @@ export class ScimRepository extends Context.Service<
             userId: string
         ): ReturnType<ScimRepositoryShape['findUserMappingByUserId']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimUsers)
@@ -309,8 +320,8 @@ export class ScimRepository extends Context.Service<
             userId: string
         ): ReturnType<ScimRepositoryShape['localUser']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select({
                             name: user.name,
@@ -331,7 +342,7 @@ export class ScimRepository extends Context.Service<
             filter: string | undefined
         ): ReturnType<ScimRepositoryShape['listUserMappings']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
+                const database = yield* DatabasePort
                 const needle = filter?.trim().toLowerCase() ?? ''
                 const where =
                     needle === ''
@@ -346,7 +357,7 @@ export class ScimRepository extends Context.Service<
                                   `%${needle}%`
                               )
                           )
-                const rows = yield* attempt(() =>
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimUsers)
@@ -355,7 +366,7 @@ export class ScimRepository extends Context.Service<
                         .limit(Math.min(count, 1000))
                         .offset(Math.max(startIndex - 1, 0))
                 )
-                const totals = yield* attempt(() =>
+                const totals = yield* attempt(database, (db) =>
                     db
                         .select({ value: sql<number>`count(*)::int` })
                         .from(scimUsers)
@@ -372,8 +383,8 @@ export class ScimRepository extends Context.Service<
             input: Parameters<ScimRepositoryShape['insertUserMapping']>[0]
         ): ReturnType<ScimRepositoryShape['insertUserMapping']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .insert(scimUsers)
                         .values({
@@ -385,7 +396,7 @@ export class ScimRepository extends Context.Service<
                 )
                 const row = rows[0]
                 if (row === undefined) {
-                    throw new ScimRepositoryFailure({
+                    return yield* new ScimRepositoryFailure({
                         cause: 'insert returned no row',
                     })
                 }
@@ -398,8 +409,8 @@ export class ScimRepository extends Context.Service<
             input: Parameters<ScimRepositoryShape['updateUserMapping']>[1]
         ): ReturnType<ScimRepositoryShape['updateUserMapping']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .update(scimUsers)
                         .set({
@@ -427,8 +438,8 @@ export class ScimRepository extends Context.Service<
             input: Parameters<ScimRepositoryShape['updateLocalUser']>[1]
         ): ReturnType<ScimRepositoryShape['updateLocalUser']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db
                         .update(user)
                         .set({
@@ -460,7 +471,7 @@ export class ScimRepository extends Context.Service<
             filter: string | undefined
         ): ReturnType<ScimRepositoryShape['listGroups']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
+                const database = yield* DatabasePort
                 const needle = filter?.trim().toLowerCase() ?? ''
                 const where =
                     needle === ''
@@ -469,7 +480,7 @@ export class ScimRepository extends Context.Service<
                               sql`lower(${scimGroups.displayName})`,
                               `%${needle}%`
                           )
-                const rows = yield* attempt(() =>
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimGroups)
@@ -478,7 +489,7 @@ export class ScimRepository extends Context.Service<
                         .limit(Math.min(count, 1000))
                         .offset(Math.max(startIndex - 1, 0))
                 )
-                const totals = yield* attempt(() =>
+                const totals = yield* attempt(database, (db) =>
                     db
                         .select({ value: sql<number>`count(*)::int` })
                         .from(scimGroups)
@@ -493,8 +504,8 @@ export class ScimRepository extends Context.Service<
 
         findGroup(id: string): ReturnType<ScimRepositoryShape['findGroup']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimGroups)
@@ -510,8 +521,8 @@ export class ScimRepository extends Context.Service<
             externalId: string
         ): ReturnType<ScimRepositoryShape['findGroupByExternalId']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(scimGroups)
@@ -527,8 +538,8 @@ export class ScimRepository extends Context.Service<
             input: Parameters<ScimRepositoryShape['insertGroup']>[0]
         ): ReturnType<ScimRepositoryShape['insertGroup']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .insert(scimGroups)
                         .values({
@@ -541,7 +552,7 @@ export class ScimRepository extends Context.Service<
                 )
                 const row = rows[0]
                 if (row === undefined) {
-                    throw new ScimRepositoryFailure({
+                    return yield* new ScimRepositoryFailure({
                         cause: 'insert returned no row',
                     })
                 }
@@ -554,8 +565,8 @@ export class ScimRepository extends Context.Service<
             input: Parameters<ScimRepositoryShape['updateGroup']>[1]
         ): ReturnType<ScimRepositoryShape['updateGroup']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .update(scimGroups)
                         .set({
@@ -585,8 +596,8 @@ export class ScimRepository extends Context.Service<
             id: string
         ): ReturnType<ScimRepositoryShape['deleteGroup']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .delete(scimGroups)
                         .where(eq(scimGroups.id, id))
@@ -600,8 +611,8 @@ export class ScimRepository extends Context.Service<
             name: string
         ): ReturnType<ScimRepositoryShape['platformRoleId']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select({ id: authzRoles.id })
                         .from(authzRoles)
@@ -621,8 +632,8 @@ export class ScimRepository extends Context.Service<
             input: Parameters<ScimRepositoryShape['grantRole']>[0]
         ): ReturnType<ScimRepositoryShape['grantRole']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db
                         .insert(authzGrants)
                         .values({
@@ -647,8 +658,8 @@ export class ScimRepository extends Context.Service<
             dedupeKey: string
         ): ReturnType<ScimRepositoryShape['revokeGrant']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db
                         .update(authzGrants)
                         .set({ revokedAt: new Date() })
@@ -667,9 +678,9 @@ export class ScimRepository extends Context.Service<
             keep: readonly string[]
         ): ReturnType<ScimRepositoryShape['revokeGroupGrantsExcept']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
+                const database = yield* DatabasePort
                 const prefix = `scim:group:${groupId}:`
-                yield* attempt(() =>
+                yield* attempt(database, (db) =>
                     db
                         .update(authzGrants)
                         .set({ revokedAt: new Date() })
@@ -692,8 +703,8 @@ export class ScimRepository extends Context.Service<
             userId: string
         ): ReturnType<ScimRepositoryShape['revokeUserGrants']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
                     db
                         .update(authzGrants)
                         .set({ revokedAt: new Date() })
@@ -713,13 +724,17 @@ export class ScimRepository extends Context.Service<
             userId: string
         ): ReturnType<ScimRepositoryShape['revokeUserCredentials']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(async () => {
-                    await db.delete(session).where(eq(session.userId, userId))
-                    await db
-                        .delete(apikey)
-                        .where(eq(apikey.referenceId, userId))
-                })
+                const database = yield* DatabasePort
+                yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        yield* db
+                            .delete(session)
+                            .where(eq(session.userId, userId))
+                        yield* db
+                            .delete(apikey)
+                            .where(eq(apikey.referenceId, userId))
+                    })
+                )
             })
         }
     }

@@ -7,6 +7,8 @@ import '@orpc/effect/extensions/effect'
 import '@deployer/shared/core/orpc/context'
 // Adds `effect/context` to `DefaultInitialContext` for `.effect()` handlers.
 
+import { logger } from '@n0safe-labs/logger'
+
 import { apiServicePort } from '@deployer/env'
 import { assertRequirementsMet } from '@deployer/nest-effect'
 import { waitForGate } from '@deployer/orchestrator'
@@ -15,6 +17,8 @@ import {
     DEPENDENCIES,
     DependencyNotReadyError,
     bootstrapApiServer,
+    createGateWaitLog,
+    getBootId,
 } from '@deployer/shared/server'
 
 import { RuntimeServiceModule } from './app.module'
@@ -32,6 +36,27 @@ import type { Server } from 'node:http'
  */
 const PORT = apiServicePort('runtime')
 const NAME = 'svc-runtime'
+const appLog = logger.scope(NAME)
+
+// The runtime API image is API-only. Worker processes run the standalone
+// @deployer/worker-execution app/service; refuse the worker env contract here so a
+// base image can never silently enter a worker process.
+const workerRequested =
+    process.env.DEPLOYER_PROCESS_ROLE === 'worker' ||
+    (process.env.DEPLOYER_WORKER_SCOPE !== undefined &&
+        process.env.DEPLOYER_WORKER_SCOPE.trim() !== '')
+if (workerRequested) {
+    appLog.error(
+        'svc-runtime is API-only and cannot run in worker mode; start the standalone execution worker app @deployer/worker-execution (service svc-execution-worker) instead.',
+        {
+            app: NAME,
+            bootId: getBootId(),
+            processRole: process.env.DEPLOYER_PROCESS_ROLE ?? null,
+            workerScope: process.env.DEPLOYER_WORKER_SCOPE ?? null,
+        }
+    )
+    process.exit(1)
+}
 
 /**
  * The strict check, before a single provider is built.
@@ -59,7 +84,11 @@ void (
               // call without one falls back to the default organization.
               edge: [tenantEdge()],
           })
-        : waitForGate({ baseUrl: gateUrl, service: 'runtime' }).then(() =>
+        : waitForGate({
+              baseUrl: gateUrl,
+              service: 'runtime',
+              log: createGateWaitLog(NAME),
+          }).then(() =>
               bootstrapApiServer({
                   rootModule,
                   port: PORT,
@@ -81,10 +110,24 @@ void (
         // A missing dependency is a KNOWN, reportable condition — not an unhandled boot
         // crash. Exit 5 (the documented "dependency unavailable" code) so the
         // orchestrator and the swarm branch on it without parsing a stack trace.
+        const errorName = error instanceof Error ? error.name : typeof error
+        const errorMessage = (
+            error instanceof Error ? error.message : String(error)
+        ).slice(0, 500)
         if (error instanceof DependencyNotReadyError) {
-            console.error(error.message)
+            appLog.error(errorMessage, {
+                app: NAME,
+                bootId: getBootId(),
+                errorName,
+                errorMessage,
+            })
             process.exit(5)
         }
-        console.error(error)
+        appLog.error('boot failed', {
+            app: NAME,
+            bootId: getBootId(),
+            errorName,
+            errorMessage,
+        })
         process.exit(1)
     })

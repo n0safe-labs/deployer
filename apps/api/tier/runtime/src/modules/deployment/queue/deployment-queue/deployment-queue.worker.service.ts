@@ -18,7 +18,6 @@
 
 import { randomUUID } from 'crypto'
 
-import { eq } from 'drizzle-orm'
 import { Cause, Context, Effect, Semaphore, Stream } from 'effect'
 import z from 'zod/v4'
 
@@ -37,15 +36,19 @@ import type {
     EffectHostShape,
     ServiceLifecycleShape,
 } from '@deployer/nest-effect'
-import { serviceComposeReviews } from '@deployer/schema/global/project/service-compose-review'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
+import {
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    type PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { BuildServerSelector } from '../../../build-servers/build-server.selector'
 import { BuildServerConfigStore } from '../../../build-servers/build-server.store'
@@ -115,9 +118,9 @@ type ClaimedJob = {
     readonly jobType: DeploymentQueueJob['type']
 }
 
-/** A claim lasts 60 s; a heartbeat every 15 s renews it, so a lost worker is reclaimed within a minute. */
+/** A claim lasts 60 s; a heartbeat every 5 s renews it and lets a cross-process API cancel stop the build within seconds. */
 const LEASE_SEC = 60
-const HEARTBEAT_MS = 15_000
+const HEARTBEAT_MS = 5_000
 
 /** DEPLOY-022: the per-service permit key for a job that names no service and no deployment. */
 const UNOWNED_SERVICE_KEY = 'unowned-service'
@@ -301,10 +304,20 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
          * live viewer sees the builder output as it arrives (the same contract `DeploymentExecutionWorkflow` uses).
          */
         private readonly events: Pick<DeploymentEventService, 'emit'>,
-        options: { readonly heartbeatEveryMs?: number } = {}
+        options: { readonly heartbeatEveryMs?: number } = {},
+        /** Optional by design so unit doubles can omit cross-owner peer reads. */
+        private readonly peer?: PeerReads
     ) {
         const workerId = this.workerId
         const failures = this.failures
+        const withHostContext = <A, E, R>(
+            effect: Effect.Effect<A, E, R>
+        ): Effect.Effect<A, E> =>
+            Effect.promise(() => this.host.context()).pipe(
+                Effect.flatMap((context) =>
+                    Effect.provideContext(effect, context)
+                )
+            )
         this.runner = new JobRunner<
             DeploymentQueueJob,
             ClaimedJob,
@@ -367,22 +380,22 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                             )
                         ),
                 complete: (claimed, result) =>
-                    deployments
-                        .completeQueueJob(claimed.id, {
+                    withHostContext(
+                        deployments.completeQueueJob(claimed.id, {
                             workerId,
                             lockToken: claimed.lockToken,
                             result,
                         })
-                        .pipe(
-                            Effect.as(true),
-                            Effect.catch((error) =>
-                                isLostLease(error)
-                                    ? Effect.logWarning(
-                                          `Completion for queue job '${claimed.id}' was refused: the lease was lost, so no success was recorded`
-                                      ).pipe(Effect.as(false))
-                                    : Effect.fail(error)
-                            )
-                        ),
+                    ).pipe(
+                        Effect.as(true),
+                        Effect.catch((error) =>
+                            isLostLease(error)
+                                ? Effect.logWarning(
+                                      `Completion for queue job '${claimed.id}' was refused: the lease was lost, so no success was recorded`
+                                  ).pipe(Effect.as(false))
+                                : Effect.fail(error)
+                        )
+                    ),
                 fail: (claimed, error) =>
                     Effect.suspend(() => {
                         // Kept so `processQueueJob` can fail with the original error, as callers expect.
@@ -395,8 +408,8 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                             policy
                         )
                         const attempt = claimed.attempts + 1
-                        return deployments
-                            .failQueueJob(claimed.id, {
+                        return withHostContext(
+                            deployments.failQueueJob(claimed.id, {
                                 workerId,
                                 lockToken: claimed.lockToken,
                                 error:
@@ -413,15 +426,15 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                                       }
                                     : {}),
                             })
-                            .pipe(
-                                Effect.tap(() =>
-                                    code === null || retryable
-                                        ? Effect.void
-                                        : Effect.logWarning(
-                                              `Queue job '${claimed.id}' failed permanently (${code}); not retrying`
-                                          )
-                                )
+                        ).pipe(
+                            Effect.tap(() =>
+                                code === null || retryable
+                                    ? Effect.void
+                                    : Effect.logWarning(
+                                          `Queue job '${claimed.id}' failed permanently (${code}); not retrying`
+                                      )
                             )
+                        )
                     }).pipe(
                         Effect.as(true),
                         Effect.catch((cause) =>
@@ -532,9 +545,9 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             )
             if (git === undefined || deployments === undefined) return
 
-            const deployment = yield* Effect.promise(() =>
-                deployments.findById(deploymentId)
-            ).pipe(Effect.catchCause(() => Effect.succeed(null)))
+            const deployment = yield* deployments
+                .findById(deploymentId)
+                .pipe(Effect.catchCause(() => Effect.succeed(null)))
             if (
                 deployment === null ||
                 !(TERMINAL_DEPLOYMENT_STATUSES as readonly string[]).includes(
@@ -567,12 +580,8 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
      */
     private assertComposeReviewAllowed(
         job: DeploymentQueueJob
-    ): Effect.Effect<
-        void,
-        unknown,
-        DeploymentRepositoryPort | RuntimeDb | RuntimeDatabasePort
-    > {
-        return Effect.gen(function* () {
+    ): Effect.Effect<void, unknown, DeploymentRepositoryPort> {
+        return Effect.gen({ self: this }, function* () {
             const serviceId = job.payload.serviceId
             if (serviceId === undefined) return
             const deployments = yield* DeploymentRepositoryPort
@@ -581,21 +590,15 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             // configuration to evaluate, so the gate cannot decide and the job
             // continues to its normal validation.
             const seedOf = (
-                deployments as {
-                    getRuntimeConfigurationSeed?: (
-                        serviceId: string
-                    ) => Promise<unknown>
-                }
+                deployments as Partial<
+                    Pick<DeploymentRepository, 'getRuntimeConfigurationSeed'>
+                >
             ).getRuntimeConfigurationSeed
             if (typeof seedOf !== 'function') return
-            const seed = yield* Effect.promise(
-                () =>
-                    seedOf.call(deployments, serviceId) as Promise<Awaited<
-                        ReturnType<
-                            DeploymentRepository['getRuntimeConfigurationSeed']
-                        >
-                    > | null>
-            )
+            const seed = yield* seedOf.call(
+                deployments,
+                serviceId
+            ) as ReturnType<DeploymentRepository['getRuntimeConfigurationSeed']>
             if (seed === null) return
             // The saved release policy's rollback switch applies to rollback jobs
             // before the compose exemption below: a disabled rollback stays disabled.
@@ -610,23 +613,22 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             }
             // A rollback redeploys an image that was already approved.
             if (job.type === 'rollback') return
-            const database = yield* RuntimeDb
-            const row = yield* database.use(async (db) => {
-                const [found] = await db
-                    .select({
-                        fingerprint: serviceComposeReviews.fingerprint,
-                        reviewedFingerprint:
-                            serviceComposeReviews.reviewedFingerprint,
-                        serviceConfigHash:
-                            serviceComposeReviews.serviceConfigHash,
-                        pendingFingerprint:
-                            serviceComposeReviews.pendingFingerprint,
-                    })
-                    .from(serviceComposeReviews)
-                    .where(eq(serviceComposeReviews.serviceId, serviceId))
-                    .limit(1)
-                return (found ?? null) satisfies ComposeReviewGateRow | null
-            })
+            const peer = yield* requirePeerReads(this.peer)
+            const { review } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceComposeReview({ serviceId })
+            )
+            const row: ComposeReviewGateRow | null =
+                review === null
+                    ? null
+                    : {
+                          fingerprint: review.fingerprint ?? '',
+                          reviewedFingerprint:
+                              review.reviewedFingerprint ?? '',
+                          serviceConfigHash: review.serviceConfigHash ?? '',
+                          pendingFingerprint: review.pendingFingerprint ?? null,
+                      }
             const decision = evaluateComposeReviewGate({
                 jobType: job.type,
                 builderId: seed.service.builderId,
@@ -686,13 +688,14 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 BitbucketCredentials,
                 // …which reads the global database and the GitHub App registry when it runs.
                 GitHubService,
-                RuntimeDb,
-                RuntimeDatabasePort
+                DatabasePort,
+                PlatformDatabasePort
             )(appContext)
             const deploymentsRepository = Context.get(
                 buildContext,
                 DeploymentRepositoryPort
             )
+            const events = this.events
             const deploymentId = job.payload.deploymentId ?? ''
             /**
              * Persists one build row AND publishes it on the typed bus — the row is the record, the event is
@@ -700,16 +703,17 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
              * written here without the event only appeared in the log panel after a replay, and a quiet
              * build could even trip the client's inactivity watchdog.
              */
-            const appendBuildLog = async (
+            const appendBuildLog = (
                 entry: Parameters<typeof deploymentsRepository.insertLog>[1]
-            ) => {
-                const log = await deploymentsRepository.insertLog(
-                    deploymentId,
-                    entry
-                )
-                this.events.emit('logAppended', { deploymentId }, log)
-                return log
-            }
+            ) =>
+                Effect.gen(function* () {
+                    const log = yield* deploymentsRepository.insertLog(
+                        deploymentId,
+                        entry
+                    )
+                    events.emit('logAppended', { deploymentId }, log)
+                    return log
+                })
             const insertBuildLog = (message: string, lineCount: number) =>
                 appendBuildLog({
                     level: 'info',
@@ -734,8 +738,8 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             const recordSecretFindings = (
                 findings: readonly SecretFinding[],
                 source: 'build_output' | 'build_inputs'
-            ): Promise<void> => {
-                if (findings.length === 0) return Promise.resolve()
+            ): Effect.Effect<void> => {
+                if (findings.length === 0) return Effect.void
                 const providers = [
                     ...new Set(findings.map((finding) => finding.provider)),
                 ]
@@ -759,16 +763,16 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                             fingerprint: finding.fingerprint,
                         })),
                     },
-                }).then(
-                    () => undefined,
-                    () => undefined
+                }).pipe(
+                    Effect.asVoid,
+                    Effect.catchCause(() => Effect.void)
                 )
             }
             // DEPLOY-010: the builder the checkout implied, and the evidence for it, land in the
             // deployment log and on the sealed manifest before the build output starts.
             const recordBuilderSelection = (selection: BuilderSelection) =>
-                Effect.promise(async () => {
-                    await appendBuildLog({
+                Effect.gen(function* () {
+                    yield* appendBuildLog({
                         level: 'info',
                         message: `Builder '${selection.builder}' selected: ${selection.reason}`,
                         phase: 'building',
@@ -784,7 +788,7 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                             structured: true,
                         },
                     })
-                    await deploymentsRepository.recordReleaseBuilderSelection(
+                    yield* deploymentsRepository.recordReleaseBuilderSelection(
                         deploymentId,
                         {
                             builder: selection.builder,
@@ -793,17 +797,17 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                             recordedAt: new Date().toISOString(),
                         }
                     )
-                })
+                }).pipe(Effect.orDie)
             // FEAT-046: the overlay is part of the release, so the log and the
             // sealed manifest name every applied path. Content is never logged:
             // the manifest stores the path, byte size and SHA-256 only.
             const recordPatchesApplied = (
                 applied: readonly AppliedServicePatch[]
             ) =>
-                Effect.promise(async () => {
+                Effect.gen(function* () {
                     if (applied.length === 0) return
                     const paths = applied.map((patch) => patch.path)
-                    await appendBuildLog({
+                    yield* appendBuildLog({
                         level: 'info',
                         message: `Applied ${String(applied.length)} service file patch(es): ${paths.join(', ')}`,
                         phase: 'building',
@@ -818,14 +822,14 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                             structured: true,
                         },
                     })
-                    await deploymentsRepository.recordReleasePatches(
+                    yield* deploymentsRepository.recordReleasePatches(
                         deploymentId,
                         {
                             applied: [...applied],
                             recordedAt: new Date().toISOString(),
                         }
                     )
-                })
+                }).pipe(Effect.orDie)
             let failure: unknown = undefined
             const outcome = yield* this.runner
                 .run(job, () =>
@@ -1045,7 +1049,10 @@ function resolveContainerImageWithPolicy(
 function executeJob(
     builder: DeploymentArtifactBuilderShape,
     job: DeploymentQueueJob,
-    insertBuildLog: (message: string, lineCount: number) => Promise<unknown>,
+    insertBuildLog: (
+        message: string,
+        lineCount: number
+    ) => Effect.Effect<unknown, unknown>,
     recordBuilderSelection: (
         selection: BuilderSelection
     ) => Effect.Effect<void>,
@@ -1055,7 +1062,7 @@ function executeJob(
     recordSecretFindings: (
         findings: readonly SecretFinding[],
         source: 'build_output' | 'build_inputs'
-    ) => Promise<void>
+    ) => Effect.Effect<void>
 ): Effect.Effect<
     Record<string, unknown>,
     unknown,
@@ -1112,11 +1119,13 @@ function executeJob(
         // DEPLOY-044: the engine's progress lines land in the deployment's logs as
         // they arrive (batched, secrets redacted) instead of only "build failed".
         const buildLogs = createBuildOutputLogSink({
-            write: insertBuildLog,
+            write: (message, lineCount) =>
+                Effect.runPromise(insertBuildLog(message, lineCount)),
             secrets: buildLogSecrets,
-            onSecretFindings: async (report) => {
-                await recordSecretFindings(report.findings, 'build_output')
-            },
+            onSecretFindings: (report) =>
+                Effect.runPromise(
+                    recordSecretFindings(report.findings, 'build_output')
+                ),
         })
         const containerImage = yield* resolveContainerImageWithPolicy(
             builder,
@@ -1131,7 +1140,9 @@ function executeJob(
                 patches: executionPlan?.patches ?? null,
                 onProgressLine: buildLogs.push,
                 onSecretFindings: (findings) => {
-                    void recordSecretFindings(findings, 'build_inputs')
+                    void Effect.runPromise(
+                        recordSecretFindings(findings, 'build_inputs')
+                    )
                 },
                 onBuilderSelected: recordBuilderSelection,
                 onPatchesApplied: recordPatchesApplied,

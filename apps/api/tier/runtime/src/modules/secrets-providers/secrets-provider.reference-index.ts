@@ -1,18 +1,17 @@
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
-import { services } from '@deployer/schema/global/project/deployment'
-import { environmentVariables } from '@deployer/schema/global/project/environment'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import {
     parseExternalSecretReference,
     secretsProviderKindLabel,
     type ExternalSecretReference,
     type SecretsProviderKind,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
-
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
-
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 /**
  * FEAT-143 — who references a provider.
@@ -66,11 +65,7 @@ export function providerReferencesInValues(
 export type SecretsProviderReferenceIndexShape = {
     readonly references: (
         provider: SecretsProviderKind
-    ) => Effect.Effect<
-        readonly SecretsProviderReference[],
-        DbError,
-        DbRequirements
-    >
+    ) => Effect.Effect<readonly SecretsProviderReference[], StorageFailure>
 }
 
 export class SecretsProviderReferenceIndex extends Context.Service<
@@ -78,34 +73,21 @@ export class SecretsProviderReferenceIndex extends Context.Service<
     SecretsProviderReferenceIndexShape
 >()('runtime/SecretsProviderReferenceIndex') {
     static readonly live = class SecretsProviderReferenceIndexImpl implements SecretsProviderReferenceIndexShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         references(
             provider: SecretsProviderKind
         ): ReturnType<SecretsProviderReferenceIndexShape['references']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const [serviceRows, variableRows] = yield* database.use(
-                    async (db) =>
-                        Promise.all([
-                            db
-                                .select({
-                                    id: services.id,
-                                    name: services.name,
-                                    environmentVariables:
-                                        services.environmentVariables,
-                                })
-                                .from(services),
-                            db
-                                .select({
-                                    id: environmentVariables.id,
-                                    serviceId: environmentVariables.serviceId,
-                                    key: environmentVariables.key,
-                                    value: environmentVariables.value,
-                                    previewValue:
-                                        environmentVariables.previewValue,
-                                })
-                                .from(environmentVariables),
-                        ])
-                )
+                const peer = yield* requirePeerReads(peerReads)
+                const { services: serviceRows, variables: variableRows } =
+                    yield* peer.call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) =>
+                            client.secretReferenceFacts({ limit: 10_000 })
+                    )
 
                 const names = new Map(
                     serviceRows.map((row) => [row.id, row.name] as const)

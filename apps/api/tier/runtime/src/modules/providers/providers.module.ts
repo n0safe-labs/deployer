@@ -3,14 +3,23 @@ import {
     effectHostProvider,
     serviceLifecycle,
 } from '@deployer/nest-effect'
-import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { GitModule, GitService } from '@deployer/shared/core/modules/git/index'
-
-import { RuntimeDatabaseModule } from '../../core/database/database.module'
-import { RuntimeDb } from '../../core/database/runtime-db'
+import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { BITBUCKET_PROVIDERS } from './code/bitbucket/bitbucket.wiring'
 import { BitbucketCredentials } from './code/bitbucket/services/bitbucket-credentials.service'
+import { BitbucketSourceProvider } from './code/bitbucket/services/bitbucket-source-provider.service'
 import { CustomSourceProvider } from './code/custom/services/custom-source-provider.service'
 import { GiteaCredentials } from './code/gitea/services/gitea-credentials.service'
 import { GiteaSourceProvider } from './code/gitea/services/gitea-source-provider.service'
@@ -43,37 +52,97 @@ import { SourceGitPort } from './providers.ports'
  * a method runs. `REGISTERED_PROVIDERS` is the one place that names them, so a fifth
  * provider is one more entry there — no collection token, no `useFactory`.
  */
-export class ProviderDomainsModule extends createModuleContext({
-    imports: [GitModule, GitHubModule, RuntimeDatabaseModule],
-    providers: [
-        effectHostProvider(),
-        { provide: SourceGitPort, useExisting: GitService },
-        // The Effect view of the global database: yielded by the credential services when a
-        // method runs. `RuntimeDatabasePort` itself is global (`RuntimeDatabaseModule`).
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
-        { provide: GitlabCredentials, useClass: GitlabCredentials.live },
-        { provide: GiteaCredentials, useClass: GiteaCredentials.live },
-        { provide: GithubCredentials, useClass: GithubCredentials.live },
-        ...BITBUCKET_PROVIDERS,
-        { provide: GithubSourceProvider, useClass: GithubSourceProvider.live },
-        { provide: GitlabSourceProvider, useClass: GitlabSourceProvider.live },
-        { provide: GiteaSourceProvider, useClass: GiteaSourceProvider.live },
-        { provide: UploadBundleRegistry, useClass: UploadBundleRegistry.live },
-        { provide: UploadSourceProvider, useClass: UploadSourceProvider.live },
-        { provide: CustomSourceProvider, useClass: CustomSourceProvider.live },
-        { provide: CodeProviderRegistry, useClass: CodeProviderRegistry.live },
-        // The registry declares its start (it logs what it registered); one generic runner binds it.
-        serviceLifecycle(CodeProviderRegistry),
-    ],
-    exports: [
-        // The deployment workers require `GitHubService` at run time; the module that
-        // provides it is re-exported so the tag is visible to this module's consumers.
-        GitHubModule,
-        CodeProviderRegistry,
-        UploadBundleRegistry,
-        BitbucketCredentials,
-        GitlabCredentials,
-        GiteaCredentials,
-        GithubCredentials,
-    ],
-}) {}
+export class ProviderDomainsModule extends createModuleContext(
+    {
+        imports: [GitModule, DatabaseModule],
+        providers: [
+            effectHostProvider(),
+            { provide: GitHubService, useClass: GitHubService.live },
+            { provide: SourceGitPort, useExisting: GitService },
+            // Credential services read peer rows through `PeerReads`; the
+            // runtime-side providers own their Nest factories.
+            {
+                provide: GitlabCredentials,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new GitlabCredentials.live(
+                        new PeerReads(services, secrets, 'svc-runtime')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+            {
+                provide: GiteaCredentials,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new GiteaCredentials.live(
+                        new PeerReads(services, secrets, 'svc-runtime')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+            {
+                provide: GithubCredentials,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new GithubCredentials.live(
+                        new PeerReads(services, secrets, 'svc-runtime')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+            ...BITBUCKET_PROVIDERS,
+            {
+                provide: GithubSourceProvider,
+                useClass: GithubSourceProvider.live,
+            },
+            {
+                provide: GitlabSourceProvider,
+                useClass: GitlabSourceProvider.live,
+            },
+            {
+                provide: GiteaSourceProvider,
+                useClass: GiteaSourceProvider.live,
+            },
+            {
+                provide: UploadBundleRegistry,
+                useClass: UploadBundleRegistry.live,
+            },
+            {
+                provide: UploadSourceProvider,
+                useClass: UploadSourceProvider.live,
+            },
+            {
+                provide: CustomSourceProvider,
+                useClass: CustomSourceProvider.live,
+            },
+            {
+                provide: CodeProviderRegistry,
+                useClass: CodeProviderRegistry.live,
+            },
+            // The registry declares its start (it logs what it registered); one generic runner binds it.
+            serviceLifecycle(CodeProviderRegistry),
+        ],
+        exports: [
+            // The deployment workers require `GitHubService` at run time.
+            GitHubService,
+            CodeProviderRegistry,
+            UploadBundleRegistry,
+            BitbucketCredentials,
+            GitlabCredentials,
+            GiteaCredentials,
+            GithubCredentials,
+            SourceGitPort,
+            GithubSourceProvider,
+            GitlabSourceProvider,
+            GiteaSourceProvider,
+            BitbucketSourceProvider,
+            UploadSourceProvider,
+            CustomSourceProvider,
+        ],
+    },
+    DatabasePort
+) {}

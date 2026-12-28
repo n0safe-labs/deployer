@@ -75,6 +75,21 @@ export type ServiceClient<T extends RouterContract> = ContractRouterClient<T> &
     }
 
 /**
+ * What a bound service client looks like inside Effect code.
+ *
+ * Every procedure returns a lazy `Effect` (from `createEffectClient`), flattened at
+ * the root the same way `ServiceClient` flattens Promise procedures. `raw` is the
+ * namespaced Effect client for names that collide at the root.
+ */
+export type EffectServiceClient<T extends RouterContract> = EffectClient<
+    ContractRouterClient<T>
+> &
+    FlatLeaves<EffectClient<ContractRouterClient<T>>> & {
+        /** The unprefixed Effect client, for when a name collides at the root. */
+        readonly raw: EffectClient<ContractRouterClient<T>>
+    }
+
+/**
  * What an addressable service looks like from the outside.
  *
  * ── WHY THIS IS AN INTERFACE AND NOT THE CONCRETE REGISTRY ──────────────────
@@ -84,25 +99,32 @@ export type ServiceClient<T extends RouterContract> = ContractRouterClient<T> &
  * transport choices (oRPC link, header injection, caching), none of which a client
  * should know about. This is the seam that keeps that dependency one-way.
  */
-export type ServiceClientBinder = {
-    /** The bound client for `service`, driven by `contract`. */
+export type ServiceClientBinder<ServiceName extends string = string> = {
+    /**
+     * The bound client for `service`, driven by `contract`.
+     *
+     * @deprecated Use `bindEffect` inside Effect code. Kept only as a narrow Promise
+     * boundary for non-Effect legacy callers (the node-agent runtime gateway); do not
+     * add new Promise service APIs.
+     */
     bind<T extends RouterContract>(
-        service: string,
+        service: ServiceName,
         contract: T
     ): ServiceClient<T>
 
     /**
-     * The same client with every procedure returning an `Effect` instead of a Promise.
+     * The canonical Effect client for `service`: every procedure returns a lazy
+     * `Effect` instead of a `Promise`.
      *
-     * ── WHY THE BINDER EXPOSES BOTH ─────────────────────────────────────────────
+     * ── WHY THIS IS THE CANONICAL FORM ──────────────────────────────────────────
      * A caller inside an `Effect.gen` cannot `await`, and wrapping each call in
      * `Effect.tryPromise` by hand loses the contract's typed error channel. The
      * `Effect` form keeps it: a failed call lands in the effect's error channel with
      * the error type the contract declares, and interrupting the effect aborts the
-     * request.
+     * request. `BaseClient` binds through this method only.
      */
     bindEffect<T extends RouterContract>(
-        service: string,
+        service: ServiceName,
         contract: T
     ): EffectClient<ContractRouterClient<T>>
 }

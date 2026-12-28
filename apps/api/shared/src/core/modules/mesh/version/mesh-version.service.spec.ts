@@ -16,8 +16,8 @@ function versions(table: Record<string, string | null>) {
             return version === null || version === undefined
                 ? Effect.fail(new MeshPeerUnreachable({ url, reason: 'down' }))
                 : Effect.succeed({
-                      client: { ping: () => Promise.resolve({ version }) },
-                      close: () => Promise.resolve(),
+                      client: { ping: () => Effect.succeed({ version }) },
+                      close: () => Effect.void,
                   })
         },
     } as unknown as MeshInitializationServiceShape

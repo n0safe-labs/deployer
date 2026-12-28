@@ -1,11 +1,17 @@
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
-    GlobalDatabaseService,
-    type GlobalDatabaseServiceShape,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
+    DatabasePort,
+    PlatformDatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import {
+    PlatformControlStore,
+    type PlatformControlStoreShape,
+} from '@deployer/shared/core/modules/platform-control/platform-control.store'
+import { RuntimeProjectAccessModule } from '../../core/project-access/runtime-project-access.module'
+import { isWorkerProcess } from '@deployer/shared/server'
 
 import { DeploymentDomainModule } from '../deployment/deployment.module'
 import { DeploymentRepositoryPort } from '../deployment/ports/deployment.ports'
@@ -30,7 +36,7 @@ export class ObservabilityModule extends createModuleContext({
     imports: [
         DatabaseModule,
         CoreDockerModule,
-        ProjectCoreModule,
+        RuntimeProjectAccessModule,
         DeploymentDomainModule,
     ],
     controllers: [ObservabilityController],
@@ -45,9 +51,16 @@ export class ObservabilityModule extends createModuleContext({
         },
         {
             provide: RuntimeLogsRepository,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
-                new RuntimeLogsRepository(database),
-            inject: [GlobalDatabaseService],
+            useFactory: (
+                database: DatabaseShape,
+                platformDatabase: DatabaseShape,
+                platform?: PlatformControlStoreShape
+            ) => new RuntimeLogsRepository(database, platform, platformDatabase),
+            inject: [
+                DatabasePort,
+                PlatformDatabasePort,
+                { token: PlatformControlStore, optional: true },
+            ],
         },
         {
             provide: RuntimeLogsRepositoryPort,
@@ -61,7 +74,10 @@ export class ObservabilityModule extends createModuleContext({
             provide: RuntimeLogRetention,
             useClass: RuntimeLogRetention.live,
         },
-        serviceLifecycle(RuntimeLogsCollector),
+        // Runtime log collection lifecycle runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(RuntimeLogsCollector)]
+            : []),
         {
             provide: RuntimeLogsReadService,
             useClass: RuntimeLogsReadService.live,

@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import type { HealthSnapshot } from '@deployer/shared/server'
+import type { HealthSnapshot } from '@deployer/shared/server/health/types'
 
 import { HealthCheckFailed } from '../health.errors'
 

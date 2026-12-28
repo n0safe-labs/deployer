@@ -29,8 +29,8 @@ import type { ContractRouterClient, RouterContract } from '@orpc/contract'
  * on caching below). Reading them at call time is what keeps one client instance
  * usable by every caller without leaking one caller's session into another's call.
  */
-export type ServiceRequestHeaderProvider = (
-    service: string
+export type ServiceRequestHeaderProvider<ServiceName extends string = string> = (
+    service: ServiceName
 ) => Record<string, string>
 
 /**
@@ -41,14 +41,16 @@ export type ServiceRequestHeaderProvider = (
  * a testcontainer port), and a package that guessed it would only work in one
  * deployment.
  */
-export type ServiceOriginResolver = (service: string) => string
+export type ServiceOriginResolver<ServiceName extends string = string> = (
+    service: ServiceName
+) => string
 
 /**
  * How a client reaches a service when the transport is not a direct HTTP call: the link to use for `service`, bound to
  * `contract`. The mesh supplies one that goes through the agent of the node.
  */
-export type ServiceLinkFactory = (
-    service: string,
+export type ServiceLinkFactory<ServiceName extends string = string> = (
+    service: ServiceName,
     contract: RouterContract,
     /**
      * The CURRENT call's credentials, read at call time.
@@ -63,16 +65,16 @@ export type ServiceLinkFactory = (
 ) => ClientLink<ClientContext>
 
 /** What the registry needs to address services. */
-export type ServiceClientOptions = {
+export type ServiceClientOptions<ServiceName extends string = string> = {
     /** Where a service answers, given its name. */
-    readonly resolveOrigin: ServiceOriginResolver
+    readonly resolveOrigin: ServiceOriginResolver<ServiceName>
     /** Headers to send on every call — read per request. */
-    readonly headers?: ServiceRequestHeaderProvider
+    readonly headers?: ServiceRequestHeaderProvider<ServiceName>
     /**
      * The transport, when it is the mesh: every call goes through this link instead of a direct HTTP call to the service's
      * origin. Absent, the registry calls each service's origin directly, which is how a node with no agent works alone.
      */
-    readonly link?: ServiceLinkFactory
+    readonly link?: ServiceLinkFactory<ServiceName>
     /** Deadline for ONE outgoing call, direct or over the mesh. @default 15_000 */
     readonly timeoutMs?: number
     /**
@@ -122,12 +124,15 @@ export type ServiceClientOptions = {
  * into the link at construction. That split is what makes the cache safe.
  *
  * ── WHY IT BINDS RATHER THAN EXPOSING A `get` ───────────────────────────────
- * A caller wants a client TYPED BY ITS CONTRACT. `bind(service, contract)` returns
- * exactly that (`ServiceClient<T>`), so a screen calling a service gets full
- * inference on the procedures without the registry ever knowing any contract — the
- * coupling this design keeps out.
+ * A caller wants a client TYPED BY ITS CONTRACT. `bindEffect(service, contract)`
+ * returns exactly that (an `EffectClient` over the contract), so an Effect program
+ * gets full inference and typed failures without the registry ever knowing any
+ * contract — the coupling this design keeps out. The Promise `bind` remains only as
+ * a deprecated boundary for legacy non-Effect callers.
  */
-export class ServiceClientRegistry implements ServiceClientBinder {
+export class ServiceClientRegistry<
+    ServiceName extends string = string,
+> implements ServiceClientBinder<ServiceName> {
     /**
      * One client per (service, contract).
      *
@@ -145,21 +150,27 @@ export class ServiceClientRegistry implements ServiceClientBinder {
      * and a test that builds throwaway contracts does not accumulate them.
      */
     private readonly clientsByService = new Map<
-        string,
+        ServiceName,
         WeakMap<object, object>
     >()
-    private readonly origins = new Map<string, string>()
-    /** Effect-mode clients, cached apart from the Promise ones. */
+    private readonly origins = new Map<ServiceName, string>()
+    /** Effect-mode clients, cached apart from the deprecated Promise ones. */
     private readonly effectClientsByService = new Map<
-        string,
+        ServiceName,
         WeakMap<object, object>
     >()
 
-    constructor(private readonly options: ServiceClientOptions) {}
+    constructor(private readonly options: ServiceClientOptions<ServiceName>) {}
 
-    /** The bound client for `service`, driven (and typed) by `contract`. */
+    /**
+     * The bound Promise client for `service`, driven (and typed) by `contract`.
+     *
+     * @deprecated Use `bindEffect` inside Effect code. This Promise boundary is kept
+     * only for non-Effect legacy callers (the node-agent runtime gateway); do not add
+     * new callers or Promise service APIs.
+     */
     bind<T extends RouterContract>(
-        service: string,
+        service: ServiceName,
         contract: T
     ): ServiceClient<T> {
         const base = this.rawClientFor(service, contract)
@@ -182,17 +193,18 @@ export class ServiceClientRegistry implements ServiceClientBinder {
     }
 
     /**
-     * The same client, with every procedure returning a lazy `Effect` instead of a `Promise`.
+     * The canonical client, with every procedure returning a lazy `Effect` instead of a `Promise`.
      *
-     * Prefer this inside an Effect program: `yield*` the call and the runtime handles interruption and
-     * error propagation, so a caller never `await`s inside a generator or loses the failure type.
-     * Interrupting the effect aborts the underlying RPC.
+     * Inside an Effect program: `yield*` the call and the runtime handles interruption and error
+     * propagation, so a caller never `await`s inside a generator or loses the failure type.
+     * Interrupting the effect aborts the underlying RPC; headers come from the synchronous
+     * `ServiceRequestHeaderProvider`, read per request, never minted as Effects.
      *
-     * Cached separately from `bind`: handing a caller the wrong mode silently drops interruption and the
-     * typed error channel.
+     * Cached separately from the deprecated Promise `bind`: handing a caller the wrong mode silently
+     * drops interruption and the typed error channel.
      */
     bindEffect<T extends RouterContract>(
-        service: string,
+        service: ServiceName,
         contract: T
     ): EffectClient<ContractRouterClient<T>> {
         let byContract = this.effectClientsByService.get(service)
@@ -206,16 +218,34 @@ export class ServiceClientRegistry implements ServiceClientBinder {
             return existing as EffectClient<ContractRouterClient<T>>
         }
 
-        const client = createEffectClient(
-            this.rawClientFor(service, contract)
-        ) as EffectClient<ContractRouterClient<T>>
+        const client = createEffectClient(this.rawClientFor(service, contract))
         byContract.set(contract, client)
         return client
     }
 
+    /**
+     * A fresh, non-cached Effect client whose outgoing headers merge the registry's base
+     * headers with the caller's `headers` override (override wins on collisions).
+     *
+     * Built on every call so per-request overrides never enter the cache, and the base
+     * options are never mutated. Use `bindEffect` when the base headers are enough.
+     */
+    bindEffectWithHeaders<T extends RouterContract>(
+        service: ServiceName,
+        contract: T,
+        headers: (service: ServiceName) => Record<string, string>
+    ): EffectClient<ContractRouterClient<T>> {
+        return createEffectClient(
+            this.buildRawClient(service, contract, (name) => ({
+                ...(this.options.headers?.(name) ?? {}),
+                ...headers(name),
+            }))
+        )
+    }
+
     /** Every service this registry can reach, with where it expects to find it. */
-    describe(): { service: string; origin: string }[] {
-        const names = new Set<string>([
+    describe(): { service: ServiceName; origin: string }[] {
+        const names = new Set<ServiceName>([
             ...this.clientsByService.keys(),
             ...this.origins.keys(),
         ])
@@ -226,7 +256,7 @@ export class ServiceClientRegistry implements ServiceClientBinder {
     }
 
     private rawClientFor<T extends RouterContract>(
-        service: string,
+        service: ServiceName,
         contract: T
     ): ContractRouterClient<T> {
         let byContract = this.clientsByService.get(service)
@@ -240,6 +270,24 @@ export class ServiceClientRegistry implements ServiceClientBinder {
             return existing as ContractRouterClient<T>
         }
 
+        const client = this.buildRawClient(
+            service,
+            contract,
+            (name) => this.options.headers?.(name) ?? {}
+        )
+        byContract.set(contract, client)
+        return client
+    }
+
+    /**
+     * Builds a client without caching it. Shared by the cached `bind`/`bindEffect` paths
+     * and by `bindEffectWithHeaders`, whose per-call headers must never enter the cache.
+     */
+    private buildRawClient<T extends RouterContract>(
+        service: ServiceName,
+        contract: T,
+        headersProvider?: ServiceRequestHeaderProvider<ServiceName>
+    ): ContractRouterClient<T> {
         // Over the mesh the answer travels as oRPC RPC, which keeps dates, typed errors and streams as they are: there is
         // nothing to revive or normalise, and the caller's credentials ride on each call.
         if (this.options.link !== undefined) {
@@ -247,7 +295,7 @@ export class ServiceClientRegistry implements ServiceClientBinder {
                 this.options.link(
                     service,
                     contract,
-                    () => this.options.headers?.(service) ?? {}
+                    () => headersProvider?.(service) ?? {}
                 ),
                 {
                     service,
@@ -262,27 +310,26 @@ export class ServiceClientRegistry implements ServiceClientBinder {
             // outside the deadline. See `decorateLink`.
             const link =
                 this.options.decorateLink?.(deadline, contract) ?? deadline
-            const meshClient = createORPCClient<ContractRouterClient<T>>(link)
-            byContract.set(contract, meshClient)
-            return meshClient
+            return createORPCClient<ContractRouterClient<T>>(link)
         }
 
-        const client = createORPCClient<ContractRouterClient<T>>(
+        return createORPCClient<ContractRouterClient<T>>(
             new OpenAPILink(contract, {
                 origin: this.originFor(service),
                 plugins: this.options.plugins?.(contract),
                 // ── WHY `fetch` AND NOT A `headers` OPTION ─────────────────────────
-                // The client is CACHED above and outlives the request that created it. A
-                // header set at construction would be whichever request happened to arrive
-                // first, and every later caller would be served as that user. The transport
-                // reads the headers per call, so one client per service serves every caller
-                // with that caller's own credentials.
+                // The client outlives the request that built it (and cached clients
+                // outlive every request). A header set at construction would be
+                // whichever request happened to arrive first, and every later caller
+                // would be served as that user. The transport reads the headers per
+                // call, so one client per service serves every caller with that
+                // caller's own credentials.
                 fetch: makeServiceFetch({
                     service,
                     origin: this.originFor(service),
                     // The service name is passed on because an actor claim is AUDIENCE-BOUND: the header provider mints a
                     // token for the exact peer this call reaches, and one client serves every peer.
-                    headers: () => this.options.headers?.(service) ?? {},
+                    headers: () => headersProvider?.(service) ?? {},
                     timeoutMs: this.options.timeoutMs,
                     retries: this.options.retries,
                 }),
@@ -299,12 +346,9 @@ export class ServiceClientRegistry implements ServiceClientBinder {
                 ],
             }
         )
-
-        byContract.set(contract, client)
-        return client
     }
 
-    private originFor(service: string): string {
+    private originFor(service: ServiceName): string {
         const cached = this.origins.get(service)
         if (cached !== undefined) return cached
 

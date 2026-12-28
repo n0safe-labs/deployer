@@ -27,12 +27,12 @@ function setup() {
         { id: 'svc-1', deploymentRetention: { maxImages: 1 } },
     ]
     const repository = {
-        findRetentionTargets: vi.fn(() => Promise.resolve(targets)),
+        findRetentionTargets: vi.fn(() => Effect.succeed(targets)),
         findRetentionCandidates: vi.fn(() =>
-            Promise.resolve([run('4', 4), run('3', 3), run('2', 2)])
+            Effect.succeed([run('4', 4), run('3', 3), run('2', 2)])
         ),
-        findRollbackTargetDeploymentIds: vi.fn(() => Promise.resolve(['2'])),
-        markImagePruned: vi.fn(() => Promise.resolve()),
+        findRollbackTargetDeploymentIds: vi.fn(() => Effect.succeed(['2'])),
+        markImagePruned: vi.fn(() => Effect.void),
     }
     const remove = vi.fn((): Effect.Effect<void, unknown> => Effect.void)
     const prune = vi.fn(() =>
@@ -99,12 +99,14 @@ describe('ImageGarbageCollectionService', () => {
 
     it('does not touch a service that opted out of cleanup', async () => {
         const { repository, remove, sweep } = setup()
-        repository.findRetentionTargets.mockResolvedValue([
-            {
-                id: 'svc-1',
-                deploymentRetention: { autoCleanup: false, maxImages: 1 },
-            },
-        ])
+        repository.findRetentionTargets.mockReturnValue(
+            Effect.succeed([
+                {
+                    id: 'svc-1',
+                    deploymentRetention: { autoCleanup: false, maxImages: 1 },
+                },
+            ])
+        )
 
         await sweep()
 

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common'
+import { Logger, Module } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { oc } from '@orpc/contract'
 import { OpenAPIGenerator } from '@orpc/openapi'
@@ -11,7 +11,10 @@ import {
     UnixContextBuilder,
     UnixTransport,
 } from '@deployer/effect-unix'
-import type { UnixTransportDeps } from '@deployer/effect-unix'
+import type {
+    UnixTransportDeps,
+    UnixTransportShape,
+} from '@deployer/effect-unix'
 import {
     declareModule,
     EffectHost,
@@ -19,9 +22,13 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 import {
+    runtimeConfigContract,
     runtimeDiscoveryContract,
+    runtimeFlagsContract,
+    runtimeJobsContract,
     runtimeLogsContract,
     runtimeMetaContract,
+    runtimeMetricsContract,
 } from '@deployer/runtime-app-contracts'
 
 import {
@@ -38,6 +45,46 @@ import { WorkloadTokenVerifier } from '../modules/runtime/services/workload-toke
 
 import type { AnyRouter } from '@orpc/server'
 
+const logger = new Logger('RuntimeTransport')
+const CAUSE_LIMIT = 300
+
+const causeOf = (error: unknown): string =>
+    (error instanceof Error ? error.message : String(error))
+        .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
+        .replace(
+            /((?:authorization|token|secret)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi,
+            '$1[redacted]'
+        )
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, CAUSE_LIMIT)
+
+/** Logs the runtime door's lifecycle transition and builds it only when enabled, without logging its spec or tokens. */
+export async function configureRuntimeTransport(options: {
+    readonly socketPath: string
+    readonly enabled: boolean
+    readonly build: () => Promise<UnixTransportShape>
+}): Promise<UnixTransportShape> {
+    if (!options.enabled) {
+        logger.log(
+            `Runtime transport disabled: socket ${options.socketPath} not bound`
+        )
+        return new DisabledRuntimeTransport(options.socketPath)
+    }
+
+    logger.log(`Configuring runtime transport on ${options.socketPath}`)
+    try {
+        const transport = await options.build()
+        logger.log(`Runtime transport configured on ${options.socketPath}`)
+        return transport
+    } catch (error) {
+        logger.error(
+            `Failed to configure runtime transport on ${options.socketPath}: ${causeOf(error)}`
+        )
+        throw error
+    }
+}
+
 /**
  * The contract router this socket serves.
  *
@@ -48,7 +95,11 @@ import type { AnyRouter } from '@orpc/server'
 export const runtimeAppContract = oc.router({
     meta: runtimeMetaContract,
     discovery: runtimeDiscoveryContract,
+    config: runtimeConfigContract,
+    flags: runtimeFlagsContract,
     logs: runtimeLogsContract,
+    metrics: runtimeMetricsContract,
+    jobs: runtimeJobsContract,
 })
 
 /** The implemented router token: the controller procedures, assembled below. */
@@ -125,8 +176,24 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
                         resolve: controller.resolve(),
                         list: controller.list(),
                     },
+                    config: {
+                        get: controller.config(),
+                    },
+                    flags: {
+                        evaluate: controller.flags(),
+                    },
                     logs: {
                         query: controller.logs(),
+                        stream: controller.stream(),
+                    },
+                    metrics: {
+                        snapshot: controller.metrics(),
+                    },
+                    jobs: {
+                        list: controller.jobs(),
+                        listRuns: controller.jobRuns(),
+                        enqueue: controller.jobsEnqueue(),
+                        get: controller.jobsGet(),
                     },
                 }
                 return router
@@ -165,62 +232,66 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
                         { infer: true }
                     ),
                 })
-
-                if (
-                    !runtimeEnabled({
-                        NODE_AGENT_RUNTIME_ENABLED: config.get(
-                            'NODE_AGENT_RUNTIME_ENABLED',
-                            { infer: true }
-                        ),
-                    })
-                ) {
-                    return new DisabledRuntimeTransport(socketPath)
-                }
-
-                const spec: unknown = await new OpenAPIGenerator({
-                    converters: [new ZodToJsonSchemaConverter()],
-                }).generate(runtimeAppContract, {
-                    base: {
-                        info: { title: 'Deployer runtime', version: '1' },
-                    },
+                const enabled = runtimeEnabled({
+                    NODE_AGENT_RUNTIME_ENABLED: config.get(
+                        'NODE_AGENT_RUNTIME_ENABLED',
+                        { infer: true }
+                    ),
                 })
 
-                const deps: UnixTransportDeps = {
-                    options: {
-                        path: socketPath,
-                        mode: 0o660,
-                        owner: resolveSocketOwnership({
-                            NODE_AGENT_SOCKET_UID: config.get(
-                                'NODE_AGENT_SOCKET_UID',
-                                { infer: true }
-                            ),
-                            NODE_AGENT_SOCKET_GID: config.get(
-                                'NODE_AGENT_SOCKET_GID',
-                                { infer: true }
-                            ),
-                        }),
-                        openapi: {
-                            router,
-                            prefix: '/api',
-                            spec,
-                            specPath: '/openapi.json',
-                        },
-                    },
-                    ports: {
-                        // Via `host.run`, not `runUnwrapped`, so request
-                        // effects execute with the app container and clock.
-                        run: (effect) => host.run(effect),
-                        auth,
-                        contextBuilder,
-                        probe,
-                        files,
-                    },
-                }
+                return configureRuntimeTransport({
+                    socketPath,
+                    enabled,
+                    build: async () => {
+                        const spec: unknown = await new OpenAPIGenerator({
+                            converters: [new ZodToJsonSchemaConverter()],
+                        }).generate(runtimeAppContract, {
+                            base: {
+                                info: {
+                                    title: 'Deployer runtime',
+                                    version: '1',
+                                },
+                            },
+                        })
 
-                // NOT `useClass`: `UnixTransport.live`'s constructor needs
-                // these assembled deps. Bind/close run through
-                // `serviceLifecycle(UnixTransport)` below, on the host.
-                return new UnixTransport.live(deps)
+                        const deps: UnixTransportDeps = {
+                            options: {
+                                path: socketPath,
+                                mode: 0o660,
+                                owner: resolveSocketOwnership({
+                                    NODE_AGENT_SOCKET_UID: config.get(
+                                        'NODE_AGENT_SOCKET_UID',
+                                        { infer: true }
+                                    ),
+                                    NODE_AGENT_SOCKET_GID: config.get(
+                                        'NODE_AGENT_SOCKET_GID',
+                                        { infer: true }
+                                    ),
+                                }),
+                                openapi: {
+                                    router,
+                                    prefix: '/api',
+                                    spec,
+                                    specPath: '/openapi.json',
+                                },
+                            },
+                            ports: {
+                                // Via `host.run`, not `runUnwrapped`, so request
+                                // effects execute with the app container and clock.
+                                run: (effect) => host.run(effect),
+                                auth,
+                                contextBuilder,
+                                probe,
+                                files,
+                            },
+                        }
+
+                        // NOT `useClass`: `UnixTransport.live`'s constructor needs
+                        // these assembled deps. Bind/close run through
+                        // `serviceLifecycle(UnixTransport)` below, on the host.
+                        return new UnixTransport.live(deps)
+                    },
+                })
             },
             inject: [
                 EffectHost,

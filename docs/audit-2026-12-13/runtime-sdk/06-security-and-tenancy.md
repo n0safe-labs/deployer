@@ -1,9 +1,14 @@
 # 06 — Security and tenancy
 
-> **Status: blocking.** The app-facing initiative cannot ship on the current
-> trust model. **Five P0 findings** are independent of the SDK and must be fixed
-> first; three of them already let a workload or a project member reach the
-> platform secret, the swarm credential or host root.
+> **Status: partially remediated (2026-12-14).** The app door is wired but
+> **disabled by default**. Bounded fixes are in for P0-1 (SEC-03, redacted
+> `node.statePublic`; SEC-04, relay deny on `roster`/`node`), P0-2 (SEC-04),
+> P0-4 (SEC-02, manifest bind allow/deny at contract + runner), and P0-5
+> (SEC-05, strict boot audit with a documented orchestrator exception). **SEC-01
+> (P0-3) remains open:** the shared local `node_config` database still carries
+> the platform secret and is mounted into tier apps; splitting it out is the
+> next security milestone ([design](./10-p0-3-secret-projection.md)). Treat the
+> page below as the audit baseline.
 >
 > Read-only audit, 2026-12-13. Findings marked **verified** were read in the
 > code; none was executed against a live deployment. Findings marked
@@ -11,16 +16,16 @@
 
 ## 1. Assets and trust boundaries
 
-| Asset | Why it matters |
-| --- | --- |
+| Asset                    | Why it matters                                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
 | **Platform secret ring** | Signs system-actor claims and is the Better Auth secret version; forgery is platform-wide |
-| **Swarm credential** | Peer-door root: read the secret, mint join tokens, block members |
-| **Global database DSN** | Full control-plane data |
-| **Node config** | Setup state, mesh identity, join token, peer service token |
-| **Workload data** | Other services' logs, files, volumes, database rows |
-| **Host** | Docker socket = root-equivalent on the node |
-| **Workload token** (new) | A scoped app principal; leaking it must not become node authority |
-| **Audit chain** | Evidence of who did what; a missing entry is a security failure |
+| **Swarm credential**     | Peer-door root: read the secret, mint join tokens, block members                          |
+| **Global database DSN**  | Full control-plane data                                                                   |
+| **Node config**          | Setup state, mesh identity, join token, peer service token                                |
+| **Workload data**        | Other services' logs, files, volumes, database rows                                       |
+| **Host**                 | Docker socket = root-equivalent on the node                                               |
+| **Workload token** (new) | A scoped app principal; leaking it must not become node authority                         |
+| **Audit chain**          | Evidence of who did what; a missing entry is a security failure                           |
 
 Trust boundaries:
 
@@ -39,29 +44,29 @@ P0-5), so even the route-level checks do not refuse today.
 
 ## 2. Findings
 
-| ID | Severity | Finding | Evidence | Status |
-| --- | --- | --- | --- | --- |
-| **P0-1** | **P0** | `node.state` is on the service-door allowlist and returns the **unredacted** node record: `platformSecret`, `platformSecretPrevious[].value`, `databaseUrl`, `peerServiceToken`, `swarmConfig.joinToken`. The allowlist comment says it exists to prevent exactly this. | `transport/service-door.ts:39`; `contracts/node-agent/node/state.ts:26-32,53-92`; `node-state.service.ts:188-204`; `node-door.controller.ts:98-108` | **Verified** |
-| **P0-2** | **P0** | `relay.call` accepts a caller-chosen `path: string[]` and forwards it over links carrying the **agent's** swarm credential; there is no path allowlist or deny list. `directory.register` also has no ownership check, so a self-registered fake replica can route a call to an agent's peer door and reach `roster.credential`. | `transport/service-door.ts:23`; `mesh/relay/call.ts:36`; `relay.service.ts:391-405`; `mesh.module.ts:290-295`; `observability.module.ts:68-78`; `directory.service.ts:86-110`; `roster.controller.ts:405-415` | **Verified**; the final roster hop is **inference** |
-| **P0-3** | **P0** | The local SQLite `node_config` database is mounted **read-write at `/app/data` into every tier app**, and tier apps run as `user: '0:0'`. The table holds `platform_secret`, `platform_secret_previous`, `database_url`, `peer_service_token` and the swarm `join_token`. Any tier service can read them with `sqlite3`; no socket or credential is needed. | `packages/nest/schema/src/local/node-config.ts:87,113,132,141,149,179-191`; `services-tier-provisioner.service.ts:382,682-686` | **Verified** schema+mount; live population **inference** |
-| **P0-4** | **P0** | `manifestVolumeSchema.source` is `z.string().min(1)` with no validation, and the Docker/Swarm runners map it straight to `Mounts[].Source`. A project member who can edit a service manifest can bind `/var/run/docker.sock` into their workload and get host root. | `packages/contracts/project/modules/manifest/schemas.ts:237-244`; `docker-runtime-runner.service.ts:1028-1031`; swarm runner `:989-995` | **Verified** schema→runner; manifest→deployment conversion **inference** |
-| **P0-5** | **P0** | `accessRequired` **never denies** in any shipped process: `enforce` is clamped to `shadow` because no app passes `accessAudit: 'strict'`. The route-level authz is therefore advisory; only handler checks protect anything. | `packages/nest/effect/src/access/decision.ts:44,119-131`; `shared/src/core/authz/access-policy.ts:246-253`; `shared/src/server/access-audit.ts:148-156`; zero `accessAudit` call sites under `apps/api/tier` | **Verified** |
-| **P1-1** | P1 | The admin-door app selection compares `app.name` (`svc-fleet`) with the bare `'fleet'`, so **no** provisioned app ever gets the admin door. Compose mounts the admin volume into every API service instead. | `services-tier-provisioner.service.ts:28,387,496,702`; `packages/config/env/src/services.ts:91-95`; `infra/docker/compose/common/api/docker-compose.config.yml:51` | Verified |
-| **P1-2** | P1 | `node.settings` on the service door returns every replicated setting verbatim, including `edge.*` connector tokens and `sealed-secret.*` ciphertext/wraps. | `service-door.ts:38`; `node-settings.service.ts:27-43`; `roster-settings.ts:15` | Verified |
-| **P1-3** | P1 | `roster.setting` is a cluster-wide write from the service door, authorised by the **node's** key, with a permissive default (no authority record ⇒ allow). | `service-door.ts:32`; `roster-authority.ts:110-121` | Verified |
-| **P1-4** | P1 | Workloads get no sandbox hardening: no `CapDrop`, no forced `User`, no read-only rootfs, no seccomp, no `no-new-privileges`, and **no `PidsLimit`**. | `docker-runtime-runner.service.ts:963-1034,1120-1200`; `swarm-runtime-runner.service.ts:962-1113`; `swarm-spec.mapper.ts:50-52` | Verified |
-| **P1-5** | P1 | Egress defaults to **allow-all**; in standalone mode the "platform" chain contains no `DROP`, yet logs "egress enforced". | `egress-rules.ts:517-523`; `docker-runtime-runner.service.ts:884,941-942,1300-1306` | Verified |
-| **P1-6** | P1 | The terminal is a **root interactive shell** (`sh -lc`, `User: root`); the byte stream is not persisted and there is no audit. `terminal.stream` has no tenancy or role gate. | `docker-terminal-session-manager.ts:94-95,118-120`; `container-runtime-helpers.ts:83`; `docker.controller.ts:352-397`; `platform-audit.mapper.ts:1075-1076` | Verified |
-| **P1-7** | P1 | Container **list** and **logs/processes** handlers have no per-row tenancy. | `docker.controller.ts:38-67,140-208` | Verified |
-| **P1-8** | P1 | No `LogConfig` anywhere → unbounded log growth; disk-cleanup GC is tenant-blind. | zero `LogConfig`; `docker-cleanup.policy.ts:272-321` | Verified |
-| **P1-9** | P1 | The deploy-hook token has no TTL, no environment scope, bypasses the approval policy, and the trigger is not in the audit chain. | `service.repository.ts:1679-1703`; `deploy-hook.service.ts:167-224`; `approval.policy.ts:30-37` | Verified |
-| **P1-10** | P1 | No registry allowlist, no digest gating at create, `cosign: 'warn'`. | `supply-chain.ts:20-26`; `docker-runtime-runner.service.ts:1311-1320`; `base.schema.ts:77` | Verified |
-| **P2-1** | P2 | Actor/service claims are minted but `verifyClaim` has no caller; the key comes from a separate `ACTOR_CLAIM_SECRET` and is silently off if unset. | `actor-claim.ts:388-436`; `service-auth-context.edge.ts:23,170-178` | Verified |
-| **P2-2** | P2 | The app-instance token has no claims, no TTL and authenticates one endpoint; it is not an `Actor`. | `app-instance.service.ts:84-123`; `middleware.ts:31-64` | Verified |
-| **P2-3** | P2 | `secret:reveal` / `platform.secret:reveal` are declared but never checked; no reveal endpoint exists. | `definition.ts:269-274,419` | Verified |
-| **P2-4** | P2 | The event journal is not evidentiary: best-effort, drops oldest, no hash chain, raw input/output. | `event-journal.ts:27-34,44-51,159-170,272-305` | Verified |
-| **P2-5** | P2 | Door traffic (`relay.call`, `node.state`) is absent from the platform audit chain; only spans/metrics. | `relay.service.ts:162-163`; `platform-audit.service.ts:877` | Verified |
-| **P2-6** | P2 | Socket ownership defaults to `0:0`; `chown` failure is warn-only. | `node-agent.env.ts:467-477`; `mesh-transport.service.ts:221-243` | Verified |
+| ID        | Severity | Finding                                                                                                                                                                                                                                                                                                                                                     | Evidence                                                                                                                                                                                                      | Status                                                                   |
+| --------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| **P0-1**  | **P0**   | `node.state` is on the service-door allowlist and returns the **unredacted** node record: `platformSecret`, `platformSecretPrevious[].value`, `databaseUrl`, `peerServiceToken`, `swarmConfig.joinToken`. The allowlist comment says it exists to prevent exactly this.                                                                                     | `transport/service-door.ts:39`; `contracts/node-agent/node/state.ts:26-32,53-92`; `node-state.service.ts:188-204`; `node-door.controller.ts:98-108`                                                           | **Verified**                                                             |
+| **P0-2**  | **P0**   | `relay.call` accepts a caller-chosen `path: string[]` and forwards it over links carrying the **agent's** swarm credential; there is no path allowlist or deny list. `directory.register` also has no ownership check, so a self-registered fake replica can route a call to an agent's peer door and reach `roster.credential`.                            | `transport/service-door.ts:23`; `mesh/relay/call.ts:36`; `relay.service.ts:391-405`; `mesh.module.ts:290-295`; `observability.module.ts:68-78`; `directory.service.ts:86-110`; `roster.controller.ts:405-415` | **Verified**; the final roster hop is **inference**                      |
+| **P0-3**  | **P0**   | The local SQLite `node_config` database is mounted **read-write at `/app/data` into every tier app**, and tier apps run as `user: '0:0'`. The table holds `platform_secret`, `platform_secret_previous`, `database_url`, `peer_service_token` and the swarm `join_token`. Any tier service can read them with `sqlite3`; no socket or credential is needed. | `packages/nest/schema/src/local/node-config.ts:87,113,132,141,149,179-191`; `services-tier-provisioner.service.ts:382,682-686`                                                                                | **Verified** schema+mount; live population **inference**                 |
+| **P0-4**  | **P0**   | `manifestVolumeSchema.source` is `z.string().min(1)` with no validation, and the Docker/Swarm runners map it straight to `Mounts[].Source`. A project member who can edit a service manifest can bind `/var/run/docker.sock` into their workload and get host root.                                                                                         | `packages/contracts/project/modules/manifest/schemas.ts:237-244`; `docker-runtime-runner.service.ts:1028-1031`; swarm runner `:989-995`                                                                       | **Verified** schema→runner; manifest→deployment conversion **inference** |
+| **P0-5**  | **P0**   | `accessRequired` **never denies** in any shipped process: `enforce` is clamped to `shadow` because no app passes `accessAudit: 'strict'`. The route-level authz is therefore advisory; only handler checks protect anything.                                                                                                                                | `packages/nest/effect/src/access/decision.ts:44,119-131`; `shared/src/core/authz/access-policy.ts:246-253`; `shared/src/server/access-audit.ts:148-156`; zero `accessAudit` call sites under `apps/api/tier`  | **Verified**                                                             |
+| **P1-1**  | P1       | The admin-door app selection compares `app.name` (`svc-fleet`) with the bare `'fleet'`, so **no** provisioned app ever gets the admin door. Compose mounts the admin volume into every API service instead.                                                                                                                                                 | `services-tier-provisioner.service.ts:28,387,496,702`; `packages/config/env/src/services.ts:91-95`; `infra/docker/compose/common/api/docker-compose.config.yml:51`                                            | Verified                                                                 |
+| **P1-2**  | P1       | `node.settings` on the service door returns every replicated setting verbatim, including `edge.*` connector tokens and `sealed-secret.*` ciphertext/wraps.                                                                                                                                                                                                  | `service-door.ts:38`; `node-settings.service.ts:27-43`; `roster-settings.ts:15`                                                                                                                               | Verified                                                                 |
+| **P1-3**  | P1       | `roster.setting` is a cluster-wide write from the service door, authorised by the **node's** key, with a permissive default (no authority record ⇒ allow).                                                                                                                                                                                                  | `service-door.ts:32`; `roster-authority.ts:110-121`                                                                                                                                                           | Verified                                                                 |
+| **P1-4**  | P1       | Workloads get no sandbox hardening: no `CapDrop`, no forced `User`, no read-only rootfs, no seccomp, no `no-new-privileges`, and **no `PidsLimit`**.                                                                                                                                                                                                        | `docker-runtime-runner.service.ts:963-1034,1120-1200`; `swarm-runtime-runner.service.ts:962-1113`; `swarm-spec.mapper.ts:50-52`                                                                               | Verified                                                                 |
+| **P1-5**  | P1       | Egress defaults to **allow-all**; in standalone mode the "platform" chain contains no `DROP`, yet logs "egress enforced".                                                                                                                                                                                                                                   | `egress-rules.ts:517-523`; `docker-runtime-runner.service.ts:884,941-942,1300-1306`                                                                                                                           | Verified                                                                 |
+| **P1-6**  | P1       | The terminal is a **root interactive shell** (`sh -lc`, `User: root`); the byte stream is not persisted and there is no audit. `terminal.stream` has no tenancy or role gate.                                                                                                                                                                               | `docker-terminal-session-manager.ts:94-95,118-120`; `container-runtime-helpers.ts:83`; `docker.controller.ts:352-397`; `platform-audit.mapper.ts:1075-1076`                                                   | Verified                                                                 |
+| **P1-7**  | P1       | Container **list** and **logs/processes** handlers have no per-row tenancy.                                                                                                                                                                                                                                                                                 | `docker.controller.ts:38-67,140-208`                                                                                                                                                                          | Verified                                                                 |
+| **P1-8**  | P1       | No `LogConfig` anywhere → unbounded log growth; disk-cleanup GC is tenant-blind.                                                                                                                                                                                                                                                                            | zero `LogConfig`; `docker-cleanup.policy.ts:272-321`                                                                                                                                                          | Verified                                                                 |
+| **P1-9**  | P1       | The deploy-hook token has no TTL, no environment scope, bypasses the approval policy, and the trigger is not in the audit chain.                                                                                                                                                                                                                            | `service.repository.ts:1679-1703`; `deploy-hook.service.ts:167-224`; `approval.policy.ts:30-37`                                                                                                               | Verified                                                                 |
+| **P1-10** | P1       | No registry allowlist, no digest gating at create, `cosign: 'warn'`.                                                                                                                                                                                                                                                                                        | `supply-chain.ts:20-26`; `docker-runtime-runner.service.ts:1311-1320`; `base.schema.ts:77`                                                                                                                    | Verified                                                                 |
+| **P2-1**  | P2       | Actor/service claims are minted but `verifyClaim` has no caller; the key comes from a separate `ACTOR_CLAIM_SECRET` and is silently off if unset.                                                                                                                                                                                                           | `actor-claim.ts:388-436`; `service-auth-context.edge.ts:23,170-178`                                                                                                                                           | Verified                                                                 |
+| **P2-2**  | P2       | The app-instance token has no claims, no TTL and authenticates one endpoint; it is not an `Actor`.                                                                                                                                                                                                                                                          | `app-instance.service.ts:84-123`; `middleware.ts:31-64`                                                                                                                                                       | Verified                                                                 |
+| **P2-3**  | P2       | `secret:reveal` / `platform.secret:reveal` are declared but never checked; no reveal endpoint exists.                                                                                                                                                                                                                                                       | `definition.ts:269-274,419`                                                                                                                                                                                   | Verified                                                                 |
+| **P2-4**  | P2       | The event journal is not evidentiary: best-effort, drops oldest, no hash chain, raw input/output.                                                                                                                                                                                                                                                           | `event-journal.ts:27-34,44-51,159-170,272-305`                                                                                                                                                                | Verified                                                                 |
+| **P2-5**  | P2       | Door traffic (`relay.call`, `node.state`) is absent from the platform audit chain; only spans/metrics.                                                                                                                                                                                                                                                      | `relay.service.ts:162-163`; `platform-audit.service.ts:877`                                                                                                                                                   | Verified                                                                 |
+| **P2-6**  | P2       | Socket ownership defaults to `0:0`; `chown` failure is warn-only.                                                                                                                                                                                                                                                                                           | `node-agent.env.ts:467-477`; `mesh-transport.service.ts:221-243`                                                                                                                                              | Verified                                                                 |
 
 **Credited mitigations that must survive the fixes:** the service door is a
 genuine boot-validated allowlist (unknown id fails boot,
@@ -103,20 +108,20 @@ project member with manifest write (A-MEM); node-local non-root process
 (swarm credential); B4 replica↔service HTTP; B5 container↔host kernel;
 B6 org↔org.
 
-| # | STRIDE | Threat | Today | Required |
-| --- | --- | --- | --- | --- |
-| T1 | I | App reads `node.state`/`node.settings` for the platform secret | **Wide open** if the app ever gets B2 | App door allowlist disjoint from the node door; no secret-bearing procedure |
-| T2 | E | App calls `relay.call` to reach mesh-only routers | Open to any service-door caller (P0-2) | No `relay.call` on the app door; if needed, contract-id-pinned, non-recursive, no `node` target |
-| T3 | S/E | App forges `directory.register` to hijack routing | No ownership check | App door must not expose `directory.*`; the peer layer must authenticate registration |
-| T4 | I | App reads a peer's swarm credential | Via P0-2 chain | Apps never hold the swarm credential; separate credential type and verifier |
-| T5 | E | App escalates via `roster.setting` / `node.labels` / `node.egress` | Cluster-wide, permissive default | Not on the app door; egress derived from labels, never caller policy |
-| T6 | E | App bind-mounts `docker.sock` / `/run/deployer-node` via a manifest | **No allowlist** (P0-4) | Deny-list + allowlist on bind sources; reject host paths for app workloads |
-| T7 | D | A fork bomb starves the node | **No `PidsLimit`** | Pids + memory + CPU + per-node aggregate budget |
-| T8 | E | App reaches the Internet / DNS-exfiltrates | Default allow-all (P1-5) | Default-deny egress lane; DNS pinned to the platform resolver |
-| T9 | S | A child spoofs `deployer.*` labels/names | Reserved-label refusal exists | Reuse; plus a per-workload name prefix and an ownership label bound to the credential |
-| T10 | I/D | App enumerates/logs other tenants | List + logs tenant-blind (P1-7) | Tenant filter server-side from the credential, never from the query |
-| T11 | R | App denies it called the door (no audit) | Door traffic unaudited (P2-5) | Every app-door call audited with workload id + decision; hash-chained |
-| T12 | E | App's credential is replayed by another app | No workload credential exists | Audience-bound, short-lived, per-workload, revocable |
+| #   | STRIDE | Threat                                                              | Today                                  | Required                                                                                        |
+| --- | ------ | ------------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| T1  | I      | App reads `node.state`/`node.settings` for the platform secret      | **Wide open** if the app ever gets B2  | App door allowlist disjoint from the node door; no secret-bearing procedure                     |
+| T2  | E      | App calls `relay.call` to reach mesh-only routers                   | Open to any service-door caller (P0-2) | No `relay.call` on the app door; if needed, contract-id-pinned, non-recursive, no `node` target |
+| T3  | S/E    | App forges `directory.register` to hijack routing                   | No ownership check                     | App door must not expose `directory.*`; the peer layer must authenticate registration           |
+| T4  | I      | App reads a peer's swarm credential                                 | Via P0-2 chain                         | Apps never hold the swarm credential; separate credential type and verifier                     |
+| T5  | E      | App escalates via `roster.setting` / `node.labels` / `node.egress`  | Cluster-wide, permissive default       | Not on the app door; egress derived from labels, never caller policy                            |
+| T6  | E      | App bind-mounts `docker.sock` / `/run/deployer-node` via a manifest | **No allowlist** (P0-4)                | Deny-list + allowlist on bind sources; reject host paths for app workloads                      |
+| T7  | D      | A fork bomb starves the node                                        | **No `PidsLimit`**                     | Pids + memory + CPU + per-node aggregate budget                                                 |
+| T8  | E      | App reaches the Internet / DNS-exfiltrates                          | Default allow-all (P1-5)               | Default-deny egress lane; DNS pinned to the platform resolver                                   |
+| T9  | S      | A child spoofs `deployer.*` labels/names                            | Reserved-label refusal exists          | Reuse; plus a per-workload name prefix and an ownership label bound to the credential           |
+| T10 | I/D    | App enumerates/logs other tenants                                   | List + logs tenant-blind (P1-7)        | Tenant filter server-side from the credential, never from the query                             |
+| T11 | R      | App denies it called the door (no audit)                            | Door traffic unaudited (P2-5)          | Every app-door call audited with workload id + decision; hash-chained                           |
+| T12 | E      | App's credential is replayed by another app                         | No workload credential exists          | Audience-bound, short-lived, per-workload, revocable                                            |
 
 The proposed "third door + per-workload credential + app-scoped allowlist + no
 swarm credential" is **sound in shape but not sufficient alone**. It does not
@@ -127,22 +132,22 @@ address P0-3, P0-4, P0-5 or P1-4, all reachable without touching the new door.
 **Recommendation: an opaque bearer token, hashed at rest, exchanged at the door
 for a short-lived signed claim bound to the workload's audience.**
 
-| Option | Distribution | Revocation | Claims | Verdict |
-| --- | --- | --- | --- | --- |
-| File trust (socket mode only) | mount | none | none | **Rejected** — this is the current defect |
-| mTLS | cert issue | CRL/expiry | cert SAN | Overkill for MVP; no CA in the repo |
-| Swarm credential in app | mount/env | rotate cluster-wide | node-wide | **Rejected** — violates the core requirement |
-| API key (`dk_`) | env | instant | user role+scope | **Rejected** — user-owned, wrong principal |
-| **Opaque + signed claim** | socket handshake | DB status per request | per-workload | **Chosen** |
+| Option                        | Distribution     | Revocation            | Claims          | Verdict                                      |
+| ----------------------------- | ---------------- | --------------------- | --------------- | -------------------------------------------- |
+| File trust (socket mode only) | mount            | none                  | none            | **Rejected** — this is the current defect    |
+| mTLS                          | cert issue       | CRL/expiry            | cert SAN        | Overkill for MVP; no CA in the repo          |
+| Swarm credential in app       | mount/env        | rotate cluster-wide   | node-wide       | **Rejected** — violates the core requirement |
+| API key (`dk_`)               | env              | instant               | user role+scope | **Rejected** — user-owned, wrong principal   |
+| **Opaque + signed claim**     | socket handshake | DB status per request | per-workload    | **Chosen**                                   |
 
 Minimum viable credential:
 
 - **Mint** at workload create: 32 random bytes base64url, store **SHA-256 only**
   plus `id, workload_id, project_id, environment_id, service_id, kind, status,
-  expires_at, created_by`. Copy `AppInstanceService.create`
+expires_at, created_by`. Copy `AppInstanceService.create`
   (`app-instance.service.ts:84-104`) — zero new crypto surface.
 - **Claims**: `v:1, kind:'workload', sub:workload_id, project, environment,
-  service, permissions:[...], aud:<door>, iat, exp:60s, jti`; signed
+service, permissions:[...], aud:<door>, iat, exp:60s, jti`; signed
   HMAC-SHA256 under the platform secret, reusing `signActorClaim`/`verifyClaim`
   (`actor-claim.ts:277-436`) with `aud` pinned and a `jti` replay guard.
 - **TTL**: the opaque token is long-lived but status-checked (instant revoke);
@@ -202,7 +207,7 @@ executor's `Effect.ensuring` removal, the egress policy data plane, and
 - **Smallest fix (hours):** remove `node.state`, `node.settings` and
   `roster.setting` from `SERVICE_DOOR_PROCEDURES`. Add a redacted
   `node.statePublic` returning `{ agentId, configured, nodeId, setupState,
-  strategy }`; migrate the two consumers (`node-record.client.ts`,
+strategy }`; migrate the two consumers (`node-record.client.ts`,
   `agent-node-records.ts`).
 - **Structural fix:** split the node record into public and secret projections;
   never `parse`-and-return the full config. Add a boot assertion that every
@@ -223,6 +228,11 @@ executor's `Effect.ensuring` removal, the egress policy data plane, and
   the contract; a normal service-to-service call still works.
 
 ### P0-3 — local database exposure
+
+**Design:** [10 — P0-3: secret projection out of the shared local database](./10-p0-3-secret-projection.md)
+(inventory, options, the agent-owned `0600` projection, phased migration and
+the honest limit: a compromised tier app still reads the platform root until
+per-purpose keys land).
 
 - **Smallest fix:** do not mount `NODE_LOCAL_DB_VOLUME` into tier apps. Tier
   apps read node config through the agent or a non-secret projection.

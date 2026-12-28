@@ -68,13 +68,8 @@ export class EnrollmentModule extends createModuleContext(
                             nodeConfig.find(),
                             (row) => row?.databaseUrl?.trim() ?? null
                         ),
-                    // Generated on first use, so a fleet node that never needed it yet still has one to hand over.
-                    platformSecretRing: () =>
-                        nodeConfig
-                            .ensurePlatformSecret()
-                            .pipe(
-                                Effect.andThen(nodeConfig.platformSecretRing())
-                            ),
+                    // Read-only: a projection-only node must never mint a secret here; an unset node refuses enrollment.
+                    platformSecretRing: () => nodeConfig.platformSecretRing(),
                 }),
                 inject: [NodeConfigRepository],
             },

@@ -5,7 +5,11 @@ import {
     defaultIngressLanes,
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
-import { DockerNotFound, type DockerEngineShape } from '@deployer/docker'
+import {
+    DockerNotFound,
+    DockerUnavailable,
+    type DockerEngineShape,
+} from '@deployer/docker'
 
 import { probeEntrypoint } from './entrypoint-probe'
 import {
@@ -48,6 +52,12 @@ type Options = {
     prefix?: string
     acmeEmail?: () => string | undefined
     acmeDns?: () => AcmeDnsChallengeConfig | null
+    inspectError?: unknown
+    listTasksError?: unknown
+    bootstrapError?: unknown
+    forwarderInspectError?: unknown
+    connectError?: unknown
+    selfHostname?: string
 }
 
 function setup(options: Options = {}) {
@@ -74,10 +84,14 @@ function setup(options: Options = {}) {
         containers: {
             inspect: (id: string) => {
                 if (id === 'deployer-ingress-forwarder') {
+                    if (options.forwarderInspectError !== undefined)
+                        return Effect.fail(options.forwarderInspectError)
                     return options.legacyForwarder === true
                         ? Effect.succeed({ Config: { Labels: {} } })
                         : Effect.fail(new DockerNotFound({ resource: id }))
                 }
+                if (options.bootstrapError !== undefined)
+                    return Effect.fail(options.bootstrapError)
                 return options.bootstrap === null ||
                     options.bootstrap === undefined
                     ? Effect.fail(new DockerNotFound({ resource: id }))
@@ -91,9 +105,11 @@ function setup(options: Options = {}) {
         networks: {
             ensureOverlay: () => Effect.void,
             connectContainer: (_overlay: string, id: string) =>
-                Effect.sync(() => {
-                    connects.push(id)
-                }),
+                options.connectError !== undefined
+                    ? Effect.fail(options.connectError)
+                    : Effect.sync(() => {
+                          connects.push(id)
+                      }),
         },
         volumes: { ensure: () => Effect.void },
         swarmServices: {
@@ -108,17 +124,21 @@ function setup(options: Options = {}) {
                       })
                     : Effect.fail(options.reconcileError),
             inspect: (id: string) => {
+                if (options.inspectError !== undefined)
+                    return Effect.fail(options.inspectError)
                 const found = services.get(id)
                 return found === undefined
                     ? Effect.fail(new DockerNotFound({ resource: id }))
                     : Effect.succeed(found)
             },
             listTasks: () =>
-                Effect.succeed(
-                    options.tasks ?? [
-                        { NodeID: 'n1', Status: { State: 'running' } },
-                    ]
-                ),
+                options.listTasksError !== undefined
+                    ? Effect.fail(options.listTasksError)
+                    : Effect.succeed(
+                          options.tasks ?? [
+                              { NodeID: 'n1', Status: { State: 'running' } },
+                          ]
+                      ),
             remove: (id: string) =>
                 Effect.sync(() => {
                     removedServices.push(id)
@@ -145,7 +165,7 @@ function setup(options: Options = {}) {
         acmeResolver: 'letsencrypt',
         externallyManaged: () => options.managed ?? false,
         runtimeOverride: () => undefined,
-        selfHostname: () => undefined,
+        selfHostname: () => options.selfHostname,
         lanes: Effect.succeed(options.lanes ?? defaultIngressLanes()),
         edgePlan: () => options.plan ?? { publishedPorts: [], tls: 'none' },
         publishNodeDoors: doors,
@@ -240,7 +260,7 @@ describe('traefik — the service', () => {
         )
     })
 
-    it('runs JSON access logs with a bounded, redactable header set', async () => {
+    it('runs JSON access logs with a minimal safe header set and dropped query parameters', async () => {
         const { traefik, reconciled } = setup()
         await run(traefik.spec.converge)
         const args = reconciled[0]?.args ?? []
@@ -249,14 +269,76 @@ describe('traefik — the service', () => {
                 '--accesslog=true',
                 '--accesslog.format=json',
                 '--accesslog.fields.headers.defaultmode=drop',
+                '--accesslog.fields.queryparameters.defaultmode=drop',
                 '--accesslog.fields.headers.names.User-Agent=keep',
                 '--accesslog.fields.headers.names.X-Request-Id=keep',
                 '--accesslog.fields.headers.names.X-Forwarded-For=keep',
-                '--accesslog.fields.headers.names.Authorization=keep',
-                '--accesslog.fields.headers.names.Cookie=keep',
-                '--accesslog.fields.headers.names.Set-Cookie=keep',
+                '--accesslog.fields.headers.names.X-Real-Ip=keep',
+                '--accesslog.fields.headers.names.Content-Type=keep',
+                '--accesslog.fields.headers.names.Accept=keep',
+                '--accesslog.fields.headers.names.Content-Length=keep',
             ])
         )
+        const captured = args.filter((arg) =>
+            arg.startsWith('--accesslog.fields.headers.names.')
+        )
+        expect(captured).toHaveLength(7)
+        for (const arg of captured) {
+            expect(arg).not.toMatch(
+                /authorization|cookie|set-cookie|token|api[-_]?key|secret|referer|location/i
+            )
+        }
+    })
+
+    it('rejects encoded separators/control characters on local, private and public entrypoints', async () => {
+        const { traefik, reconciled } = setup()
+        await run(traefik.spec.converge)
+        const args = reconciled[0]?.args ?? []
+        const encoded = args.filter((arg) =>
+            arg.includes('.http.encodedcharacters.')
+        )
+        expect(encoded).toHaveLength(21)
+        for (const name of ['local', 'private', 'public']) {
+            for (const option of [
+                'allowencodedslash',
+                'allowencodedbackslash',
+                'allowencodednullcharacter',
+                'allowencodedsemicolon',
+                'allowencodedpercent',
+                'allowencodedquestionmark',
+                'allowencodedhash',
+            ]) {
+                expect(args).toContain(
+                    `--entrypoints.${name}.http.encodedcharacters.${option}=false`
+                )
+            }
+        }
+        expect(encoded.some((arg) => arg.endsWith('=true'))).toBe(false)
+        expect(encoded.some((arg) => arg.includes('public-tls'))).toBe(false)
+    })
+
+    it('also rejects encoded characters on public-tls when ACME/public TLS is configured', async () => {
+        const { traefik, reconciled } = setup({ plan: direct(true) })
+        await run(traefik.spec.converge)
+        const args = reconciled[0]?.args ?? []
+        const encoded = args.filter((arg) =>
+            arg.includes('.http.encodedcharacters.')
+        )
+        expect(encoded).toHaveLength(28)
+        for (const option of [
+            'allowencodedslash',
+            'allowencodedbackslash',
+            'allowencodednullcharacter',
+            'allowencodedsemicolon',
+            'allowencodedpercent',
+            'allowencodedquestionmark',
+            'allowencodedhash',
+        ]) {
+            expect(args).toContain(
+                `--entrypoints.public-tls.http.encodedcharacters.${option}=false`
+            )
+        }
+        expect(encoded.some((arg) => arg.endsWith('=true'))).toBe(false)
     })
 
     it('publishes NO host port for the local, private and tunnel lanes: the door owns the entry port', async () => {
@@ -480,6 +562,65 @@ describe('traefik — convergence', () => {
         expect(reconciled).toHaveLength(0)
     })
 
+    it('warns with a sanitized cause when the managed runtime cannot attach to the overlay', async () => {
+        const failure = new DockerUnavailable({
+            reason: 'Failed to connect: token=abc password=hunter2',
+        })
+        const { traefik, logger } = setup({
+            managed: true,
+            selfHostname: 'aaaaaaaaaaaa',
+            connectError: failure,
+        })
+
+        await run(traefik.spec.converge)
+
+        expect(logger.warn).toHaveBeenCalledWith(
+            expect.stringContaining(
+                'Managed runtime could not attach to the platform overlay:'
+            )
+        )
+        const warning = String(logger.warn.mock.calls[0]?.[0])
+        expect(warning).not.toContain('abc')
+        expect(warning).not.toContain('hunter2')
+    })
+
+    it('treats a DockerNotFound while listing tasks as no tasks and succeeds', async () => {
+        const { traefik } = setup({
+            listTasksError: new DockerNotFound({ resource: 'tasks' }),
+        })
+        await expect(run(traefik.spec.converge)).resolves.toBeUndefined()
+    })
+
+    it('propagates an engine failure while listing and verifying tasks', async () => {
+        vi.useFakeTimers()
+        try {
+            const failure = new DockerUnavailable({ reason: 'engine down' })
+            const { traefik } = setup({ listTasksError: failure })
+            const done = run(traefik.spec.converge).catch(
+                (error: unknown) => error
+            )
+            await vi.advanceTimersByTimeAsync(120_000)
+            expect(await done).toMatchObject({ _tag: 'DockerUnavailable' })
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('propagates a forwarder inspect engine failure instead of treating it as absent', async () => {
+        vi.useFakeTimers()
+        try {
+            const failure = new DockerUnavailable({ reason: 'engine down' })
+            const { traefik } = setup({ forwarderInspectError: failure })
+            const done = run(traefik.spec.converge).catch(
+                (error: unknown) => error
+            )
+            await vi.advanceTimersByTimeAsync(120_000)
+            expect(await done).toMatchObject({ _tag: 'DockerUnavailable' })
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it('fails with a typed error when there is no swarm and nothing owns the ingress', async () => {
         const { traefik } = setup({ swarmActive: false })
         await expect(run(traefik.spec.converge)).rejects.toMatchObject({
@@ -546,6 +687,29 @@ describe('traefik — bootstrap handover', () => {
             )
         ).toBeNull()
     })
+
+    it('treats a bootstrap inspect engine failure as no handover and warns once sanitized', async () => {
+        const failure = new DockerUnavailable({
+            reason: 'Failed to inspect bootstrap: token=abc password=hunter2',
+        })
+        const { traefik, logger } = setup({ bootstrapError: failure })
+
+        expect(
+            await run(
+                traefik.spec.blocker ?? Effect.succeed('unexpected blocker')
+            )
+        ).toBeNull()
+        expect(
+            await run(
+                traefik.spec.blocker ?? Effect.succeed('unexpected blocker')
+            )
+        ).toBeNull()
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+        const warning = String(logger.warn.mock.calls[0]?.[0])
+        expect(warning).toContain('bootstrap ingress probe failed:')
+        expect(warning).not.toContain('abc')
+        expect(warning).not.toContain('hunter2')
+    })
 })
 
 describe('traefik — probe and process info', () => {
@@ -589,6 +753,29 @@ describe('traefik — probe and process info', () => {
         })
         await run(traefik.spec.converge)
         expect((await run(traefik.spec.probe)).healthy).toBe(true)
+    })
+
+    it('reports an engine failure as a task probe failure, not missing, and warns once sanitized', async () => {
+        const failure = new DockerUnavailable({
+            reason: 'Failed to inspect service: postgres://u:supersecret@host/db password=hunter2',
+        })
+        const { traefik, logger } = setup({ inspectError: failure })
+
+        const first = await run(traefik.spec.probe)
+        const second = await run(traefik.spec.probe)
+
+        expect(first.healthy).toBe(false)
+        expect(first.detail).toContain('ingress task probe failed:')
+        expect(first.detail).not.toContain('missing')
+        expect(first.detail).not.toContain('supersecret')
+        expect(first.detail).not.toContain('hunter2')
+        expect(first.payload.entrypoint).toBeNull()
+        expect(second.healthy).toBe(false)
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+        const warning = String(logger.warn.mock.calls[0]?.[0])
+        expect(warning).toContain('ingress task probe failed:')
+        expect(warning).not.toContain('supersecret')
+        expect(warning).not.toContain('hunter2')
     })
 
     it('reports the lanes, the provider endpoint and the local console URL', async () => {

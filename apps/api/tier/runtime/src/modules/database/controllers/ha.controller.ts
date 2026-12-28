@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { databaseContract } from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
@@ -73,7 +73,7 @@ export class HaController {
     status() {
         return procedure(databaseContract.haStatus)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertReadAccess(input.params.id, context)
                 const ha = yield* HaService
@@ -85,7 +85,7 @@ export class HaController {
     enable() {
         return procedure(databaseContract.haEnable)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const ha = yield* HaService
@@ -97,7 +97,7 @@ export class HaController {
     disable() {
         return procedure(databaseContract.haDisable)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const ha = yield* HaService
@@ -109,7 +109,7 @@ export class HaController {
     failover() {
         return procedure(databaseContract.haFailover)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const ha = yield* HaService

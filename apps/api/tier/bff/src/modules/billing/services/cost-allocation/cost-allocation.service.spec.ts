@@ -1,8 +1,6 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
 import { BillingClientsPort } from '../../billing.clients.port'
 import { StripeProvider } from '../../providers/stripe.provider'
 import { BillingAccountRepository } from '../../repositories/billing-account.repository'
@@ -86,8 +84,7 @@ function makeService(
                 Effect.provideService(CostAllocationRepository, costs),
                 Effect.provideService(BillingAccountRepository, accounts),
                 Effect.provideService(BillingClientsPort, clients as never),
-                Effect.provideService(StripeProvider, stripe),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(StripeProvider, stripe)
             ) as Effect.Effect<A, E>
         )
     return { service, run, costs, accounts, clients }

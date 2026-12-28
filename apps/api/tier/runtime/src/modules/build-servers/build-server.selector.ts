@@ -2,6 +2,7 @@ import { Context, Duration, Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
 import type { BuildServerConfig } from '@deployer/runtime-contracts'
+import type { PlatformDatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { RuntimeInvalid } from '../../core/runtime.errors'
 import { registryPushConfig } from '../deployment/builders/registry-config'
@@ -11,13 +12,6 @@ import {
     createDisposableRemoteBuildEngine,
     type DisposableRemoteBuildEngine,
 } from './remote-build-engine'
-
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../core/database/runtime-db'
-
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 export type BuildServerDecision =
     | {
@@ -76,7 +70,7 @@ export type BuildServerSelectorShape = {
     }) => Effect.Effect<
         BuildServerDecision,
         RuntimeInvalid,
-        BuildServerConfigStore | DbRequirements
+        BuildServerConfigStore | PlatformDatabasePort
     >
     /** Slots currently held on this runtime process. */
     readonly inUse: () => number

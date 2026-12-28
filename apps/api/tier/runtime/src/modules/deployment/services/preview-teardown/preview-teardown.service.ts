@@ -23,7 +23,6 @@ import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 export type PreviewTeardownResult = {
@@ -135,9 +134,7 @@ export class PreviewTeardownService extends Context.Service<
         ): ReturnType<PreviewTeardownShape['teardown']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* DeploymentRepositoryPort
-                const deployment = yield* attempt(() =>
-                    repository.findById(deploymentId)
-                )
+                const deployment = yield* repository.findById(deploymentId)
                 if (!deployment) {
                     return {
                         deploymentId,
@@ -153,12 +150,14 @@ export class PreviewTeardownService extends Context.Service<
 
                 // Non-terminal deployments are stopped; a terminal one keeps its
                 // outcome (updateStatus refuses to move it).
-                const updated = yield* attempt(() =>
-                    repository.updateStatus(deploymentId, 'cancelled', {
+                const updated = yield* repository.updateStatus(
+                    deploymentId,
+                    'cancelled',
+                    {
                         ...(deployment.metadata ?? {}),
                         cancelReason: 'preview_teardown',
                         cancelledAt: new Date(),
-                    })
+                    }
                 )
 
                 if (updated) {
@@ -207,9 +206,7 @@ export class PreviewTeardownService extends Context.Service<
                 // Both reads are best-effort: the shape promises no failure, and
                 // a repository error must not turn a DELETE into a 500 the caller
                 // cannot act on. Nothing is claimed as removed when a read fails.
-                const deployment = yield* attempt(() =>
-                    repository.findById(deploymentId)
-                ).pipe(
+                const deployment = yield* repository.findById(deploymentId).pipe(
                     Effect.catch((error) =>
                         Effect.logWarning(
                             `Deployment teardown: could not read deployment ${deploymentId}: ${String(error)}`
@@ -228,15 +225,15 @@ export class PreviewTeardownService extends Context.Service<
                     deployment.containerName
                 )
 
-                const retention = yield* attempt(() =>
-                    repository.findServiceRetention(deployment.serviceId)
-                ).pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Deployment teardown: could not read retention for service ${deployment.serviceId}: ${String(error)}`
-                        ).pipe(Effect.as(null))
+                const retention = yield* repository
+                    .findServiceRetention(deployment.serviceId)
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Deployment teardown: could not read retention for service ${deployment.serviceId}: ${String(error)}`
+                            ).pipe(Effect.as(null))
+                        )
                     )
-                )
                 const imageRemoved =
                     retention?.keepArtifacts === false &&
                     deployment.containerImage

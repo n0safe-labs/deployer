@@ -12,8 +12,18 @@ import type {
     EdgeFunctionSourceKind,
     EdgeFunctionVersionRow,
 } from '@deployer/schema/global/runtime/edge-function'
-import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import {
+    ProjectAccessQueryFailed,
+} from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import {
+    ProjectAccessDenied,
+    ProjectNotFound,
+} from '@deployer/shared/core/modules/project/services/project-access.service'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
@@ -137,8 +147,50 @@ type Requirements =
     | EdgeFunctionRepository
     | EdgeFunctionRepositoryRequirements
     | EdgeFunctionProviderPort
-    | ProjectAccessService
-    | ProjectAccessRepository
+
+function toProjectAccessQueryFailed(
+    cause: unknown
+): ProjectAccessQueryFailed {
+    const message =
+        cause instanceof Error
+            ? cause.message
+            : typeof cause === 'object' && cause !== null && '_tag' in cause
+              ? String(cause._tag)
+              : String(cause)
+    return new ProjectAccessQueryFailed({ message, cause })
+}
+
+function assertProjectAccess(
+    peerReads: PeerReads | undefined,
+    projectId: string,
+    requesterId: string,
+    allowedRoles: readonly string[]
+): Effect.Effect<
+    void,
+    ProjectAccessQueryFailed | ProjectNotFound | ProjectAccessDenied
+> {
+    return Effect.gen(function* () {
+        const peer = yield* requirePeerReads(peerReads).pipe(
+            Effect.mapError(toProjectAccessQueryFailed)
+        )
+        const { access } = yield* peer
+            .call('project', projectInternalReadsContract, (client) =>
+                client.projectAccess({ projectId, actorId: requesterId })
+            )
+            .pipe(Effect.mapError(toProjectAccessQueryFailed))
+        if (access === null) {
+            return yield* new ProjectNotFound({ projectId })
+        }
+        const role =
+            access.ownerId === requesterId ? 'owner' : access.collaboratorRole
+        if (role === null || !allowedRoles.includes(role)) {
+            return yield* new ProjectAccessDenied({
+                message: 'You do not have permission to perform this action',
+                projectId,
+            })
+        }
+    })
+}
 
 function toView(row: EdgeFunctionRow): EdgeFunctionView {
     return {
@@ -246,23 +298,22 @@ export class EdgeFunctionService extends Context.Service<
     EdgeFunctionServiceShape
 >()('runtime/EdgeFunctionService') {
     static readonly live = class EdgeFunctionServiceImpl implements EdgeFunctionServiceShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         private assertAccess(
-            row: EdgeFunctionRow,
+            projectId: string,
             requesterId: string,
             roles: readonly ProjectRole[]
         ): Effect.Effect<
             void,
-            unknown,
-            ProjectAccessService | ProjectAccessRepository
+            ProjectAccessQueryFailed | ProjectNotFound | ProjectAccessDenied
         > {
-            return Effect.gen(function* () {
-                const access = yield* ProjectAccessService
-                yield* access.assertProjectAccess(
-                    row.projectId,
-                    requesterId,
-                    roles
-                )
-            })
+            return assertProjectAccess(
+                this.peer,
+                projectId,
+                requesterId,
+                roles
+            )
         }
 
         private loadForRead(
@@ -271,10 +322,7 @@ export class EdgeFunctionService extends Context.Service<
         ): Effect.Effect<
             EdgeFunctionRow,
             unknown,
-            | EdgeFunctionRepository
-            | EdgeFunctionRepositoryRequirements
-            | ProjectAccessService
-            | ProjectAccessRepository
+            EdgeFunctionRepository | EdgeFunctionRepositoryRequirements
         > {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* EdgeFunctionRepository
@@ -286,7 +334,11 @@ export class EdgeFunctionService extends Context.Service<
                         reason: `Edge function '${id}' not found`,
                     })
                 }
-                yield* this.assertAccess(row, requesterId, EDGE_READ_ROLES)
+                yield* this.assertAccess(
+                    row.projectId,
+                    requesterId,
+                    EDGE_READ_ROLES
+                )
                 return row
             })
         }
@@ -297,10 +349,7 @@ export class EdgeFunctionService extends Context.Service<
         ): Effect.Effect<
             EdgeFunctionRow,
             unknown,
-            | EdgeFunctionRepository
-            | EdgeFunctionRepositoryRequirements
-            | ProjectAccessService
-            | ProjectAccessRepository
+            EdgeFunctionRepository | EdgeFunctionRepositoryRequirements
         > {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* EdgeFunctionRepository
@@ -312,7 +361,11 @@ export class EdgeFunctionService extends Context.Service<
                         reason: `Edge function '${id}' not found`,
                     })
                 }
-                yield* this.assertAccess(row, requesterId, EDGE_WRITE_ROLES)
+                yield* this.assertAccess(
+                    row.projectId,
+                    requesterId,
+                    EDGE_WRITE_ROLES
+                )
                 return row
             })
         }
@@ -329,7 +382,7 @@ export class EdgeFunctionService extends Context.Service<
             unknown,
             EdgeFunctionRepository | EdgeFunctionRepositoryRequirements
         > {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const repository = yield* EdgeFunctionRepository
                 const organizationId = currentOrganizationId()
                 const project = yield* repository
@@ -487,7 +540,7 @@ export class EdgeFunctionService extends Context.Service<
         list(
             input: Parameters<EdgeFunctionServiceShape['list']>[0]
         ): ReturnType<EdgeFunctionServiceShape['list']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const repository = yield* EdgeFunctionRepository
                 const organizationId = currentOrganizationId()
                 let projectId = input.projectId
@@ -519,8 +572,7 @@ export class EdgeFunctionService extends Context.Service<
                             reason: `Project '${projectId}' not found`,
                         })
                     }
-                    const access = yield* ProjectAccessService
-                    yield* access.assertProjectAccess(
+                    yield* this.assertAccess(
                         projectId,
                         input.requesterId,
                         EDGE_READ_ROLES
@@ -562,8 +614,7 @@ export class EdgeFunctionService extends Context.Service<
                         ? {}
                         : { serviceId: body.serviceId }),
                 })
-                const access = yield* ProjectAccessService
-                yield* access.assertProjectAccess(
+                yield* this.assertAccess(
                     scope.projectId,
                     input.requesterId,
                     EDGE_WRITE_ROLES

@@ -1,9 +1,10 @@
 /**
- * PlatformRoutesSource — DB-driven source of SUPERVISED routes for the platform
+ * PlatformRoutesSource — peer-read source of SUPERVISED routes for the platform
  * ingress (everything that is not the platform's own console).
  *
- * It reads the persisted platform state and answers "which routes should the
- * ingress publish, on which lanes, to which backend". Each route carries:
+ * It asks each owning service for the facts it needs and answers "which routes
+ * should the ingress publish, on which lanes, to which backend". Each route
+ * carries:
  *
  *   - a LABEL: its subdomain on the generated lanes (`<label>.deployer.localhost`
  *     on the local lane, `<label>.<private domain>` on the private one), so every
@@ -17,14 +18,13 @@
  *      `deployer.sebille.net`, kind "hostname") or a tunnel hostname exists,
  *      `Host(<address>)` → this API.
  *   2. DEPLOYMENTS  — successful deployments with a container name and domain
- *      (`deployments.domainUrl`) → the container over the platform network at the
- *      service port. `service.customDomains` is NOT a route source: hostnames
- *      must come from a verified domain mapping. The local/private label IS the
- *      service's id: two services may share a name (renamed, same name in two
- *      projects) and a name-based label let one silently take the other's lane.
- *   3. PREVIEWS  — active preview environments (`preview_environments` +
- *      their successful deployment + service port) → the deployment's
- *      container.
+ *      → the container over the platform network at the service port.
+ *      `service.customDomains` is NOT a route source: hostnames must come from a
+ *      verified domain mapping. The local/private label IS the service's id: two
+ *      services may share a name (renamed, same name in two projects) and a
+ *      name-based label let one silently take the other's lane.
+ *   3. PREVIEWS  — active preview environments + their successful deployment +
+ *      service port → the deployment's container.
  *
  * The supervisor re-reads this on every convergence (boot, entry-port change,
  * and on demand via the ingress-routes-refresher when a deployment completes
@@ -32,7 +32,6 @@
  * typed contract of what the ingress publishes.
  */
 
-import { and, desc, eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
@@ -42,20 +41,15 @@ import {
     routeVisibilitySchema,
     type RouteVisibility,
 } from '@deployer/contracts-entities/entities/ingress/index'
-import {
-    deployments,
-    previewEnvironments,
-    projectDomains,
-    serviceDomainMappings,
-    services,
-} from '@deployer/schema/global'
-import { nodeNetworkConfig } from '@deployer/schema/global'
 
+import type { StorageFailure } from '../../../database/storage'
 import {
-    storage,
-    type DatabasePort,
-    type StorageFailure,
-} from '../../../database/storage'
+    PeerReads,
+    fleetInternalReadsContract,
+    projectInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '../../../peer-reads/peer-reads'
 import { PlatformRoutesInvalid } from '../../platform-ingress.errors'
 
 /** Where a supervised route comes from — operator/web visibility + origin. */
@@ -304,7 +298,7 @@ export function hostnameOf(urlOrHost: string): string | null {
 
 export type PlatformRoutesSourceShape = {
     /**
-     * All supervised routes from the database.
+     * All supervised routes from the platform services.
      *
      * Order is precedence: global address first, then deployments (newest first), then previews. The FIRST source to claim a
      * host or a label keeps it, and a later route keeps only what nobody claimed before it, so an older deployment can never
@@ -320,13 +314,48 @@ export class PlatformRoutesSource extends Context.Service<
     PlatformRoutesSource,
     PlatformRoutesSourceShape
 >()('shared/PlatformRoutesSource') {
-    /** The database is a constructor argument: the module builds it over the global `DatabasePort`. */
+    /** The peer-read client is a constructor argument: the module builds it over ServiceClients + PlatformSecret. */
     static readonly live = class PlatformRoutesSourceImpl implements PlatformRoutesSourceShape {
-        constructor(
-            private readonly database: Context.Service.Shape<
-                typeof DatabasePort
-            >
-        ) {}
+        constructor(private readonly peer?: PeerReads) {}
+
+        /** Service port/network visibility facts, chunked to the contract's 500-id limit. */
+        private serviceMap(ids: readonly string[]): Effect.Effect<
+            Map<
+                string,
+                {
+                    port: number | null
+                    network: Record<string, unknown> | null
+                }
+            >,
+            StorageFailure
+        > {
+            const unique = [...new Set(ids)]
+            return Effect.gen({ self: this }, function* () {
+                const peer = yield* requirePeerReads(this.peer)
+                const services = new Map<
+                    string,
+                    {
+                        port: number | null
+                        network: Record<string, unknown> | null
+                    }
+                >()
+                for (let offset = 0; offset < unique.length; offset += 500) {
+                    const { services: rows } = yield* peer.call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) =>
+                            client.serviceRefs({
+                                ids: unique.slice(offset, offset + 500),
+                                limit: 500,
+                            })
+                    )
+                    for (const service of rows) {
+                        services.set(service.id, service)
+                    }
+                }
+                return services
+            })
+        }
 
         /** Global public address (hostname / tunnel) → this API. */
         private globalHostnameRoutes(): Effect.Effect<
@@ -334,11 +363,12 @@ export class PlatformRoutesSource extends Context.Service<
             StorageFailure
         > {
             return Effect.gen({ self: this }, function* () {
-                const rows = yield* storage(this.database, (db) =>
-                    db.select().from(nodeNetworkConfig).limit(1)
+                const peer = yield* requirePeerReads(this.peer)
+                const { publicAddress } = yield* peer.call(
+                    'fleet',
+                    fleetInternalReadsContract,
+                    (client) => client.nodePublicAddress({})
                 )
-                const config = rows[0]
-                if (config === undefined) return []
 
                 const routes: SupervisedRoute[] = []
 
@@ -351,7 +381,7 @@ export class PlatformRoutesSource extends Context.Service<
                 // The per-node tunnel hostname is gone: the tunnel belongs to the stack
                 // (a single wildcard rule covers every app), so there is no per-node
                 // hostname to publish here.
-                const publicHost = hostnameOf(config.publicAddress ?? '')
+                const publicHost = hostnameOf(publicAddress ?? '')
                 if (publicHost !== null) {
                     routes.push({
                         name: routeNameFromHost(publicHost),
@@ -374,24 +404,14 @@ export class PlatformRoutesSource extends Context.Service<
             StorageFailure
         > {
             return Effect.gen({ self: this }, function* () {
-                const rows = yield* storage(this.database, (db) =>
-                    db
-                        .select({
-                            deployment: deployments,
-                            service: services,
-                        })
-                        .from(deployments)
-                        .innerJoin(
-                            services,
-                            eq(deployments.serviceId, services.id)
-                        )
-                        .where(
-                            inArray(deployments.status, [
-                                'success',
-                                'deploying',
-                            ])
-                        )
-                        .orderBy(desc(deployments.createdAt))
+                const peer = yield* requirePeerReads(this.peer)
+                const { rows } = yield* peer.call(
+                    'runtime',
+                    runtimeInternalReadsContract,
+                    (client) => client.deploymentRouteFacts({})
+                )
+                const services = yield* this.serviceMap(
+                    rows.map((row) => row.serviceId)
                 )
 
                 // Newest first: the first deployment of a service claims its label, so the
@@ -399,13 +419,18 @@ export class PlatformRoutesSource extends Context.Service<
                 // row only participates while its runner published a live canary window.
                 const routes: SupervisedRoute[] = []
                 const now = Date.now()
-                for (const { deployment, service } of rows) {
+                for (const deployment of rows) {
+                    const service = services.get(deployment.serviceId)
+                    if (service === undefined) continue
                     const port = service.port
                     const sleeping =
                         deployment.status === 'success' &&
                         isPreviewSleeping(deployment.metadata)
 
-                    const label = dnsLabel(service.id, deployment.environment)
+                    const label = dnsLabel(
+                        deployment.serviceId,
+                        deployment.environment
+                    )
                     const base = {
                         name: routeNameFromHost(label),
                         label,
@@ -542,23 +567,19 @@ export class PlatformRoutesSource extends Context.Service<
             StorageFailure
         > {
             return Effect.gen({ self: this }, function* () {
-                const rows = yield* storage(this.database, (db) =>
-                    db
-                        .select({
-                            deployment: deployments,
-                            service: services,
-                        })
-                        .from(deployments)
-                        .innerJoin(
-                            services,
-                            eq(deployments.serviceId, services.id)
-                        )
-                        .where(eq(deployments.status, 'success'))
-                        .orderBy(desc(deployments.createdAt))
-                        .limit(100)
+                const peer = yield* requirePeerReads(this.peer)
+                const { rows } = yield* peer.call(
+                    'runtime',
+                    runtimeInternalReadsContract,
+                    (client) => client.deploymentAccessRouteFacts({})
+                )
+                const services = yield* this.serviceMap(
+                    rows.map((row) => row.serviceId)
                 )
                 const routes: SupervisedRoute[] = []
-                for (const { deployment, service } of rows) {
+                for (const deployment of rows) {
+                    const service = services.get(deployment.serviceId)
+                    if (service === undefined) continue
                     const containerName = deployment.containerName?.trim()
                     const port = service.port
                     const routeUrl = deploymentRouteUrl(deployment.metadata)
@@ -606,55 +627,61 @@ export class PlatformRoutesSource extends Context.Service<
             StorageFailure
         > {
             return Effect.gen({ self: this }, function* () {
-                const rows = yield* storage(this.database, (db) =>
-                    db
-                        .select({
-                            mapping: serviceDomainMappings,
-                            domain: projectDomains,
-                            service: services,
-                            deployment: deployments,
-                        })
-                        .from(serviceDomainMappings)
-                        .innerJoin(
-                            projectDomains,
-                            eq(
-                                serviceDomainMappings.projectDomainId,
-                                projectDomains.id
-                            )
-                        )
-                        .innerJoin(
-                            services,
-                            eq(serviceDomainMappings.serviceId, services.id)
-                        )
-                        .innerJoin(
-                            deployments,
-                            and(
-                                eq(deployments.serviceId, services.id),
-                                eq(deployments.status, 'success')
-                            )
-                        )
-                        .where(
-                            eq(projectDomains.verificationStatus, 'verified')
-                        )
-                        .orderBy(
-                            desc(deployments.createdAt),
-                            serviceDomainMappings.createdAt
-                        )
+                const peer = yield* requirePeerReads(this.peer)
+                const [{ mappings }, { rows }] = yield* Effect.all(
+                    [
+                        peer.call(
+                            'project',
+                            projectInternalReadsContract,
+                            (client) => client.verifiedDomainMappings({})
+                        ),
+                        peer.call(
+                            'runtime',
+                            runtimeInternalReadsContract,
+                            (client) => client.deploymentRouteFacts({})
+                        ),
+                    ],
+                    { concurrency: 'unbounded' }
                 )
+
+                const newestSuccessByService = new Map<
+                    string,
+                    (typeof rows)[number]
+                >()
+                for (const row of rows) {
+                    if (row.status !== 'success') continue
+                    if (!newestSuccessByService.has(row.serviceId)) {
+                        newestSuccessByService.set(row.serviceId, row)
+                    }
+                }
+
+                const ordered = mappings
+                    .flatMap((mapping) => {
+                        const deployment = newestSuccessByService.get(
+                            mapping.serviceId
+                        )
+                        return deployment === undefined
+                            ? []
+                            : [{ mapping, deployment }]
+                    })
+                    .sort(
+                        (a, b) =>
+                            b.deployment.createdAt.getTime() -
+                                a.deployment.createdAt.getTime() ||
+                            a.mapping.createdAt.getTime() -
+                                b.mapping.createdAt.getTime()
+                    )
 
                 const routes: SupervisedRoute[] = []
                 const claimed = new Set<string>()
-                for (const { mapping, domain, service, deployment } of rows) {
+                for (const { mapping, deployment } of ordered) {
                     if (claimed.has(mapping.id)) continue
                     claimed.add(mapping.id)
                     const containerName = deployment.containerName?.trim()
-                    const port = service.port
+                    const port = mapping.servicePort
                     const routeUrl = deploymentRouteUrl(deployment.metadata)
-                    const host =
-                        mapping.subdomain === null
-                            ? domain.domain
-                            : `${mapping.subdomain}.${domain.domain}`
-                    const basePath = normalizeBasePath(mapping.basePath)
+                    const host = mapping.host
+                    const basePath = mapping.normalizedBasePath
                     let target: SupervisedRoute['target']
                     if (routeUrl !== null) {
                         target = { kind: 'url', url: routeUrl }
@@ -673,7 +700,7 @@ export class PlatformRoutesSource extends Context.Service<
                         label: null,
                         hosts: [host],
                         basePath,
-                        visibility: serviceVisibility(service.network),
+                        visibility: mapping.serviceVisibility,
                         source: 'custom-domain',
                         target,
                     })
@@ -688,32 +715,43 @@ export class PlatformRoutesSource extends Context.Service<
             StorageFailure
         > {
             return Effect.gen({ self: this }, function* () {
-                const rows = yield* storage(this.database, (db) =>
-                    db
-                        .select({
-                            preview: previewEnvironments,
-                            deployment: deployments,
-                            service: services,
-                        })
-                        .from(previewEnvironments)
-                        .innerJoin(
-                            deployments,
-                            eq(previewEnvironments.deploymentId, deployments.id)
-                        )
-                        .innerJoin(
-                            services,
-                            eq(deployments.serviceId, services.id)
-                        )
-                        .where(
-                            and(
-                                eq(previewEnvironments.isActive, true),
-                                eq(deployments.status, 'success')
-                            )
-                        )
+                const peer = yield* requirePeerReads(this.peer)
+                const [{ previews }, { rows }] = yield* Effect.all(
+                    [
+                        peer.call(
+                            'fleet',
+                            fleetInternalReadsContract,
+                            (client) => client.activePreviews({})
+                        ),
+                        peer.call(
+                            'runtime',
+                            runtimeInternalReadsContract,
+                            (client) => client.deploymentRouteFacts({})
+                        ),
+                    ],
+                    { concurrency: 'unbounded' }
+                )
+
+                const successById = new Map<string, (typeof rows)[number]>()
+                for (const row of rows) {
+                    if (row.status === 'success') {
+                        successById.set(row.id, row)
+                    }
+                }
+                const matched = previews.flatMap((preview) => {
+                    const deployment = successById.get(preview.deploymentId)
+                    return deployment === undefined
+                        ? []
+                        : [{ preview, deployment }]
+                })
+                const services = yield* this.serviceMap(
+                    matched.map(({ deployment }) => deployment.serviceId)
                 )
 
                 const routes: SupervisedRoute[] = []
-                for (const { preview, deployment, service } of rows) {
+                for (const { preview, deployment } of matched) {
+                    const service = services.get(deployment.serviceId)
+                    if (service === undefined) continue
                     const containerName = deployment.containerName?.trim()
                     const port = service.port
                     const routeUrl = deploymentRouteUrl(deployment.metadata)

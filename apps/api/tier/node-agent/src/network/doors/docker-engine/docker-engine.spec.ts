@@ -31,6 +31,15 @@ const run = <A>(effect: Effect.Effect<A, unknown>) => Effect.runPromise(effect)
 const refusal = (statusCode: number, message: string) =>
     Object.assign(new Error(message), { statusCode, json: { message } })
 
+/** One Docker multiplexed frame: 8-byte header, then the payload. */
+function frame(stream: 1 | 2, text: string): Buffer {
+    const payload = Buffer.from(text, 'utf8')
+    const header = Buffer.alloc(8)
+    header[0] = stream
+    header.writeUInt32BE(payload.length, 4)
+    return Buffer.concat([header, payload])
+}
+
 describe('SocketDockerEngine', () => {
     it('opens the engine through dockerode on the socket it is given', () => {
         engine()
@@ -224,5 +233,62 @@ describe('SocketDockerEngine', () => {
         expect(logs).toHaveBeenCalledWith(
             expect.objectContaining({ timestamps: true })
         )
+    })
+
+    it('forwards follow alongside timestamps to the engine', async () => {
+        const logs = vi.fn().mockResolvedValue(Buffer.alloc(0))
+        docker.client.getContainer.mockReturnValue({ logs })
+
+        await run(
+            engine().containerLogs('api', { follow: true, timestamps: true })
+        )
+
+        expect(logs).toHaveBeenCalledWith(
+            expect.objectContaining({ follow: true, timestamps: true })
+        )
+    })
+
+    it('defaults to no follow and the last 200 lines', async () => {
+        const logs = vi.fn().mockResolvedValue(Buffer.alloc(0))
+        docker.client.getContainer.mockReturnValue({ logs })
+
+        await run(engine().containerLogs('api'))
+
+        // The engine must be told explicitly not to follow: an omitted flag is engine-dependent.
+        expect(logs).toHaveBeenCalledWith(
+            expect.objectContaining({ follow: false, tail: 200 })
+        )
+    })
+
+    it('returns a followed stream as tagged frames and closes the source on break', async () => {
+        let closed = false
+        const logs = vi.fn().mockResolvedValue(
+            (async function* () {
+                // Matches dockerode's followed stream: an async chunk iterable, not a Buffer.
+                try {
+                    await Promise.resolve()
+                    yield frame(1, 'one\n')
+                    yield frame(2, 'two\n')
+                } finally {
+                    // A caller that stops early must release the engine stream, not leak it.
+                    closed = true
+                }
+            })()
+        )
+        docker.client.getContainer.mockReturnValue({ logs })
+
+        const frames = await run(
+            engine().containerLogs('api', { follow: true })
+        )
+        expect(frames[Symbol.asyncIterator]).toBeTypeOf('function')
+
+        const iterator = frames[Symbol.asyncIterator]()
+        await expect(iterator.next()).resolves.toEqual({
+            done: false,
+            value: { stream: 'stdout', line: 'one' },
+        })
+        await iterator.return?.(undefined)
+
+        expect(closed).toBe(true)
     })
 })

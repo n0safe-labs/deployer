@@ -7,12 +7,13 @@ import {
 } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
-    GlobalDatabaseService,
-    type GlobalDatabaseServiceShape,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
+import { isWorkerProcess } from '@deployer/shared/server'
 
 import { WebhooksController } from './controllers/webhooks.controller'
 import {
@@ -46,9 +47,9 @@ export class WebhooksModule extends createModuleContext({
         effectHostProvider(),
         {
             provide: WebhookRepository,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
+            useFactory: (database: DatabaseShape) =>
                 new WebhookRepository(database),
-            inject: [GlobalDatabaseService],
+            inject: [DatabasePort],
         },
         {
             provide: WebhookDispatcher,
@@ -56,7 +57,11 @@ export class WebhooksModule extends createModuleContext({
                 new WebhookDispatcher.live(store),
             inject: [WebhookRepository],
         },
-        serviceLifecycle(WebhookDispatcher),
+        // Webhook delivery dispatch lifecycle runs only in the standalone runtime worker;
+        // the event consumer below stays in both processes so API records delivery rows.
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(WebhookDispatcher)]
+            : []),
         {
             provide: WebhookService,
             useFactory: (

@@ -8,6 +8,8 @@
 
 import { Context, Effect } from 'effect'
 
+import { nodeAgentLog } from '@/observability/log'
+
 import {
     type ContainerSummary,
     DockerEngine,
@@ -25,6 +27,32 @@ import {
 
 const message = (error: unknown): string =>
     error instanceof Error ? error.message : String(error)
+
+const CAUSE_LIMIT = 300
+
+const boundedCause = (error: unknown): string =>
+    message(error).replace(/\s+/g, ' ').trim().slice(0, CAUSE_LIMIT)
+
+/** Last logged state per door, so a steady pass or a repeated failure/wait stays quiet. */
+const doorLogState = new Map<string, string>()
+
+/** Reset module-level dedupe state between specs. */
+export const resetDoorConvergerLogState = (): void => {
+    doorLogState.clear()
+}
+
+const logDoorState = (
+    name: string,
+    stateKey: string,
+    level: 'info' | 'warn',
+    logMessage: string,
+    force = false
+): void => {
+    if (!force && doorLogState.get(name) === stateKey) return
+    doorLogState.set(name, stateKey)
+    if (level === 'warn') nodeAgentLog.warn(logMessage)
+    else nodeAgentLog.info(logMessage)
+}
 
 const view = (
     plan: DoorPlan,
@@ -60,31 +88,59 @@ const convergeDoor = (
     plan: DoorPlan
 ): Effect.Effect<AgentDoorView> =>
     Effect.gen(function* () {
+        const previous = doorLogState.get(plan.name)
         const existing = yield* engine.inspectContainer(plan.name)
         if (existing !== null && existing.labels[DOOR_LABEL] === undefined) {
-            return view(
-                plan,
-                'failed',
-                `a container named ${plan.name} exists and is not a door; remove it to let the agent take over`
+            const detail = `a container named ${plan.name} exists and is not a door; remove it to let the agent take over`
+            logDoorState(
+                plan.name,
+                `foreign:${existing.id}`,
+                'warn',
+                `Door ${plan.name} failed: ${detail}`
             )
+            return view(plan, 'failed', detail)
         }
         if (
             existing !== null &&
             existing.labels[DOOR_HASH_LABEL] === plan.hash &&
             isIntact(existing, plan)
         ) {
-            if (!existing.running) yield* engine.startContainer(existing.id)
+            const recovered = previous !== undefined && previous !== 'running'
+            if (!existing.running) {
+                yield* engine.startContainer(existing.id)
+                logDoorState(
+                    plan.name,
+                    'running',
+                    'info',
+                    recovered
+                        ? `Door ${plan.name} recovered and is running at ${plan.bindAddress}:${String(plan.port)}`
+                        : `Door ${plan.name} started at ${plan.bindAddress}:${String(plan.port)}`,
+                    true
+                )
+                return view(plan, 'running', null)
+            }
+            logDoorState(
+                plan.name,
+                'running',
+                'info',
+                recovered
+                    ? `Door ${plan.name} recovered and is running at ${plan.bindAddress}:${String(plan.port)}`
+                    : `Door ${plan.name} is running at ${plan.bindAddress}:${String(plan.port)}`
+            )
             return view(plan, 'running', null)
         }
 
         if (!(yield* engine.networkExists(plan.network))) {
             // The overlay is created by the API's ingress supervisor; until it exists on this node there is no Traefik
             // to forward to.
-            return view(
-                plan,
-                'absent',
-                `network ${plan.network} is not present on this node yet`
+            const detail = `network ${plan.network} is not present on this node yet`
+            logDoorState(
+                plan.name,
+                `network-missing:${plan.network}`,
+                'info',
+                `Door ${plan.name} waiting: ${detail}`
             )
+            return view(plan, 'absent', detail)
         }
 
         // Never START a door onto a port something else holds. The start fails AFTER the container joined the overlay,
@@ -94,11 +150,14 @@ const convergeDoor = (
         // instead; the next tick re-checks.
         const holder = yield* engine.findPortHolder(plan.bindAddress, plan.port)
         if (holder !== null && holder !== plan.name) {
-            return view(
-                plan,
-                'absent',
-                `${plan.bindAddress}:${String(plan.port)} is held by ${holder}; waiting for it to release the port`
+            const detail = `${plan.bindAddress}:${String(plan.port)} is held by ${holder}; waiting for it to release the port`
+            logDoorState(
+                plan.name,
+                `port-held:${holder}:${plan.bindAddress}:${String(plan.port)}`,
+                'info',
+                `Door ${plan.name} waiting: ${detail}`
             )
+            return view(plan, 'absent', detail)
         }
 
         if (!(yield* engine.imageExists(plan.image)))
@@ -112,18 +171,46 @@ const convergeDoor = (
         yield* engine.startContainer(id).pipe(
             Effect.catchTag('DockerEngineError', (error) =>
                 // A container that cannot bind its port must not linger and squat the name with a stale hash; the next
-                // tick retries from scratch.
-                Effect.flatMap(
-                    engine.removeContainer(id).pipe(Effect.ignore),
-                    () => Effect.fail(error)
+                // tick retries from scratch. A cleanup failure is still logged before the start error is re-failed.
+                engine.removeContainer(id).pipe(
+                    Effect.catchTag('DockerEngineError', (cleanupError) =>
+                        Effect.sync(() => {
+                            const detail = boundedCause(cleanupError)
+                            logDoorState(
+                                plan.name,
+                                `cleanup-failed:${detail}`,
+                                'warn',
+                                `Door ${plan.name} cleanup after failed start failed: ${detail}`
+                            )
+                        })
+                    ),
+                    Effect.andThen(Effect.fail(error))
                 )
             )
         )
+        const recovered = previous !== undefined && previous !== 'running'
+        let logMessage: string
+        if (recovered) {
+            logMessage = `Door ${plan.name} recovered and is running at ${plan.bindAddress}:${String(plan.port)}`
+        } else if (existing === null) {
+            logMessage = `Door ${plan.name} created at ${plan.bindAddress}:${String(plan.port)}`
+        } else {
+            logMessage = `Door ${plan.name} recreated at ${plan.bindAddress}:${String(plan.port)}`
+        }
+        logDoorState(plan.name, 'running', 'info', logMessage, true)
         return view(plan, 'running', null)
     }).pipe(
-        Effect.catchTag('DockerEngineError', (error) =>
-            Effect.succeed(view(plan, 'failed', message(error)))
-        )
+        Effect.catchTag('DockerEngineError', (error) => {
+            const detail = message(error)
+            const logDetail = boundedCause(error)
+            logDoorState(
+                plan.name,
+                `failed:${logDetail}`,
+                'warn',
+                `Door ${plan.name} failed: ${logDetail}`
+            )
+            return Effect.succeed(view(plan, 'failed', detail))
+        })
     )
 
 const removeDoor = (
@@ -132,13 +219,42 @@ const removeDoor = (
     lane: DoorLane
 ): Effect.Effect<void> =>
     Effect.gen(function* () {
-        const existing = yield* engine
-            .inspectContainer(name)
-            .pipe(
-                Effect.catchTag('DockerEngineError', () => Effect.succeed(null))
-            )
+        const existing = yield* engine.inspectContainer(name).pipe(
+            Effect.catchTag('DockerEngineError', (error) => {
+                const detail = boundedCause(error)
+                logDoorState(
+                    name,
+                    `remove-inspect-failed:${detail}`,
+                    'warn',
+                    `Door ${name} removal failed: could not inspect container: ${detail}`
+                )
+                return Effect.succeed(null)
+            })
+        )
         if (existing?.labels[DOOR_LABEL] !== lane) return
-        yield* engine.removeContainer(existing.id).pipe(Effect.ignore)
+        yield* engine.removeContainer(existing.id).pipe(
+            Effect.tap(() =>
+                Effect.sync(() => {
+                    logDoorState(
+                        name,
+                        'removed',
+                        'info',
+                        `Removed door ${name} (lane ${lane} disabled)`,
+                        true
+                    )
+                })
+            ),
+            Effect.catchTag('DockerEngineError', (error) => {
+                const detail = boundedCause(error)
+                logDoorState(
+                    name,
+                    `remove-failed:${detail}`,
+                    'warn',
+                    `Door ${name} removal failed: ${detail}`
+                )
+                return Effect.void
+            })
+        )
     })
 
 export type DoorConvergerShape = {

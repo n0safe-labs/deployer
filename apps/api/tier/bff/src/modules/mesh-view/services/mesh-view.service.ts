@@ -78,8 +78,8 @@ export class MeshViewService extends Context.Service<
         local(): Effect.Effect<MeshLocal, unknown, MeshViewClientsPort> {
             return Effect.gen(function* () {
                 const clients = yield* MeshViewClientsPort
-                const mesh = clients.effectFor('fleet', meshContract)
-                const reachability = clients.effectFor(
+                const mesh = clients.bindEffect('fleet', meshContract)
+                const reachability = clients.bindEffect(
                     'fleet',
                     reachabilityContract
                 )
@@ -116,8 +116,8 @@ export class MeshViewService extends Context.Service<
         ): Effect.Effect<MeshPeers, unknown, MeshViewClientsPort> {
             return Effect.gen(function* () {
                 const clients = yield* MeshViewClientsPort
-                const mesh = clients.effectFor('fleet', meshContract)
-                const reachability = clients.effectFor(
+                const mesh = clients.bindEffect('fleet', meshContract)
+                const reachability = clients.bindEffect(
                     'fleet',
                     reachabilityContract
                 )
@@ -165,7 +165,7 @@ export class MeshViewService extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const clients = yield* MeshViewClientsPort
-                const mesh = clients.effectFor('fleet', meshContract)
+                const mesh = clients.bindEffect('fleet', meshContract)
                 const snapshots = yield* mesh.streamTopology({
                     query: queryOf(query),
                 })
@@ -181,7 +181,7 @@ export class MeshViewService extends Context.Service<
         ): Effect.Effect<NodeAgentLookupResult, unknown, MeshViewClientsPort> {
             return Effect.gen(function* () {
                 const clients = yield* MeshViewClientsPort
-                const mesh = clients.effectFor('fleet', meshContract)
+                const mesh = clients.bindEffect('fleet', meshContract)
                 // The agent's miss (`found: false`, null replica) is an answer; forwarding the
                 // body unchanged keeps `key` absent when the caller did not send one.
                 return yield* mesh.lookupResource(input)

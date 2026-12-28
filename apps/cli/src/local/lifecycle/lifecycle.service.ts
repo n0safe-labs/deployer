@@ -7,14 +7,14 @@ import type { ReleaseResolution } from '@deployer/release'
 
 import { DeploymentMode } from '../../runtime/config/deployment-mode'
 import { CliError } from '../../runtime/output-errors/errors'
+import { OrchestratorClient } from '../clients/orchestrator-client'
 
 import { BackupGate } from './backup-gate'
 import { ComposeStack } from './compose-stack'
-import { OrchestratorClient } from '../clients/orchestrator-client'
 import { ReleaseService } from './release.service'
 
-import type { OrchestratorStatus } from '../clients/orchestrator-client'
 import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { OrchestratorStatus } from '../clients/orchestrator-client'
 
 export type LifecycleStartInput = {
     readonly build?: boolean
@@ -89,12 +89,31 @@ const COMPOSE_TIER_KEYS = [
     'DEPLOYER_SVC_PROJECT_IMAGE',
     'DEPLOYER_SVC_FLEET_IMAGE',
     'DEPLOYER_SVC_RUNTIME_IMAGE',
+    'DEPLOYER_SVC_JOBS_IMAGE',
+    'DEPLOYER_SVC_AGENT_IMAGE',
+    'DEPLOYER_WORKER_EXECUTION_IMAGE',
+    'DEPLOYER_WORKER_DELIVERY_IMAGE',
+    'DEPLOYER_WORKER_MAINTENANCE_IMAGE',
+    'DEPLOYER_WORKER_RECONCILIATION_IMAGE',
     'MANAGED_WEB_APP_IMAGE',
     'DEPLOYER_WEB_IMAGE',
     'DEPLOYER_DOC_IMAGE',
     'NODE_AGENT_IMAGE',
     'DEPLOYER_SETUP_IMAGE',
     'DEPLOYER_SCANNER_RUNNER_IMAGE',
+    'DEPLOYER_SVC_ORCHESTRATOR_VERSION',
+    'DEPLOYER_BFF_VERSION',
+    'DEPLOYER_SVC_HEALTH_VERSION',
+    'DEPLOYER_SVC_IDENTITY_VERSION',
+    'DEPLOYER_SVC_PROJECT_VERSION',
+    'DEPLOYER_SVC_FLEET_VERSION',
+    'DEPLOYER_SVC_RUNTIME_VERSION',
+    'DEPLOYER_SVC_JOBS_VERSION',
+    'DEPLOYER_SVC_AGENT_VERSION',
+    'DEPLOYER_WORKER_EXECUTION_VERSION',
+    'DEPLOYER_WORKER_DELIVERY_VERSION',
+    'DEPLOYER_WORKER_MAINTENANCE_VERSION',
+    'DEPLOYER_WORKER_RECONCILIATION_VERSION',
 ] as const
 
 const ORCHESTRATOR_SERVICE = 'svc-orchestrator'
@@ -106,17 +125,28 @@ const COMPOSE_TIER_SERVICES = [
     'svc-project',
     'svc-runtime',
     'svc-fleet',
+    'svc-jobs',
+    'svc-agent',
+    'svc-execution-worker',
+    'svc-delivery-worker',
+    'svc-maintenance-worker',
+    'svc-reconciliation-worker',
 ] as const
 const ORCHESTRATOR_READY_MS = 180_000
 const POLL_MS = 2_000
 
-/** Every image reference the release resolved, in a stable order. */
+/**
+ * Every image reference the release resolved, in a stable order, tagged with
+ * the version that image runs. An image without its own version inherits the
+ * release version.
+ */
 function releaseImages(
     resolution: ReleaseResolution
-): readonly { key: string; ref: string }[] {
+): readonly { key: string; ref: string; version: string }[] {
     return Object.entries(resolution.images).map(([key, image]) => ({
         key,
         ref: image.ref,
+        version: image.version ?? resolution.manifest.release.version,
     }))
 }
 

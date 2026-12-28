@@ -65,16 +65,13 @@ export function hasAiReference(reference: AiReference): boolean {
 /**
  * Provider/model and both kill-switch states. Never a key.
  *
- * `status`/`usage` are `read()` procedures: the builder leaves a required
- * `params.id` in the client input type even though these paths are
- * query-only (`/ai/status`, `/ai/usage` have no placeholder to fill). `''` is
- * the repo placeholder for an absent id (see `domains/docker-cleanup`); the
- * OpenAPI link drops params the path does not name.
+ * `status`/`usage` are query-only `list()` procedures (`/ai/status`,
+ * `/ai/usage`); their input is only the query object, with no path params.
  */
 export function useAiStatus() {
     return useQuery({
         ...aiEndpoints.status.queryOptions({
-            input: { params: { id: '' }, query: {} },
+            input: { query: {} },
         }),
         placeholderData: keepPreviousData,
     })
@@ -84,7 +81,7 @@ export function useAiStatus() {
 export function useAiUsage() {
     return useQuery({
         ...aiEndpoints.usage.queryOptions({
-            input: { params: { id: '' }, query: { limit: 50 } },
+            input: { query: { limit: 50 } },
         }),
         placeholderData: keepPreviousData,
     })

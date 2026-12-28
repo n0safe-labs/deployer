@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { and, count, eq, ne } from 'drizzle-orm'
-import { Context, Effect } from 'effect'
-
-import { fromAbortable } from '@n0safe-labs/effect-core'
+import { Cause, Context, Effect } from 'effect'
 
 import { isPlatformAdministrator } from '@deployer/auth/authz'
 import {
@@ -13,9 +11,14 @@ import {
     session,
     user,
 } from '@deployer/schema/global/identity/index'
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    StorageFailure,
+    databaseTransaction,
+    storage,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { OrganizationRepositoryFailure } from '../organization.errors'
 
@@ -197,27 +200,75 @@ export type OrganizationRepositoryShape = {
     ) => Effect.Effect<void, OrganizationRepositoryFailure, DatabasePort>
 }
 
-function attempt<T>(
-    operation: (signal: AbortSignal) => Promise<T>
-): Effect.Effect<T, OrganizationRepositoryFailure> {
-    return fromAbortable(
-        operation,
-        (cause) => new OrganizationRepositoryFailure({ cause })
+function toRepositoryFailure(
+    cause: unknown
+): OrganizationRepositoryFailure {
+    return cause instanceof OrganizationRepositoryFailure
+        ? cause
+        : new OrganizationRepositoryFailure({
+              cause: cause instanceof StorageFailure ? cause.cause : cause,
+          })
+}
+
+/** One Effect query boundary; driver errors become the typed failure. */
+function attempt<A, E, R>(
+    database: DatabaseShape,
+    operation: (db: DatabaseShape['db']) => Effect.Effect<A, E, R>
+): Effect.Effect<A, OrganizationRepositoryFailure, R> {
+    return storage(database, operation).pipe(
+        Effect.mapError(toRepositoryFailure)
     )
+}
+
+const MAX_CAUSE_HOPS = 10
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null
 }
 
 /** Postgres `23505` / SQLite unique-constraint: the one class `insert` maps to a conflict. */
 function isUniqueViolation(cause: unknown): boolean {
-    if (typeof cause !== 'object' || cause === null) return false
-    const record = cause as Record<string, unknown>
-    const code = record.code
-    const message = record.message
-    return (
-        code === '23505' ||
-        code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-        (typeof message === 'string' &&
-            message.includes('UNIQUE constraint failed'))
-    )
+    const seen = new Set<object>()
+    const queue: Array<{ readonly value: unknown; readonly hops: number }> = [
+        { value: cause, hops: 0 },
+    ]
+
+    for (let head = 0; head < queue.length; head++) {
+        const entry = queue[head]
+        if (entry === undefined) continue
+        const { value, hops } = entry
+        if (!isRecord(value) || seen.has(value)) continue
+        seen.add(value)
+
+        const code = value.code
+        const message = value.message
+        if (
+            code === '23505' ||
+            code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+            (typeof message === 'string' &&
+                message.includes('UNIQUE constraint failed'))
+        ) {
+            return true
+        }
+        if (hops >= MAX_CAUSE_HOPS) continue
+
+        const enqueue = (next: unknown) => {
+            if (isRecord(next)) queue.push({ value: next, hops: hops + 1 })
+        }
+
+        if (Cause.isCause(value)) {
+            for (const reason of value.reasons) {
+                if (Cause.isFailReason(reason)) enqueue(reason.error)
+                else if (Cause.isDieReason(reason)) enqueue(reason.defect)
+            }
+            continue
+        }
+
+        if ('cause' in value) enqueue(value.cause)
+        if ('reason' in value) enqueue(value.reason)
+    }
+
+    return false
 }
 
 function toRecord(row: typeof organization.$inferSelect): OrganizationRecord {
@@ -234,20 +285,21 @@ function toRecord(row: typeof organization.$inferSelect): OrganizationRecord {
 }
 
 /** Create the default organization if it is not there. Shared by boot and the lazy path. */
-export async function ensureDefaultOrganization(
-    db: GlobalDatabaseServiceShape['db']
-): Promise<string> {
-    await db
-        .insert(organization)
-        .values({
-            id: DEFAULT_ORGANIZATION_ID,
-            name: 'Default',
-            slug: DEFAULT_ORGANIZATION_SLUG,
-            createdBy: null,
-            isDefault: true,
-        })
-        .onConflictDoNothing({ target: organization.id })
-    return DEFAULT_ORGANIZATION_ID
+export function ensureDefaultOrganization(
+    database: DatabaseShape
+): Effect.Effect<string, StorageFailure> {
+    return storage(database, (db) =>
+        db
+            .insert(organization)
+            .values({
+                id: DEFAULT_ORGANIZATION_ID,
+                name: 'Default',
+                slug: DEFAULT_ORGANIZATION_SLUG,
+                createdBy: null,
+                isDefault: true,
+            })
+            .onConflictDoNothing({ target: organization.id })
+    ).pipe(Effect.as(DEFAULT_ORGANIZATION_ID))
 }
 
 /**
@@ -256,50 +308,55 @@ export async function ensureDefaultOrganization(
  * `superAdmin`/`admin` become `owner`; everyone else becomes `member`. The upsert
  * never DEMOTES: a row that already exists keeps the role an operator chose.
  */
-export async function ensureDefaultMemberships(
-    db: GlobalDatabaseServiceShape['db'],
+export function ensureDefaultMemberships(
+    database: DatabaseShape,
     organizationId: string
-): Promise<number> {
-    return db.transaction(async (tx) => {
-        const accounts = await tx
-            .select({ id: user.id, role: user.role })
-            .from(user)
-        if (accounts.length === 0) return 0
+): Effect.Effect<number, StorageFailure> {
+    return databaseTransaction(database, (tx) =>
+        Effect.gen(function* () {
+            const accounts = yield* tx
+                .select({ id: user.id, role: user.role })
+                .from(user)
+            if (accounts.length === 0) return 0
 
-        const inserted = await tx
-            .insert(organizationMember)
-            .values(
-                accounts.map((account) => ({
-                    id: randomUUID(),
-                    organizationId,
-                    userId: account.id,
-                    role: isPlatformAdministrator(account.role)
-                        ? ('owner' as const)
-                        : ('member' as const),
-                }))
-            )
-            .onConflictDoNothing()
-            .returning({ id: organizationMember.id })
-
-        // Promote administrators that were already members under an older mapping.
-        const administrators = accounts
-            .filter((account) => isPlatformAdministrator(account.role))
-            .map((account) => account.id)
-        for (const userId of administrators) {
-            await tx
-                .update(organizationMember)
-                .set({ role: 'owner', updatedAt: new Date() })
-                .where(
-                    and(
-                        eq(organizationMember.organizationId, organizationId),
-                        eq(organizationMember.userId, userId),
-                        ne(organizationMember.role, 'owner')
-                    )
+            const inserted = yield* tx
+                .insert(organizationMember)
+                .values(
+                    accounts.map((account) => ({
+                        id: randomUUID(),
+                        organizationId,
+                        userId: account.id,
+                        role: isPlatformAdministrator(account.role)
+                            ? ('owner' as const)
+                            : ('member' as const),
+                    }))
                 )
-        }
+                .onConflictDoNothing()
+                .returning({ id: organizationMember.id })
 
-        return inserted.length
-    })
+            // Promote administrators that were already members under an older mapping.
+            const administrators = accounts
+                .filter((account) => isPlatformAdministrator(account.role))
+                .map((account) => account.id)
+            for (const userId of administrators) {
+                yield* tx
+                    .update(organizationMember)
+                    .set({ role: 'owner', updatedAt: new Date() })
+                    .where(
+                        and(
+                            eq(
+                                organizationMember.organizationId,
+                                organizationId
+                            ),
+                            eq(organizationMember.userId, userId),
+                            ne(organizationMember.role, 'owner')
+                        )
+                    )
+            }
+
+            return inserted.length
+        })
+    )
 }
 
 export class OrganizationRepository extends Context.Service<
@@ -311,16 +368,18 @@ export class OrganizationRepository extends Context.Service<
             id: string
         ): ReturnType<OrganizationRepositoryShape['findById']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(organization)
-                        .where(eq(organization.id, id))
-                        .limit(1)
-                    const row = rows[0]
-                    return row === undefined ? null : toRecord(row)
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(organization)
+                            .where(eq(organization.id, id))
+                            .limit(1)
+                        const row = rows[0]
+                        return row === undefined ? null : toRecord(row)
+                    })
+                )
             })
         }
 
@@ -328,51 +387,55 @@ export class OrganizationRepository extends Context.Service<
             userId: string
         ): ReturnType<OrganizationRepositoryShape['listForUser']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            organization,
-                            role: organizationMember.role,
-                        })
-                        .from(organizationMember)
-                        .innerJoin(
-                            organization,
-                            eq(
-                                organization.id,
-                                organizationMember.organizationId
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                organization,
+                                role: organizationMember.role,
+                            })
+                            .from(organizationMember)
+                            .innerJoin(
+                                organization,
+                                eq(
+                                    organization.id,
+                                    organizationMember.organizationId
+                                )
                             )
+                            .where(eq(organizationMember.userId, userId))
+                        const counts = yield* db
+                            .select({
+                                organizationId: organizationMember.organizationId,
+                                total: count(),
+                            })
+                            .from(organizationMember)
+                            .groupBy(organizationMember.organizationId)
+                        const totalById = new Map(
+                            counts.map((entry) => [
+                                entry.organizationId,
+                                entry.total,
+                            ])
                         )
-                        .where(eq(organizationMember.userId, userId))
-                    const counts = await db
-                        .select({
-                            organizationId: organizationMember.organizationId,
-                            total: count(),
-                        })
-                        .from(organizationMember)
-                        .groupBy(organizationMember.organizationId)
-                    const totalById = new Map(
-                        counts.map((entry) => [
-                            entry.organizationId,
-                            entry.total,
-                        ])
-                    )
-                    return rows.map((row) => ({
-                        ...toRecord(row.organization),
-                        role: row.role as OrganizationRole,
-                        memberCount: totalById.get(row.organization.id) ?? 0,
-                    }))
-                })
+                        return rows.map((row) => ({
+                            ...toRecord(row.organization),
+                            role: row.role as OrganizationRole,
+                            memberCount:
+                                totalById.get(row.organization.id) ?? 0,
+                        }))
+                    })
+                )
             })
         }
 
         listAll(): ReturnType<OrganizationRepositoryShape['listAll']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db.select().from(organization)
-                    return rows.map(toRecord)
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    db
+                        .select()
+                        .from(organization)
+                ).pipe(Effect.map((rows) => rows.map(toRecord)))
             })
         }
 
@@ -380,19 +443,21 @@ export class OrganizationRepository extends Context.Service<
             organizationId: string
         ): ReturnType<OrganizationRepositoryShape['memberCount']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ total: count() })
-                        .from(organizationMember)
-                        .where(
-                            eq(
-                                organizationMember.organizationId,
-                                organizationId
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({ total: count() })
+                            .from(organizationMember)
+                            .where(
+                                eq(
+                                    organizationMember.organizationId,
+                                    organizationId
+                                )
                             )
-                        )
-                    return rows[0]?.total ?? 0
-                })
+                        return rows[0]?.total ?? 0
+                    })
+                )
             })
         }
 
@@ -401,26 +466,28 @@ export class OrganizationRepository extends Context.Service<
             userId: string
         ): ReturnType<OrganizationRepositoryShape['membershipOf']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ role: organizationMember.role })
-                        .from(organizationMember)
-                        .where(
-                            and(
-                                eq(
-                                    organizationMember.organizationId,
-                                    organizationId
-                                ),
-                                eq(organizationMember.userId, userId)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({ role: organizationMember.role })
+                            .from(organizationMember)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationMember.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(organizationMember.userId, userId)
+                                )
                             )
-                        )
-                        .limit(1)
-                    const row = rows[0]
-                    return row === undefined
-                        ? null
-                        : { role: row.role as OrganizationRole }
-                })
+                            .limit(1)
+                        const row = rows[0]
+                        return row === undefined
+                            ? null
+                            : { role: row.role as OrganizationRole }
+                    })
+                )
             })
         }
 
@@ -428,29 +495,34 @@ export class OrganizationRepository extends Context.Service<
             organizationId: string
         ): ReturnType<OrganizationRepositoryShape['members']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            userId: organizationMember.userId,
-                            role: organizationMember.role,
-                            joinedAt: organizationMember.joinedAt,
-                            email: user.email,
-                            name: user.name,
-                        })
-                        .from(organizationMember)
-                        .innerJoin(user, eq(user.id, organizationMember.userId))
-                        .where(
-                            eq(
-                                organizationMember.organizationId,
-                                organizationId
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                userId: organizationMember.userId,
+                                role: organizationMember.role,
+                                joinedAt: organizationMember.joinedAt,
+                                email: user.email,
+                                name: user.name,
+                            })
+                            .from(organizationMember)
+                            .innerJoin(
+                                user,
+                                eq(user.id, organizationMember.userId)
                             )
-                        )
-                    return rows.map((row) => ({
-                        ...row,
-                        role: row.role as OrganizationRole,
-                    }))
-                })
+                            .where(
+                                eq(
+                                    organizationMember.organizationId,
+                                    organizationId
+                                )
+                            )
+                        return rows.map((row) => ({
+                            ...row,
+                            role: row.role as OrganizationRole,
+                        }))
+                    })
+                )
             })
         }
 
@@ -459,33 +531,38 @@ export class OrganizationRepository extends Context.Service<
             email: string
         ): ReturnType<OrganizationRepositoryShape['memberByEmail']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            userId: organizationMember.userId,
-                            role: organizationMember.role,
-                        })
-                        .from(organizationMember)
-                        .innerJoin(user, eq(user.id, organizationMember.userId))
-                        .where(
-                            and(
-                                eq(
-                                    organizationMember.organizationId,
-                                    organizationId
-                                ),
-                                eq(user.email, email)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                userId: organizationMember.userId,
+                                role: organizationMember.role,
+                            })
+                            .from(organizationMember)
+                            .innerJoin(
+                                user,
+                                eq(user.id, organizationMember.userId)
                             )
-                        )
-                        .limit(1)
-                    const row = rows[0]
-                    return row === undefined
-                        ? null
-                        : {
-                              userId: row.userId,
-                              role: row.role as OrganizationRole,
-                          }
-                })
+                            .where(
+                                and(
+                                    eq(
+                                        organizationMember.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(user.email, email)
+                                )
+                            )
+                            .limit(1)
+                        const row = rows[0]
+                        return row === undefined
+                            ? null
+                            : {
+                                  userId: row.userId,
+                                  role: row.role as OrganizationRole,
+                              }
+                    })
+                )
             })
         }
 
@@ -493,19 +570,21 @@ export class OrganizationRepository extends Context.Service<
             userId: string
         ): ReturnType<OrganizationRepositoryShape['userAccount']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            id: user.id,
-                            email: user.email,
-                            name: user.name,
-                        })
-                        .from(user)
-                        .where(eq(user.id, userId))
-                        .limit(1)
-                    return rows[0] ?? null
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                id: user.id,
+                                email: user.email,
+                                name: user.name,
+                            })
+                            .from(user)
+                            .where(eq(user.id, userId))
+                            .limit(1)
+                        return rows[0] ?? null
+                    })
+                )
             })
         }
 
@@ -513,40 +592,45 @@ export class OrganizationRepository extends Context.Service<
             input: Parameters<OrganizationRepositoryShape['createWithOwner']>[0]
         ): ReturnType<OrganizationRepositoryShape['createWithOwner']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    try {
-                        return await db.transaction(async (tx) => {
-                            const rows = await tx
-                                .insert(organization)
-                                .values({
-                                    id: randomUUID(),
-                                    name: input.name,
-                                    slug: input.slug,
-                                    logo: input.logo,
-                                    createdBy: input.createdBy,
-                                    isDefault: false,
-                                })
-                                .returning()
-                            const row = rows[0]
-                            if (row === undefined) {
-                                throw new Error(
+                const database = yield* DatabasePort
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const rows = yield* tx
+                            .insert(organization)
+                            .values({
+                                id: randomUUID(),
+                                name: input.name,
+                                slug: input.slug,
+                                logo: input.logo,
+                                createdBy: input.createdBy,
+                                isDefault: false,
+                            })
+                            .returning()
+                        const row = rows[0]
+                        if (row === undefined)
+                            return yield* Effect.fail(
+                                new Error(
                                     'insert into organization returned no row'
                                 )
-                            }
-                            await tx.insert(organizationMember).values({
-                                id: randomUUID(),
-                                organizationId: row.id,
-                                userId: input.createdBy,
-                                role: 'owner',
-                            })
-                            return toRecord(row)
+                            )
+                        yield* tx.insert(organizationMember).values({
+                            id: randomUUID(),
+                            organizationId: row.id,
+                            userId: input.createdBy,
+                            role: 'owner',
                         })
-                    } catch (cause) {
-                        if (isUniqueViolation(cause)) return null
-                        throw cause
-                    }
-                })
+                        return toRecord(row)
+                    })
+                ).pipe(
+                    Effect.catch((cause) =>
+                        Effect.gen(function* () {
+                            if (isUniqueViolation(cause)) return null
+                            return yield* Effect.fail(
+                                toRepositoryFailure(cause)
+                            )
+                        })
+                    )
+                )
             })
         }
 
@@ -555,44 +639,51 @@ export class OrganizationRepository extends Context.Service<
             patch: Parameters<OrganizationRepositoryShape['update']>[1]
         ): ReturnType<OrganizationRepositoryShape['update']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const values: {
-                        name?: string
-                        slug?: string
-                        logo?: string | null
-                        updatedAt: Date
-                    } = { updatedAt: new Date() }
-                    if (patch.name !== undefined) values.name = patch.name
-                    if (patch.slug !== undefined) values.slug = patch.slug
-                    if (patch.logo !== undefined) values.logo = patch.logo
+                const database = yield* DatabasePort
+                const values: {
+                    name?: string
+                    slug?: string
+                    logo?: string | null
+                    updatedAt: Date
+                } = { updatedAt: new Date() }
+                if (patch.name !== undefined) values.name = patch.name
+                if (patch.slug !== undefined) values.slug = patch.slug
+                if (patch.logo !== undefined) values.logo = patch.logo
 
-                    try {
-                        const rows = await db
-                            .update(organization)
-                            .set(values)
-                            .where(eq(organization.id, id))
-                            .returning()
-                        const row = rows[0]
-                        return row === undefined ? null : toRecord(row)
-                    } catch (cause) {
-                        if (isUniqueViolation(cause)) return null
-                        throw cause
-                    }
-                })
+                const rows = yield* storage(database, (db) =>
+                    db
+                        .update(organization)
+                        .set(values)
+                        .where(eq(organization.id, id))
+                        .returning()
+                ).pipe(
+                    Effect.catch((cause) =>
+                        Effect.gen(function* () {
+                            if (isUniqueViolation(cause)) return null
+                            return yield* Effect.fail(
+                                toRepositoryFailure(cause)
+                            )
+                        })
+                    )
+                )
+                if (rows === null) return null
+                const row = rows[0]
+                return row === undefined ? null : toRecord(row)
             })
         }
 
         delete(id: string): ReturnType<OrganizationRepositoryShape['delete']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .delete(organization)
-                        .where(eq(organization.id, id))
-                        .returning({ id: organization.id })
-                    return rows.length > 0
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .delete(organization)
+                            .where(eq(organization.id, id))
+                            .returning({ id: organization.id })
+                        return rows.length > 0
+                    })
+                )
             })
         }
 
@@ -600,53 +691,56 @@ export class OrganizationRepository extends Context.Service<
             input: Parameters<OrganizationRepositoryShape['addMember']>[0]
         ): ReturnType<OrganizationRepositoryShape['addMember']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const inserted = await db
-                        .insert(organizationMember)
-                        .values({
-                            id: randomUUID(),
-                            organizationId: input.organizationId,
-                            userId: input.userId,
-                            role: input.role,
-                        })
-                        .onConflictDoNothing()
-                        .returning()
-                    const row = inserted[0]
-                    if (row !== undefined) {
-                        return {
-                            organizationId: row.organizationId,
-                            userId: row.userId,
-                            role: row.role as OrganizationRole,
-                            joinedAt: row.joinedAt,
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const inserted = yield* db
+                            .insert(organizationMember)
+                            .values({
+                                id: randomUUID(),
+                                organizationId: input.organizationId,
+                                userId: input.userId,
+                                role: input.role,
+                            })
+                            .onConflictDoNothing()
+                            .returning()
+                        const row = inserted[0]
+                        if (row !== undefined) {
+                            return {
+                                organizationId: row.organizationId,
+                                userId: row.userId,
+                                role: row.role as OrganizationRole,
+                                joinedAt: row.joinedAt,
+                            }
                         }
-                    }
-                    const existing = await db
-                        .select()
-                        .from(organizationMember)
-                        .where(
-                            and(
-                                eq(
-                                    organizationMember.organizationId,
-                                    input.organizationId
-                                ),
-                                eq(organizationMember.userId, input.userId)
+                        const existing = yield* db
+                            .select()
+                            .from(organizationMember)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationMember.organizationId,
+                                        input.organizationId
+                                    ),
+                                    eq(organizationMember.userId, input.userId)
+                                )
                             )
-                        )
-                        .limit(1)
-                    const found = existing[0]
-                    if (found === undefined) {
-                        throw new Error(
-                            'membership insert conflicted but no row exists'
-                        )
-                    }
-                    return {
-                        organizationId: found.organizationId,
-                        userId: found.userId,
-                        role: found.role as OrganizationRole,
-                        joinedAt: found.joinedAt,
-                    }
-                })
+                            .limit(1)
+                        const found = existing[0]
+                        if (found === undefined)
+                            return yield* Effect.fail(
+                                new Error(
+                                    'membership insert conflicted but no row exists'
+                                )
+                            )
+                        return {
+                            organizationId: found.organizationId,
+                            userId: found.userId,
+                            role: found.role as OrganizationRole,
+                            joinedAt: found.joinedAt,
+                        }
+                    })
+                )
             })
         }
 
@@ -656,23 +750,25 @@ export class OrganizationRepository extends Context.Service<
             role: OrganizationRole
         ): ReturnType<OrganizationRepositoryShape['setMemberRole']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .update(organizationMember)
-                        .set({ role, updatedAt: new Date() })
-                        .where(
-                            and(
-                                eq(
-                                    organizationMember.organizationId,
-                                    organizationId
-                                ),
-                                eq(organizationMember.userId, userId)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .update(organizationMember)
+                            .set({ role, updatedAt: new Date() })
+                            .where(
+                                and(
+                                    eq(
+                                        organizationMember.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(organizationMember.userId, userId)
+                                )
                             )
-                        )
-                        .returning({ id: organizationMember.id })
-                    return rows.length > 0
-                })
+                            .returning({ id: organizationMember.id })
+                        return rows.length > 0
+                    })
+                )
             })
         }
 
@@ -681,22 +777,24 @@ export class OrganizationRepository extends Context.Service<
             userId: string
         ): ReturnType<OrganizationRepositoryShape['removeMember']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .delete(organizationMember)
-                        .where(
-                            and(
-                                eq(
-                                    organizationMember.organizationId,
-                                    organizationId
-                                ),
-                                eq(organizationMember.userId, userId)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .delete(organizationMember)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationMember.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(organizationMember.userId, userId)
+                                )
                             )
-                        )
-                        .returning({ id: organizationMember.id })
-                    return rows.length > 0
-                })
+                            .returning({ id: organizationMember.id })
+                        return rows.length > 0
+                    })
+                )
             })
         }
 
@@ -704,22 +802,24 @@ export class OrganizationRepository extends Context.Service<
             organizationId: string
         ): ReturnType<OrganizationRepositoryShape['countOwners']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ total: count() })
-                        .from(organizationMember)
-                        .where(
-                            and(
-                                eq(
-                                    organizationMember.organizationId,
-                                    organizationId
-                                ),
-                                eq(organizationMember.role, 'owner')
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({ total: count() })
+                            .from(organizationMember)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationMember.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(organizationMember.role, 'owner')
+                                )
                             )
-                        )
-                    return rows[0]?.total ?? 0
-                })
+                        return rows[0]?.total ?? 0
+                    })
+                )
             })
         }
 
@@ -729,10 +829,10 @@ export class OrganizationRepository extends Context.Service<
             toUserId: string
         ): ReturnType<OrganizationRepositoryShape['transferOwnership']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(() =>
-                    db.transaction(async (tx) => {
-                        const targets = await tx
+                const database = yield* DatabasePort
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const targets = yield* tx
                             .select({ role: organizationMember.role })
                             .from(organizationMember)
                             .where(
@@ -746,10 +846,12 @@ export class OrganizationRepository extends Context.Service<
                             )
                             .limit(1)
                         const target = targets[0]
-                        if (target === undefined) return 'target_missing'
-                        if (target.role === 'owner') return 'already_owner'
+                        if (target === undefined)
+                            return 'target_missing' as const
+                        if (target.role === 'owner')
+                            return 'already_owner' as const
 
-                        await tx
+                        yield* tx
                             .update(organizationMember)
                             .set({ role: 'admin', updatedAt: new Date() })
                             .where(
@@ -761,7 +863,7 @@ export class OrganizationRepository extends Context.Service<
                                     eq(organizationMember.userId, fromUserId)
                                 )
                             )
-                        await tx
+                        yield* tx
                             .update(organizationMember)
                             .set({ role: 'owner', updatedAt: new Date() })
                             .where(
@@ -773,9 +875,9 @@ export class OrganizationRepository extends Context.Service<
                                     eq(organizationMember.userId, toUserId)
                                 )
                             )
-                        return 'transferred'
+                        return 'transferred' as const
                     })
-                )
+                ).pipe(Effect.mapError(toRepositoryFailure))
             })
         }
 
@@ -784,18 +886,20 @@ export class OrganizationRepository extends Context.Service<
             organizationId: string
         ): ReturnType<OrganizationRepositoryShape['setSessionOrganization']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .update(session)
-                        .set({
-                            activeOrganizationId: organizationId,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(session.id, sessionId))
-                        .returning({ id: session.id })
-                    return rows.length > 0
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .update(session)
+                            .set({
+                                activeOrganizationId: organizationId,
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(session.id, sessionId))
+                            .returning({ id: session.id })
+                        return rows.length > 0
+                    })
+                )
             })
         }
 
@@ -805,17 +909,20 @@ export class OrganizationRepository extends Context.Service<
             OrganizationRepositoryShape['activeOrganizationForSession']
         > {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            activeOrganizationId: session.activeOrganizationId,
-                        })
-                        .from(session)
-                        .where(eq(session.id, sessionId))
-                        .limit(1)
-                    return rows[0]?.activeOrganizationId ?? null
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                activeOrganizationId:
+                                    session.activeOrganizationId,
+                            })
+                            .from(session)
+                            .where(eq(session.id, sessionId))
+                            .limit(1)
+                        return rows[0]?.activeOrganizationId ?? null
+                    })
+                )
             })
         }
 
@@ -824,10 +931,10 @@ export class OrganizationRepository extends Context.Service<
             platformAdministrator: boolean
         ): ReturnType<OrganizationRepositoryShape['ensureDefaultMembership']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(() =>
-                    db.transaction(async (tx) => {
-                        await tx
+                const database = yield* DatabasePort
+                yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        yield* tx
                             .insert(organization)
                             .values({
                                 id: DEFAULT_ORGANIZATION_ID,
@@ -839,7 +946,7 @@ export class OrganizationRepository extends Context.Service<
                             .onConflictDoNothing({
                                 target: organization.id,
                             })
-                        await tx
+                        yield* tx
                             .insert(organizationMember)
                             .values({
                                 id: randomUUID(),
@@ -851,7 +958,7 @@ export class OrganizationRepository extends Context.Service<
                             })
                             .onConflictDoNothing()
                         if (platformAdministrator) {
-                            await tx
+                            yield* tx
                                 .update(organizationMember)
                                 .set({ role: 'owner', updatedAt: new Date() })
                                 .where(
@@ -866,7 +973,7 @@ export class OrganizationRepository extends Context.Service<
                                 )
                         }
                     })
-                )
+                ).pipe(Effect.mapError(toRepositoryFailure))
             })
         }
     }

@@ -1,6 +1,6 @@
-import { apiServiceUrl } from '@deployer/env'
-
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
+
+import { serviceOrigin } from './service-origin'
 
 /**
  * Inbound webhooks belong to the FLEET, but the address an app is given is the public API
@@ -38,7 +38,7 @@ export function webhookProxyHandler(): RequestHandler {
             const body = Buffer.concat(chunks)
             // Mounted at the gateway root, so `req.path` still carries the `/webhooks` prefix.
             const suffix = req.path.replace(/^\/webhooks/, '')
-            const target = `${apiServiceUrl('fleet').replace(/\/+$/, '')}/webhooks${suffix}`
+            const target = `${serviceOrigin('fleet').replace(/\/+$/, '')}/webhooks${suffix}`
             const headers: Record<string, string> = {
                 'content-type':
                     req.headers['content-type'] ?? 'application/json',

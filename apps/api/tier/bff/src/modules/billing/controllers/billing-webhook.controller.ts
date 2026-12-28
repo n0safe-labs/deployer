@@ -40,19 +40,24 @@ export class BillingWebhookController {
 
     @Post('billing/webhooks/stripe')
     @HttpCode(200)
-    async stripe(
+    stripe(
         @Req() request: Request & { rawBody?: Buffer },
         @Headers('stripe-signature') signature: string | undefined
     ): Promise<Readonly<Record<string, unknown>>> {
-        const result = await this.host.runUnwrapped(
+        return this.host.runUnwrapped(
             Effect.gen(function* () {
                 const webhooks = yield* BillingWebhookService
-                return yield* webhooks.handle(request.rawBody, signature)
+                const result = yield* webhooks.handle(
+                    request.rawBody,
+                    signature
+                )
+                if (result.status >= 400) {
+                    return yield* Effect.fail(
+                        new HttpException(result.body, result.status)
+                    )
+                }
+                return result.body
             })
         )
-        if (result.status >= 400) {
-            throw new HttpException(result.body, result.status)
-        }
-        return result.body
     }
 }

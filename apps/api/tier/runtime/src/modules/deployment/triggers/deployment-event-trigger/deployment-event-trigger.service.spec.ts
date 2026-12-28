@@ -3,15 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
-    type TriggerSourceServices,
 } from '../deployment-trigger-registry/deployment-trigger-registry.service'
 import {
     SystemDeploymentsPort,
@@ -20,23 +16,13 @@ import {
 import {
     DeploymentTriggerEventStore,
     type DeploymentTriggerEventInput,
-    type DeploymentTriggerEventStoreRequirements,
 } from '../trigger-event/trigger-event.store'
 
 const event = { provider: 'github', eventName: 'push', payload: {} }
 
 /** Run as the system component the claim named, rejecting with the ORIGINAL failure. */
 async function run<A, E>(
-    effect: Effect.Effect<
-        A,
-        E,
-        | CurrentActor
-        | DeploymentTriggerRegistry
-        | TriggerSourceServices
-        | SystemDeploymentsPort
-        | DeploymentTriggerEventStore
-        | DeploymentTriggerEventStoreRequirements
-    >,
+    effect: Effect.Effect<A, E, unknown>,
     ports: {
         registry: unknown
         deploymentService: unknown
@@ -44,7 +30,7 @@ async function run<A, E>(
     }
 ): Promise<A> {
     const exit = await Effect.runPromiseExit(
-        effect.pipe(
+        (effect as unknown as Effect.Effect<A, E>).pipe(
             Effect.provideService(CurrentActor, Actor.system('github-push')),
             Effect.provideService(
                 DeploymentTriggerRegistry,
@@ -59,8 +45,7 @@ async function run<A, E>(
                 DeploymentTriggerEventStore,
                 ports.triggerEvents as never
             ),
-            Effect.provideService(RuntimeDb, {} as never),
-            Effect.provideService(RuntimeDatabasePort, {} as never)
+            Effect.provideService(DatabasePort, {} as never)
         )
     )
     if (Exit.isSuccess(exit)) return exit.value
@@ -79,18 +64,8 @@ describe('DeploymentEventTriggerService', () => {
             (call) => call[0] as DeploymentTriggerEventInput[]
         )
     const service = new DeploymentEventTriggerService.live()
-    const runWith = <A, E>(
-        effect: Effect.Effect<
-            A,
-            E,
-            | CurrentActor
-            | DeploymentTriggerRegistry
-            | TriggerSourceServices
-            | SystemDeploymentsPort
-            | DeploymentTriggerEventStore
-            | DeploymentTriggerEventStoreRequirements
-        >
-    ) => run(effect, { registry, deploymentService, triggerEvents })
+    const runWith = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
+        run(effect, { registry, deploymentService, triggerEvents })
 
     beforeEach(() => {
         vi.clearAllMocks()

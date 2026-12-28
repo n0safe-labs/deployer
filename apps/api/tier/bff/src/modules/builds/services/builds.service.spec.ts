@@ -68,7 +68,7 @@ function observableOf(value: BuildLogLine) {
 }
 
 function world(runtime: Record<string, unknown>) {
-    const effectFor = vi.fn(() => runtime)
+    const bindEffect = vi.fn(() => runtime)
     const screenRead = {
         findProject: vi.fn(() => Effect.succeed({ id: PROJECT })),
         findService: vi.fn(() => Effect.succeed({ id: 'svc' })),
@@ -78,12 +78,12 @@ function world(runtime: Record<string, unknown>) {
         Effect.runPromise(
             effect.pipe(
                 Effect.provideService(BuildsClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as never),
                 Effect.provideService(ScreenReadService, screenRead as never)
             ) as Effect.Effect<A, E>
         )
-    return { service, effectFor, screenRead, provide }
+    return { service, bindEffect, screenRead, provide }
 }
 
 describe('the builds forwarding surface', () => {
@@ -113,12 +113,12 @@ describe('the builds forwarding surface', () => {
             attempts: vi.fn(),
             artifacts: vi.fn(),
         }
-        const { service, effectFor, screenRead, provide } = world(runtime)
+        const { service, bindEffect, screenRead, provide } = world(runtime)
 
         const result = await provide(service.registryCredentials(PROJECT))
 
         expect(screenRead.findProject).toHaveBeenCalledWith(PROJECT)
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
         expect(runtime.credentials).toHaveBeenCalledWith({
             query: { projectId: PROJECT },
         })

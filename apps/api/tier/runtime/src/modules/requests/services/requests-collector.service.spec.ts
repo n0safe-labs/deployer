@@ -54,8 +54,8 @@ class MemoryRepository {
     listEvents(
         filters: RequestEventFilters,
         limit: number
-    ): Promise<readonly RequestEventRecord[]> {
-        return Promise.resolve(
+    ): Effect.Effect<readonly RequestEventRecord[]> {
+        return Effect.succeed(
             this.events
                 .filter((event) => matchesRequestFilters(event, filters))
                 .sort(
@@ -66,8 +66,8 @@ class MemoryRepository {
         )
     }
 
-    latestOccurredAt(): Promise<Date | null> {
-        return Promise.resolve(
+    latestOccurredAt(): Effect.Effect<Date | null> {
+        return Effect.succeed(
             this.events
                 .map((event) => event.occurredAt)
                 .sort((left, right) => right.getTime() - left.getTime())[0] ??
@@ -75,7 +75,9 @@ class MemoryRepository {
         )
     }
 
-    recordEvents(events: readonly ParsedRequestEvent[]): Promise<number> {
+    recordEvents(
+        events: readonly ParsedRequestEvent[]
+    ): Effect.Effect<number> {
         let inserted = 0
         for (const event of events) {
             if (this.fingerprints.has(event.fingerprint)) continue
@@ -101,11 +103,13 @@ class MemoryRepository {
             })
             inserted += 1
         }
-        return Promise.resolve(inserted)
+        return Effect.succeed(inserted)
     }
 
-    recordCaptures(events: readonly ParsedRequestEvent[]): Promise<number> {
-        return Promise.resolve(
+    recordCaptures(
+        events: readonly ParsedRequestEvent[]
+    ): Effect.Effect<number> {
+        return Effect.succeed(
             events.filter((event) => event.capture !== null).length
         )
     }
@@ -114,8 +118,8 @@ class MemoryRepository {
         filters: RequestEventFilters,
         since: Date,
         limit: number
-    ): Promise<readonly RequestEventRecord[]> {
-        return Promise.resolve(
+    ): Effect.Effect<readonly RequestEventRecord[]> {
+        return Effect.succeed(
             this.events
                 .filter(
                     (event) =>
@@ -130,8 +134,10 @@ class MemoryRepository {
         )
     }
 
-    captureIds(ids: readonly string[]): Promise<ReadonlySet<string>> {
-        return Promise.resolve(
+    captureIds(
+        ids: readonly string[]
+    ): Effect.Effect<ReadonlySet<string>> {
+        return Effect.succeed(
             new Set(
                 this.events
                     .filter((event) => event.captured && ids.includes(event.id))
@@ -140,17 +146,17 @@ class MemoryRepository {
         )
     }
 
-    findEvent(id: string): Promise<RequestEventRecord | null> {
-        return Promise.resolve(
+    findEvent(id: string): Effect.Effect<RequestEventRecord | null> {
+        return Effect.succeed(
             this.events.find((event) => event.id === id) ?? null
         )
     }
 
-    findCapture(): Promise<null> {
-        return Promise.resolve(null)
+    findCapture(): Effect.Effect<null> {
+        return Effect.succeed(null)
     }
 
-    prune(now: Date): Promise<void> {
+    prune(now: Date): Effect.Effect<void> {
         this.pruneCalls += 1
         const cutoff = retentionCutoff(now).getTime()
         for (let index = this.events.length - 1; index >= 0; index -= 1) {
@@ -162,7 +168,7 @@ class MemoryRepository {
         while (this.events.length > REQUEST_EVENT_MAX_ROWS) {
             this.events.shift()
         }
-        return Promise.resolve()
+        return Effect.void
     }
 }
 

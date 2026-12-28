@@ -7,7 +7,7 @@ import { approvalContract } from '@deployer/identity-contracts'
 
 import { signSystemActorClaim } from '../auth/system-actor/system-actor'
 
-import type { ServiceClientShape } from '../../../server/service-client/service-client'
+import type { ServiceClientRegistry } from '../../../server/service-client/service-client'
 import type { PlatformSecretShape } from '../auth/orpc/secrets'
 
 /** What a peer service may ask before a protected action. */
@@ -43,7 +43,7 @@ export type ApprovalGuardShape = {
  * system that silently allows when its ledger is down is not a control.
  *
  * The collaborators are captured by the constructor (they are plain Nest providers, not Effect requirements), so the module
- * provides it with `new ApprovalGuard.live(serviceClient, platformSecret)` and callers keep a requirement-free shape.
+ * provides it with `new ApprovalGuard.live(clients, platformSecret)` and callers keep a requirement-free shape.
  */
 export class ApprovalGuard extends Context.Service<
     ApprovalGuard,
@@ -51,7 +51,10 @@ export class ApprovalGuard extends Context.Service<
 >()('approval/Guard') {
     static readonly live = class ApprovalGuardImpl implements ApprovalGuardShape {
         constructor(
-            private readonly services: ServiceClientShape,
+            private readonly services: Pick<
+                ServiceClientRegistry,
+                'systemActorEffectFor'
+            >,
             private readonly secrets: PlatformSecretShape
         ) {}
 
@@ -79,27 +82,29 @@ export class ApprovalGuard extends Context.Service<
                     },
                     secret
                 )
-                yield* Effect.tryPromise({
-                    try: async () => {
-                        await services
-                            .systemActorClientFor(
-                                'identity',
-                                approvalContract,
-                                token
+                yield* services
+                    .systemActorEffectFor(
+                        'identity',
+                        approvalContract,
+                        token
+                    )
+                    .require({
+                        requesterId,
+                        permission,
+                        actionHash: actionHash(action, ...parts),
+                    })
+                    .pipe(
+                        Effect.asVoid,
+                        Effect.catch((cause) =>
+                            Effect.fail(
+                                new ForbiddenError(
+                                    cause instanceof Error
+                                        ? cause.message
+                                        : 'approval required'
+                                )
                             )
-                            .require({
-                                requesterId,
-                                permission,
-                                actionHash: actionHash(action, ...parts),
-                            })
-                    },
-                    catch: (cause) =>
-                        new ForbiddenError(
-                            cause instanceof Error
-                                ? cause.message
-                                : 'approval required'
-                        ),
-                })
+                        )
+                    )
             })
         }
     }

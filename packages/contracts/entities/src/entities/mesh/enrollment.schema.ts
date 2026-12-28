@@ -42,7 +42,7 @@ export type MeshEnrollmentEnrollInput = z.infer<
 export const meshEnrollmentEnrollResultSchema = z.object({
     nodeId: z.string().min(1),
     enrolledAt: z.string(),
-    /** The fleet's shared database, which the joiner points at. */
+    /** The fleet's externally managed database URL, which the joiner points at. */
     databaseUrl: z.url(),
     /** The fleet's swarm role decision, or null when the fleet has no swarm to hand over. */
     swarmGrant: meshSwarmJoinGrantSchema.nullable(),

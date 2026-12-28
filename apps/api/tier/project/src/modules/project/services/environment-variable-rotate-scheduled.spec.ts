@@ -2,7 +2,6 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import { ProjectInvalid } from '../domain/project/project.errors'
 import { EnvironmentVariableStore } from '../repositories/environment-variable.repository'
@@ -56,8 +55,7 @@ function harness(options: { readonly current?: Record<string, unknown> } = {}) {
             .pipe(
                 Effect.provideService(EnvironmentVariableStore, store as never),
                 Effect.provideService(ProjectStore, projects as never),
-                Effect.provideService(ProjectDb, {} as never),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(DatabasePort, { db: {} as never })
             )
 
     const run = (input: { retirePrevious?: boolean } = {}) =>

@@ -5,6 +5,10 @@ import {
     cloudServers,
     type CloudServerRow,
 } from '@deployer/schema/global/fleet/cloud'
+import {
+    StorageFailure,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
@@ -15,7 +19,7 @@ class CloudServersStoreImpl {
     list() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<CloudServerRow[]> =>
+            return yield* storage(database, (db) =>
                 db.select().from(cloudServers).orderBy(cloudServers.createdAt)
             )
         })
@@ -24,7 +28,7 @@ class CloudServersStoreImpl {
     listByAccount(accountId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<CloudServerRow[]> =>
+            return yield* storage(database, (db) =>
                 db
                     .select()
                     .from(cloudServers)
@@ -36,15 +40,15 @@ class CloudServersStoreImpl {
     findById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<CloudServerRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(cloudServers)
                         .where(eq(cloudServers.id, id))
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -52,9 +56,9 @@ class CloudServersStoreImpl {
     findByProviderServerId(provider: string, providerServerId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<CloudServerRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(cloudServers)
                         .where(
@@ -68,7 +72,7 @@ class CloudServersStoreImpl {
                         )
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -87,17 +91,25 @@ class CloudServersStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<CloudServerRow> => {
-                const rows = await db
-                    .insert(cloudServers)
-                    .values(values)
-                    .returning()
-                const row = rows[0]
-                if (row === undefined) {
-                    throw new Error('cloud_servers insert returned no row')
-                }
-                return row
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .insert(cloudServers)
+                        .values(values)
+                        .returning()
+                    const row = rows[0]
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
+                                    'cloud_servers insert returned no row'
+                                ),
+                            })
+                        )
+                    }
+                    return row
+                })
+            )
         })
     }
 
@@ -114,15 +126,15 @@ class CloudServersStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<CloudServerRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(cloudServers)
                         .set(values)
                         .where(eq(cloudServers.id, id))
                         .returning()
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }

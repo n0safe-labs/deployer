@@ -1,13 +1,17 @@
-import { desc, eq } from 'drizzle-orm'
+import { desc, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { services } from '@deployer/schema/global/project/deployment'
 import { dockerImageSboms } from '@deployer/schema/global/runtime/docker-security-scan'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 /**
@@ -32,7 +36,7 @@ export type ProjectRegistryImageLedgerShape = {
     ) => Effect.Effect<
         readonly ProjectRegistryLedgerImage[],
         RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort
+        DatabasePort
     >
 }
 
@@ -43,14 +47,25 @@ function ledgerFailure(): RuntimeInvalid {
 }
 
 class ProjectRegistryImageLedgerImpl implements ProjectRegistryImageLedgerShape {
+    constructor(private readonly peer?: PeerReads) {}
+
     listProjectImages(
         projectId: string
     ): ReturnType<ProjectRegistryImageLedgerShape['listProjectImages']> {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const rows = await db
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ projectId, limit: 500 })
+            )
+            const serviceIds = services.map((service) => service.id)
+            if (serviceIds.length === 0) return []
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select({
                             image: dockerImageSboms.image,
                             digest: dockerImageSboms.digest,
@@ -59,11 +74,9 @@ class ProjectRegistryImageLedgerImpl implements ProjectRegistryImageLedgerShape 
                             createdAt: dockerImageSboms.createdAt,
                         })
                         .from(dockerImageSboms)
-                        .innerJoin(
-                            services,
-                            eq(services.id, dockerImageSboms.serviceId)
+                        .where(
+                            inArray(dockerImageSboms.serviceId, serviceIds)
                         )
-                        .where(eq(services.projectId, projectId))
                         .orderBy(desc(dockerImageSboms.createdAt))
                     return rows.map((row) => ({
                         image: row.image,
@@ -73,8 +86,8 @@ class ProjectRegistryImageLedgerImpl implements ProjectRegistryImageLedgerShape 
                         createdAt: row.createdAt,
                     }))
                 })
-                .pipe(Effect.mapError(() => ledgerFailure()))
-        })
+            )
+        }).pipe(Effect.mapError(() => ledgerFailure()))
     }
 }
 

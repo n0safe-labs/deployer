@@ -1,37 +1,23 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { provideTo } from '@n0safe-labs/effect-core'
 
-import {
-    toFeatureFlagSnapshot,
-    type FeatureFlagEventRecord,
-    type FeatureFlagRecord,
-} from '../feature-flag.model'
-import {
-    FeatureFlagRepository,
-    type FeatureFlagEventAppend,
-    type FeatureFlagFilter,
-    type FeatureFlagPatch,
-    type FeatureFlagRepositoryShape,
-    type NewFeatureFlagRecord,
-} from '../repositories/feature-flag.repository'
+import { FlagsClientsPort } from '../flags.clients.port'
 
 import { FeatureFlagService } from './feature-flag.service'
 
 const FLAG_ID = '11111111-1111-4111-8111-111111111111'
 
-const record = (
-    overrides: Partial<FeatureFlagRecord> = {}
-): FeatureFlagRecord => ({
+const flag = {
     id: FLAG_ID,
     key: 'checkout.v2',
     name: 'Checkout v2',
     description: '',
-    kind: 'boolean',
+    kind: 'boolean' as const,
     value: true,
     enabled: true,
-    scopeKind: 'platform',
+    scopeKind: 'platform' as const,
     scopeRef: 'platform',
     projectId: null,
     environmentId: null,
@@ -43,390 +29,120 @@ const record = (
     updatedBy: 'user-1',
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
-    ...overrides,
-})
-
-/**
- * An in-memory stand-in that applies the same patch/version semantics the SQL
- * does. It records the audit rows the service asks for, so the spec can prove
- * the event is appended with the right action and snapshots.
- */
-function makeRepository(seed: readonly FeatureFlagRecord[] = []) {
-    const rows: FeatureFlagRecord[] = [...seed]
-    const events: FeatureFlagEventRecord[] = []
-    let eventSequence = 0
-
-    const appendEvent = (
-        flagId: string,
-        event: FeatureFlagEventAppend,
-        before: FeatureFlagRecord | null,
-        after: FeatureFlagRecord | null
-    ) => {
-        eventSequence += 1
-        events.push({
-            id: `00000000-0000-4000-8000-${String(eventSequence).padStart(12, '0')}`,
-            flagId,
-            action: event.action,
-            actorId: event.actorId,
-            before: before === null ? null : toFeatureFlagSnapshot(before),
-            after: after === null ? null : toFeatureFlagSnapshot(after),
-            note: event.note,
-            createdAt: '2026-12-02T00:00:00.000Z',
-        })
-    }
-
-    const insert = vi.fn(
-        (
-            input: NewFeatureFlagRecord,
-            event: FeatureFlagEventAppend
-        ): Effect.Effect<FeatureFlagRecord> => {
-            const inserted = record({
-                id: '22222222-2222-4222-8222-222222222222',
-                key: input.key,
-                name: input.name,
-                description: input.description,
-                kind: input.kind,
-                value: input.value,
-                enabled: input.enabled,
-                scopeKind: input.scopeKind,
-                scopeRef: input.scopeRef,
-                projectId: input.projectId,
-                environmentId: input.environmentId,
-                serviceId: input.serviceId,
-                priority: input.priority,
-                rolloutPercentage: input.rolloutPercentage,
-                createdBy: input.createdBy,
-                updatedBy: input.createdBy,
-            })
-            rows.push(inserted)
-            appendEvent(inserted.id, event, null, inserted)
-            return Effect.succeed(inserted)
-        }
-    )
-
-    const update = vi.fn(
-        (
-            id: string,
-            patch: FeatureFlagPatch,
-            expectedRowVersion: number,
-            event: FeatureFlagEventAppend
-        ): Effect.Effect<FeatureFlagRecord | null> => {
-            const index = rows.findIndex((candidate) => candidate.id === id)
-            const current = rows[index]
-            if (current === undefined) return Effect.succeed(null)
-            if (current.rowVersion !== expectedRowVersion) {
-                return Effect.succeed(null)
-            }
-            const next: FeatureFlagRecord = {
-                ...current,
-                ...(patch.name === undefined ? {} : { name: patch.name }),
-                ...(patch.description === undefined
-                    ? {}
-                    : { description: patch.description }),
-                ...(patch.kind === undefined ? {} : { kind: patch.kind }),
-                ...(patch.value === undefined ? {} : { value: patch.value }),
-                ...(patch.enabled === undefined
-                    ? {}
-                    : { enabled: patch.enabled }),
-                ...(patch.scopeKind === undefined
-                    ? {}
-                    : { scopeKind: patch.scopeKind }),
-                ...(patch.scopeRef === undefined
-                    ? {}
-                    : { scopeRef: patch.scopeRef }),
-                ...(patch.projectId === undefined
-                    ? {}
-                    : { projectId: patch.projectId }),
-                ...(patch.environmentId === undefined
-                    ? {}
-                    : { environmentId: patch.environmentId }),
-                ...(patch.serviceId === undefined
-                    ? {}
-                    : { serviceId: patch.serviceId }),
-                ...(patch.priority === undefined
-                    ? {}
-                    : { priority: patch.priority }),
-                ...(patch.rolloutPercentage === undefined
-                    ? {}
-                    : { rolloutPercentage: patch.rolloutPercentage }),
-                rowVersion: current.rowVersion + 1,
-                updatedAt: '2026-12-02T00:00:00.000Z',
-            }
-            rows[index] = next
-            appendEvent(id, event, current, next)
-            return Effect.succeed(next)
-        }
-    )
-
-    const remove = vi.fn(
-        (
-            id: string,
-            expectedRowVersion: number,
-            event: FeatureFlagEventAppend
-        ): Effect.Effect<boolean> => {
-            const index = rows.findIndex((candidate) => candidate.id === id)
-            const current = rows[index]
-            if (current === undefined) return Effect.succeed(false)
-            if (current.rowVersion !== expectedRowVersion) {
-                return Effect.succeed(false)
-            }
-            rows.splice(index, 1)
-            appendEvent(id, event, current, null)
-            return Effect.succeed(true)
-        }
-    )
-
-    const matches = (candidate: FeatureFlagRecord, filter: FeatureFlagFilter) =>
-        (filter.scopeKind === undefined ||
-            candidate.scopeKind === filter.scopeKind) &&
-        (filter.projectId === undefined ||
-            candidate.projectId === filter.projectId) &&
-        (filter.environmentId === undefined ||
-            candidate.environmentId === filter.environmentId) &&
-        (filter.serviceId === undefined ||
-            candidate.serviceId === filter.serviceId)
-
-    const repository: FeatureFlagRepositoryShape = {
-        list: vi.fn((filter: FeatureFlagFilter) =>
-            Effect.succeed(
-                rows.filter((candidate) => matches(candidate, filter))
-            )
-        ),
-        findById: vi.fn((id: string) =>
-            Effect.succeed(
-                rows.find((candidate) => candidate.id === id) ?? null
-            )
-        ),
-        findByKey: vi.fn((key: string) =>
-            Effect.succeed(rows.filter((candidate) => candidate.key === key))
-        ),
-        findByScope: vi.fn((key: string, scopeKind: string, scopeRef: string) =>
-            Effect.succeed(
-                rows.find(
-                    (candidate) =>
-                        candidate.key === key &&
-                        candidate.scopeKind === scopeKind &&
-                        candidate.scopeRef === scopeRef
-                ) ?? null
-            )
-        ),
-        insert,
-        update,
-        remove,
-        listEvents: vi.fn((flagId: string) =>
-            Effect.succeed(events.filter((event) => event.flagId === flagId))
-        ),
-    }
-
-    return { repository, rows, events, insert, update, remove }
 }
 
-function makeService(repository: FeatureFlagRepositoryShape) {
-    const service = new FeatureFlagService.live()
-    const run = <A, E>(
-        effect: Effect.Effect<A, E, FeatureFlagRepository | DatabasePort>
-    ) =>
-        Effect.runPromise(
-            effect.pipe(
-                Effect.provideService(
-                    FeatureFlagRepository,
-                    repository as never
-                ),
-                Effect.provideService(DatabasePort, { db: {} } as never)
-            )
+function makeService(runtime: Record<string, unknown>) {
+    const bindEffect = vi.fn(() => runtime)
+    const service = provideTo(new FeatureFlagService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(FlagsClientsPort, { bindEffect } as never)
         )
-    return { service, run }
+    )
+    return { service, bindEffect, runtime }
 }
 
-describe('FeatureFlagService.create', () => {
-    it('refuses a key already used at the same scope', async () => {
-        const { repository, insert } = makeRepository([record()])
-        const { service, run } = makeService(repository)
-
-        await expect(
-            run(
-                service.create('user-1', {
+describe('the feature-flag forwarding surface', () => {
+    it('forwards list/get/create/update/delete/evaluate/events to the runtime client', async () => {
+        const runtime = {
+            list: vi.fn(() =>
+                Effect.succeed({
+                    items: [flag],
+                    generatedAt: '2026-12-01T00:00:00.000Z',
+                })
+            ),
+            get: vi.fn(() => Effect.succeed(flag)),
+            create: vi.fn(() => Effect.succeed(flag)),
+            update: vi.fn(() => Effect.succeed(flag)),
+            delete: vi.fn(() => Effect.succeed({ deleted: true })),
+            evaluate: vi.fn(() =>
+                Effect.succeed({
                     key: 'checkout.v2',
-                    name: 'Another checkout flag',
-                    kind: 'boolean',
-                    value: false,
-                    scopeKind: 'platform',
-                })
-            )
-        ).rejects.toMatchObject({ _tag: 'FeatureFlagKeyTakenError' })
-        expect(insert).not.toHaveBeenCalled()
-    })
-
-    it('stamps the derived scope ref and appends a created event', async () => {
-        const { repository, events } = makeRepository()
-        const { service, run } = makeService(repository)
-
-        const created = await run(
-            service.create('user-1', {
-                key: 'checkout.v3',
-                name: 'Checkout v3',
-                kind: 'boolean',
-                value: true,
-                scopeKind: 'platform',
-            })
-        )
-
-        expect(created.scopeRef).toBe('platform')
-        expect(created.rowVersion).toBe(1)
-        expect(events).toHaveLength(1)
-        expect(events[0]).toMatchObject({
-            action: 'created',
-            actorId: 'user-1',
-            before: null,
-        })
-        expect(events[0]?.after?.key).toBe('checkout.v3')
-    })
-
-    it('refuses a scope whose target id is missing', async () => {
-        const { repository, insert } = makeRepository()
-        const { service, run } = makeService(repository)
-
-        await expect(
-            run(
-                service.create('user-1', {
-                    key: 'checkout.v4',
-                    name: 'Checkout v4',
-                    kind: 'boolean',
                     value: true,
-                    scopeKind: 'project',
+                    kind: 'boolean',
+                    source: 'fallback',
+                    reason: 'unknown',
+                    flagId: null,
+                    scopeKind: null,
                 })
-            )
-        ).rejects.toMatchObject({ _tag: 'FeatureFlagInvalidError' })
-        expect(insert).not.toHaveBeenCalled()
-    })
-})
-
-describe('FeatureFlagService.update', () => {
-    it('refuses a stale rowVersion instead of overwriting', async () => {
-        const { repository, update, events } = makeRepository([record()])
-        const { service, run } = makeService(repository)
+            ),
+            events: vi.fn(() =>
+                Effect.succeed({
+                    events: [],
+                    generatedAt: '2026-12-01T00:00:00.000Z',
+                })
+            ),
+        }
+        const { service, bindEffect } = makeService(runtime)
 
         await expect(
-            run(
-                service.update('user-1', FLAG_ID, {
-                    value: false,
-                    rowVersion: 9,
-                })
-            )
-        ).rejects.toMatchObject({ _tag: 'FeatureFlagStaleError' })
-        expect(update).toHaveBeenCalledWith(
-            FLAG_ID,
-            expect.anything(),
-            9,
-            expect.anything()
-        )
-        expect(events).toHaveLength(0)
-    })
-
-    it('appends a value_changed event with before/after snapshots', async () => {
-        const { repository, events } = makeRepository([record()])
-        const { service, run } = makeService(repository)
-
-        const updated = await run(
-            service.update('user-2', FLAG_ID, {
-                value: false,
-                rowVersion: 1,
-                note: 'Kill it for the launch',
-            })
-        )
-
-        expect(updated.value).toBe(false)
-        expect(updated.rowVersion).toBe(2)
-        expect(events).toHaveLength(1)
-        expect(events[0]).toMatchObject({
-            action: 'value_changed',
-            actorId: 'user-2',
-            note: 'Kill it for the launch',
+            Effect.runPromise(service.list({ scopeKind: 'platform' }))
+        ).resolves.toMatchObject({
+            items: [flag],
         })
-        expect(events[0]?.before?.value).toBe(true)
-        expect(events[0]?.after?.value).toBe(false)
-    })
+        expect(runtime.list).toHaveBeenCalledWith({
+            query: { scopeKind: 'platform' },
+        })
 
-    it('records enabled/disabled as its own action', async () => {
-        const { repository, events } = makeRepository([record()])
-        const { service, run } = makeService(repository)
-
-        await run(
-            service.update('user-1', FLAG_ID, {
-                enabled: false,
-                rowVersion: 1,
-            })
+        await expect(Effect.runPromise(service.get(FLAG_ID))).resolves.toBe(
+            flag
         )
+        expect(runtime.get).toHaveBeenCalledWith({ params: { id: FLAG_ID } })
 
-        expect(events[0]?.action).toBe('disabled')
-        expect(events[0]?.after?.enabled).toBe(false)
-    })
-})
-
-describe('FeatureFlagService.evaluate', () => {
-    it('returns the caller fallback for an unknown key', async () => {
-        const { repository } = makeRepository()
-        const { service, run } = makeService(repository)
-
-        const evaluation = await run(
-            service.evaluate('missing.key', {}, 'the fallback')
+        const body = {
+            key: 'checkout.v3',
+            name: 'Checkout v3',
+            description: '',
+            kind: 'boolean' as const,
+            value: true,
+            enabled: true,
+            scopeKind: 'platform' as const,
+            projectId: null,
+            environmentId: null,
+            serviceId: null,
+            priority: 0,
+            rolloutPercentage: 100,
+        }
+        await expect(Effect.runPromise(service.create(body))).resolves.toBe(
+            flag
         )
+        expect(runtime.create).toHaveBeenCalledWith(body)
 
-        expect(evaluation).toMatchObject({
-            key: 'missing.key',
-            value: 'the fallback',
-            kind: 'string',
-            source: 'fallback',
+        const patch = { value: false, rowVersion: 1, note: 'Kill it' }
+        await expect(
+            Effect.runPromise(service.update(FLAG_ID, patch))
+        ).resolves.toBe(flag)
+        expect(runtime.update).toHaveBeenCalledWith({
+            params: { id: FLAG_ID },
+            body: patch,
+        })
+
+        await expect(
+            Effect.runPromise(
+                service.remove(FLAG_ID, { rowVersion: 2, note: 'gone' })
+            )
+        ).resolves.toEqual({ deleted: true })
+        expect(runtime.delete).toHaveBeenCalledWith({
+            params: { id: FLAG_ID },
+            query: { rowVersion: 2, note: 'gone' },
+        })
+
+        const evaluationInput = {
+            key: 'checkout.v2',
+            context: {},
+            fallback: false,
+        }
+        await expect(
+            Effect.runPromise(service.evaluate(evaluationInput))
+        ).resolves.toMatchObject({
             reason: 'unknown',
-            flagId: null,
-            scopeKind: null,
         })
-    })
-
-    it('honours a disabled row as a kill switch and keeps the fallback', async () => {
-        const { repository } = makeRepository([
-            record({ enabled: false, value: true }),
-        ])
-        const { service, run } = makeService(repository)
-
-        const evaluation = await run(service.evaluate('checkout.v2', {}, false))
-
-        expect(evaluation).toMatchObject({
-            reason: 'disabled',
-            source: 'fallback',
-            value: false,
-            flagId: FLAG_ID,
-            scopeKind: 'platform',
-        })
-    })
-})
-
-describe('FeatureFlagService.remove', () => {
-    it('deletes the flag and keeps a deleted audit event', async () => {
-        const { repository, rows, events } = makeRepository([record()])
-        const { service, run } = makeService(repository)
-
-        const result = await run(
-            service.remove('user-1', FLAG_ID, { rowVersion: 1 })
-        )
-
-        expect(result).toEqual({ deleted: true })
-        expect(rows).toHaveLength(0)
-        expect(events).toHaveLength(1)
-        const deletedEvent = events[0]
-        expect(deletedEvent?.action).toBe('deleted')
-        expect(deletedEvent?.before?.key).toBe('checkout.v2')
-        expect(deletedEvent?.after).toBeNull()
-    })
-
-    it('refuses a stale delete and leaves the row', async () => {
-        const { repository, rows, events } = makeRepository([record()])
-        const { service, run } = makeService(repository)
+        expect(runtime.evaluate).toHaveBeenCalledWith(evaluationInput)
 
         await expect(
-            run(service.remove('user-1', FLAG_ID, { rowVersion: 9 }))
-        ).rejects.toMatchObject({ _tag: 'FeatureFlagStaleError' })
-        expect(rows).toHaveLength(1)
-        expect(events).toHaveLength(0)
+            Effect.runPromise(service.events(FLAG_ID))
+        ).resolves.toMatchObject({ events: [] })
+        expect(runtime.events).toHaveBeenCalledWith({ params: { id: FLAG_ID } })
+
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
     })
 })

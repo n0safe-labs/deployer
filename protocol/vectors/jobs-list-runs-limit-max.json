@@ -1,0 +1,30 @@
+{
+  "name": "jobs-list-runs-limit-max",
+  "description": "jobs.listRuns accepts the inclusive upper limit of 200. Real mode expects a schedule named job-1 visible to the token's service.",
+  "procedure": "jobs.listRuns",
+  "category": "limits",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/jobs/job-1/runs",
+    "query": {
+      "limit": 200
+    },
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-job-runs.schema.json"
+  }
+}

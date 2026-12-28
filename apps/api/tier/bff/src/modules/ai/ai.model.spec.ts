@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import type { AiRuntimeControlRow } from '@deployer/schema/global/platform/ai-runtime-control'
-import type { AiSuggestionRow } from '@deployer/schema/global/platform/ai-suggestion'
-import type { AiUsageEventRow } from '@deployer/schema/global/platform/ai-usage'
+import type {
+    IdentityAiRuntimeControlRow as AiRuntimeControlRow,
+    IdentityAiSuggestionRow as AiSuggestionRow,
+    IdentityAiUsageEventRow as AiUsageEventRow,
+} from '@deployer/identity-contracts'
 
 import { callableAiConfig, resolveAiConfig } from './ai.config'
 import {

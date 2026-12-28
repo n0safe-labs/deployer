@@ -14,13 +14,13 @@ import {
 /**
  * Incident postmortems, their action items and the operator-requested reports.
  *
- * ── WHY THE BFF OWNS THESE ROWS ─────────────────────────────────────────────
+ * ── WHY IDENTITY OWNS THESE ROWS ────────────────────────────────────────────
  * A postmortem is the console's document about an incident: the RCA a person
  * writes, the action items they commit to and the approval that publishes it.
- * The incident rows themselves stay identity's `notification_incidents` ledger,
- * and an SLO report is a rendered read of the platform-metrics evidence. This
- * module is the editor and the renderer, so the BFF is the only writer — the
- * same precedent as `access_review_*` (migration 0138).
+ * The incident rows themselves are identity's `notification_incidents` ledger,
+ * and an SLO report is a rendered read of the platform-metrics evidence. The
+ * BFF composes the editor and renderer, while identity stores the rows and
+ * answers the peer-only postmortem contract.
  *
  * ── WHY `incident_id` IS THE PUBLIC ID, NOT A FOREIGN KEY ───────────────────
  * `notification_incidents` has one row per channel per outage, so an incident is

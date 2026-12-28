@@ -1,5 +1,14 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
@@ -20,8 +29,18 @@ export class IngressModule extends createModuleContext(
         imports: [GlobalDatabaseModule],
         controllers: [IngressController],
         providers: [
-            { provide: FleetDb, useValue: FleetDb.live },
-            { provide: IngressStore, useClass: IngressStore.live },
+            { provide: FleetDb, useExisting: DatabasePort },
+            {
+                provide: IngressStore,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new IngressStore.live(
+                        new PeerReads(services, secrets, 'svc-fleet')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
             { provide: IngressService, useClass: IngressService.live },
         ],
     },

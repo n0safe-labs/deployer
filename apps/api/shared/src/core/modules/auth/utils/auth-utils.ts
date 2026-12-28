@@ -20,7 +20,10 @@ export type SessionUserWithRole = Auth['$Infer']['Session']['user'] & {
 
 /** A resolved session, as every handler boundary receives it. */
 export type UserSession = {
-    session: Auth['$Infer']['Session']['session']
+    session: Auth['$Infer']['Session']['session'] & {
+        activeOrganizationId?: string | null
+        organizationId?: string | null
+    }
     user: SessionUserWithRole
 }
 

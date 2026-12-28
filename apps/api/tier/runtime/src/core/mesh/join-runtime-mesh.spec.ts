@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { Logger } from '@nestjs/common'
 import { os } from '@orpc/server'
 import { Context, Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -41,6 +42,7 @@ async function fakeAgent(directory: string) {
     const registered = new Promise<Registration>((resolve) => {
         resolveRegistration = resolve
     })
+    let rosterError: Error | null = null
     const socketPath = join(directory, 'agent.sock')
     const server = createServer()
     const gateway = attachMeshWebSocket({
@@ -77,6 +79,14 @@ async function fakeAgent(directory: string) {
                         ok: input.presented === SWARM_SECRET,
                     })),
             },
+            roster: {
+                view: os
+                    .input(z.any())
+                    .handler(async () => {
+                        if (rosterError !== null) throw rosterError
+                        return { self: { nodeId: 'node-1' } }
+                    }),
+            },
         } as never,
         verify: () => true,
         context: () => ({}),
@@ -85,6 +95,9 @@ async function fakeAgent(directory: string) {
     return {
         registrations,
         socketPath,
+        failRoster: (error: Error | null) => {
+            rosterError = error
+        },
         waitForRegistration: () => registered,
         close: async () => {
             await gateway.close()
@@ -204,6 +217,37 @@ describe('joinRuntimeMesh', () => {
 
         await agent.waitForRegistration()
         expect(agent.registrations[0]?.keys).toEqual([])
+    })
+
+    it('warns once with a sanitized cause when the mesh roster cannot be read', async () => {
+        process.env.NODE_AGENT_SOCKET = agent.socketPath
+        process.env.MESH_ADVERTISE_URL = 'ws://runtime-host:3105/mesh/ws'
+        agent.failRoster(
+            new Error(
+                'roster denied postgres://u:supersecret@host/db password=hunter2'
+            )
+        )
+        const warn = vi
+            .spyOn(Logger.prototype, 'warn')
+            .mockImplementation(() => undefined)
+        try {
+            const membership = joinRuntimeMesh(
+                appWith({
+                    listContainers: () =>
+                        Effect.succeed(containers([])),
+                })
+            )
+            stops.push(() => membership?.stop() ?? Promise.resolve())
+            await agent.waitForRegistration()
+            await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+            const message = String(warn.mock.calls[0]?.[0])
+            expect(message).toContain('mesh roster')
+            expect(message).not.toContain('supersecret')
+            expect(message).not.toContain('hunter2')
+            expect(warn).toHaveBeenCalledTimes(1)
+        } finally {
+            warn.mockRestore()
+        }
     })
 
     it("serves the node router to a peer the agent vouches for, answering from the node's own engine", async () => {

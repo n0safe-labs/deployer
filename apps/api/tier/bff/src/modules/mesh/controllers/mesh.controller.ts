@@ -4,8 +4,8 @@ import { Implement } from '@orpc/nest'
 import { bffContract } from '@deployer/bff-contracts'
 import { meshContract } from '@deployer/fleet-contracts'
 import { accessPublic, procedure } from '@deployer/nest-effect'
+import { ServiceClients } from '@deployer/shared/server'
 
-import { ServiceClients } from '@/clients/service-clients'
 import { publicAccess } from '@/core/modules/auth/orpc/middlewares/middlewares'
 
 /**
@@ -28,7 +28,7 @@ export class MeshController {
             )
             .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
-                const mesh = clients.effectFor('fleet', meshContract)
+                const mesh = clients.bindEffect('fleet', meshContract)
                 return yield* mesh.describeAdmission({ token: input.token })
             })
     }

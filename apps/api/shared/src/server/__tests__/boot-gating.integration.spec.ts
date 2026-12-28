@@ -1,14 +1,12 @@
-import { Controller, Module, UseInterceptors } from '@nestjs/common'
+import { Controller, Get, Module, Res, UseInterceptors } from '@nestjs/common'
 import { oc } from '@orpc/contract'
 import { ImplementInterceptor } from '@orpc/nest'
+import { logger } from '@n0safe-labs/logger'
 import { Effect } from 'effect'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import z from 'zod/v4'
 
-import {
-    procedure,
-    type AuthenticatedContext,
-} from '@deployer/nest-effect'
+import { procedure, type AuthenticatedContext } from '@deployer/nest-effect'
 
 import {
     DEPENDENCIES,
@@ -17,6 +15,8 @@ import {
     ServiceHealthModule,
     bootstrapApiServer,
 } from '@deployer/shared/server'
+
+import type { Response } from 'express'
 
 /**
  * Boot gating, end to end — the behaviour every service depends on.
@@ -72,8 +72,7 @@ class SneakyController {
 UseInterceptors(ImplementInterceptor)(
     SneakyController.prototype,
     'sneaky',
-    Object.getOwnPropertyDescriptor(SneakyController.prototype, 'sneaky') ??
-        {}
+    Object.getOwnPropertyDescriptor(SneakyController.prototype, 'sneaky') ?? {}
 )
 
 @Module({
@@ -84,6 +83,82 @@ UseInterceptors(ImplementInterceptor)(
     controllers: [SneakyController],
 })
 class SneakyModule {}
+
+@Controller('edge-fixture')
+class EdgeFixtureController {
+    @Get('ok')
+    ok(): { ok: boolean } {
+        return { ok: true }
+    }
+
+    @Get('ok-again')
+    okAgain(): { ok: boolean } {
+        return { ok: true }
+    }
+
+    @Get('missing')
+    missing(@Res() res: Response): void {
+        res.status(404).json({ ok: false })
+    }
+
+    @Get('boom')
+    boom(@Res() res: Response): void {
+        res.status(503).json({ ok: false })
+    }
+}
+
+@Module({
+    imports: [
+        ServiceHealthModule,
+        PreflightModule.forRoot({ dependencies: DEPENDENCIES.none }),
+    ],
+    controllers: [EdgeFixtureController],
+})
+class EdgeFixtureModule {}
+
+type HttpLogEvent = {
+    level: 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'trace'
+    message: unknown
+    fields: Record<string, unknown>
+}
+
+function captureHttpLogs() {
+    const events: HttpLogEvent[] = []
+    const record =
+        (level: HttpLogEvent['level']) =>
+        (message: unknown, fields?: unknown) => {
+            events.push({
+                level,
+                message,
+                fields: (fields ?? {}) as Record<string, unknown>,
+            })
+        }
+    const fakeLog = {
+        debug: record('debug'),
+        info: record('info'),
+        warn: record('warn'),
+        error: record('error'),
+        fatal: record('fatal'),
+        trace: record('trace'),
+        child: vi.fn(),
+        scope: vi.fn(),
+    }
+    const originalScope = logger.scope.bind(logger)
+    vi.spyOn(logger, 'scope').mockImplementation((namespace) =>
+        namespace === 'http' ? (fakeLog as never) : originalScope(namespace)
+    )
+    const waitForPath = async (path: string): Promise<HttpLogEvent> => {
+        await vi.waitFor(() => {
+            expect(events.some((event) => event.fields.path === path)).toBe(
+                true
+            )
+        })
+        const event = events.find((candidate) => candidate.fields.path === path)
+        if (event === undefined) throw new Error(`no access log for ${path}`)
+        return event
+    }
+    return { events, waitForPath }
+}
 
 /** Boot on an ephemeral port and return where it landed. */
 async function bootAndWhere(
@@ -121,6 +196,182 @@ describe('bootstrapApiServer', () => {
         // from preflight, not from a second implementation.
         const readiness = await fetch(`${base}/health/ready`)
         expect(readiness.status).toBe(200)
+    })
+
+    describe('default HTTP edge', () => {
+        let captured: ReturnType<typeof captureHttpLogs>
+
+        beforeEach(() => {
+            captured = captureHttpLogs()
+        })
+
+        afterEach(() => {
+            vi.restoreAllMocks()
+        })
+
+        it('echoes request ids and logs one structured record per request', async () => {
+            const { app, base } = await bootAndWhere(EdgeFixtureModule)
+            started = { app }
+
+            const provided = await fetch(
+                `${base}/edge-fixture/ok?token=secret-query&password=hunter2`,
+                {
+                    headers: {
+                        'x-request-id': 'req-provided',
+                        'x-correlation-id': 'corr-provided',
+                        authorization: 'Bearer secret-token',
+                        cookie: 'session=secret-cookie',
+                        referer: 'https://example.test/secret-referer',
+                        'user-agent': 'secret-agent',
+                    },
+                }
+            )
+            expect(provided.status).toBe(200)
+            expect(provided.headers.get('x-request-id')).toBe('req-provided')
+            expect(provided.headers.get('x-correlation-id')).toBe(
+                'corr-provided'
+            )
+
+            const providedEvent = await captured.waitForPath('/edge-fixture/ok')
+            expect(providedEvent.level).toBe('debug')
+            expect(providedEvent.fields).toMatchObject({
+                method: 'GET',
+                path: '/edge-fixture/ok',
+                status: 200,
+                requestId: 'req-provided',
+                correlationId: 'corr-provided',
+                caller: expect.any(String),
+                durationMs: expect.any(Number),
+            })
+            expect(
+                providedEvent.fields.durationMs as number
+            ).toBeGreaterThanOrEqual(0)
+            for (const forbidden of [
+                'headers',
+                'query',
+                'originalUrl',
+                'url',
+                'cookie',
+                'authorization',
+                'referer',
+                'userAgent',
+            ]) {
+                expect(Object.keys(providedEvent.fields)).not.toContain(
+                    forbidden
+                )
+            }
+
+            const generated = await fetch(`${base}/edge-fixture/ok-again`)
+            expect(generated.status).toBe(200)
+            const generatedId = generated.headers.get('x-request-id') ?? ''
+            expect(generatedId).toMatch(/^[0-9a-f-]{36}$/)
+            const generatedEvent = await captured.waitForPath(
+                '/edge-fixture/ok-again'
+            )
+            expect(generatedEvent.level).toBe('debug')
+            expect(generatedEvent.fields).toMatchObject({
+                method: 'GET',
+                path: '/edge-fixture/ok-again',
+                status: 200,
+                requestId: generatedId,
+                correlationId: generatedId,
+                durationMs: expect.any(Number),
+            })
+
+            expect(
+                captured.events.filter(
+                    (event) => event.fields.path === '/edge-fixture/ok'
+                )
+            ).toHaveLength(1)
+            expect(
+                captured.events.filter(
+                    (event) => event.fields.path === '/edge-fixture/ok-again'
+                )
+            ).toHaveLength(1)
+
+            const serialized = JSON.stringify(captured.events)
+            for (const sensitive of [
+                'secret-query',
+                'hunter2',
+                'secret-token',
+                'secret-cookie',
+                'secret-referer',
+                'secret-agent',
+            ]) {
+                expect(serialized).not.toContain(sensitive)
+            }
+        })
+
+        it('logs liveness and readiness probes through the edge at debug', async () => {
+            const { app, base } = await bootAndWhere(EdgeFixtureModule)
+            started = { app }
+
+            const live = await fetch(`${base}/health`, {
+                headers: { 'x-request-id': 'live-1' },
+            })
+            expect(live.status).toBe(200)
+            expect(live.headers.get('x-request-id')).toBe('live-1')
+
+            const ready = await fetch(`${base}/health/ready`, {
+                headers: {
+                    'x-request-id': 'ready-1',
+                    'x-correlation-id': 'corr-ready',
+                },
+            })
+            expect(ready.status).toBe(200)
+            expect(ready.headers.get('x-request-id')).toBe('ready-1')
+
+            const liveEvent = await captured.waitForPath('/health')
+            expect(liveEvent.level).toBe('debug')
+            expect(liveEvent.fields).toMatchObject({
+                method: 'GET',
+                path: '/health',
+                status: 200,
+                requestId: 'live-1',
+                correlationId: 'live-1',
+            })
+
+            const readyEvent = await captured.waitForPath('/health/ready')
+            expect(readyEvent.level).toBe('debug')
+            expect(readyEvent.fields).toMatchObject({
+                method: 'GET',
+                path: '/health/ready',
+                status: 200,
+                requestId: 'ready-1',
+                correlationId: 'corr-ready',
+            })
+        })
+
+        it('logs 4xx at warn and 5xx at error', async () => {
+            const { app, base } = await bootAndWhere(EdgeFixtureModule)
+            started = { app }
+
+            const missing = await fetch(`${base}/edge-fixture/missing`)
+            expect(missing.status).toBe(404)
+            const missingEvent = await captured.waitForPath(
+                '/edge-fixture/missing'
+            )
+            expect(missingEvent.level).toBe('warn')
+            expect(missingEvent.fields).toMatchObject({
+                method: 'GET',
+                path: '/edge-fixture/missing',
+                status: 404,
+                durationMs: expect.any(Number),
+                correlationId: expect.any(String),
+            })
+
+            const boom = await fetch(`${base}/edge-fixture/boom`)
+            expect(boom.status).toBe(503)
+            const boomEvent = await captured.waitForPath('/edge-fixture/boom')
+            expect(boomEvent.level).toBe('error')
+            expect(boomEvent.fields).toMatchObject({
+                method: 'GET',
+                path: '/edge-fixture/boom',
+                status: 503,
+                durationMs: expect.any(Number),
+                correlationId: expect.any(String),
+            })
+        })
     })
 
     it('refuses to serve when a declared dependency is missing', async () => {

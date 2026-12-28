@@ -7,7 +7,7 @@ import { deriveIngressProviderToken } from '../../platform-ingress/services/ingr
 
 import { TraefikIngressConfigController } from './traefik-ingress-config.controller'
 
-import type { PlatformSecretShape } from '../../auth/orpc/secrets'
+import type { PurposeSecretsShape } from '../../node-state/purpose-secrets'
 import type { TraefikIngressConfigServiceShape } from '../services/traefik-ingress-config/traefik-ingress-config.service'
 
 const config = { http: { routers: {}, services: {} } }
@@ -16,9 +16,19 @@ function controller() {
     const service = {
         buildDynamicConfig: vi.fn(() => Effect.succeed(config)),
     } as unknown as TraefikIngressConfigServiceShape
-    const secrets: PlatformSecretShape = {
-        get: () => Effect.succeed('s3cret'),
-        accepted: () => Effect.succeed(['s3cret', 'older-s3cret']),
+    const accepted = vi.fn((purpose: string) =>
+        Effect.succeed(purpose === 'ingress' ? ['s3cret', 'older-s3cret'] : [])
+    )
+    const secrets: PurposeSecretsShape = {
+        get: (purpose) =>
+            Effect.succeed(purpose === 'ingress' ? 's3cret' : null),
+        accepted,
+        ring: (purpose) =>
+            Effect.succeed(
+                purpose === 'ingress'
+                    ? { generation: 1, current: 's3cret', previous: [] }
+                    : null
+            ),
     }
     const host = {
         runUnwrapped: (effect: Effect.Effect<unknown>) =>
@@ -29,18 +39,20 @@ function controller() {
         controller: new TraefikIngressConfigController(service, secrets, host),
         service,
         response,
+        accepted,
     }
 }
 
 describe('TraefikIngressConfigController', () => {
     it('serves the dynamic configuration to an ingress presenting the derived token', async () => {
-        const { controller: c, response } = controller()
+        const { controller: c, response, accepted } = controller()
         expect(
             await c.dynamicConfig(
                 deriveIngressProviderToken('s3cret'),
                 response
             )
         ).toBe(config)
+        expect(accepted).toHaveBeenCalledWith('ingress')
         expect(response.status).not.toHaveBeenCalled()
     })
 

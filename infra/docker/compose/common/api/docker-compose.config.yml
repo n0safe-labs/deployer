@@ -5,9 +5,17 @@
 # orchestrators extend the variant and add only per-project wiring
 # (container_name, networks, depends_on, MANAGED_* flags).
 # =====================================================================
+# R3.2 shared bounded container-log rotation (DL-005).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   api:
     restart: unless-stopped
+    logging: *logging
     dns:
       - 8.8.8.8
       - 8.8.4.4
@@ -20,7 +28,7 @@ services:
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
-          TRAEFIK_CONFIG_VOLUME: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
+      TRAEFIK_CONFIG_VOLUME: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
       DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
       DEPLOYER_TRAEFIK_IMAGE: ${DEPLOYER_TRAEFIK_IMAGE:-traefik:v3.6.10}
       DEPLOYER_TRAEFIK_HTTP_PORT: ${DEPLOYER_TRAEFIK_HTTP_PORT:-80}

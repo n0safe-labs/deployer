@@ -2,7 +2,8 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { InboxIncident } from '@deployer/bff-contracts'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { AttentionClientsPort } from '../../attention/attention.clients.port'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
@@ -132,7 +133,7 @@ function makeService(input: {
     // An operational generation must never touch identity; the throw proves it.
     // `screen` does read the identity analytics legs, so those are answered here.
     const port = {
-        effectFor: (name: string) => {
+        bindEffect: (name: string) => {
             if (name === 'identity') return analytics
             if (name === 'runtime') return runtime
             if (name === 'project') return project
@@ -150,7 +151,8 @@ function makeService(input: {
             | IncidentService
             | IncidentRepository
             | AttentionClientsPort
-            | DatabasePort
+            | PlatformSecret
+            | ServiceClients
         >
     ) =>
         Effect.runPromise(
@@ -164,7 +166,11 @@ function makeService(input: {
                 Effect.provideService(IncidentService, { list } as never),
                 Effect.provideService(IncidentRepository, {} as never),
                 Effect.provideService(AttentionClientsPort, {} as never),
-                Effect.provideService(DatabasePort, { db: {} } as never)
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never),
+                Effect.provideService(ServiceClients, {} as never)
             )
         )
     return {

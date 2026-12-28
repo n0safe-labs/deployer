@@ -698,7 +698,11 @@ export class ScheduleExecutor extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const startedAt = Date.now()
                 const repository = yield* ServiceScheduleRepository
-                const runId = plan.labels['deployer.schedule_run_id'] ?? null
+                // One-shot app jobs carry no schedule-run row: ledger writes are off.
+                const runId =
+                    plan.ledger === false
+                        ? null
+                        : (plan.labels['deployer.schedule_run_id'] ?? null)
                 const budget: RunLogBudget = { bytes: 0, excerpt: '' }
                 // Shared with the TTL branch below: a run cut short still reports every
                 // step it got to, so the operator sees where it stopped.

@@ -509,7 +509,7 @@ future CLI), never by an environment variable. `node.configure` is a patch: it s
 write, moves `updatedAt` on every write, and leaves unnamed fields alone.
 
 The record carries **two ids**. `agentId` is the agent's own identity on the mesh (`node-<uuid>`, generated on its first
-boot); `config.nodeId` is the platform node id — a UUID that the global database's `cluster_nodes` row is keyed by — and
+boot); `config.nodeId` is the platform node id — a UUID that the fleet service database's `cluster_nodes` row is keyed by — and
 it exists only once the node is configured. Setup (or a CLI) writes it through `node.configure`; nothing invents it.
 
 The API no longer invents a placeholder `node_config` row at boot, and no longer reads `MESH_NODE_ID`: at boot it asks
@@ -761,7 +761,7 @@ node's setup wizard the operator pastes it, and nothing else is typed: no addres
    flow waits for that rather than failing at once. The answer is the fleet's version and the WireGuard mesh the
    node's entry must name.
 3. **`version_check`**: a node behind the fleet's version is refused; one ahead may join.
-4. **`register_node`**: `enrollment.enroll` records the node in the fleet's registry and answers the shared database URL,
+4. **`register_node`**: `enrollment.enroll` records the node in the fleet's registry and answers the global ops database URL,
    the swarm role the fleet decides (a node can neither promote itself nor found a rival swarm) and the WireGuard roster
    that admits the node's signed entry. Then `finalize` persists the node config and the swarm join converges.
 

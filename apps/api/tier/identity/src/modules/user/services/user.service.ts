@@ -919,9 +919,11 @@ export class UserService extends Context.Service<
                 const passwordHash = yield* Effect.promise(() =>
                     hashPassword(password)
                 )
-                yield* users.setPassword(id, passwordHash)
-                // A password change that leaves a session alive is not a change: whoever had the old one keeps access.
-                yield* users.revokeCredentials(id)
+                // Password write, session/API-key deletion and authz_epoch bump are ONE
+                // transaction: a password change that leaves a session or a live token is
+                // not a change. The epoch bump is global (all users' live tokens stop
+                // verifying within the resolver's epoch-cache TTL); the tradeoff is accepted.
+                yield* users.setPasswordAndRevokeCredentials(id, passwordHash)
 
                 const audit = yield* AuditService
                 yield* audit.record({

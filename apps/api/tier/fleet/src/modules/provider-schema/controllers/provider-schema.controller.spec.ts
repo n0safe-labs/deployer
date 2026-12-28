@@ -1,6 +1,6 @@
 import '@orpc/effect/extensions/effect'
 
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
@@ -30,7 +30,7 @@ const context = {
             Context.add(AccessPolicy, {
                 store: {
                     capabilities: () =>
-                        Promise.resolve({ permissions: [], sources: [] }),
+                        Effect.succeed({ permissions: [], sources: [] }),
                 },
                 mode: 'off' as const,
             }),

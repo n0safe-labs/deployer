@@ -26,8 +26,8 @@ const candidate = (id: string, status: string, hour: number) => ({
 
 function setup() {
     const repository = {
-        findRetentionTargets: vi.fn((): Promise<RetentionTarget[]> =>
-            Promise.resolve([
+        findRetentionTargets: vi.fn((): Effect.Effect<RetentionTarget[]> =>
+            Effect.succeed([
                 {
                     id: 'svc-1',
                     deploymentRetention: { maxSuccessfulDeployments: 2 },
@@ -35,7 +35,7 @@ function setup() {
             ])
         ),
         findRetentionCandidates: vi.fn(() =>
-            Promise.resolve([
+            Effect.succeed([
                 candidate('4', 'success', 4),
                 candidate('3', 'success', 3),
                 candidate('2', 'success', 2),
@@ -43,9 +43,9 @@ function setup() {
             ])
         ),
         pruneLogsOlderThan: vi.fn((_serviceId: string, _cutoff: Date) =>
-            Promise.resolve(0)
+            Effect.succeed(0)
         ),
-        delete: vi.fn(() => Promise.resolve()),
+        delete: vi.fn(() => Effect.void),
     }
     const remove = vi.fn(() => Effect.void)
     const docker = { images: { remove } }
@@ -90,15 +90,17 @@ describe('DeploymentRetentionService', () => {
 
     it('removes the image of each pruned run when keepArtifacts is off', async () => {
         const { repository, remove, run } = setup()
-        repository.findRetentionTargets.mockResolvedValue([
-            {
-                id: 'svc-1',
-                deploymentRetention: {
-                    maxSuccessfulDeployments: 2,
-                    keepArtifacts: false,
+        repository.findRetentionTargets.mockReturnValue(
+            Effect.succeed([
+                {
+                    id: 'svc-1',
+                    deploymentRetention: {
+                        maxSuccessfulDeployments: 2,
+                        keepArtifacts: false,
+                    },
                 },
-            },
-        ])
+            ])
+        )
 
         await run()
 
@@ -108,15 +110,17 @@ describe('DeploymentRetentionService', () => {
 
     it('skips a service that opted out of cleanup', async () => {
         const { repository, run } = setup()
-        repository.findRetentionTargets.mockResolvedValue([
-            {
-                id: 'svc-1',
-                deploymentRetention: {
-                    maxSuccessfulDeployments: 2,
-                    autoCleanup: false,
+        repository.findRetentionTargets.mockReturnValue(
+            Effect.succeed([
+                {
+                    id: 'svc-1',
+                    deploymentRetention: {
+                        maxSuccessfulDeployments: 2,
+                        autoCleanup: false,
+                    },
                 },
-            },
-        ])
+            ])
+        )
 
         await run()
 
@@ -126,17 +130,19 @@ describe('DeploymentRetentionService', () => {
 
     it('expires old logs even for a service that keeps every deployment (DEPLOY-055)', async () => {
         const { repository, run } = setup()
-        repository.findRetentionTargets.mockResolvedValue([
-            {
-                id: 'svc-1',
-                deploymentRetention: {
-                    maxSuccessfulDeployments: 2,
-                    autoCleanup: false,
+        repository.findRetentionTargets.mockReturnValue(
+            Effect.succeed([
+                {
+                    id: 'svc-1',
+                    deploymentRetention: {
+                        maxSuccessfulDeployments: 2,
+                        autoCleanup: false,
+                    },
+                    projectSettings: { autoCleanupDays: 7 },
                 },
-                projectSettings: { autoCleanupDays: 7 },
-            },
-        ])
-        repository.pruneLogsOlderThan.mockResolvedValue(12)
+            ])
+        )
+        repository.pruneLogsOlderThan.mockReturnValue(Effect.succeed(12))
 
         await run()
 

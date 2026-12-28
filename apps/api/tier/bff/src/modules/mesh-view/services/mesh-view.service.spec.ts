@@ -196,7 +196,7 @@ type Answers = {
     readonly streamTopology?: () => Effect.Effect<unknown, unknown>
 }
 
-/** The service over a fake fleet client whose `effectFor` answers every contract with the same object. */
+/** The service over a fake fleet client whose `bindEffect` answers every contract with the same object. */
 function makeService(answers: Answers = {}) {
     const fleet = {
         membershipSnapshot: vi.fn(
@@ -225,13 +225,13 @@ function makeService(answers: Answers = {}) {
                 (() => Effect.succeed(observableOf(snapshot)))
         ),
     }
-    const effectFor = vi.fn(() => fleet)
+    const bindEffect = vi.fn(() => fleet)
     const service = provideTo(new MeshViewService.live(), (effect) =>
         effect.pipe(
-            Effect.provideService(MeshViewClientsPort, { effectFor } as never)
+            Effect.provideService(MeshViewClientsPort, { bindEffect } as never)
         )
     )
-    return { service, fleet, effectFor }
+    return { service, fleet, bindEffect }
 }
 
 describe('the mesh view screens', () => {

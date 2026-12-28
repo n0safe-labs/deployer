@@ -94,6 +94,45 @@ x-onboarding-gate: &onboarding-gate
   BETTER_AUTH_SECRET: ${AUTH_SECRET:-dev-only-auth-secret-change-me-0123456789abcdef}
   ACTOR_CLAIM_SECRET: ${ACTOR_CLAIM_SECRET:-dev-only-actor-claim-secret-change-me-0123456789abcdef}
 
+# ── Database-per-service, shared by every tier app ─────────────────────
+# Mandatory split topology: every service has its own database (`<svc>_db`)
+# and role (`<svc>`). There is no shared-mode selector and no per-service mode
+# variable. The per-app values below name the service and hold only that
+# service's credentials; cached platform processes inherit the platform
+# connection from this anchor.
+#
+# The ORCHESTRATOR needs every `SERVICE_DB_<SVC>_PASSWORD`/`_URL`: it creates
+# all service databases/roles and applies each service's migrations before
+# that service is rolled. A tier app only needs its own entry.
+x-service-db: &service-db
+  # Platform data always lives in `platform_db` (role `platform`). Role
+  # `platform` is provisioned by the orchestrator from `PLATFORM_DB_PASSWORD`
+  # (or an explicit `PLATFORM_DB_URL`); there is no shared fallback.
+  PLATFORM_DB_URL: ${PLATFORM_DB_URL:-}
+  PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:-}
+  # auto: `database` for identity, `identity` for every non-identity service
+  # process. The DB-less agent uses the remote role-catalogue module; jobs
+  # wiring is handled separately. Set explicitly only to override that rule.
+  ROLE_CATALOGUE_SOURCE: ${ROLE_CATALOGUE_SOURCE:-auto}
+
+# ── Auth provider, shared by every non-identity tier app ────────────────
+# Identity is always split, so every non-identity process (including the BFF
+# and workers) defaults to `remote` and resolves sessions through
+# `AUTH_SERVICE_URL`. Identity itself is forced to `local` below; the delivery
+# worker (identity scope) also sets `local` explicitly. Static compose service
+# names stay `svc-identity` even when `DEPLOYER_PREFIX` is set.
+x-service-auth: &service-auth
+  AUTH_PROVIDER: ${AUTH_PROVIDER:-remote}
+  AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://svc-identity:3102}
+
+# Shared bounded log rotation (DL-005, R3.2). Direct services in this file
+# reference this anchor; included/extends bases carry their own copy.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   # ── The internal-package builder ───────────────────────────────────────
   # Every app mounts `dep-output` READ-ONLY and imports its `@deployer/*` packages
@@ -116,17 +155,28 @@ services:
       file: ./common/database/global/docker-compose.config.yml
       service: global-db
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-global-db
-    profiles: ["all", "dashboard", "services", "api", "setup"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     networks:
-      # `aliases` is the contract: apps address the database as `global-db`
-      # (`MANAGED_GLOBAL_DB_HOST`), which is the alias the SWARM service carries
-      # in every other profile. Carrying the same alias here means one URL
-      # resolves in both stacks and no app knows which kind of database it has.
+      # The compose API base defaults `MANAGED_GLOBAL_DB_HOST=compose-global-db`
+      # (the orchestrator's MANAGED_GLOBAL_DB_URL uses the same default), so
+      # that alias must resolve on `deployer_platform`; the service name
+      # `global-db` is also an automatic alias there. The comment below keeps
+      # the alias contract explicit for both networks.
+      # `drizzle-gateway` reaches it on `shared`; its DSN default is `global-db`
+      # (service name, also automatic on every attached network), and
+      # `compose-global-db` is repeated there so a `MANAGED_GLOBAL_DB_HOST=
+      # compose-global-db` override resolves on `shared` too (DL-048).
       deployer_platform:
         aliases:
           - compose-global-db
-      # `drizzle-gateway` reaches it on `shared`.
-      shared: {}
+      # `drizzle-gateway` reaches it on `shared`. `global-db` is the service
+      # name (always an alias on every attached network); `compose-global-db`
+      # is repeated here so a `MANAGED_GLOBAL_DB_HOST=compose-global-db`
+      # override resolves on `shared` too (DL-048).
+      shared:
+        aliases:
+          - global-db
+          - compose-global-db
 
   # ── The orchestrator: FIRST, because everything else gates on it ────────
   # It answers "may this app serve?" (`/orchestrator/gate`), so it must be healthy
@@ -135,7 +185,7 @@ services:
   # it is what releases them, and waiting on them would be a cycle.
   svc-orchestrator:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator-dev
-    profiles: ["all", "dashboard", "services", "api"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     depends_on:
       dependency-builder:
         condition: service_healthy
@@ -145,17 +195,28 @@ services:
       node-agent:
         condition: service_healthy
     environment:
+      # Advertise the compose SERVICE NAME (resolvable on deployer_platform and
+      # app_network_dev); the port comes from the service catalog, forming
+      # ws://<host>:<port>/mesh/ws. An explicit MESH_ADVERTISE_URL stays authoritative.
+      MESH_ADVERTISE_HOST: svc-orchestrator
       # No onboarding gate: the gate IS this app. Pointing it at the BFF would make
       # the boot authority wait for something it has not released yet.
-      WAIT_FOR_SETUP_URL: ""
+      WAIT_FOR_SETUP_URL: ''
+      # Dev-only installer claim default (matches common/setup dev); the shared
+      # common API base carries no dev default, so it lives with the dev stack.
+      SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-dev-only-setup-claim-change-me}
       # The wizard's server half. Setup forwards `/setup/*` here, and this process
       # forwards the provisioning calls it does not answer itself to the API.
       SETUP_MODE: ${SETUP_MODE:-dev}
-      VITE_CONFIG_NATIVE_IGNORE_WARNING: "true"
+      VITE_CONFIG_NATIVE_IGNORE_WARNING: 'true'
       # The wizard's server half is the one BFF, on its one port. No host/port pair to
-      # reinterpret: `SETUP_API_URL` names it, and the default is the service itself.
-      SETUP_API_URL: ${SETUP_API_URL:-http://bff:3007}
-      SETUP_API_PORT: ${SETUP_API_PORT:-3007}
+      # reinterpret: `SETUP_API_URL` names it, and the default is derived from the
+      # single dev source `BFF_PORT` (3007).
+      SETUP_API_URL: ${SETUP_API_URL:-http://bff:${BFF_PORT:-3007}}
+      SETUP_API_PORT: ${SETUP_API_PORT:-${BFF_PORT:-3007}}
+      # Shared supervisors (managed-web / Traefik route writers) read `API_PORT`;
+      # keep it on the same single source as the BFF and setup wiring.
+      API_PORT: ${BFF_PORT:-3007}
       # ── TELL IT THE DATABASE ALREADY EXISTS ────────────────────────────
       # Compose owns the global Postgres here, and nothing would otherwise
       # persist its URL: the wizard would provision a SECOND database and the
@@ -169,17 +230,17 @@ services:
       # ENABLED as well as URL: this process now runs the restart-path boot
       # pipeline (migrations, optional default admin) and its pool, which reads
       # the managed URL from env — it used to live in the BFF.
-      MANAGED_GLOBAL_DB_ENABLED: "true"
+      MANAGED_GLOBAL_DB_ENABLED: 'true'
       MANAGED_GLOBAL_DB_URL: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-compose-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
       # Compose owns Redis too: without this the Redis supervisor would try to
       # run a swarm service on a process that has no engine socket.
-      MANAGED_REDIS_ENABLED: "true"
+      MANAGED_REDIS_ENABLED: 'true'
       MANAGED_REDIS_HOST: redis
-      MANAGED_REDIS_PORT: "6379"
+      MANAGED_REDIS_PORT: '6379'
       # Compose owns the ingress here (`traefik:` below publishes :80), so the
       # handover only ROUTES through it — writing the dynamic files into the
       # shared config volume — and must not start a second one.
-      MANAGED_TRAEFIK_ENABLED: "true"
+      MANAGED_TRAEFIK_ENABLED: 'true'
       # The orchestrator owns the compose ingress config file. Without this the
       # publisher silently skips, and a route change (sleep/wake, new preview)
       # waits for a Traefik restart instead of the next 10 s publish.
@@ -194,25 +255,20 @@ services:
       # every two minutes. The admin door is the same deployment fact on its own volume.
       NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
       NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
-      # ── THE INSTALL AS A ONE-SHOT JOB (docs/architecture/setup-proposal.md, phase B) ──
-      # ON, written here and not in a script or an env file, so no way of starting the stack can lose it. The
-      # orchestrator starts a container from the identity image, runs `bun run provision` in it (migrations + the
-      # first admin) and removes it; the install no longer lives in the API. The API (bff) has no Docker socket
-      # by design, so the old in-API install fails at "Finalize setup" reading the Swarm. The three settings below
-      # tell the job how to start in THIS compose project: the image the tier already built, the network where the
-      # database is reachable by name, and the shared package output.
-      # `ORCHESTRATOR_RUNS_INSTALL=0` in the shell is still the way back to the in-API install.
-      ORCHESTRATOR_RUNS_INSTALL: ${ORCHESTRATOR_RUNS_INSTALL:-1}
+      # ── IN-PROCESS PROVISIONING ──────────────────────────────────────────
+      # Local provisioning always runs in-process in the orchestrator
+      # (`InstallJobService.runLocalProvisioning` + `ServiceDatabaseProvisioner`):
+      # global ops baseline, all five split service databases, mandatory
+      # `platform_db`, and the first admin in `identity_db`. No flag, no one-shot
+      # container, identity image or `provision` script.
       # The console container and the port it serves on INSIDE the platform network: the
       # orchestrator writes the `web.<host>` route to `DEPLOYER_WEB_TARGET:<this port>`. The console
       # is the dashboard, so both defaults name it — one architecture, no per-profile rewrite.
-      DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET:-dashboard-dev}
+      # No colon: an explicit empty value disables the web route (same contract as the shared anchor).
+      DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET-dashboard-dev}
       # Compose runs the dashboard; the managed-web supervisor must only route to it.
-      MANAGED_WEB_APP_EXTERNAL: "true"
+      MANAGED_WEB_APP_EXTERNAL: 'true'
       NEXT_PUBLIC_APP_PORT: ${DEPLOYER_WEB_PORT:-${NEXT_PUBLIC_APP_PORT:-3100}}
-      DEPLOYER_INSTALL_IMAGE: ${DEPLOYER_INSTALL_IMAGE:-${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-identity:latest}
-      INSTALL_JOB_NETWORK: ${INSTALL_JOB_NETWORK:-deployer-platform}
-      INSTALL_JOB_DEP_OUTPUT_VOLUME: ${INSTALL_JOB_DEP_OUTPUT_VOLUME:-${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_dep_output_dev}
       # The SAME `node_config` the tier reads. `setup_done` / `databaseUrl` are
       # what the restart bootstrap uses to apply pending migrations; without this
       # the orchestrator writes its own container-local copy and the tier never
@@ -224,9 +280,32 @@ services:
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
+      # ── DATABASE-PER-SERVICE, ORCHESTRATOR SIDE ────────────────────────
+      # Mandatory split: it creates each service's database/role and applies
+      # that service's migrations before rolling its image. Every password and
+      # URL is named here, because the orchestrator is the one control plane
+      # allowed to hold them.
+      # An unset password is not defaulted: split mode fails with the variable
+      # name instead of creating a known-credential role.
+      #
+      # Auth/claim parity: like every other tier app, the orchestrator signs and
+      # verifies with the dev-only AUTH_SECRET / ACTOR_CLAIM_SECRET defaults from
+      # x-onboarding-gate (the explicit WAIT_FOR_SETUP_URL: '' above wins).
+      <<: [*onboarding-gate, *service-db]
+      SERVICE_DB_IDENTITY_PASSWORD: ${SERVICE_DB_IDENTITY_PASSWORD:-}
+      SERVICE_DB_PROJECT_PASSWORD: ${SERVICE_DB_PROJECT_PASSWORD:-}
+      SERVICE_DB_RUNTIME_PASSWORD: ${SERVICE_DB_RUNTIME_PASSWORD:-}
+      SERVICE_DB_FLEET_PASSWORD: ${SERVICE_DB_FLEET_PASSWORD:-}
+      SERVICE_DB_HEALTH_PASSWORD: ${SERVICE_DB_HEALTH_PASSWORD:-}
+      SERVICE_DB_IDENTITY_URL: ${SERVICE_DB_IDENTITY_URL:-}
+      SERVICE_DB_PROJECT_URL: ${SERVICE_DB_PROJECT_URL:-}
+      SERVICE_DB_RUNTIME_URL: ${SERVICE_DB_RUNTIME_URL:-}
+      SERVICE_DB_FLEET_URL: ${SERVICE_DB_FLEET_URL:-}
+      SERVICE_DB_HEALTH_URL: ${SERVICE_DB_HEALTH_URL:-}
     volumes:
-      # `api_local_db_data_dev` holds each app's local SQLite (`node_config`):
-      # the orchestrator is setup's writer, the tier is the reader.
+      # `api_local_db_data_dev` holds the local SQLite (`node_config`). The
+      # orchestrator is setup's writer and the phase-4 exception; scheduled tier
+      # apps read the agent-written projection instead.
       - api_local_db_data_dev:/app/data
       # The ingress files this process writes; Traefik reads the same volume.
       - deployer-traefik-config:/app/traefik-configs
@@ -238,24 +317,37 @@ services:
       - app_network_dev
   svc-health:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-health-dev
-    profiles: ["all", "dashboard", "services", "api"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     depends_on:
-      redis:
-        condition: service_healthy
       dependency-builder:
         condition: service_healthy
       # The boot authority: its `/health` is what tells this app it may serve.
       svc-orchestrator:
         condition: service_healthy
     environment:
-      <<: *onboarding-gate
+      <<: [*onboarding-gate, *service-db, *service-auth]
+      MESH_ADVERTISE_HOST: svc-health
+      DB_SERVICE: health
+      SERVICE_DB_URL: ${SERVICE_DB_HEALTH_URL:-}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_HEALTH_PASSWORD:-}
+      # The run-volume door: the probe runner asks this node's agent to execute
+      # in-container checks. Read-only access, no admin door.
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      # Projection canary: health reads the agent-written secrets file instead
+      # of the shared local DB (no /app/data mount below).
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: health
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-secrets-health:/run/deployer-secrets:ro
     networks:
       - deployer_platform
       - app_network_dev
 
   svc-identity:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-identity-dev
-    profiles: ["all", "dashboard", "services", "api"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     depends_on:
       redis:
         condition: service_healthy
@@ -265,22 +357,33 @@ services:
       svc-orchestrator:
         condition: service_healthy
     environment:
-      <<: *onboarding-gate
+      <<: [*onboarding-gate, *service-db]
+      MESH_ADVERTISE_HOST: svc-identity
+      DB_SERVICE: identity
+      # Forced local: identity is the auth authority, and remote on identity is
+      # refused at boot. A global `AUTH_PROVIDER=remote` must not flip it.
+      AUTH_PROVIDER: local
+      SERVICE_DB_URL: ${SERVICE_DB_IDENTITY_URL:-}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_IDENTITY_PASSWORD:-}
       # Approvals and step-up are answered through the mesh: without the agent's door this tier
       # runs "without the mesh" and every production release fails with
       # `403 No replica of identity is available`.
       NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
       NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: identity
     volumes:
       - deployer-node-agent-run:/run/deployer-node
       - deployer-node-agent-admin:/run/deployer-node-admin
+      - deployer-node-secrets-identity:/run/deployer-secrets:ro
     networks:
       - deployer_platform
       - app_network_dev
 
   svc-project:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-project-dev
-    profiles: ["all", "dashboard", "services", "api"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     depends_on:
       redis:
         condition: service_healthy
@@ -290,14 +393,25 @@ services:
       svc-orchestrator:
         condition: service_healthy
     environment:
-      <<: *onboarding-gate
+      <<: [*onboarding-gate, *service-db, *service-auth]
+      MESH_ADVERTISE_HOST: svc-project
+      DB_SERVICE: project
+      SERVICE_DB_URL: ${SERVICE_DB_PROJECT_URL:-}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_PROJECT_PASSWORD:-}
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: project
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-secrets-project:/run/deployer-secrets:ro
     networks:
       - deployer_platform
       - app_network_dev
 
   svc-runtime:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-runtime-dev
-    profiles: ["all", "dashboard", "services", "api"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     depends_on:
       redis:
         condition: service_healthy
@@ -306,17 +420,31 @@ services:
       # The boot authority: its `/health` is what tells this app it may serve.
       svc-orchestrator:
         condition: service_healthy
+      # Prebuild deployer-scanner-runner:latest before runtime starts, so the
+      # scanner image exists before Docker scanning asks for it (DL-071).
+      scanner-runner-image:
+        condition: service_completed_successfully
     environment:
-      <<: *onboarding-gate
+      <<: [*onboarding-gate, *service-db, *service-auth]
+      MESH_ADVERTISE_HOST: svc-runtime
+      DB_SERVICE: runtime
+      SERVICE_DB_URL: ${SERVICE_DB_RUNTIME_URL:-}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_RUNTIME_PASSWORD:-}
       # The same agent wiring as svc-fleet (see there): this tier supervises the agent too, so it needs the door's
       # path, the run volume below and the same advertise setting, or it computes a different agent spec and the two
       # services replace each other's container.
       NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      # Operator actions and projection: runtime is one of the two admin-door apps.
+      NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+      # Projection: reads the agent-written secrets instead of the shared local DB.
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: runtime
       NODE_AGENT_ADVERTISE_URL: ${NODE_AGENT_ADVERTISE_URL:-auto}
       # ONE owner of the agent container: svc-fleet. This tier pulls in the launcher through a shared module, which
       # made it a second owner, and two owners replace each other's container whenever their specs differ by a byte.
       # It still reads the agent's door (the socket and variable above); it just never creates or restarts the container.
-      NODE_AGENT_SUPERVISE: "false"
+      NODE_AGENT_SUPERVISE: 'false'
       # DEV ONLY, `shadow`: decide and log, never refuse. Many runtime handlers are declared
       # `accessDeferred` and do not yet call `Resource.require`, so under `enforce` every one
       # answers 500 "access never decided". The log still names each one, which is the
@@ -334,13 +462,15 @@ services:
       AUTOSCALER_INTERVAL_SECONDS: ${AUTOSCALER_INTERVAL_SECONDS:-30}
     volumes:
       - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
+      - deployer-node-secrets-runtime:/run/deployer-secrets:ro
     networks:
       - deployer_platform
       - app_network_dev
 
   svc-fleet:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-fleet-dev
-    profiles: ["all", "dashboard", "services", "api"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     depends_on:
       redis:
         condition: service_healthy
@@ -350,25 +480,35 @@ services:
       svc-orchestrator:
         condition: service_healthy
     environment:
-      <<: *onboarding-gate
+      <<: [*onboarding-gate, *service-db, *service-auth]
+      MESH_ADVERTISE_HOST: svc-fleet
+      DB_SERVICE: fleet
+      SERVICE_DB_URL: ${SERVICE_DB_FLEET_URL:-}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_FLEET_PASSWORD:-}
       # Where the agent's door is, on the run volume mounted below. Unset, this tier looks for the agent at a
       # default path inside its own data directory, finds nothing, and its bootstrap replaces the (healthy) agent
       # container every 30 seconds because it "cannot see its door".
       NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      # Operator actions and projection: fleet is one of the two admin-door apps.
+      NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+      # Projection: reads the agent-written secrets instead of the shared local DB.
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: fleet
       # Fleet and runtime BOTH supervise the agent, and each replaces the container when its env differs from what it
       # would create. The advertise address is computed from the creator's own interfaces, which in a bridge container
       # is a different IP per container, so the two replaced each other's agent every 30 seconds. `auto` leaves it out
       # and the (host-network) agent resolves its own. Keep this identical in every service that supervises the agent.
       NODE_AGENT_ADVERTISE_URL: ${NODE_AGENT_ADVERTISE_URL:-auto}
       # The console this stack serves: the dashboard container, on the port it listens on.
-      # The shared API anchor still defaults to the retired `web-dev`; this stack has no
-      # web-dev, so both are pinned here rather than left to a stale shell variable.
-      DEPLOYER_WEB_TARGET: dashboard-dev
+      # Defaults to `dashboard-dev` like the shared anchor; no colon so an explicit
+      # empty override disables the web route instead of falling back.
+      DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET-dashboard-dev}
       NEXT_PUBLIC_APP_PORT: ${DASHBOARD_PORT:-3100}
       # The public API this tier's ingress configuration must point at. The fleet serves
       # `/internal/ingress/traefik-config` (it owns the lanes), but the API is another process
       # (`bff`), so `apiBackend()` cannot derive it from "my own container".
-      DEPLOYER_API_URL: ${DEPLOYER_API_URL:-http://bff:3007}
+      DEPLOYER_API_URL: ${DEPLOYER_API_URL:-http://bff:${BFF_PORT:-3007}}
       # Compose owns the public edge's connector (`edge-connector` below), so the connector supervisor
       # hands it the desired spec through this directory instead of creating a swarm service it cannot start.
       MANAGED_EDGE_CONNECTOR_HANDOFF_DIR: /app/edge-connector
@@ -387,9 +527,217 @@ services:
       # state, the lanes) are written THROUGH the node's agent, and this tier is the one that dials it. When the
       # orchestrator schedules the tier as a Swarm service it mounts this itself; a tier started by plain compose
       # did not, and every write failed with "no mesh agent on this node" while the agent was up and healthy.
-      # Only the run volume: the ADMIN door stays off the tier on purpose, so a compromised service container
-      # cannot rotate the swarm secret.
+      # Fleet is one of the two admin-door apps (with runtime): the admin socket is on its own volume below.
+      # The secrets volume is the agent-written projection, mounted read-only.
       - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
+      - deployer-node-secrets-fleet:/run/deployer-secrets:ro
+    networks:
+      - deployer_platform
+      - app_network_dev
+
+  svc-agent:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-agent-dev
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    depends_on:
+      dependency-builder:
+        condition: service_healthy
+      # The boot authority: its `/health` is what tells this app it may serve.
+      svc-orchestrator:
+        condition: service_healthy
+    environment:
+      <<: [*onboarding-gate, *service-auth]
+      # Projection-only, DB-less agent: remote auth and remote role catalogue;
+      # secrets come from the agent-written projection below.
+      MESH_ADVERTISE_HOST: svc-agent
+      # Agent API reads secrets from the agent-written projection and resolves
+      # sessions and the role catalogue remotely (no database of its own).
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: agent
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-secrets-agent:/run/deployer-secrets:ro
+    networks:
+      - deployer_platform
+      - app_network_dev
+
+  # ── svc-jobs: platform job queue ──────────────────────────────────────
+  # Projection-enabled tier app: reads secrets from its own agent projection
+  # volume, not the shared local DB. No DB_SERVICE: jobs uses the global DB.
+  svc-jobs:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-jobs-dev
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    depends_on:
+      dependency-builder:
+        condition: service_healthy
+      svc-orchestrator:
+        condition: service_healthy
+    environment:
+      <<: [*onboarding-gate, *service-db, *service-auth]
+      MESH_ADVERTISE_HOST: svc-jobs
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: jobs
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-secrets-jobs:/run/deployer-secrets:ro
+    networks:
+      - deployer_platform
+      - app_network_dev
+
+  # ── Purpose workers: standalone apps under apps/workers/<purpose> ───────
+  # Each service is its own image/package built from common/api worker base
+  # (own APP=@deployer/worker-<purpose>, APP_SRC_DIR=workers/<purpose>, worker
+  # tag, logical-base mounts). Four purpose workers replace the old six scope
+  # mirrors; base scope is runtime (execution), identity (delivery), bff
+  # (maintenance), fleet (reconciliation). These dev overrides add
+  # container/profile/start order, dev mounts and worker-role env.
+  # `DEPLOYER_PROCESS_ROLE=worker` + `DEPLOYER_WORKER_SCOPE=<purpose>` switch
+  # the process into queue-consumer mode.
+  svc-execution-worker:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-execution-worker-dev
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    depends_on:
+      redis:
+        condition: service_healthy
+      dependency-builder:
+        condition: service_healthy
+      svc-orchestrator:
+        condition: service_healthy
+      scanner-runner-image:
+        condition: service_completed_successfully
+    environment:
+      <<: [*onboarding-gate, *service-db, *service-auth]
+      MESH_ADVERTISE_HOST: svc-execution-worker
+      DEPLOYER_PROCESS_ROLE: worker
+      DEPLOYER_WORKER_SCOPE: execution
+      DB_SERVICE: runtime
+      SERVICE_DB_URL: ${SERVICE_DB_RUNTIME_URL:-}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_RUNTIME_PASSWORD:-}
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: runtime
+      NODE_AGENT_ADVERTISE_URL: ${NODE_AGENT_ADVERTISE_URL:-auto}
+      NODE_AGENT_SUPERVISE: 'false'
+      AUTHZ_MODE: ${SVC_RUNTIME_AUTHZ_MODE:-shadow}
+      DEPLOYER_RUNTIME_NETWORK: ${DEPLOYER_RUNTIME_NETWORK:-deployer-platform}
+      PREVIEW_IDLE_TIMEOUT_SECONDS: ${PREVIEW_IDLE_TIMEOUT_SECONDS:-900}
+      PREVIEW_SWEEP_INTERVAL_SECONDS: ${PREVIEW_SWEEP_INTERVAL_SECONDS:-60}
+      AUTOSCALER_INTERVAL_SECONDS: ${AUTOSCALER_INTERVAL_SECONDS:-30}
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
+      - deployer-node-secrets-runtime:/run/deployer-secrets:ro
+    networks:
+      - deployer_platform
+      - app_network_dev
+
+  svc-delivery-worker:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-delivery-worker-dev
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    depends_on:
+      redis:
+        condition: service_healthy
+      dependency-builder:
+        condition: service_healthy
+      svc-orchestrator:
+        condition: service_healthy
+    environment:
+      <<: [*onboarding-gate, *service-db]
+      MESH_ADVERTISE_HOST: svc-delivery-worker
+      DEPLOYER_PROCESS_ROLE: worker
+      DEPLOYER_WORKER_SCOPE: delivery
+      DB_SERVICE: identity
+      AUTH_PROVIDER: local
+      SERVICE_DB_URL: ${SERVICE_DB_IDENTITY_URL:-}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_IDENTITY_PASSWORD:-}
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: identity
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
+      - deployer-node-secrets-identity:/run/deployer-secrets:ro
+    networks:
+      - deployer_platform
+      - app_network_dev
+
+  # Maintenance worker uses the BFF projection volume/mounts and serves no
+  # public API port: it binds its own APP_PORT (3110) and calls the BFF at
+  # BFF_INTERNAL_URL (http://bff:${BFF_PORT:-3007}).
+  svc-maintenance-worker:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-maintenance-worker-dev
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    depends_on:
+      redis:
+        condition: service_healthy
+      dependency-builder:
+        condition: service_healthy
+      svc-orchestrator:
+        condition: service_healthy
+    environment:
+      <<: [*onboarding-gate, *service-auth]
+      # Platform database connection (same as x-service-db): platform data
+      # always lives in `platform_db` (role `platform`).
+      PLATFORM_DB_URL: ${PLATFORM_DB_URL:-}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:-}
+      MESH_ADVERTISE_HOST: svc-maintenance-worker
+      DEPLOYER_PROCESS_ROLE: worker
+      DEPLOYER_WORKER_SCOPE: maintenance
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: bff
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-secrets-bff:/run/deployer-secrets:ro
+    networks:
+      - deployer_platform
+      - app_network_dev
+      - shared
+
+  svc-reconciliation-worker:
+    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-reconciliation-worker-dev
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    depends_on:
+      redis:
+        condition: service_healthy
+      dependency-builder:
+        condition: service_healthy
+      svc-orchestrator:
+        condition: service_healthy
+    environment:
+      <<: [*onboarding-gate, *service-db, *service-auth]
+      MESH_ADVERTISE_HOST: svc-reconciliation-worker
+      DEPLOYER_PROCESS_ROLE: worker
+      DEPLOYER_WORKER_SCOPE: reconciliation
+      DB_SERVICE: fleet
+      SERVICE_DB_URL: ${SERVICE_DB_FLEET_URL:-}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_FLEET_PASSWORD:-}
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: fleet
+      NODE_AGENT_ADVERTISE_URL: ${NODE_AGENT_ADVERTISE_URL:-auto}
+      DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET-dashboard-dev}
+      NEXT_PUBLIC_APP_PORT: ${DASHBOARD_PORT:-3100}
+      DEPLOYER_API_URL: ${DEPLOYER_API_URL:-http://bff:${BFF_PORT:-3007}}
+      MANAGED_EDGE_CONNECTOR_HANDOFF_DIR: /app/edge-connector
+      TRAEFIK_CONFIG_BASE_PATH: /app/traefik-configs
+    volumes:
+      - deployer-edge-connector-spec:/app/edge-connector
+      - deployer-traefik-config:/app/traefik-configs
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
+      - deployer-node-secrets-fleet:/run/deployer-secrets:ro
     networks:
       - deployer_platform
       - app_network_dev
@@ -422,7 +770,7 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-traefik
     # Transitive, exactly like the monolith's: `web` and `setup` cannot be
     # reached without the entry point, so any profile naming them gets this too.
-    profiles: ["all", "dashboard", "services", "api", "setup"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     networks:
       deployer_platform:
         # The platform's OWN name for the ingress (`platformTraefikContainerName`): a tunnel's route target is
@@ -431,7 +779,8 @@ services:
         aliases:
           - deployer-traefik
   build-svc-node-agent:
-    profiles: ["all", "dashboard", "services", "api", "setup"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    logging: *logging
     build:
       context: ../../..
       # The SAME dev Dockerfile/target every application uses. The node-agent
@@ -444,8 +793,27 @@ services:
         - APP_DEPS_MODE=baked
     image: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
     pull_policy: never
-    entrypoint: ["echo", "mesh agent image built: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}"]
-    restart: "no"
+    entrypoint:
+      [
+        'echo',
+        'mesh agent image built: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}',
+      ]
+    restart: 'no'
+
+  # ── Scanner-runner image prebuild (DL-071) ─────────────────────────────
+  # Compose builds the scanner-runner image once (Docker build cache makes later
+  # runs fast) before svc-runtime starts, so its Docker scanner does not spend
+  # ~134s cold-building deployer-scanner-runner:latest after boot.
+  scanner-runner-image:
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    logging: *logging
+    build:
+      context: ../../../infra/docker/scanner-runner
+      dockerfile: Dockerfile
+    image: deployer-scanner-runner:latest
+    pull_policy: build
+    entrypoint: ['/bin/true']
+    restart: 'no'
 
   # ── The per-node mesh agent ────────────────────────────────────────────
   # Defined once in `common/node-agent/docker-compose.config.yml` and included
@@ -468,7 +836,8 @@ services:
   # in. Only `cloudflared` is ever executed, whatever the file says, and the file's image is not used: the image
   # is pinned here (`DEPLOYER_CLOUDFLARED_IMAGE`). No Docker socket is mounted.
   edge-connector:
-    profiles: ["all", "dashboard", "services", "api"]
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
+    logging: *logging
     build:
       args:
         CLOUDFLARED_IMAGE: ${DEPLOYER_CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2025.10.0}
@@ -482,18 +851,27 @@ services:
     image: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-edge-connector:dev
     container_name: deployer-edge-connector
     restart: unless-stopped
-    entrypoint: ["/bin/sh", "/connector.sh"]
+    entrypoint: ['/bin/sh', '/connector.sh']
     volumes:
       - deployer-edge-connector-spec:/spec:ro
       - ./common/edge-connector/connector.sh:/connector.sh:ro
     networks:
       - deployer_platform
+    healthcheck:
+      # Spec-aware liveness (DL-004, R3.2): absent spec = healthy idle; a valid
+      # spec requires the cloudflared child; empty/refused specs are unhealthy.
+      # The script prints the failing state/reason to stderr.
+      test: ['CMD', '/bin/sh', '/connector.sh', '--healthcheck']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
   doc-dev:
     extends:
       file: ./common/doc/docker-compose.config.dev.yml
       service: doc
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-doc-dev
-    profiles: ["all", "doc", "services"]
+    profiles: ['all', 'doc', 'services']
     depends_on:
       dependency-builder:
         condition: service_healthy
@@ -501,16 +879,20 @@ services:
       app_network_dev: {}
 
   # ── The database gateway ───────────────────────────────────────────────
-  # The operator's SQL surface onto the global Postgres. Reached through
-  # `global-db`, the alias the `deployer-postgres` container carries on the
-  # platform network.
+  # The operator's SQL surface onto the global Postgres. It joins only
+  # `shared`, where the database is reachable as `global-db` (service name)
+  # and `compose-global-db` (explicit alias on global-db above). Stay on
+  # `shared` rather than adding `deployer_platform` so the gateway keeps the
+  # smallest network footprint; the healthcheck in the base config runs a
+  # real query so an unresolvable DB host cannot report healthy.
   drizzle-gateway:
     extends:
       file: ./common/drizzle-gateway/docker-compose.config.yml
       service: drizzle-gateway
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-drizzle-gateway
+    profiles: ['all', 'dashboard', 'services', 'api', 'setup']
     environment:
-      DATABASE_URL_Deployer: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-compose-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
+      DATABASE_URL_Deployer: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
     networks:
       shared: {}
 
@@ -548,28 +930,24 @@ networks:
 # SHARED VOLUMES — declared ONCE.
 #
 # `dep_output_dev` is the builder's output, mounted read-only by every app.
-# `api_local_db_data_dev` holds each app's local SQLite (`node_config`), and
-# `api_uploads_dev` the BFF's uploads — the same volumes the monolith profile uses,
-# because they carry node-level state that must survive a profile switch.
+# `api_local_db_data_dev` holds the orchestrator's local SQLite (`node_config`),
+# the phase-4 exception (scheduled tier apps read the agent projection); and
+# `api_uploads_dev` the BFF/runtime uploads — node-level state that must survive
+# a profile switch. Every declared volume below is either mounted by a service
+# in this stack or is an explicit external contract (scanner cache, node-agent
+# volumes consumed by provisioned swarm tasks).
 # ---------------------------------------------------------------------
 volumes:
   dep_output_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_dep_output_dev
-  # The dependency-builder's Turbo cache, persisted so the entries its `turbo
-  # watch` writes survive an image rebuild. Docker seeds a new empty volume from
-  # the image's `/opt/turbo-cache` (the Dockerfile's bake), which is what keeps
-  # the first start warm. Declared here because THIS file composes the builder;
-  # see the note on the mount in `common/dependency-builder/`.
-  dep_builder_turbo_cache_dev:
-    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_dep_builder_turbo_cache_dev
   api_local_db_data_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_local_db_data_dev
   api_uploads_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_uploads_dev
-  # The vulnerability-scanner databases (trivy/grype). The runtime binds this
-  # name into the ephemeral scanner containers it creates through the Docker
-  # API; the explicit `name:` keeps that lookup independent of the compose
-  # project prefix.
+  # The vulnerability-scanner databases (trivy/grype). Intentional external
+  # contract: no compose service mounts it directly; `svc-runtime` /
+  # `execution-worker` pass this literal name via `SCANNER_CACHE_VOLUME` to the
+  # ephemeral scanner containers they create through the Docker API (DL-057).
   deployer_scanner_cache:
     name: deployer-scanner-cache
   # ── The global Postgres data (COMPOSE-OWNED CLUSTER ONLY) ──────────────
@@ -598,28 +976,26 @@ volumes:
   # credential while a public lane is served: never mount it anywhere else.
   deployer-edge-connector-spec:
     name: deployer-edge-connector-spec
-  # Turbopack's filesystem cache, one per app: web and doc have different graph
-  # roots (`web/` vs `doc/`), so sharing one directory would be wrong.
-  web_next_cache_dev:
-    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_web_next_cache_dev
+  # Turbopack's filesystem cache, one per app: doc has its own graph root,
+  # separate from the dashboard/setup caches declared in docker-compose.dev.yml.
   doc_next_cache_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_doc_next_cache_dev
-  # The package-manager and task caches the web app mounts. Same names as the
-  # monolith profile's, so the two share one warm cache instead of each
-  # downloading and rebuilding from cold.
+  # The package-manager and task caches the dev apps mount (dashboard, setup,
+  # doc). Project-scoped so two projects do not share caches.
   bun_cache_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_bun_cache_dev
   turbo_cache_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_turbo_cache_dev
-  # The web app's app-instance token, which it registers with the API at boot.
-  web_instance_token_dev:
-    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_web_instance_token_dev
   # The mesh agent's control socket. NAMED LITERALLY, never project-prefixed: the
   # agent container and the API service mount it by this exact name.
   deployer-node-agent-run:
     name: deployer-node-agent-run
   deployer-node-agent-admin:
     name: deployer-node-agent-admin
+  # The runtime door's own volume, named literally like the other door volumes:
+  # the agent binds `runtime.sock` here and every workload mounts it read-write.
+  deployer-node-runtime:
+    name: deployer-node-runtime
   # The agent's own state (identity, keys, roster). Same rule: the name is what
   # the container spec binds, so compose must adopt it rather than prefix it.
   # `docker compose` prints a "not created by Docker Compose" warning when the
@@ -627,12 +1003,37 @@ volumes:
   # the name is the contract.
   deployer-node-agent-data:
     name: deployer-node-agent-data
+  # The agent-written secret projection, mounted read-write only into the agent
+  # and read-only into projection-enabled tier apps. Literal name, like the
+  # other node-agent volumes above.
+  deployer-node-secrets:
+    name: deployer-node-secrets
+  # Per-app v3 projection volumes: the agent writes each app's own file and only
+  # that app mounts its volume read-only. Literal names, like the base volume.
+  deployer-node-secrets-health:
+    name: deployer-node-secrets-health
+  deployer-node-secrets-identity:
+    name: deployer-node-secrets-identity
+  deployer-node-secrets-project:
+    name: deployer-node-secrets-project
+  deployer-node-secrets-bff:
+    name: deployer-node-secrets-bff
+  deployer-node-secrets-fleet:
+    name: deployer-node-secrets-fleet
+  deployer-node-secrets-runtime:
+    name: deployer-node-secrets-runtime
+  deployer-node-secrets-jobs:
+    name: deployer-node-secrets-jobs
+  deployer-node-secrets-agent:
+    name: deployer-node-secrets-agent
   # The operator's database gateway state.
   drizzle-gateway:
     name: drizzle-gateway
-  # Named EXACTLY as the monolith profile names it, and with the same prefix, so the
-  # two profiles share one Redis dataset rather than each keeping its own. Two
-  # caches for one platform is how a service reads a value the BFF just wrote and
-  # does not see it.
+  # Dev-only Redis AOF/session store. Project-scoped and suffixed `-dev` so it
+  # can never share a dataset with production's swarm-owned `deployer-redis-data`
+  # (DL-056). Existing dev data in the old `<project>-redis-data` volume is not
+  # migrated automatically: it is dev-only cache/session state, so a reset is
+  # acceptable (copy the volume only if the cache must be retained; never point
+  # prod at it).
   redis_data_dev:
-    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-redis-data
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-redis-data-dev

@@ -1,16 +1,11 @@
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
     trafficPolicyReports,
     type TrafficPolicyReportInsert,
 } from '@deployer/schema/global/fleet/index'
-import { services } from '@deployer/schema/global/project/deployment'
-import { groupSettings, groups } from '@deployer/schema/global/project/group'
-import {
-    ingressLanePublications,
-    type IngressLanePublicationRow,
-} from '@deployer/schema/global/traefik/index'
+import { ingressLanePublications } from '@deployer/schema/global/traefik/index'
 import {
     ingressConfigSnapshots,
     ingressRoutes,
@@ -18,12 +13,18 @@ import {
     middlewareChains,
     middlewareDefinitions,
     middlewareValues,
-    type IngressConfigSnapshotRow,
-    type MiddlewareChainEntryRow,
-    type MiddlewareChainRow,
-    type MiddlewareDefinitionRow,
     type MiddlewareValueRow,
 } from '@deployer/schema/global/traefik/ingress'
+import {
+    databaseTransaction,
+    storage,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import type { TrafficPolicyReportView } from '@deployer/shared/core/modules/platform-ingress/services/traffic-policy-report/traffic-policy-report'
 
 import { FleetDb } from '@/core/database/fleet-db'
@@ -80,15 +81,16 @@ function scopeConditions(
  * interpreted.
  */
 class IngressStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     listDefinitions() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareDefinitionRow[]> =>
-                    db
-                        .select()
-                        .from(middlewareDefinitions)
-                        .orderBy(middlewareDefinitions.name)
+            return yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(middlewareDefinitions)
+                    .orderBy(middlewareDefinitions.name)
             )
         })
     }
@@ -96,15 +98,15 @@ class IngressStoreImpl {
     findDefinition(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareDefinitionRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(middlewareDefinitions)
                         .where(eq(middlewareDefinitions.id, id))
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -112,9 +114,9 @@ class IngressStoreImpl {
     findDefinitionByName(name: string, scope: MiddlewareScope) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareDefinitionRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(middlewareDefinitions)
                         .where(
@@ -125,7 +127,7 @@ class IngressStoreImpl {
                         )
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -142,20 +144,24 @@ class IngressStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareDefinitionRow> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .insert(middlewareDefinitions)
                         .values(values)
                         .returning()
                     const row = rows[0]
                     if (row === undefined) {
-                        throw new Error(
-                            'middleware_definitions insert returned no row'
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
+                                    'middleware_definitions insert returned no row'
+                                ),
+                            })
                         )
                     }
                     return row
-                }
+                })
             )
         })
     }
@@ -176,9 +182,9 @@ class IngressStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareDefinitionRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(middlewareDefinitions)
                         .set({
                             ...values,
@@ -196,7 +202,7 @@ class IngressStoreImpl {
                         )
                         .returning()
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -205,15 +211,17 @@ class IngressStoreImpl {
     countChainUses(definitionId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<number> => {
-                const rows = await db
-                    .select({ count: sql<number>`count(*)` })
-                    .from(middlewareChainEntries)
-                    .where(
-                        eq(middlewareChainEntries.definitionId, definitionId)
-                    )
-                return rows[0]?.count ?? 0
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({ count: sql<number>`count(*)` })
+                        .from(middlewareChainEntries)
+                        .where(
+                            eq(middlewareChainEntries.definitionId, definitionId)
+                        )
+                    return rows[0]?.count ?? 0
+                })
+            )
         })
     }
 
@@ -224,44 +232,47 @@ class IngressStoreImpl {
     countRouteUses(chainId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<number> => {
-                const rows = await db
-                    .select({ count: sql<number>`count(*)` })
-                    .from(ingressRoutes)
-                    .where(
-                        sql`${ingressRoutes.chains} @> ${JSON.stringify([chainId])}::jsonb`
-                    )
-                return rows[0]?.count ?? 0
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({ count: sql<number>`count(*)` })
+                        .from(ingressRoutes)
+                        .where(
+                            sql`${ingressRoutes.chains} @> ${JSON.stringify([chainId])}::jsonb`
+                        )
+                    return rows[0]?.count ?? 0
+                })
+            )
         })
     }
 
     deleteDefinition(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<number> => {
-                const rows = await db
-                    .delete(middlewareDefinitions)
-                    .where(eq(middlewareDefinitions.id, id))
-                    .returning({ id: middlewareDefinitions.id })
-                return rows.length
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .delete(middlewareDefinitions)
+                        .where(eq(middlewareDefinitions.id, id))
+                        .returning({ id: middlewareDefinitions.id })
+                    return rows.length
+                })
+            )
         })
     }
 
     listValues(definitionId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareValueRow[]> =>
-                    db
-                        .select()
-                        .from(middlewareValues)
-                        .where(eq(middlewareValues.definitionId, definitionId))
-                        .orderBy(
-                            middlewareValues.scopeKind,
-                            middlewareValues.createdAt
-                        )
+            return yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(middlewareValues)
+                    .where(eq(middlewareValues.definitionId, definitionId))
+                    .orderBy(
+                        middlewareValues.scopeKind,
+                        middlewareValues.createdAt
+                    )
             )
         })
     }
@@ -272,16 +283,15 @@ class IngressStoreImpl {
         }
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareValueRow[]> =>
-                    db
-                        .select()
-                        .from(middlewareValues)
-                        .where(
-                            inArray(middlewareValues.definitionId, [
-                                ...definitionIds,
-                            ])
-                        )
+            return yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(middlewareValues)
+                    .where(
+                        inArray(middlewareValues.definitionId, [
+                            ...definitionIds,
+                        ])
+                    )
             )
         })
     }
@@ -289,9 +299,9 @@ class IngressStoreImpl {
     findValue(identity: MiddlewareValueIdentity) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareValueRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(middlewareValues)
                         .where(
@@ -312,7 +322,7 @@ class IngressStoreImpl {
                         )
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -325,9 +335,9 @@ class IngressStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareValueRow> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .insert(middlewareValues)
                         .values({
                             definitionId: identity.definitionId,
@@ -341,12 +351,16 @@ class IngressStoreImpl {
                         .returning()
                     const row = rows[0]
                     if (row === undefined) {
-                        throw new Error(
-                            'middleware_values insert returned no row'
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
+                                    'middleware_values insert returned no row'
+                                ),
+                            })
                         )
                     }
                     return row
-                }
+                })
             )
         })
     }
@@ -360,15 +374,15 @@ class IngressStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareValueRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(middlewareValues)
                         .set({ ...values, updatedAt: new Date() })
                         .where(eq(middlewareValues.id, id))
                         .returning()
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -376,20 +390,13 @@ class IngressStoreImpl {
     listChains() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (
-                    db
-                ): Promise<
-                    {
-                        chain: MiddlewareChainRow
-                        entries: MiddlewareChainEntryRow[]
-                    }[]
-                > => {
-                    const chains = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const chains = yield* db
                         .select()
                         .from(middlewareChains)
                         .orderBy(middlewareChains.name)
-                    const entries = await db
+                    const entries = yield* db
                         .select()
                         .from(middlewareChainEntries)
                         .orderBy(middlewareChainEntries.position)
@@ -399,7 +406,7 @@ class IngressStoreImpl {
                             (entry) => entry.chainId === chain.id
                         ),
                     }))
-                }
+                })
             )
         })
     }
@@ -407,27 +414,22 @@ class IngressStoreImpl {
     findChain(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (
-                    db
-                ): Promise<{
-                    chain: MiddlewareChainRow
-                    entries: MiddlewareChainEntryRow[]
-                } | null> => {
-                    const chains = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const chains = yield* db
                         .select()
                         .from(middlewareChains)
                         .where(eq(middlewareChains.id, id))
                         .limit(1)
                     const chain = chains[0]
                     if (chain === undefined) return null
-                    const entries = await db
+                    const entries = yield* db
                         .select()
                         .from(middlewareChainEntries)
                         .where(eq(middlewareChainEntries.chainId, id))
                         .orderBy(middlewareChainEntries.position)
                     return { chain, entries }
-                }
+                })
             )
         })
     }
@@ -435,9 +437,9 @@ class IngressStoreImpl {
     findChainByName(name: string, scope: MiddlewareScope) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<MiddlewareChainRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(middlewareChains)
                         .where(
@@ -448,7 +450,7 @@ class IngressStoreImpl {
                         )
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -470,50 +472,43 @@ class IngressStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.transaction(
+            return yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    return yield* db.use(
-                        async (
-                            tx
-                        ): Promise<{
-                            chain: MiddlewareChainRow
-                            entries: MiddlewareChainEntryRow[]
-                        }> => {
-                            const chains = await tx
-                                .insert(middlewareChains)
-                                .values(values)
-                                .returning()
-                            const chain = chains[0]
-                            if (chain === undefined) {
-                                throw new Error(
+                    const chains = yield* tx
+                        .insert(middlewareChains)
+                        .values(values)
+                        .returning()
+                    const chain = chains[0]
+                    if (chain === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
                                     'middleware_chains insert returned no row'
-                                )
-                            }
-                            if (entries.length === 0) {
-                                return { chain, entries: [] }
-                            }
-                            const inserted = await tx
-                                .insert(middlewareChainEntries)
-                                .values(
-                                    entries.map((entry, position) => ({
-                                        chainId: chain.id,
-                                        definitionId: entry.definitionId,
-                                        position,
-                                        overrides: entry.overrides,
-                                        enabled: entry.enabled,
-                                    }))
-                                )
-                                .returning()
-                            return {
-                                chain,
-                                entries: inserted.sort(
-                                    (left, right) =>
-                                        left.position - right.position
                                 ),
-                            }
-                        }
-                    )
+                            })
+                        )
+                    }
+                    if (entries.length === 0) {
+                        return { chain, entries: [] }
+                    }
+                    const inserted = yield* tx
+                        .insert(middlewareChainEntries)
+                        .values(
+                            entries.map((entry, position) => ({
+                                chainId: chain.id,
+                                definitionId: entry.definitionId,
+                                position,
+                                overrides: entry.overrides,
+                                enabled: entry.enabled,
+                            }))
+                        )
+                        .returning()
+                    return {
+                        chain,
+                        entries: inserted.sort(
+                            (left, right) => left.position - right.position
+                        ),
+                    }
                 })
             )
         })
@@ -537,66 +532,53 @@ class IngressStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.transaction(
+            return yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    return yield* db.use(
-                        async (
-                            tx
-                        ): Promise<{
-                            chain: MiddlewareChainRow
-                            entries: MiddlewareChainEntryRow[]
-                        } | null> => {
-                            const chains = await tx
-                                .update(middlewareChains)
-                                .set({
-                                    ...values,
-                                    rowVersion: sql<number>`${middlewareChains.rowVersion} + 1`,
-                                    updatedAt: new Date(),
-                                })
-                                .where(
-                                    and(
-                                        eq(middlewareChains.id, id),
-                                        eq(
-                                            middlewareChains.rowVersion,
-                                            expectedRowVersion
-                                        )
-                                    )
+                    const chains = yield* tx
+                        .update(middlewareChains)
+                        .set({
+                            ...values,
+                            rowVersion: sql<number>`${middlewareChains.rowVersion} + 1`,
+                            updatedAt: new Date(),
+                        })
+                        .where(
+                            and(
+                                eq(middlewareChains.id, id),
+                                eq(
+                                    middlewareChains.rowVersion,
+                                    expectedRowVersion
                                 )
-                                .returning()
-                            const chain = chains[0]
-                            if (chain === undefined) return null
+                            )
+                        )
+                        .returning()
+                    const chain = chains[0]
+                    if (chain === undefined) return null
 
-                            if (entries !== undefined) {
-                                await tx
-                                    .delete(middlewareChainEntries)
-                                    .where(
-                                        eq(middlewareChainEntries.chainId, id)
-                                    )
-                                if (entries.length > 0) {
-                                    await tx
-                                        .insert(middlewareChainEntries)
-                                        .values(
-                                            entries.map((entry, position) => ({
-                                                chainId: id,
-                                                definitionId:
-                                                    entry.definitionId,
-                                                position,
-                                                overrides: entry.overrides,
-                                                enabled: entry.enabled,
-                                            }))
-                                        )
-                                }
-                            }
-
-                            const stored = await tx
-                                .select()
-                                .from(middlewareChainEntries)
-                                .where(eq(middlewareChainEntries.chainId, id))
-                                .orderBy(middlewareChainEntries.position)
-                            return { chain, entries: stored }
+                    if (entries !== undefined) {
+                        yield* tx
+                            .delete(middlewareChainEntries)
+                            .where(eq(middlewareChainEntries.chainId, id))
+                        if (entries.length > 0) {
+                            yield* tx
+                                .insert(middlewareChainEntries)
+                                .values(
+                                    entries.map((entry, position) => ({
+                                        chainId: id,
+                                        definitionId: entry.definitionId,
+                                        position,
+                                        overrides: entry.overrides,
+                                        enabled: entry.enabled,
+                                    }))
+                                )
                         }
-                    )
+                    }
+
+                    const stored = yield* tx
+                        .select()
+                        .from(middlewareChainEntries)
+                        .where(eq(middlewareChainEntries.chainId, id))
+                        .orderBy(middlewareChainEntries.position)
+                    return { chain, entries: stored }
                 })
             )
         })
@@ -605,130 +587,145 @@ class IngressStoreImpl {
     deleteChain(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<number> => {
-                const rows = await db
-                    .delete(middlewareChains)
-                    .where(eq(middlewareChains.id, id))
-                    .returning({ id: middlewareChains.id })
-                return rows.length
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .delete(middlewareChains)
+                        .where(eq(middlewareChains.id, id))
+                        .returning({ id: middlewareChains.id })
+                    return rows.length
+                })
+            )
         })
     }
 
     listRoutes() {
+        const peerReads = this.peer
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (
-                    db
-                ): Promise<{ route: RouteRow; serviceName: string }[]> => {
-                    const routes = await db
-                        .select()
-                        .from(ingressRoutes)
-                        .orderBy(ingressRoutes.name)
-                    const names = await db
-                        .select({ id: services.id, name: services.name })
-                        .from(services)
-                    const byId = new Map(
-                        names.map((entry) => [entry.id, entry.name])
-                    )
-                    return routes.map((route) => ({
-                        route,
-                        serviceName:
-                            byId.get(route.serviceId) ?? route.serviceId,
-                    }))
-                }
+            const routes = yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(ingressRoutes)
+                    .orderBy(ingressRoutes.name)
             )
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceCatalog({ limit: 2000 })
+            )
+            const byId = new Map(
+                services.map((service) => [service.id, service.name])
+            )
+            return routes.map((route) => ({
+                route,
+                serviceName: byId.get(route.serviceId) ?? route.serviceId,
+            }))
         })
     }
 
     findRoute(id: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (
-                    db
-                ): Promise<{ route: RouteRow; serviceName: string } | null> => {
-                    const rows = await db
-                        .select()
-                        .from(ingressRoutes)
-                        .where(eq(ingressRoutes.id, id))
-                        .limit(1)
-                    const route = rows[0]
-                    if (route === undefined) return null
-                    const names = await db
-                        .select({ id: services.id, name: services.name })
-                        .from(services)
-                        .where(eq(services.id, route.serviceId))
-                        .limit(1)
-                    return {
-                        route,
-                        serviceName: names[0]?.name ?? route.serviceId,
-                    }
-                }
+            const rows = yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(ingressRoutes)
+                    .where(eq(ingressRoutes.id, id))
+                    .limit(1)
             )
+            const route = rows[0]
+            if (route === undefined) return null
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ ids: [route.serviceId] })
+            )
+            return {
+                route,
+                serviceName: services[0]?.name ?? route.serviceId,
+            }
         })
     }
 
     /** The target service exists and belongs to an existing project; returns its name. */
     serviceName(serviceId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<string | null> => {
-                const rows = await db
-                    .select({ name: services.name })
-                    .from(services)
-                    .where(eq(services.id, serviceId))
-                    .limit(1)
-                return rows[0]?.name ?? null
-            })
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ ids: [serviceId] })
+            )
+            return services[0]?.name ?? null
         })
     }
 
     findRouteByName(name: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<RouteRow | null> => {
-                const rows = await db
-                    .select()
-                    .from(ingressRoutes)
-                    .where(eq(ingressRoutes.name, name))
-                    .limit(1)
-                return rows[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select()
+                        .from(ingressRoutes)
+                        .where(eq(ingressRoutes.name, name))
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
     serviceNames(ids: readonly string[]) {
-        if (ids.length === 0) return Effect.succeed(new Map<string, string>())
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<Map<string, string>> => {
-                    const rows = await db
-                        .select({ id: services.id, name: services.name })
-                        .from(services)
-                        .where(inArray(services.id, [...ids]))
-                    return new Map(rows.map((row) => [row.id, row.name]))
+            if (ids.length === 0) return new Map<string, string>()
+            const peer = yield* requirePeerReads(peerReads)
+            const names = new Map<string, string>()
+            for (let index = 0; index < ids.length; index += 500) {
+                const { services } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) =>
+                        client.serviceRefs({
+                            ids: [...ids.slice(index, index + 500)],
+                        })
+                )
+                for (const service of services) {
+                    names.set(service.id, service.name)
                 }
-            )
+            }
+            return names
         })
     }
 
     createRoute(values: typeof ingressRoutes.$inferInsert) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<RouteRow> => {
-                const rows = await db
-                    .insert(ingressRoutes)
-                    .values(values)
-                    .returning()
-                const row = rows[0]
-                if (row === undefined) {
-                    throw new Error('ingress_routes insert returned no row')
-                }
-                return row
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .insert(ingressRoutes)
+                        .values(values)
+                        .returning()
+                    const row = rows[0]
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
+                                    'ingress_routes insert returned no row'
+                                ),
+                            })
+                        )
+                    }
+                    return row
+                })
+            )
         })
     }
 
@@ -739,76 +736,76 @@ class IngressStoreImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<RouteRow | null> => {
-                const rows = await db
-                    .update(ingressRoutes)
-                    .set({
-                        ...values,
-                        rowVersion: sql<number>`${ingressRoutes.rowVersion} + 1`,
-                        updatedAt: new Date(),
-                    })
-                    .where(
-                        and(
-                            eq(ingressRoutes.id, id),
-                            eq(ingressRoutes.rowVersion, expectedRowVersion)
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .update(ingressRoutes)
+                        .set({
+                            ...values,
+                            rowVersion: sql<number>`${ingressRoutes.rowVersion} + 1`,
+                            updatedAt: new Date(),
+                        })
+                        .where(
+                            and(
+                                eq(ingressRoutes.id, id),
+                                eq(ingressRoutes.rowVersion, expectedRowVersion)
+                            )
                         )
-                    )
-                    .returning()
-                return rows[0] ?? null
-            })
+                        .returning()
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
     deleteRoute(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<number> => {
-                const rows = await db
-                    .delete(ingressRoutes)
-                    .where(
-                        and(
-                            eq(ingressRoutes.id, id),
-                            eq(ingressRoutes.owner, 'operator')
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .delete(ingressRoutes)
+                        .where(
+                            and(
+                                eq(ingressRoutes.id, id),
+                                eq(ingressRoutes.owner, 'operator')
+                            )
                         )
-                    )
-                    .returning({ id: ingressRoutes.id })
-                return rows.length
-            })
+                        .returning({ id: ingressRoutes.id })
+                    return rows.length
+                })
+            )
         })
     }
 
     listSnapshots(envKind: string | undefined, limit: number) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<IngressConfigSnapshotRow[]> => {
-                    const base = db
-                        .select()
-                        .from(ingressConfigSnapshots)
-                        .orderBy(desc(ingressConfigSnapshots.createdAt))
-                        .limit(limit)
-                    return envKind === undefined
-                        ? await base
-                        : await base.where(
-                              eq(ingressConfigSnapshots.envKind, envKind)
-                          )
-                }
-            )
+            return yield* storage(database, (db) => {
+                const base = db
+                    .select()
+                    .from(ingressConfigSnapshots)
+                    .orderBy(desc(ingressConfigSnapshots.createdAt))
+                    .limit(limit)
+                return envKind === undefined
+                    ? base
+                    : base.where(eq(ingressConfigSnapshots.envKind, envKind))
+            })
         })
     }
 
     findSnapshot(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<IngressConfigSnapshotRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(ingressConfigSnapshots)
                         .where(eq(ingressConfigSnapshots.id, id))
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -816,9 +813,9 @@ class IngressStoreImpl {
     findActiveSnapshot(envKind: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<IngressConfigSnapshotRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(ingressConfigSnapshots)
                         .where(
@@ -829,7 +826,7 @@ class IngressStoreImpl {
                         )
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -837,15 +834,15 @@ class IngressStoreImpl {
     findSnapshotByHash(hash: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<IngressConfigSnapshotRow | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(ingressConfigSnapshots)
                         .where(eq(ingressConfigSnapshots.hash, hash))
                         .limit(1)
                     return rows[0] ?? null
-                }
+                })
             )
         })
     }
@@ -859,13 +856,12 @@ class IngressStoreImpl {
     listActiveLanePublications() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<IngressLanePublicationRow[]> =>
-                    db
-                        .select()
-                        .from(ingressLanePublications)
-                        .where(eq(ingressLanePublications.active, true))
-                        .orderBy(ingressLanePublications.publishedAt)
+            return yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(ingressLanePublications)
+                    .where(eq(ingressLanePublications.active, true))
+                    .orderBy(ingressLanePublications.publishedAt)
             )
         })
     }
@@ -879,121 +875,85 @@ class IngressStoreImpl {
      * (`network.boundary` is group-scoped), so it is absent from the map.
      */
     groupPoliciesForServices(serviceIds: readonly string[], envKind: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<Map<string, BoundaryGroupPolicy>> => {
-                    const result = new Map<string, BoundaryGroupPolicy>()
-                    if (serviceIds.length === 0) return result
-                    const serviceRows = await db
-                        .select({
-                            serviceId: services.id,
-                            groupId: services.groupId,
-                        })
-                        .from(services)
-                        .where(inArray(services.id, [...serviceIds]))
-                    const groupIds = [
-                        ...new Set(
-                            serviceRows
-                                .map((row) => row.groupId)
-                                .filter((id): id is string => id !== null)
-                        ),
-                    ]
-                    if (groupIds.length === 0) return result
-
-                    const groupRows = await db
-                        .select({
-                            id: groups.id,
-                            parentId: groups.parentId,
-                        })
-                        .from(groups)
-                    const parentOf = new Map(
-                        groupRows.map((group) => [group.id, group.parentId])
-                    )
-                    const settingRows = await db
-                        .select({
-                            groupId: groupSettings.groupId,
-                            key: groupSettings.key,
-                            value: groupSettings.value,
-                            enforced: groupSettings.enforced,
-                            envKind: groupSettings.envKind,
-                        })
-                        .from(groupSettings)
-                        .where(
-                            and(
-                                inArray(groupSettings.key, [...POLICY_KEYS]),
-                                // Filter the environment BEFORE enforcing, exactly as the
-                                // canonical resolver does: an enforced staging row must not
-                                // mask a production value.
-                                or(
-                                    isNull(groupSettings.envKind),
-                                    eq(groupSettings.envKind, envKind)
-                                )
-                            )
-                        )
-                    const byGroup = new Map<string, typeof settingRows>()
-                    for (const row of settingRows) {
-                        const list = byGroup.get(row.groupId) ?? []
-                        list.push(row)
-                        byGroup.set(row.groupId, list)
-                    }
-
-                    /** Nearest group wins; at one group, the env row beats the null row. */
-                    const valueOf = (
-                        lineage: readonly string[],
-                        key: (typeof POLICY_KEYS)[number]
-                    ): unknown => {
-                        const rows = lineage.flatMap((groupId) =>
-                            (byGroup.get(groupId) ?? []).filter(
-                                (row) => row.key === key
-                            )
-                        )
-                        const enforced = rows.filter((row) => row.enforced)
-                        const pool = enforced.length > 0 ? enforced : rows
-                        for (const groupId of lineage) {
-                            const atGroup = pool.filter(
-                                (row) => row.groupId === groupId
-                            )
-                            const chosen =
-                                atGroup.find(
-                                    (row) => row.envKind === envKind
-                                ) ?? atGroup.find((row) => row.envKind === null)
-                            if (chosen !== undefined) return chosen.value
-                        }
-                        return undefined
-                    }
-
-                    for (const row of serviceRows) {
-                        if (row.groupId === null) continue
-                        const lineage: string[] = []
-                        const seen = new Set<string>()
-                        let current: string | null = row.groupId
-                        while (
-                            current !== null &&
-                            !seen.has(current) &&
-                            lineage.length < 32
-                        ) {
-                            seen.add(current)
-                            lineage.push(current)
-                            current = parentOf.get(current) ?? null
-                        }
-                        const stanceValue = valueOf(lineage, 'network.stance')
-                        const mutualTlsValue = valueOf(
-                            lineage,
-                            'network.mutualTls'
-                        )
-                        result.set(row.serviceId, {
-                            groupId: row.groupId,
-                            stance:
-                                stanceValue === 'deny-all'
-                                    ? 'deny-all'
-                                    : 'allow-inside',
-                            mutualTls: mutualTlsValue === true,
-                        })
-                    }
-                    return result
-                }
+            const peer = yield* requirePeerReads(peerReads)
+            const result = new Map<string, BoundaryGroupPolicy>()
+            if (serviceIds.length === 0) return result
+            const {
+                services: serviceRows,
+                groups: groupRows,
+                groupSettings: settingRows,
+            } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.fleetRoutingPolicies({
+                        serviceIds: [...serviceIds],
+                        envKind,
+                        keys: [...POLICY_KEYS],
+                    })
             )
+            const parentOf = new Map(
+                groupRows.map((group) => [group.id, group.parentId])
+            )
+            const byGroup = new Map<string, typeof settingRows>()
+            for (const row of settingRows) {
+                const list = byGroup.get(row.groupId) ?? []
+                list.push(row)
+                byGroup.set(row.groupId, list)
+            }
+
+            /** Nearest group wins; at one group, the env row beats the null row. */
+            const valueOf = (
+                lineage: readonly string[],
+                key: (typeof POLICY_KEYS)[number]
+            ): unknown => {
+                const rows = lineage.flatMap((groupId) =>
+                    (byGroup.get(groupId) ?? []).filter(
+                        (row) => row.key === key
+                    )
+                )
+                const enforced = rows.filter((row) => row.enforced)
+                const pool = enforced.length > 0 ? enforced : rows
+                for (const groupId of lineage) {
+                    const atGroup = pool.filter(
+                        (row) => row.groupId === groupId
+                    )
+                    const chosen =
+                        atGroup.find((row) => row.envKind === envKind) ??
+                        atGroup.find((row) => row.envKind === null)
+                    if (chosen !== undefined) return chosen.value
+                }
+                return undefined
+            }
+
+            for (const row of serviceRows) {
+                if (row.groupId === null) continue
+                const lineage: string[] = []
+                const seen = new Set<string>()
+                let current: string | null = row.groupId
+                while (
+                    current !== null &&
+                    !seen.has(current) &&
+                    lineage.length < 32
+                ) {
+                    seen.add(current)
+                    lineage.push(current)
+                    current = parentOf.get(current) ?? null
+                }
+                const stanceValue = valueOf(lineage, 'network.stance')
+                const mutualTlsValue = valueOf(lineage, 'network.mutualTls')
+                result.set(row.id, {
+                    groupId: row.groupId,
+                    stance:
+                        stanceValue === 'deny-all'
+                            ? 'deny-all'
+                            : 'allow-inside',
+                    mutualTls: mutualTlsValue === true,
+                })
+            }
+            return result
         })
     }
 
@@ -1008,64 +968,59 @@ class IngressStoreImpl {
         return Effect.gen(function* () {
             if (reports.length === 0) return
             const database = yield* FleetDb
-            yield* database.transaction(
+            yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    yield* db.use(async (tx) => {
-                        for (const report of reports) {
-                            await tx
-                                .delete(trafficPolicyReports)
-                                .where(
-                                    and(
-                                        eq(
-                                            trafficPolicyReports.envKind,
-                                            report.envKind
-                                        ),
-                                        eq(
-                                            trafficPolicyReports.scopeKind,
-                                            report.scopeKind
-                                        ),
-                                        eq(
-                                            trafficPolicyReports.runtimeKind,
-                                            report.runtimeKind
-                                        ),
-                                        report.groupId === null
-                                            ? isNull(
-                                                  trafficPolicyReports.groupId
-                                              )
-                                            : eq(
-                                                  trafficPolicyReports.groupId,
-                                                  report.groupId
-                                              ),
-                                        report.serviceId === null
-                                            ? isNull(
-                                                  trafficPolicyReports.serviceId
-                                              )
-                                            : eq(
-                                                  trafficPolicyReports.serviceId,
-                                                  report.serviceId
-                                              )
-                                    )
+                    for (const report of reports) {
+                        yield* tx
+                            .delete(trafficPolicyReports)
+                            .where(
+                                and(
+                                    eq(
+                                        trafficPolicyReports.envKind,
+                                        report.envKind
+                                    ),
+                                    eq(
+                                        trafficPolicyReports.scopeKind,
+                                        report.scopeKind
+                                    ),
+                                    eq(
+                                        trafficPolicyReports.runtimeKind,
+                                        report.runtimeKind
+                                    ),
+                                    report.groupId === null
+                                        ? isNull(trafficPolicyReports.groupId)
+                                        : eq(
+                                              trafficPolicyReports.groupId,
+                                              report.groupId
+                                          ),
+                                    report.serviceId === null
+                                        ? isNull(
+                                              trafficPolicyReports.serviceId
+                                          )
+                                        : eq(
+                                              trafficPolicyReports.serviceId,
+                                              report.serviceId
+                                          )
                                 )
-                        }
-                        await tx.insert(trafficPolicyReports).values(
-                            reports.map(
-                                (report): TrafficPolicyReportInsert => ({
-                                    envKind: report.envKind,
-                                    scopeKind: report.scopeKind,
-                                    groupId: report.groupId,
-                                    serviceId: report.serviceId,
-                                    runtimeKind: report.runtimeKind,
-                                    stance: report.stance,
-                                    mutualTls: report.mutualTls,
-                                    ingressEnforced: report.ingressEnforced,
-                                    workloadIdentity: report.workloadIdentity,
-                                    enforcementState: report.enforcementState,
-                                    reason: report.reason,
-                                })
                             )
+                    }
+                    yield* tx.insert(trafficPolicyReports).values(
+                        reports.map(
+                            (report): TrafficPolicyReportInsert => ({
+                                envKind: report.envKind,
+                                scopeKind: report.scopeKind,
+                                groupId: report.groupId,
+                                serviceId: report.serviceId,
+                                runtimeKind: report.runtimeKind,
+                                stance: report.stance,
+                                mutualTls: report.mutualTls,
+                                ingressEnforced: report.ingressEnforced,
+                                workloadIdentity: report.workloadIdentity,
+                                enforcementState: report.enforcementState,
+                                reason: report.reason,
+                            })
                         )
-                    })
+                    )
                 })
             )
         })
@@ -1090,77 +1045,74 @@ class IngressStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.transaction(
+            return yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    return yield* db.use(
-                        async (tx): Promise<IngressConfigSnapshotRow> => {
-                            for (const lane of input.lanes) {
-                                await tx
-                                    .update(ingressLanePublications)
-                                    .set({ active: false })
-                                    .where(
-                                        and(
-                                            eq(
-                                                ingressLanePublications.envKind,
-                                                input.envKind
-                                            ),
-                                            eq(
-                                                ingressLanePublications.lane,
-                                                lane.lane
-                                            ),
-                                            eq(
-                                                ingressLanePublications.active,
-                                                true
-                                            )
-                                        )
+                    for (const lane of input.lanes) {
+                        yield* tx
+                            .update(ingressLanePublications)
+                            .set({ active: false })
+                            .where(
+                                and(
+                                    eq(
+                                        ingressLanePublications.envKind,
+                                        input.envKind
+                                    ),
+                                    eq(
+                                        ingressLanePublications.lane,
+                                        lane.lane
+                                    ),
+                                    eq(
+                                        ingressLanePublications.active,
+                                        true
                                     )
-                                await tx
-                                    .insert(ingressLanePublications)
-                                    .values({
-                                        envKind: input.envKind,
-                                        lane: lane.lane,
-                                        hash: lane.hash,
-                                        document: lane.document,
-                                        reason: input.reason,
-                                        actor: input.actor,
-                                        active: true,
-                                    })
-                            }
+                                )
+                            )
+                        yield* tx.insert(ingressLanePublications).values({
+                            envKind: input.envKind,
+                            lane: lane.lane,
+                            hash: lane.hash,
+                            document: lane.document,
+                            reason: input.reason,
+                            actor: input.actor,
+                            active: true,
+                        })
+                    }
 
-                            await tx
-                                .update(ingressConfigSnapshots)
-                                .set({ active: false })
-                                .where(
-                                    and(
-                                        eq(
-                                            ingressConfigSnapshots.envKind,
-                                            input.envKind
-                                        ),
-                                        eq(ingressConfigSnapshots.active, true)
-                                    )
-                                )
-                            const rows = await tx
-                                .insert(ingressConfigSnapshots)
-                                .values({
-                                    envKind: input.envKind,
-                                    hash: input.hash,
-                                    content: input.content,
-                                    reason: input.reason,
-                                    actor: input.actor,
-                                    source: 'publish',
-                                    active: true,
-                                })
-                                .returning()
-                            const row = rows[0]
-                            if (row === undefined) {
-                                throw new Error(
+                    yield* tx
+                        .update(ingressConfigSnapshots)
+                        .set({ active: false })
+                        .where(
+                            and(
+                                eq(
+                                    ingressConfigSnapshots.envKind,
+                                    input.envKind
+                                ),
+                                eq(ingressConfigSnapshots.active, true)
+                            )
+                        )
+                    const rows = yield* tx
+                        .insert(ingressConfigSnapshots)
+                        .values({
+                            envKind: input.envKind,
+                            hash: input.hash,
+                            content: input.content,
+                            reason: input.reason,
+                            actor: input.actor,
+                            source: 'publish',
+                            active: true,
+                        })
+                        .returning()
+                    const row = rows[0]
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
                                     'ingress_config_snapshots insert returned no row'
-                                )
-                            }
-                            return row
-                        }
-                    )
+                                ),
+                            })
+                        )
+                    }
+                    return row
                 })
             )
         })
@@ -1176,44 +1128,43 @@ class IngressStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.transaction(
+            return yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    return yield* db.use(
-                        async (tx): Promise<IngressConfigSnapshotRow> => {
-                            await tx
-                                .update(ingressConfigSnapshots)
-                                .set({ active: false })
-                                .where(
-                                    and(
-                                        eq(
-                                            ingressConfigSnapshots.envKind,
-                                            input.envKind
-                                        ),
-                                        eq(ingressConfigSnapshots.active, true)
-                                    )
-                                )
-                            const rows = await tx
-                                .insert(ingressConfigSnapshots)
-                                .values({
-                                    envKind: input.envKind,
-                                    hash: input.hash,
-                                    content: input.content,
-                                    reason: input.reason,
-                                    actor: input.actor,
-                                    source: 'publish',
-                                    active: true,
-                                })
-                                .returning()
-                            const row = rows[0]
-                            if (row === undefined) {
-                                throw new Error(
+                    yield* tx
+                        .update(ingressConfigSnapshots)
+                        .set({ active: false })
+                        .where(
+                            and(
+                                eq(
+                                    ingressConfigSnapshots.envKind,
+                                    input.envKind
+                                ),
+                                eq(ingressConfigSnapshots.active, true)
+                            )
+                        )
+                    const rows = yield* tx
+                        .insert(ingressConfigSnapshots)
+                        .values({
+                            envKind: input.envKind,
+                            hash: input.hash,
+                            content: input.content,
+                            reason: input.reason,
+                            actor: input.actor,
+                            source: 'publish',
+                            active: true,
+                        })
+                        .returning()
+                    const row = rows[0]
+                    if (row === undefined) {
+                        return yield* Effect.fail(
+                            new StorageFailure({
+                                cause: new Error(
                                     'ingress_config_snapshots insert returned no row'
-                                )
-                            }
-                            return row
-                        }
-                    )
+                                ),
+                            })
+                        )
+                    }
+                    return row
                 })
             )
         })
@@ -1222,97 +1173,79 @@ class IngressStoreImpl {
     activateSnapshot(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.transaction(
+            return yield* databaseTransaction(database, (tx) =>
                 Effect.gen(function* () {
-                    const db = yield* FleetDb
-                    return yield* db.use(
-                        async (
-                            tx
-                        ): Promise<IngressConfigSnapshotRow | null> => {
-                            const rows = await tx
-                                .select()
-                                .from(ingressConfigSnapshots)
-                                .where(eq(ingressConfigSnapshots.id, id))
-                                .limit(1)
-                            const snapshot = rows[0]
-                            if (snapshot === undefined) return null
-                            await tx
-                                .update(ingressConfigSnapshots)
-                                .set({ active: false })
-                                .where(
-                                    and(
-                                        eq(
-                                            ingressConfigSnapshots.envKind,
-                                            snapshot.envKind
-                                        ),
-                                        eq(ingressConfigSnapshots.active, true)
-                                    )
-                                )
-                            const updated = await tx
-                                .update(ingressConfigSnapshots)
-                                .set({ active: true, source: 'rollback' })
-                                .where(eq(ingressConfigSnapshots.id, id))
-                                .returning()
-                            // The live Traefik config reads `ingress_lane_publications`,
-                            // not the snapshot. A rollback that only flips the snapshot
-                            // would report the old document while the edge keeps serving
-                            // the new one. Restore the lane rows in the same transaction.
-                            const content = snapshot.content as {
-                                readonly lanes?: Record<
-                                    string,
-                                    {
-                                        readonly hash?: unknown
-                                        readonly document?: unknown
-                                    }
-                                >
+                    const rows = yield* tx
+                        .select()
+                        .from(ingressConfigSnapshots)
+                        .where(eq(ingressConfigSnapshots.id, id))
+                        .limit(1)
+                    const snapshot = rows[0]
+                    if (snapshot === undefined) return null
+                    yield* tx
+                        .update(ingressConfigSnapshots)
+                        .set({ active: false })
+                        .where(
+                            and(
+                                eq(
+                                    ingressConfigSnapshots.envKind,
+                                    snapshot.envKind
+                                ),
+                                eq(ingressConfigSnapshots.active, true)
+                            )
+                        )
+                    const updated = yield* tx
+                        .update(ingressConfigSnapshots)
+                        .set({ active: true, source: 'rollback' })
+                        .where(eq(ingressConfigSnapshots.id, id))
+                        .returning()
+                    // The live Traefik config reads `ingress_lane_publications`,
+                    // not the snapshot. A rollback that only flips the snapshot
+                    // would report the old document while the edge keeps serving
+                    // the new one. Restore the lane rows in the same transaction.
+                    const content = snapshot.content as {
+                        readonly lanes?: Record<
+                            string,
+                            {
+                                readonly hash?: unknown
+                                readonly document?: unknown
                             }
-                            for (const [lane, entry] of Object.entries(
-                                content.lanes ?? {}
-                            )) {
-                                if (
-                                    typeof entry.hash !== 'string' ||
-                                    typeof entry.document !== 'object' ||
-                                    entry.document === null
-                                ) {
-                                    continue
-                                }
-                                await tx
-                                    .update(ingressLanePublications)
-                                    .set({ active: false })
-                                    .where(
-                                        and(
-                                            eq(
-                                                ingressLanePublications.envKind,
-                                                snapshot.envKind
-                                            ),
-                                            eq(
-                                                ingressLanePublications.lane,
-                                                lane
-                                            ),
-                                            eq(
-                                                ingressLanePublications.active,
-                                                true
-                                            )
-                                        )
-                                    )
-                                await tx
-                                    .insert(ingressLanePublications)
-                                    .values({
-                                        envKind: snapshot.envKind,
-                                        lane,
-                                        hash: entry.hash,
-                                        document: entry.document as Record<
-                                            string,
-                                            unknown
-                                        >,
-                                        reason: `rollback to snapshot ${id}`,
-                                        actor: null,
-                                        active: true,
-                                    })
-                            }
-                            return updated[0] ?? null
+                        >
+                    }
+                    for (const [lane, entry] of Object.entries(
+                        content.lanes ?? {}
+                    )) {
+                        if (
+                            typeof entry.hash !== 'string' ||
+                            typeof entry.document !== 'object' ||
+                            entry.document === null
+                        ) {
+                            continue
                         }
-                    )
+                        yield* tx
+                            .update(ingressLanePublications)
+                            .set({ active: false })
+                            .where(
+                                and(
+                                    eq(
+                                        ingressLanePublications.envKind,
+                                        snapshot.envKind
+                                    ),
+                                    eq(ingressLanePublications.lane, lane),
+                                    eq(ingressLanePublications.active, true)
+                                )
+                            )
+                        yield* tx.insert(ingressLanePublications).values({
+                            envKind: snapshot.envKind,
+                            lane,
+                            hash: entry.hash,
+                            document: entry.document as Record<string, unknown>,
+                            reason: `rollback to snapshot ${id}`,
+                            actor: null,
+                            active: true,
+                        })
+                    }
+                    return updated[0] ?? null
                 })
             )
         })
@@ -1321,18 +1254,20 @@ class IngressStoreImpl {
     deleteValue(definitionId: string, valueId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<number> => {
-                const rows = await db
-                    .delete(middlewareValues)
-                    .where(
-                        and(
-                            eq(middlewareValues.id, valueId),
-                            eq(middlewareValues.definitionId, definitionId)
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .delete(middlewareValues)
+                        .where(
+                            and(
+                                eq(middlewareValues.id, valueId),
+                                eq(middlewareValues.definitionId, definitionId)
+                            )
                         )
-                    )
-                    .returning({ id: middlewareValues.id })
-                return rows.length
-            })
+                        .returning({ id: middlewareValues.id })
+                    return rows.length
+                })
+            )
         })
     }
 }

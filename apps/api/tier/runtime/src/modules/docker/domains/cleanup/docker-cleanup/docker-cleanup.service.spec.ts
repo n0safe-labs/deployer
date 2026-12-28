@@ -9,9 +9,9 @@ import {
 } from '@deployer/runtime-contracts/modules/docker/cleanup'
 
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { DockerCleanupDisk } from './docker-cleanup.disk'
 import {
@@ -224,8 +224,8 @@ const provide = <A, E>(
         // still has to name them.
         Effect.provideService(DockerEngine, {} as never),
         Effect.provideService(DockerHost, {} as never),
-        Effect.provideService(RuntimeDb, {} as never),
-        Effect.provideService(RuntimeDatabasePort, {} as never)
+        Effect.provideService(DatabasePort, {} as never),
+        Effect.provideService(PlatformDatabasePort, {} as never)
     )
 
 const runWith = <A>(
@@ -504,8 +504,8 @@ describe('DockerCleanup sweeper', () => {
                 }),
                 Effect.provideService(DockerEngine, {} as never),
                 Effect.provideService(DockerHost, {} as never),
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never)
+                Effect.provideService(DatabasePort, {} as never),
+                Effect.provideService(PlatformDatabasePort, {} as never)
             )
         )
 

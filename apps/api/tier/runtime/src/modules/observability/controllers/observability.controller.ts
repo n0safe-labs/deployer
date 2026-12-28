@@ -11,7 +11,6 @@ import { logsExplorerContract } from '@deployer/runtime-contracts/modules/logs'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeNotFound } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { ObservabilityScrapeService } from '../services/observability-scrape.service'
@@ -62,8 +61,8 @@ export class ObservabilityController {
                 const access = yield* ProjectAccessService
                 const requesterId = callerId(context)
 
-                const projectId = yield* attempt(() =>
-                    deployments.getServiceProjectId(input.query.serviceId)
+                const projectId = yield* deployments.getServiceProjectId(
+                    input.query.serviceId
                 )
                 if (projectId === null) {
                     throw new RuntimeNotFound({
@@ -105,8 +104,8 @@ export class ObservabilityController {
                 // so a selection of ten replicas is one access check per project.
                 const projectIds = new Set<string>()
                 for (const serviceId of input.query.serviceIds) {
-                    const projectId = yield* attempt(() =>
-                        deployments.getServiceProjectId(serviceId)
+                    const projectId = yield* deployments.getServiceProjectId(
+                        serviceId
                     )
                     if (projectId === null) {
                         throw new RuntimeNotFound({

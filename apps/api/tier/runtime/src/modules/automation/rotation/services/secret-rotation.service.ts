@@ -15,10 +15,7 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import {
     nextRotationAt,
     parseRotationTarget,
@@ -40,8 +37,7 @@ export type SecretRotationServiceDeps =
     | SecretRotationEngine
     | SecretRotationEngineDeps
     | SecretRotationRepository
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
 
 const iso = (value: Date | null): string | null =>
     value === null ? null : value.toISOString()
@@ -117,7 +113,7 @@ export type SecretRotationServiceShape = {
     ) => Effect.Effect<
         SecretRotationPolicyView,
         RuntimeNotFound | RuntimeConflict,
-        SecretRotationRepository | RuntimeDb | RuntimeDatabasePort
+        SecretRotationRepository | DatabasePort
     >
     readonly createPolicy: (
         input: SecretRotationPolicyCreate,
@@ -126,7 +122,7 @@ export type SecretRotationServiceShape = {
     ) => Effect.Effect<
         SecretRotationPolicyView,
         RuntimeInvalid | RuntimeConflict,
-        SecretRotationRepository | RuntimeDb | RuntimeDatabasePort
+        SecretRotationRepository | DatabasePort
     >
     readonly updatePolicy: (
         id: string,
@@ -135,7 +131,7 @@ export type SecretRotationServiceShape = {
     ) => Effect.Effect<
         SecretRotationPolicyView,
         RuntimeNotFound | RuntimeConflict | RuntimeInvalid,
-        SecretRotationRepository | RuntimeDb | RuntimeDatabasePort
+        SecretRotationRepository | DatabasePort
     >
     readonly deletePolicy: (
         id: string,
@@ -143,7 +139,7 @@ export type SecretRotationServiceShape = {
     ) => Effect.Effect<
         { readonly deleted: true },
         RuntimeNotFound | RuntimeConflict,
-        SecretRotationRepository | RuntimeDb | RuntimeDatabasePort
+        SecretRotationRepository | DatabasePort
     >
     readonly rotateNow: (
         id: string,
@@ -160,7 +156,7 @@ export type SecretRotationServiceShape = {
     ) => Effect.Effect<
         { readonly data: SecretRotationRunView[] },
         RuntimeNotFound | RuntimeConflict,
-        SecretRotationRepository | RuntimeDb | RuntimeDatabasePort
+        SecretRotationRepository | DatabasePort
     >
     readonly listLeases: (
         id: string,
@@ -168,7 +164,7 @@ export type SecretRotationServiceShape = {
     ) => Effect.Effect<
         { readonly data: SecretLeaseView[] },
         RuntimeNotFound | RuntimeConflict,
-        SecretRotationRepository | RuntimeDb | RuntimeDatabasePort
+        SecretRotationRepository | DatabasePort
     >
     readonly health: (
         now: Date
@@ -185,7 +181,7 @@ export type SecretRotationServiceShape = {
             readonly revealedAt: string
         },
         RuntimeNotFound | RuntimeConflict | RuntimeInvalid,
-        SecretRotationRepository | RuntimeDb | RuntimeDatabasePort
+        SecretRotationRepository | DatabasePort
     >
 }
 

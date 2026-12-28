@@ -1,7 +1,6 @@
-import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { createModuleContext } from '@deployer/nest-effect'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
 import { MetricDashboardsController } from './controllers/metric-dashboards.controller'
 import { MetricQueryController } from './controllers/metric-query.controller'
@@ -32,10 +31,11 @@ import { TraceQueryService } from './services/trace-query/trace-query.service'
  * The dashboard service has no state and stays a plain `useClass`.
  *
  * ── WHY THE SAMPLER IS EXPORTED ────────────────────────────────────────────
- * `serviceLifecycle` is bound here, but a test or a future listener may resolve
- * the tag; exporting it keeps that possible without reaching into the module's
- * private container. The sampler writes platform series every tick and attempts
- * the container leg honestly; see its header for the credential constraint.
+ * The standalone platform worker schedules `platform.metrics.sample`; the API
+ * process registers no sampler loop. Exporting the tag keeps it reachable from
+ * the worker context and tests. The sampler writes platform series every tick
+ * and attempts the container leg honestly; see its header for the credential
+ * constraint.
  */
 export class PlatformMetricsModule extends createModuleContext(
     {
@@ -79,7 +79,6 @@ export class PlatformMetricsModule extends createModuleContext(
                 provide: MetricSamplerService,
                 useFactory: () => new MetricSamplerService.live(),
             },
-            serviceLifecycle(MetricSamplerService),
         ],
         /**
          * The alerts evaluator composes this snapshot to derive platform alerts.
@@ -103,5 +102,6 @@ export class PlatformMetricsModule extends createModuleContext(
             MetricSamplerService,
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

@@ -29,7 +29,7 @@ type LifecycleClient = StorageBucketClient['lifecycle']
 function storageBucketClient() {
     return Effect.gen(function* () {
         const clients = yield* StorageBucketClientsPort
-        return clients.effectFor('runtime', servicesStorageContract)
+        return clients.bindEffect('runtime', servicesStorageContract)
     })
 }
 

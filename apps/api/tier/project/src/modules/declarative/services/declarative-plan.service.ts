@@ -39,7 +39,6 @@ import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
@@ -551,10 +550,7 @@ export class DeclarativePlanServiceImpl {
     ): Effect.Effect<
         ResolvedSecretFacts,
         AttemptFailure,
-        | SecretReferenceRepository
-        | EnvironmentVariableStore
-        | DatabasePort
-        | ProjectDb
+        SecretReferenceRepository | EnvironmentVariableStore | DatabasePort
     > {
         return Effect.gen(function* () {
             const registry = yield* SecretReferenceRepository

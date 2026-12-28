@@ -17,7 +17,7 @@ export const variableTemplateSchema = z.object({
     description: z.string().nullable(),
     variables: z.array(templateVariableSchema),
     isSystem: z.boolean(),
-    createdBy: z.string(),
+    createdBy: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 })

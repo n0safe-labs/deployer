@@ -208,6 +208,12 @@ const LOCAL_REPOSITORIES: Readonly<Record<PlatformImageKey, string>> = {
     project: 'deployer-svc-project',
     fleet: 'deployer-svc-fleet',
     runtime: 'deployer-svc-runtime',
+    jobs: 'deployer-svc-jobs',
+    agent: 'deployer-svc-agent',
+    workerExecution: 'deployer-worker-execution',
+    workerDelivery: 'deployer-worker-delivery',
+    workerMaintenance: 'deployer-worker-maintenance',
+    workerReconciliation: 'deployer-worker-reconciliation',
     web: 'deployer-web',
     doc: 'deployer-doc',
     nodeAgent: 'deployer-svc-node-agent',
@@ -326,7 +332,8 @@ const overrideImage = (
     key: PlatformImageKey,
     reference: string,
     platforms: readonly ImagePlatform[],
-    sourceHint: ImageSource
+    sourceHint: ImageSource,
+    version: string | undefined
 ): ImageRef => {
     const at = reference.lastIndexOf('@')
     const digest = at === -1 ? null : reference.slice(at + 1)
@@ -348,6 +355,7 @@ const overrideImage = (
         key,
         repository,
         tag,
+        ...(version === undefined ? {} : { version }),
         digest,
         ref:
             digest === null
@@ -575,7 +583,8 @@ class ReleaseResolverImpl implements ReleaseResolverShape {
                             key,
                             reference,
                             images[key].platforms,
-                            source
+                            source,
+                            images[key].version
                         ),
                     catch: (cause) =>
                         new ReleaseManifestInvalid({

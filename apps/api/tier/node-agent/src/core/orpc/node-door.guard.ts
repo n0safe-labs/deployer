@@ -12,6 +12,7 @@ import { MeshLocalOnly } from '../../modules/mesh/mesh.errors'
 export const requireNodeDoor = (
     context: unknown
 ): Effect.Effect<void, MeshLocalOnly> =>
-    (context as { readonly nodeDoor?: boolean }).nodeDoor === true
+    (context as { readonly nodeDoor?: boolean } | null | undefined)?.nodeDoor ===
+    true
         ? Effect.void
         : Effect.fail(new MeshLocalOnly({}))

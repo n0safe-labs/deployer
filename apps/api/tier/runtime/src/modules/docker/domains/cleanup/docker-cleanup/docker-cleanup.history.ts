@@ -13,7 +13,6 @@
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import { dockerRuntimeActivities } from '@deployer/schema/global/runtime/docker-runtime-activity'
 import {
     dockerCleanupRunSchema,
@@ -21,11 +20,11 @@ import {
 } from '@deployer/runtime-contracts/modules/docker/cleanup'
 
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 type CleanupActivityRow = typeof dockerRuntimeActivities.$inferSelect
 
 export const DOCKER_CLEANUP_ACTION_SCHEDULED = 'cleanup.run.scheduled'
@@ -140,21 +139,21 @@ export type DockerCleanupRunsStoreShape = {
     readonly start: (
         run: DockerCleanupRun,
         actorId: string | null
-    ) => Effect.Effect<void, DbError, DbRequirements>
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
     readonly finish: (
         run: DockerCleanupRun
-    ) => Effect.Effect<void, DbError, DbRequirements>
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
     readonly listRecent: (
         limit: number
-    ) => Effect.Effect<DockerCleanupRun[], DbError, DbRequirements>
+    ) => Effect.Effect<DockerCleanupRun[], StorageFailure, DatabasePort>
     readonly findById: (
         id: string
-    ) => Effect.Effect<DockerCleanupRun | null, DbError, DbRequirements>
+    ) => Effect.Effect<DockerCleanupRun | null, StorageFailure, DatabasePort>
     /** When the newest scheduled attempt started; used to honour the interval after a restart. */
     readonly latestScheduledStartedAt: () => Effect.Effect<
         Date | null,
-        DbError,
-        DbRequirements
+        StorageFailure,
+        DatabasePort
     >
 }
 
@@ -167,34 +166,37 @@ export class DockerCleanupRunsStore extends Context.Service<
             run: DockerCleanupRun,
             actorId: string | null
         ): ReturnType<DockerCleanupRunsStoreShape['start']> {
-            return Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    await db
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
+                    db
                         .insert(dockerRuntimeActivities)
                         .values(toCleanupActivityRecord(run, actorId))
-                })
-            )
+                ).pipe(Effect.asVoid)
+            })
         }
 
         finish(
             run: DockerCleanupRun
         ): ReturnType<DockerCleanupRunsStoreShape['finish']> {
-            return Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    await db
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
+                    db
                         .update(dockerRuntimeActivities)
                         .set(toCleanupActivityFinish(run))
                         .where(eq(dockerRuntimeActivities.id, run.id))
-                })
-            )
+                ).pipe(Effect.asVoid)
+            })
         }
 
         listRecent(
             limit: number
         ): ReturnType<DockerCleanupRunsStoreShape['listRecent']> {
-            return Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    const rows = await db
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
                         .select()
                         .from(dockerRuntimeActivities)
                         .where(
@@ -207,20 +209,21 @@ export class DockerCleanupRunsStore extends Context.Service<
                         )
                         .orderBy(desc(dockerRuntimeActivities.occurredAt))
                         .limit(limit)
-                    return rows.flatMap((row) => {
-                        const run = fromCleanupActivityRow(row)
-                        return run === null ? [] : [run]
-                    })
+                )
+                return rows.flatMap((row) => {
+                    const run = fromCleanupActivityRow(row)
+                    return run === null ? [] : [run]
                 })
-            )
+            })
         }
 
         findById(
             id: string
         ): ReturnType<DockerCleanupRunsStoreShape['findById']> {
-            return Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    const rows = await db
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
                         .select()
                         .from(dockerRuntimeActivities)
                         .where(
@@ -233,19 +236,20 @@ export class DockerCleanupRunsStore extends Context.Service<
                             )
                         )
                         .limit(1)
-                    return rows[0] === undefined
-                        ? null
-                        : fromCleanupActivityRow(rows[0])
-                })
-            )
+                )
+                return rows[0] === undefined
+                    ? null
+                    : fromCleanupActivityRow(rows[0])
+            })
         }
 
         latestScheduledStartedAt(): ReturnType<
             DockerCleanupRunsStoreShape['latestScheduledStartedAt']
         > {
-            return Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    const rows = await db
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
                         .select({
                             occurredAt: dockerRuntimeActivities.occurredAt,
                         })
@@ -261,9 +265,9 @@ export class DockerCleanupRunsStore extends Context.Service<
                         )
                         .orderBy(desc(dockerRuntimeActivities.occurredAt))
                         .limit(1)
-                    return rows[0]?.occurredAt ?? null
-                })
-            )
+                )
+                return rows[0]?.occurredAt ?? null
+            })
         }
     }
 }

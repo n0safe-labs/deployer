@@ -1,7 +1,8 @@
 import { boolean, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
 /**
- * The platform's AI kill switch (C10).
+ * The platform's AI kill switch (C10), owned by identity; the BFF reaches it
+ * through identity's peer-only internal contract.
  *
  * ── WHY A STATE ROW AND NOT AN ENV FLAG ────────────────────────────────────
  * `AI_DISABLED=true` is the deployment-level stop: it exists for an operator who

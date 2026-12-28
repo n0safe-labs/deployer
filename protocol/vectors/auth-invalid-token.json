@@ -1,0 +1,30 @@
+{
+  "name": "auth-invalid-token",
+  "description": "A well-formed but unverifiable bearer token is rejected with 401 UNAUTHENTICATED.",
+  "procedure": "meta.info",
+  "category": "auth",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/meta",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer invalid-token"
+    }
+  },
+  "expect": {
+    "status": 401,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "UNAUTHENTICATED",
+      "message": "A valid workload token is required."
+    }
+  }
+}

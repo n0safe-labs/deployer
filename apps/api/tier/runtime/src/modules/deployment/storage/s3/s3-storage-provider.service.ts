@@ -70,7 +70,7 @@ export const s3StorageProvider: DeploymentStorageProvider = {
         const mountPath = resolveMountPath(storageConfig)
         const reference = parsed.data.s3.bucket
 
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             // The lookup is a port, so a runtime without the bucket module is a
             // wiring failure the deployment reports — not a silent volume.
             const candidate = yield* Effect.serviceOption(

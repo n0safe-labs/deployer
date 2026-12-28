@@ -88,6 +88,10 @@ contains "${WORK}/signed.out" "DEPLOYER_SETUP_IMAGE='ghcr.io/acme/deployer/setup
     "manifest supplies the setup image"
 contains "${WORK}/signed.out" "DEPLOYER_SCANNER_RUNNER_IMAGE='ghcr.io/acme/deployer/scannerRunner@${DIGEST}'" \
     "manifest supplies every PLATFORM_IMAGE_ENV key"
+contains "${WORK}/signed.out" "DEPLOYER_WORKER_EXECUTION_IMAGE='ghcr.io/acme/deployer/workerExecution@${DIGEST}'" \
+    "manifest supplies standalone worker images"
+contains "${WORK}/signed.out" "DEPLOYER_WORKER_EXECUTION_VERSION='9.9.9'" \
+    "manifest supplies worker service versions"
 contains "${WORK}/signed.out" "DEPLOYER_RELEASE_VERSION='9.9.9'" \
     "resolution records the release version"
 contains "${WORK}/signed.out" "DEPLOYER_IMAGE_SOURCE='registry'" \
@@ -139,6 +143,8 @@ run_case "local-build resolves without a manifest" 0 \
     bun --bun scripts/resolve-release.ts
 contains "${WORK}/local.out" "DEPLOYER_BFF_IMAGE='deployer-svc-bff:local'" \
     "local-build supplies :local references"
+contains "${WORK}/local.out" "DEPLOYER_WORKER_EXECUTION_IMAGE='deployer-worker-execution:local'" \
+    "local-build supplies standalone worker references"
 contains "${WORK}/local.out" "DEPLOYER_IMAGE_SOURCE='local-build'" \
     "local-build records its source"
 contains "${WORK}/local.out" "DEPLOYER_RESOLVED_RELEASE=1" \
@@ -211,6 +217,12 @@ DEPLOYER_SVC_IDENTITY_IMAGE=registry.example/stale-identity:latest
 DEPLOYER_SVC_PROJECT_IMAGE=registry.example/stale-project:latest
 DEPLOYER_SVC_FLEET_IMAGE=registry.example/stale-fleet:latest
 DEPLOYER_SVC_RUNTIME_IMAGE=registry.example/stale-runtime:latest
+DEPLOYER_SVC_JOBS_IMAGE=registry.example/stale-jobs:latest
+DEPLOYER_SVC_AGENT_IMAGE=registry.example/stale-agent:latest
+DEPLOYER_WORKER_EXECUTION_IMAGE=registry.example/stale-worker-execution:latest
+DEPLOYER_WORKER_DELIVERY_IMAGE=registry.example/stale-worker-delivery:latest
+DEPLOYER_WORKER_MAINTENANCE_IMAGE=registry.example/stale-worker-maintenance:latest
+DEPLOYER_WORKER_RECONCILIATION_IMAGE=registry.example/stale-worker-reconciliation:latest
 DEPLOYER_WEB_IMAGE=registry.example/stale-web:latest
 DEPLOYER_DOC_IMAGE=registry.example/stale-doc:latest
 NODE_AGENT_IMAGE=registry.example/stale-node-agent:latest

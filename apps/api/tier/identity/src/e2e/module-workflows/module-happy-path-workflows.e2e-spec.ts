@@ -46,6 +46,8 @@ import {
     DatabasePort,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 import { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
 import { AuditService } from '@identity/modules/audit/audit.service'
@@ -119,7 +121,11 @@ function runAnalytics<A, E>(
     database: DatabaseShape,
     use: (
         analytics: AnalyticsServiceShape
-    ) => Effect.Effect<A, E, AnalyticsRepository | DatabasePort>
+    ) => Effect.Effect<
+        A,
+        E,
+        AnalyticsRepository | DatabasePort | PlatformSecret | ServiceClients
+    >
 ): Promise<A> {
     return Effect.runPromise(
         Effect.gen(function* () {
@@ -134,7 +140,19 @@ function runAnalytics<A, E>(
                 AnalyticsRepository,
                 new AnalyticsRepository.live()
             ),
-            Effect.provideService(DatabasePort, database)
+            Effect.provideService(DatabasePort, database),
+            // The health read is health's answer; these cases do not exercise it, but the
+            // repository signature carries the requirement.
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never),
+            Effect.provideService(ServiceClients, {
+                systemActorEffectFor: () => ({
+                    analytics: () =>
+                        Effect.succeed({ latest: [], stats: [] }),
+                }),
+            } as never)
         )
     )
 }
@@ -170,15 +188,17 @@ describe('Identity happy-path workflows e2e: the domains this service owns', () 
             GlobalDatabaseService
         ) as unknown as GlobalDatabaseServiceShape
         const now = new Date()
-        await globalDatabase.db.insert(user).values({
-            id: ownerId,
-            name: 'E2E Owner',
-            email: `${ownerId}@example.test`,
-            emailVerified: true,
-            createdAt: now,
-            updatedAt: now,
-            role: 'admin',
-        })
+        await Effect.runPromise(
+            globalDatabase.db.insert(user).values({
+                id: ownerId,
+                name: 'E2E Owner',
+                email: `${ownerId}@example.test`,
+                emailVerified: true,
+                createdAt: now,
+                updatedAt: now,
+                role: 'admin',
+            })
+        )
 
         database = { db: globalDatabase.db }
 
@@ -186,35 +206,39 @@ describe('Identity happy-path workflows e2e: the domains this service owns', () 
         // exist. Seeded directly rather than through the project service: `identity`
         // reads these tables to aggregate analytics, and a fixture that called the
         // project service would make this suite depend on another service being up.
-        const [project] = await database.db
-            .insert(projects)
-            .values({
-                organizationId: DEFAULT_ORGANIZATION_ID,
-                name: `e2e-analytics-${randomUUID()}`,
-                description: 'E2E analytics fixture',
-                baseDomain: 'e2e.example.test',
-                ownerId,
-            })
-            .returning()
+        const [project] = await Effect.runPromise(
+            database.db
+                .insert(projects)
+                .values({
+                    organizationId: DEFAULT_ORGANIZATION_ID,
+                    name: `e2e-analytics-${randomUUID()}`,
+                    description: 'E2E analytics fixture',
+                    baseDomain: 'e2e.example.test',
+                    ownerId,
+                })
+                .returning()
+        )
         if (project === undefined)
             throw new Error('failed to seed the analytics project')
 
-        await database.db.insert(services).values(
-            ['api', 'cache'].map((name) => ({
-                organizationId: DEFAULT_ORGANIZATION_ID,
-                projectId: project.id,
-                name,
-                description: 'E2E analytics fixture',
-                type: 'application' as const,
-                providerId: 'artifact-bundle' as const,
-                // `as const`, not a widened `string`: both columns are enums
-                // (`compose | kubernetes | manual | …`, `github | gitlab | …`), so a
-                // plain literal widens to `string` and the insert stops type-checking
-                // against the table.
-                builderId: 'manual' as const,
-                port: 3000,
-                healthCheckPath: '/health',
-            }))
+        await Effect.runPromise(
+            database.db.insert(services).values(
+                ['api', 'cache'].map((name) => ({
+                    organizationId: DEFAULT_ORGANIZATION_ID,
+                    projectId: project.id,
+                    name,
+                    description: 'E2E analytics fixture',
+                    type: 'application' as const,
+                    providerId: 'artifact-bundle' as const,
+                    // `as const`, not a widened `string`: both columns are enums
+                    // (`compose | kubernetes | manual | …`, `github | gitlab | …`), so a
+                    // plain literal widens to `string` and the insert stops type-checking
+                    // against the table.
+                    builderId: 'manual' as const,
+                    port: 3000,
+                    healthCheckPath: '/health',
+                }))
+            )
         )
     })
 

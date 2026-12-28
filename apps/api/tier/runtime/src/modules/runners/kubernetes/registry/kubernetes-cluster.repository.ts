@@ -8,11 +8,11 @@ import {
     type KubernetesClusterStatus,
     type KubernetesClusterRow,
 } from '@deployer/schema/global/runtime/kubernetes-cluster'
-
 import {
-    RuntimeDb,
-    RuntimeDatabasePort,
-} from '../../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 /**
@@ -114,8 +114,7 @@ function messageOf(cause: unknown): string {
     return cause instanceof Error ? cause.message : String(cause)
 }
 
-export type KubernetesClusterRepositoryRequirements =
-    RuntimeDb | RuntimeDatabasePort
+export type KubernetesClusterRepositoryRequirements = DatabasePort
 
 export type KubernetesClusterRepositoryShape = {
     readonly list: () => Effect.Effect<
@@ -185,10 +184,10 @@ export type KubernetesClusterRepositoryShape = {
 class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShape {
     list(): ReturnType<KubernetesClusterRepositoryShape['list']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const rows = await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select(clusterColumns)
                         .from(kubernetesClusters)
                         .orderBy(
@@ -197,15 +196,15 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
                         )
                     return rows.map(toView)
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not read the Kubernetes clusters: ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not read the Kubernetes clusters: ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
         })
     }
 
@@ -213,25 +212,26 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
         id: string
     ): ReturnType<KubernetesClusterRepositoryShape['findById']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const [row] = await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select(clusterColumns)
                         .from(kubernetesClusters)
                         .where(eq(kubernetesClusters.id, id))
                         .limit(1)
+                    const row = rows[0]
                     return row === undefined ? null : toView(row)
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not read the Kubernetes cluster '${id}': ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not read the Kubernetes cluster '${id}': ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
         })
     }
 
@@ -239,10 +239,10 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
         id: string
     ): ReturnType<KubernetesClusterRepositoryShape['credentials']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const [row] = await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select({
                             token: kubernetesClusters.token,
                             caCert: kubernetesClusters.caCert,
@@ -250,17 +250,17 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
                         .from(kubernetesClusters)
                         .where(eq(kubernetesClusters.id, id))
                         .limit(1)
-                    return row ?? null
+                    return rows[0] ?? null
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not read the Kubernetes cluster credentials: ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not read the Kubernetes cluster credentials: ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
         })
     }
 
@@ -268,24 +268,24 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
         input: KubernetesClusterInsert
     ): ReturnType<KubernetesClusterRepositoryShape['insert']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            const row = yield* database
-                .use(async (db) => {
-                    const [created] = await db
+            const database = yield* DatabasePort
+            const row = yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .insert(kubernetesClusters)
                         .values(input)
                         .returning(clusterColumns)
-                    return created ?? null
+                    return rows[0] ?? null
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not create the Kubernetes cluster: ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not create the Kubernetes cluster: ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
             if (row === null) {
                 return yield* Effect.fail(
                     new RuntimeInvalid({
@@ -302,48 +302,49 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
         patch: Partial<Omit<KubernetesClusterInsert, 'id' | 'createdAt'>>
     ): ReturnType<KubernetesClusterRepositoryShape['update']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const [row] = await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(kubernetesClusters)
                         .set(patch)
                         .where(eq(kubernetesClusters.id, id))
                         .returning(clusterColumns)
+                    const row = rows[0]
                     return row === undefined ? null : toView(row)
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not update the Kubernetes cluster '${id}': ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not update the Kubernetes cluster '${id}': ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
         })
     }
 
     remove(id: string): ReturnType<KubernetesClusterRepositoryShape['remove']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const rows = await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .delete(kubernetesClusters)
                         .where(eq(kubernetesClusters.id, id))
                         .returning({ id: kubernetesClusters.id })
                     return rows.length > 0
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not delete the Kubernetes cluster '${id}': ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not delete the Kubernetes cluster '${id}': ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
         })
     }
 
@@ -351,10 +352,10 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
         exceptId?: string
     ): ReturnType<KubernetesClusterRepositoryShape['clearDefault']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    yield* db
                         .update(kubernetesClusters)
                         .set({ defaultCluster: false })
                         .where(
@@ -366,16 +367,16 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
                             )
                         )
                 })
-                .pipe(
-                    Effect.asVoid,
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not clear the previous default Kubernetes cluster: ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.asVoid,
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not clear the previous default Kubernetes cluster: ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
         })
     }
 
@@ -384,10 +385,10 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
         result: KubernetesClusterProbeResult
     ): ReturnType<KubernetesClusterRepositoryShape['setProbeResult']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const [row] = await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .update(kubernetesClusters)
                         .set({
                             status: result.status,
@@ -396,47 +397,49 @@ class KubernetesClusterRepositoryImpl implements KubernetesClusterRepositoryShap
                         })
                         .where(eq(kubernetesClusters.id, id))
                         .returning(clusterColumns)
+                    const row = rows[0]
                     return row === undefined ? null : toView(row)
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not record the probe result for Kubernetes cluster '${id}': ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not record the probe result for Kubernetes cluster '${id}': ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
         })
     }
 
     findDefault(): ReturnType<KubernetesClusterRepositoryShape['findDefault']> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const [row] = await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select(clusterColumns)
                         .from(kubernetesClusters)
                         .where(eq(kubernetesClusters.defaultCluster, true))
                         .limit(1)
+                    const row = rows[0]
                     return row === undefined ? null : toView(row)
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason: `Could not read the default Kubernetes cluster: ${messageOf(cause)}`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Could not read the default Kubernetes cluster: ${messageOf(cause)}`,
+                        })
                     )
                 )
+            )
         })
     }
 }
 
 /**
- * The registry's Drizzle seam. Every method yields `RuntimeDb` when it runs, so
+ * The registry's Drizzle seam. Every method yields `DatabasePort` when it runs, so
  * the service that reads the registry stays a constant with no constructed handle.
  */
 export class KubernetesClusterRepository extends Context.Service<

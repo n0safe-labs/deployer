@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { oc } from '@orpc/contract'
@@ -8,6 +8,10 @@ import {
     cloudContract,
     clusterContract,
     eventSyncContract,
+    fleetAppInstanceInternalContract,
+    fleetInternalContract,
+    fleetInternalReadsContract,
+    fleetWorkerTasksContract,
     gitProvidersContract,
     ingressContract,
     meshContract,
@@ -46,6 +50,14 @@ const contract = oc.router({
     mesh: meshContract,
     // The join handshake a node without a session calls; served by this service.
     meshEnrollment: meshEnrollmentContract,
+    // The peer-only deployment-rule import; served by this service, never public.
+    fleetInternal: fleetInternalContract,
+    // Peer-only bounded reads; served by this service, never public.
+    fleetInternalReads: fleetInternalReadsContract,
+    // Peer-only app-instance lifecycle; served by this service, never public.
+    fleetAppInstancesInternal: fleetAppInstanceInternalContract,
+    // One-shot worker task surface; system-actor only, never public.
+    workerTasks: fleetWorkerTasksContract,
     previews: previewsContract,
     secrets: secretContract,
     statusChecks: statusChecksContract,
@@ -68,17 +80,10 @@ const contract = oc.router({
  */
 const KNOWN_GAPS: readonly string[] = []
 
-const controllerFiles = (
-    readdirSync(import.meta.dirname, { recursive: true }) as string[]
-).filter((file) => file.endsWith('.controller.ts'))
-
-// `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
-const controllers = (
-    await Promise.all(
-        controllerFiles.map(
-            (file) => import(path.join(import.meta.dirname, file))
-        )
-    )
+const controllers = Object.values(
+    import.meta.glob<Record<string, unknown>>('./**/*.controller.ts', {
+        eager: true,
+    })
 )
     .flatMap((module) => Object.values(module))
     .filter(

@@ -1,0 +1,42 @@
+{
+  "name": "meta-info-version-header-ignored",
+  "description": "The server ignores the request x-deployer-runtime-version header (no 426 negotiation failure) and still emits protocol version 1.",
+  "procedure": "meta.info",
+  "category": "version",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/meta",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}",
+      "x-deployer-runtime-version": "999"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-info.schema.json",
+    "json": {
+      "protocolVersion": 1,
+      "minProtocolVersion": 1,
+      "maxProtocolVersion": 1,
+      "features": [
+        "identity",
+        "discovery",
+        "config",
+        "flags",
+        "logs",
+        "metrics",
+        "jobs"
+      ]
+    }
+  }
+}

@@ -29,7 +29,7 @@ class WebhooksServiceImpl {
     private runtime() {
         return Effect.gen(function* () {
             const clients = yield* WebhooksClientsPort
-            return clients.effectFor('runtime', webhooksContract)
+            return clients.bindEffect('runtime', webhooksContract)
         })
     }
 

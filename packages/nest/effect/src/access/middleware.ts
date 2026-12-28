@@ -357,9 +357,9 @@ function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
                 const subjects = yield* SubjectCapabilities
                 const policy = yield* AccessPolicy
                 const target = yield* subjects.capabilities(id)
-                const mine = yield* Effect.promise(() =>
-                    policy.store.capabilities(caller, { kind: 'platform' })
-                )
+                const mine = yield* policy.store
+                    .capabilities(caller, { kind: 'platform' })
+                    .pipe(Effect.orDie)
                 if (!isStrictSubset(target.permissions, mine.permissions)) {
                     return yield* new Forbidden({
                         reason: 'You may act only on an account with strictly fewer permissions than your own',
@@ -401,7 +401,7 @@ function middlewareOf<const Rs extends readonly AnyRequirement[], In>(
  */
 export function accessRequired<const Rs extends readonly AnyRequirement[]>(
     ...requirements: Rs & UniqueNames<Rs>
-): ReturnType<typeof middlewareOf<Rs, InputOf<Rs>>>
+): ReturnType<typeof middlewareOf<Rs, InputOf<Rs> | undefined>>
 export function accessRequired<I extends object, const Ret extends Mapped>(
     map: (args: AccessArgs<I>) => Ret
 ): ReturnType<
@@ -564,7 +564,7 @@ export function accessSelf<I extends object = object>(
                 readonly self: { readonly reason: string; readonly id: string }
             }
         },
-        I,
+        I | undefined,
         AuthenticatedContext
     >(function* ({ context, next }, input) {
         const caller = yield* callerOf(context)
@@ -579,7 +579,7 @@ export function accessSelf<I extends object = object>(
                 reason: 'a project- or environment-scoped key cannot act on the account itself',
             })
         }
-        if (on({ input, context }) !== caller.id) {
+        if (on({ input: input as I, context }) !== caller.id) {
             return yield* new Forbidden({
                 reason: 'You can only act on your own record',
             })

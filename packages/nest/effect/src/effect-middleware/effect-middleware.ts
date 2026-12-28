@@ -9,6 +9,7 @@ import type {
     Context as OrpcContext,
     Middleware,
     MiddlewareResult,
+    ORPCError,
     ORPCErrorConstructorMap,
 } from '@orpc/server'
 import type { Context } from 'effect'
@@ -66,7 +67,18 @@ export function effectMiddleware<
             unknown,
             ORPCErrorConstructorMap<ErrorMap>
         >
-        return yield* catchDomainErrors(Effect.gen(() => body(seen, input)))
+        // The generator's declared failure channel is intentionally unconstrained
+        // for callers (typed domain errors); catchDomainErrors maps every domain
+        // failure into an ORPCError at this one boundary, which is the narrower
+        // yield error @orpc/effect now requires.
+        const mapped = catchDomainErrors(
+            Effect.gen(() => body(seen, input))
+        ) as Effect.Effect<
+            MiddlewareResult<Out, unknown>,
+            ORPCError<string, unknown>,
+            Deps
+        >
+        return yield* mapped
     })
     // The two typing worlds meet here and nowhere else: `middlewareGen` sees a context that carries the services; the
     // procedure sees one that carries what `InContext` says and the services as a requirement (`Marked<Deps>`). Neither is

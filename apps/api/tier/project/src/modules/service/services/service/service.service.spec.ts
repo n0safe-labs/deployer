@@ -20,7 +20,6 @@ import {
 } from '@/modules/project/domain/project/project.errors'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
@@ -101,7 +100,6 @@ describe('ServiceService', () => {
     let topology: Fakes<PreviewTopologyServiceShape>
 
     type Deps =
-        | ProjectDb
         | ProjectStore
         | ServiceStore
         | ServiceEventService
@@ -151,7 +149,6 @@ describe('ServiceService', () => {
                 ),
                 Effect.provideService(DatabasePort, { db: {} as never }),
                 // The stores are faked, so nothing reads the database; the types still name them.
-                Effect.provideService(ProjectDb, {} as never),
                 Effect.provideService(
                     ProjectStore,
                     projects as unknown as ProjectStoreShape
@@ -193,6 +190,7 @@ describe('ServiceService', () => {
                 })
             ),
             clearDeployHook: vi.fn(() => Effect.succeed(true)),
+            mergeMetadata: vi.fn(() => Effect.succeed(true)),
         }
 
         projects = {

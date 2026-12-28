@@ -63,7 +63,7 @@ class NodeServiceImpl {
 
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', meshContract)
+                .bindEffect('fleet', meshContract)
                 .getLocalNode({})
                 .pipe(Effect.catch(() => Effect.succeed(null)))
 
@@ -77,8 +77,8 @@ class NodeServiceImpl {
     overview() {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
-            const platform = clients.effectFor('fleet', platformContract)
-            const mesh = clients.effectFor('fleet', meshContract)
+            const platform = clients.bindEffect('fleet', platformContract)
+            const mesh = clients.bindEffect('fleet', meshContract)
             const outcomes = newOutcomes<SettingNodeSource>()
 
             const [web, snapshot, instances, config] = yield* Effect.all(
@@ -123,7 +123,7 @@ class NodeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', platformContract)
+                .bindEffect('fleet', platformContract)
                 .toggleManagedWeb({})
             return toManagedWeb(bodyOf<ManagedWebAnswer>(answer).state)
         })
@@ -133,7 +133,7 @@ class NodeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', platformContract)
+                .bindEffect('fleet', platformContract)
                 .restartManagedWeb({})
             return toManagedWeb(bodyOf<ManagedWebAnswer>(answer).state)
         })
@@ -143,7 +143,7 @@ class NodeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', platformContract)
+                .bindEffect('fleet', platformContract)
                 .setManagedWebOrigin({ origin })
             return toManagedWeb(bodyOf<ManagedWebAnswer>(answer).state)
         })
@@ -153,7 +153,7 @@ class NodeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', platformContract)
+                .bindEffect('fleet', platformContract)
                 .enableManagedWebTunnel({ hostname })
             return toManagedWeb(bodyOf<ManagedWebAnswer>(answer).state)
         })
@@ -163,7 +163,7 @@ class NodeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', platformContract)
+                .bindEffect('fleet', platformContract)
                 .disableManagedWebTunnel({})
             return toManagedWeb(bodyOf<ManagedWebAnswer>(answer).state)
         })
@@ -173,7 +173,7 @@ class NodeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', platformContract)
+                .bindEffect('fleet', platformContract)
                 .revokeAppInstance({
                     params: { id: instanceId },
                     body: { instanceId },
@@ -216,7 +216,7 @@ class NodeServiceImpl {
 
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', meshContract)
+                .bindEffect('fleet', meshContract)
                 .updateNodeConfig({
                     ...(input.strategy === undefined
                         ? {}
@@ -243,7 +243,7 @@ class NodeServiceImpl {
 
             const clients = yield* SettingsClientsPort
             const answer = yield* clients
-                .effectFor('fleet', meshContract)
+                .bindEffect('fleet', meshContract)
                 .testNodeConfigDb({ databaseUrl })
             return {
                 connected: answer.connected,
@@ -258,7 +258,7 @@ class NodeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const stepUp = yield* clients
-                .effectFor('identity', stepUpContract)
+                .bindEffect('identity', stepUpContract)
                 .status({})
             if (!stepUp.critical) {
                 return yield* new SettingsNodeStepUpRequired({})

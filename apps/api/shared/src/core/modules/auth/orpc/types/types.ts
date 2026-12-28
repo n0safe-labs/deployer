@@ -1,7 +1,6 @@
 import { AppError } from '@n0safe-labs/errors'
 
-import type { Auth } from '../../../../../auth'
-import type { SessionUserWithRole } from '../../utils/auth-utils'
+import type { SessionUserWithRole, UserSession } from '../../utils/auth-utils'
 
 /**
  * Brand symbol for authenticated context
@@ -43,10 +42,10 @@ export type ORPCAuthContext<TLoggedIn extends boolean = boolean> = {
 
     /** User session (null if not authenticated) */
     readonly session: TLoggedIn extends true
-        ? Auth['$Infer']['Session']['session']
+        ? UserSession['session']
         : TLoggedIn extends false
           ? null
-          : Auth['$Infer']['Session']['session'] | null
+          : UserSession['session'] | null
 
     /** User object (null if not authenticated) */
     readonly user: TLoggedIn extends true

@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import type { PlatformRole } from '@deployer/auth'
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { platformDbBackupContract } from '@deployer/runtime-contracts'
 import {
     requireAuth,
@@ -15,7 +15,7 @@ import {
 } from '../services/platform-db-backup/platform-db-backup.service'
 
 const PLATFORM_SCOPE_REASON =
-    'platform database backups are platform-administrator operations; the backup service re-checks the platform role before any dump, restore or delete'
+    'platform database backups are platform-administrator operations with no project scope; the route gate and the backup service both require a platform operator role before listing, dumping, restoring or deleting'
 
 /**
  * The platform's own database backups (`/backups` in the BFF).
@@ -47,7 +47,7 @@ export class PlatformDbBackupController {
         return procedure(platformDbBackupContract.list)
             .use(requireAuth())
             .use(requirePlatformRole([...PLATFORM_DB_BACKUP_ROLES]))
-            .use(accessDeferred(PLATFORM_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .effect(function* ({ context }) {
                 const backups = yield* PlatformDbBackupService
                 return yield* backups.listBackups({
@@ -62,7 +62,7 @@ export class PlatformDbBackupController {
         return procedure(platformDbBackupContract.create)
             .use(requireAuth())
             .use(requirePlatformRole([...PLATFORM_DB_BACKUP_ROLES]))
-            .use(accessDeferred(PLATFORM_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .effect(function* ({ context }) {
                 const backups = yield* PlatformDbBackupService
                 return yield* backups.createBackup({
@@ -77,7 +77,7 @@ export class PlatformDbBackupController {
         return procedure(platformDbBackupContract.download)
             .use(requireAuth())
             .use(requirePlatformRole([...PLATFORM_DB_BACKUP_ROLES]))
-            .use(accessDeferred(PLATFORM_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const backups = yield* PlatformDbBackupService
                 return yield* backups.downloadBackup({
@@ -93,7 +93,7 @@ export class PlatformDbBackupController {
         return procedure(platformDbBackupContract.restore)
             .use(requireAuth())
             .use(requirePlatformRole([...PLATFORM_DB_BACKUP_ROLES]))
-            .use(accessDeferred(PLATFORM_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const backups = yield* PlatformDbBackupService
                 return yield* backups.restoreBackup({
@@ -110,7 +110,7 @@ export class PlatformDbBackupController {
         return procedure(platformDbBackupContract.copy)
             .use(requireAuth())
             .use(requirePlatformRole([...PLATFORM_DB_BACKUP_ROLES]))
-            .use(accessDeferred(PLATFORM_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const backups = yield* PlatformDbBackupService
                 return yield* backups.copyToDestination({
@@ -126,7 +126,7 @@ export class PlatformDbBackupController {
         return procedure(platformDbBackupContract.drill)
             .use(requireAuth())
             .use(requirePlatformRole([...PLATFORM_DB_BACKUP_ROLES]))
-            .use(accessDeferred(PLATFORM_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const backups = yield* PlatformDbBackupService
                 return yield* backups.drillBackup({
@@ -142,7 +142,7 @@ export class PlatformDbBackupController {
         return procedure(platformDbBackupContract.delete)
             .use(requireAuth())
             .use(requirePlatformRole([...PLATFORM_DB_BACKUP_ROLES]))
-            .use(accessDeferred(PLATFORM_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const backups = yield* PlatformDbBackupService
                 return yield* backups.deleteBackup({

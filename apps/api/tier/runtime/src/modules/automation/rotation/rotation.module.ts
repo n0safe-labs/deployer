@@ -6,9 +6,8 @@ import {
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
-import { ServiceClientModule } from '@deployer/shared/server'
-
-import { RuntimeDb } from '../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { isWorkerProcess } from '@deployer/shared/server'
 
 import { SecretRotationController } from './controllers/secret-rotation.controller'
 import { SecretRotationRepository } from './repositories/secret-rotation.repository'
@@ -38,23 +37,19 @@ import { ProviderCredentialRotationTarget } from './targets/provider-credential-
  * ── WHAT IT BORROWS ────────────────────────────────────────────────────────
  * `DatabaseModule` (the shared runtime pool and the global NodeState exports,
  * including `PlatformSecret`), `CoreDockerModule` for the managed-database
- * engine, `ServiceClientModule` for the two peer calls, and `EnvModule` for the
- * operator webhook URL. Nothing here is a second copy of a database or docker
- * client.
+ * engine, and `EnvModule` for the operator webhook URL. The app's
+ * `ServiceClientModule.forRoot()` provides `ServiceClients` globally; nothing
+ * here is a second copy of a database or docker client.
  */
 export class RotationModule extends createModuleContext({
     imports: [
         DatabaseModule,
         CoreDockerModule,
         EnvModule,
-        // Global, but still imported once: a module that never imports it cannot
-        // yield `ServiceClient` in its handlers.
-        ServiceClientModule.forRoot(),
     ],
     controllers: [SecretRotationController],
     providers: [
         effectHostProvider(),
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         {
             provide: SecretRotationRepository,
             useValue: SecretRotationRepository.live,
@@ -98,10 +93,15 @@ export class RotationModule extends createModuleContext({
             provide: SecretRotationScheduler,
             useClass: SecretRotationScheduler.live,
         },
-        {
-            provide: SECRET_ROTATION_LOOP,
-            useFactory: startSecretRotationScheduler,
-            inject: [EffectHost],
-        },
+        // Rotation scheduling runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [
+                  {
+                      provide: SECRET_ROTATION_LOOP,
+                      useFactory: startSecretRotationScheduler,
+                      inject: [EffectHost],
+                  },
+              ]
+            : []),
     ],
-}) {}
+}, DatabasePort) {}

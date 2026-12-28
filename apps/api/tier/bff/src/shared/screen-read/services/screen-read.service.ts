@@ -19,6 +19,8 @@ export type Section = {
     reason?: string
     /** Time the read took, in milliseconds. `0` when the breaker fast-failed. */
     latencyMs?: number
+    /** The read budget the source was given, in milliseconds. Present on timeouts. */
+    budgetMs?: number
     /** True when the read was cut off by its budget, not answered by the source. */
     timedOut?: boolean
     /**
@@ -38,6 +40,16 @@ export type Section = {
  * which a source is slow enough to be treated as absent for THIS payload.
  */
 export const DEFAULT_SOURCE_TIMEOUT_MS = 2_000
+
+/**
+ * A source that answers correctly but slower than this is worth one log line.
+ *
+ * ── WHY IT IS BELOW THE BUDGET ──────────────────────────────────────────────
+ * The slow-success log is an early warning before the 2 s timeout takes the
+ * source out of the payload. One line per slow call (never per attempt) keeps
+ * it useful without turning a chronically slow dependency into log spam.
+ */
+export const SLOW_SOURCE_THRESHOLD_MS = 1_000
 
 /** Per-call override of the read budget and the breaker that remembers its failures. */
 export type SourceBudget = {
@@ -205,13 +217,16 @@ export function optional<A, E, R>(
                             ok: false,
                             reason,
                             latencyMs,
+                            budgetMs: error.timeoutMs,
                             timedOut: true,
                         })
                         // Logged as well as recorded: the payload tells the SCREEN which source is
-                        // missing, the log tells the OPERATOR why.
+                        // missing, the log tells the OPERATOR why. The old
+                        // `(latencyMs=...)` suffix stays intact and `budgetMs` is
+                        // appended so slow and timeout cases are directly comparable.
                         return Effect.as(
                             Effect.logWarning(
-                                `Source "${name}" not read: ${reason} (latencyMs=${String(latencyMs)})`
+                                `Source "${name}" not read: ${reason} (latencyMs=${String(latencyMs)}) (budgetMs=${String(timeoutMs)})`
                             ),
                             null
                         )
@@ -237,7 +252,17 @@ export function optional<A, E, R>(
                     const latencyMs = Date.now() - startedAt
                     sections.push({ name, ok: true, latencyMs })
                     circuit.recordSuccess(name)
-                    return Effect.succeed(value)
+                    if (latencyMs < SLOW_SOURCE_THRESHOLD_MS) {
+                        return Effect.succeed(value)
+                    }
+                    // One bounded line per slow success; the response still carries
+                    // the value and its latency in `sections`.
+                    return Effect.as(
+                        Effect.logWarning(
+                            `Source "${name}" slow: answered in ${String(latencyMs)}ms (budgetMs=${String(timeoutMs)})`
+                        ),
+                        value
+                    )
                 },
             }
         )

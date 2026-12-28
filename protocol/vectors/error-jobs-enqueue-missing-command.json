@@ -1,0 +1,32 @@
+{
+  "name": "error-jobs-enqueue-missing-command",
+  "description": "jobs.enqueue rejects a body without a command with 400 BAD_REQUEST before persisting anything.",
+  "procedure": "jobs.enqueue",
+  "category": "error",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/jobs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    },
+    "body": {
+      "payload": {}
+    }
+  },
+  "expect": {
+    "status": 400,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "BAD_REQUEST"
+    }
+  }
+}

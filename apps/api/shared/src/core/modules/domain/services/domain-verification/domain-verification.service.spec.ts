@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Logger, References } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '../../../database/storage'
@@ -65,6 +65,33 @@ const pending = {
  */
 const run = <A, E>(effect: Effect.Effect<A, E, DatabasePort>): Promise<A> =>
     Effect.runPromise(Effect.provideService(effect, DatabasePort, {} as never))
+
+function captureLogs() {
+    const entries: { level: string; message: string }[] = []
+    const layer = Logger.layer([
+        Logger.make(({ message, logLevel }) => {
+            entries.push({
+                level: logLevel,
+                message: Array.isArray(message)
+                    ? message.map((part) => String(part)).join(' ')
+                    : String(message),
+            })
+        }),
+    ])
+    const at = (level: string) =>
+        entries.filter((entry) => entry.level === level)
+    const runWithLogs = <A, E>(
+        effect: Effect.Effect<A, E, DatabasePort>
+    ): Promise<A> =>
+        Effect.runPromise(
+            effect.pipe(
+                Effect.provideService(DatabasePort, {} as never),
+                Effect.provideService(References.MinimumLogLevel, 'Debug'),
+                Effect.provide(layer)
+            )
+        )
+    return { entries, at, runWithLogs }
+}
 
 describe('DomainVerificationService', () => {
     beforeEach(() => {
@@ -185,6 +212,45 @@ describe('DomainVerificationService', () => {
         const t = service(verified, [capped])
         await run(t.service.autoVerifyPendingDomains())
         expect(resolveTxt).not.toHaveBeenCalled()
+    })
+
+    it('logs only an idle debug summary when no domain is due', async () => {
+        const justTried = {
+            ...pending,
+            verificationStatus: 'failed',
+            lastVerificationAttempt: new Date(),
+        }
+        const t = service(verified, [justTried])
+        const logs = captureLogs()
+        await logs.runWithLogs(t.service.autoVerifyPendingDomains())
+        expect(logs.at('Info')).toHaveLength(0)
+        expect(logs.at('Warn')).toHaveLength(0)
+        expect(logs.at('Error')).toHaveLength(0)
+        const debug = logs.at('Debug')
+        expect(debug).toHaveLength(1)
+        expect(debug[0]?.message).toContain('idle')
+    })
+
+    it('logs an info work summary and verified domain, and a debug completed summary, for due work', async () => {
+        resolveTxt.mockResolvedValue([['token']])
+        const t = service(verified, [pending])
+        const logs = captureLogs()
+        await logs.runWithLogs(t.service.autoVerifyPendingDomains())
+        const infos = logs.at('Info').map((entry) => entry.message)
+        expect(
+            infos.some((message) => message.includes('1 due domains to verify'))
+        ).toBe(true)
+        expect(infos).toContain('Auto-verified domain: b.test')
+        expect(logs.at('Warn')).toHaveLength(0)
+        expect(logs.at('Error')).toHaveLength(0)
+        const completed = logs
+            .at('Debug')
+            .find((entry) =>
+                entry.message.includes('Auto-verification completed')
+            )
+        expect(completed?.message).toContain('1 verified')
+        expect(completed?.message).toContain('0 failed')
+        expect(completed?.message).toContain('0 errors')
     })
 
     it('re-arms the cap when the operator retries by hand', async () => {

@@ -1,31 +1,22 @@
-import { Effect, type Context } from 'effect'
+import { createModuleContext } from '@deployer/nest-effect'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
-import type { ApiEnv } from '@deployer/env'
-import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
-import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import {
-    AlertRuleRepository,
-    ChannelAdapterRegistry,
-    NotificationControlRepository,
-    NotificationDispatcher,
-    NotificationRepository,
-    builtInChannelAdapters,
-    createEmailChannelAdapter,
-} from '@deployer/shared/core/modules/notifications/index'
-import type { NotificationControlRepositoryShape } from '@deployer/shared/core/modules/notifications/index'
-import type { NotificationRepositoryShape } from '@deployer/shared/core/modules/notifications/index'
-
+import { NotificationControlRepository } from '../notifications/remote/control.repository'
+import { NotificationDispatcher } from '../notifications/remote/dispatcher'
+import { NotificationRepository } from '../notifications/remote/notification.repository'
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
-import { PlatformMetricsModule } from '../platform-metrics/platform-metrics.module'
 import { PlatformMetricsClientsPort } from '../platform-metrics/domain/platform-metrics.clients.port'
+import { PlatformMetricsModule } from '../platform-metrics/platform-metrics.module'
+import { MetricStoreRepository } from '../platform-metrics/repositories/metric-store.repository'
 import { PlatformMetricsRepository } from '../platform-metrics/repositories/platform-metrics.repository'
 import { PlatformMetricsService } from '../platform-metrics/services/platform-metrics/platform-metrics.service'
 
 import { AlertRulesController } from './controllers/alert-rules.controller'
 import { AlertSilencesController } from './controllers/alert-silences.controller'
+import { AlertRuleRepository } from './remote/alert-rule.repository'
 import { AlertEvaluatorRepository } from './repositories/alert-evaluator.repository'
 import { AlertEvaluationService } from './services/alert-evaluation.service'
 import { AlertRulesService } from './services/alert-rules.service'
@@ -37,9 +28,9 @@ import { AlertSilencesService } from './services/alert-silences.service'
  * ── WHY THIS DOES NOT IMPORT `NotificationsModule` ──────────────────────────
  * That module registers the outbox consumer and the digest worker at boot.
  * Importing it here would start a second consumer in the same process and each
- * would see the same outbox row. The pieces the evaluator needs (channel store,
- * adapters, dispatcher) are built directly over the BFF's global database,
- * exactly as `modules/notifications` builds the maintenance service.
+ * would see the same outbox row. The alert-rule, channel, control and dispatch
+ * pieces the evaluator needs are remote adapters over identity's internal
+ * contract: identity owns those tables and runs the shared dispatcher there.
  *
  * ── WHY IT IMPORTS `PlatformMetricsModule` ──────────────────────────────────
  * Platform alerts are derived from the operational snapshot; the evaluator must
@@ -47,74 +38,24 @@ import { AlertSilencesService } from './services/alert-silences.service'
  */
 export class AlertsModule extends createModuleContext(
     {
-        imports: [EnvModule, PlatformAuditModule, PlatformMetricsModule],
+        imports: [PlatformAuditModule, PlatformMetricsModule],
         controllers: [AlertRulesController, AlertSilencesController],
         providers: [
             {
                 provide: AlertRuleRepository,
-                useFactory: (
-                    database: Context.Service.Shape<typeof DatabasePort>
-                ) => new AlertRuleRepository.live(database),
-                inject: [DatabasePort],
+                useClass: AlertRuleRepository.live,
             },
             {
                 provide: NotificationRepository,
-                useFactory: (
-                    database: Context.Service.Shape<typeof DatabasePort>
-                ) => new NotificationRepository.live(database),
-                inject: [DatabasePort],
+                useClass: NotificationRepository.live,
             },
             {
                 provide: NotificationControlRepository,
-                useFactory: (
-                    database: Context.Service.Shape<typeof DatabasePort>
-                ) => new NotificationControlRepository.live(database),
-                inject: [DatabasePort],
-            },
-            {
-                provide: ChannelAdapterRegistry,
-                useFactory: (env: EnvService) => {
-                    const registry = new ChannelAdapterRegistry.live()
-                    for (const adapter of builtInChannelAdapters)
-                        Effect.runSync(registry.register(adapter))
-                    // SMTP is optional; the adapter is always registered so an
-                    // `email` channel reports a named not-configured result.
-                    Effect.runSync(
-                        registry.register(
-                            createEmailChannelAdapter({
-                                get: (key) => env.get(key as keyof ApiEnv),
-                            })
-                        )
-                    )
-                    return registry
-                },
-                inject: [EnvService],
+                useClass: NotificationControlRepository.live,
             },
             {
                 provide: NotificationDispatcher,
-                useFactory: (
-                    repository: NotificationRepositoryShape,
-                    adapters: Context.Service.Shape<
-                        typeof ChannelAdapterRegistry
-                    >,
-                    control: NotificationControlRepositoryShape,
-                    alerts: Context.Service.Shape<typeof AlertRuleRepository>
-                ) =>
-                    new NotificationDispatcher.live(
-                        repository,
-                        adapters,
-                        undefined,
-                        undefined,
-                        undefined,
-                        control,
-                        alerts
-                    ),
-                inject: [
-                    NotificationRepository,
-                    ChannelAdapterRegistry,
-                    NotificationControlRepository,
-                    AlertRuleRepository,
-                ],
+                useClass: NotificationDispatcher.live,
             },
             {
                 // The implementation owns its options (interval/clock/owner);
@@ -123,7 +64,6 @@ export class AlertsModule extends createModuleContext(
                 provide: AlertEvaluationService,
                 useFactory: () => new AlertEvaluationService.live(),
             },
-            serviceLifecycle(AlertEvaluationService),
             {
                 provide: AlertEvaluatorRepository,
                 useClass: AlertEvaluatorRepository.live,
@@ -137,20 +77,27 @@ export class AlertsModule extends createModuleContext(
                 useClass: AlertSilencesService.live,
             },
         ],
+        exports: [
+            AlertEvaluationService,
+            AlertRuleRepository,
+            AlertEvaluatorRepository,
+            NotificationDispatcher,
+        ],
     },
-    DatabasePort,
     PlatformAuditRepository,
     PlatformAuditService,
     PlatformMetricsService,
     PlatformMetricsRepository,
     PlatformMetricsClientsPort,
+    MetricStoreRepository,
     AlertRuleRepository,
     AlertEvaluatorRepository,
     NotificationRepository,
     NotificationControlRepository,
-    ChannelAdapterRegistry,
     NotificationDispatcher,
     AlertEvaluationService,
     AlertRulesService,
-    AlertSilencesService
+    AlertSilencesService,
+    ServiceClients,
+    PlatformSecret
 ) {}

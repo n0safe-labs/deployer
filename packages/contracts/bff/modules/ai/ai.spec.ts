@@ -1,6 +1,106 @@
 import { describe, expect, it } from 'vitest'
 
-import { aiSuggestInputSchema } from './ai'
+import {
+    aiControlContract,
+    aiStatusContract,
+    aiSuggestInputSchema,
+    aiUsageContract,
+} from './ai'
+
+type ValidateFn = (
+    input: unknown
+) => Promise<{ issues?: unknown }> | { issues?: unknown }
+
+interface StandardSchemaLike {
+    '~standard': { validate: ValidateFn }
+}
+
+interface BuiltContract {
+    '~orpc': { inputSchemas?: readonly unknown[] }
+}
+
+/** The schema the running handler validates with — not a local copy. */
+function contractInputSchema(contract: BuiltContract): StandardSchemaLike {
+    const schema = contract['~orpc'].inputSchemas?.[0] as
+        | StandardSchemaLike
+        | undefined
+    if (schema === undefined) {
+        throw new Error('the contract declares no input schema')
+    }
+    return schema
+}
+
+/**
+ * The three query-only GETs are built from `.list()`, not `.read()`.
+ *
+ * `.read()` injects a required CRUD `params.id` that these paths never declare;
+ * the OpenAPI codec sent `params: undefined` and the request failed with 400
+ * before the handler ran. They must accept both the codec's empty envelope and
+ * the detailed query envelope.
+ */
+describe('AI query-only GET contracts', () => {
+    const zeroInputGets: { name: string; contract: BuiltContract }[] = [
+        {
+            name: 'aiStatusContract GET /ai/status',
+            contract: aiStatusContract,
+        },
+        {
+            name: 'aiControlContract GET /ai/control',
+            contract: aiControlContract,
+        },
+    ]
+
+    for (const { name, contract } of zeroInputGets) {
+        it(`${name} accepts empty requests without required params`, async () => {
+            const schema = contractInputSchema(contract)
+            for (const input of [{}, { query: {} }]) {
+                const result = await schema['~standard'].validate(input)
+                expect(result).not.toHaveProperty('issues')
+            }
+        })
+    }
+
+    it('aiUsageContract GET /ai/usage accepts empty requests and query defaults', async () => {
+        const schema = contractInputSchema(aiUsageContract)
+
+        expect(
+            await schema['~standard'].validate({})
+        ).not.toHaveProperty('issues')
+
+        const emptyQuery = await schema['~standard'].validate({ query: {} })
+        expect(emptyQuery).not.toHaveProperty('issues')
+        expect(emptyQuery).toMatchObject({ value: { query: { limit: 50 } } })
+
+        const explicitLimit = await schema['~standard'].validate({
+            query: { limit: 50 },
+        })
+        expect(explicitLimit).not.toHaveProperty('issues')
+        expect(explicitLimit).toMatchObject({
+            value: { query: { limit: 50 } },
+        })
+
+        const queryStringLimit = await schema['~standard'].validate({
+            query: { limit: '50' },
+        })
+        expect(queryStringLimit).not.toHaveProperty('issues')
+        expect(queryStringLimit).toMatchObject({
+            value: { query: { limit: 50 } },
+        })
+    })
+
+    it('aiUsageContract GET /ai/usage rejects invalid query values', async () => {
+        const schema = contractInputSchema(aiUsageContract)
+
+        expect(
+            await schema['~standard'].validate({ query: { limit: 0 } })
+        ).toHaveProperty('issues')
+        expect(
+            await schema['~standard'].validate({
+                query: { since: 'not-a-date' },
+            })
+        ).toHaveProperty('issues')
+    })
+})
 
 /**
  * The three request shapes, as the contract enforces them.

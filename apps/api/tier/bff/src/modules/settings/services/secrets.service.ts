@@ -22,7 +22,7 @@ class SecretsServiceImpl {
     overview() {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
-            const secrets = clients.effectFor('fleet', secretContract)
+            const secrets = clients.bindEffect('fleet', secretContract)
             const outcomes = newOutcomes<'inventory'>()
 
             const inventory = yield* attempt(
@@ -45,7 +45,7 @@ class SecretsServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const stored = yield* clients
-                .effectFor('fleet', secretContract)
+                .bindEffect('fleet', secretContract)
                 .stored({})
             return toStored(stored)
         })
@@ -55,7 +55,7 @@ class SecretsServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const result = yield* clients
-                .effectFor('fleet', secretContract)
+                .bindEffect('fleet', secretContract)
                 .rotate({})
             return { generation: result.generation }
         })
@@ -65,7 +65,7 @@ class SecretsServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* SettingsClientsPort
             const result = yield* clients
-                .effectFor('fleet', secretContract)
+                .bindEffect('fleet', secretContract)
                 .retire({ generation })
             return {
                 generation: result.generation,

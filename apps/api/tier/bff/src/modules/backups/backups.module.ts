@@ -1,7 +1,8 @@
-import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { createModuleContext } from '@deployer/nest-effect'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { bffServiceClientOptions } from '@/clients/service-client-options'
 
 import { BackupsClientsPort } from './backups.clients.port'
 import { BackupsController } from './controllers/backups.controller'
@@ -17,10 +18,10 @@ import { PlatformBackupScheduler } from './services/platform-backup-scheduler/pl
  * The runtime owns the Postgres dump and restore; this module owns the screen's
  * read/write composition, the stored schedule and the BFF's attempt ledger.
  *
- * ── WHY THE SCHEDULER IS A LIFECYCLE PROVIDER ───────────────────────────────
- * Every replica runs the loop; the row's lease decides which replica's tick
- * actually backs up. `serviceLifecycle` forks `run` after init and interrupts
- * it before shutdown, so a tick in flight is interrupted rather than orphaned.
+ * ── WHY THE SCHEDULER HAS NO API LOOP ───────────────────────────────────────
+ * The standalone platform worker owns the periodic tick (`platform.backups.tick`);
+ * the API process registers no background loop. The row's lease still decides
+ * which worker's tick actually backs up.
  *
  * ── WHY THE CLIENTS PORT HAS ITS OWN REGISTRY ───────────────────────────────
  * A dump is not a read: `pg_dump` on even a small database can exceed the
@@ -35,7 +36,10 @@ export class BackupsModule extends createModuleContext(
             {
                 provide: BackupsClientsPort,
                 useFactory: () =>
-                    new ServiceClientRegistry({ timeoutMs: 120_000 }),
+                    new ServiceClientRegistry({
+                        ...bffServiceClientOptions,
+                        timeoutMs: 120_000,
+                    }),
             },
             {
                 provide: BackupScheduleRepository,
@@ -53,10 +57,18 @@ export class BackupsModule extends createModuleContext(
                 provide: PlatformBackupScheduler,
                 useClass: PlatformBackupScheduler.live,
             },
-            serviceLifecycle(PlatformBackupScheduler),
             { provide: BackupsService, useClass: BackupsService.live },
+        ],
+        exports: [
+            PlatformBackupScheduler,
+            BackupScheduleRepository,
+            BackupRunRepository,
+            BackupsClientsPort,
+            BackupScheduleService,
+            BackupsService,
         ],
     },
     BackupsService,
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

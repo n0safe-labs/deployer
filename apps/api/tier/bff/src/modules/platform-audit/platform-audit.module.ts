@@ -1,10 +1,10 @@
 import { Effect } from 'effect'
 
-import { createGlobalModule, serviceLifecycle } from '@deployer/nest-effect'
+import { createGlobalModule } from '@deployer/nest-effect'
 import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 import type { SessionResolverShape } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { IdentityClient } from '@/clients/identity/identity.client'
 
@@ -47,6 +47,11 @@ import type { PlatformAuditServiceShape } from './services/platform-audit.servic
  * Registered once in the BFF because that is the only process that sees a browser mutation with
  * both the actor and the route. The table lives in the global database; no service contract is
  * involved because no service owns "what the edge did on the caller's behalf".
+ *
+ * `ServiceClients` and `PlatformSecret` are extra context keys because the retention repository
+ * routes `auth_audit` legal holds to identity's internal contract with a signed system-actor claim.
+ * The scheduled retention loop runs in the standalone platform worker (`platform.audit-retention.run`),
+ * not in the API process.
  */
 export class PlatformAuditModule extends createGlobalModule(
     {
@@ -68,7 +73,6 @@ export class PlatformAuditModule extends createGlobalModule(
                 provide: PlatformAuditRetentionEnforcement,
                 useClass: PlatformAuditRetentionEnforcement.live,
             },
-            serviceLifecycle(PlatformAuditRetentionEnforcement),
             {
                 provide: ComplianceRepository,
                 useClass: ComplianceRepository.live,
@@ -83,8 +87,7 @@ export class PlatformAuditModule extends createGlobalModule(
                 provide: AuditRecorderPort,
                 useFactory: (
                     audit: PlatformAuditServiceShape,
-                    repository: PlatformAuditRepositoryShape,
-                    database: { readonly db: GlobalDatabase }
+                    repository: PlatformAuditRepositoryShape
                 ): AuditRecorderPortShape => ({
                     record: (input) =>
                         recordComplianceAuditEvent(input).pipe(
@@ -92,15 +95,10 @@ export class PlatformAuditModule extends createGlobalModule(
                             Effect.provideService(
                                 PlatformAuditRepository,
                                 repository
-                            ),
-                            Effect.provideService(DatabasePort, database)
+                            )
                         ),
                 }),
-                inject: [
-                    PlatformAuditService,
-                    PlatformAuditRepository,
-                    DatabasePort,
-                ],
+                inject: [PlatformAuditService, PlatformAuditRepository],
             },
             {
                 // Identity answers the sources the BFF must not read itself; the
@@ -108,18 +106,13 @@ export class PlatformAuditModule extends createGlobalModule(
                 provide: DsarSubjectReadPort,
                 useFactory: (
                     identity: IdentityClient,
-                    repository: ComplianceRepositoryShape,
-                    database: { readonly db: GlobalDatabase }
+                    repository: ComplianceRepositoryShape
                 ): DsarSubjectReadPortShape => ({
                     read: (subject) =>
                         Effect.gen(function* () {
                             const base = yield* repository
                                 .readDsarSubject(subject)
                                 .pipe(
-                                    Effect.provideService(
-                                        DatabasePort,
-                                        database
-                                    ),
                                     Effect.match({
                                         onFailure: (error) => ({
                                             ok: false as const,
@@ -271,7 +264,7 @@ export class PlatformAuditModule extends createGlobalModule(
                             return { reads, unavailable }
                         }),
                 }),
-                inject: [IdentityClient, ComplianceRepository, DatabasePort],
+                inject: [IdentityClient, ComplianceRepository],
             },
             {
                 // A real identity anonymisation; never a no-op. A failure is caught
@@ -307,29 +300,35 @@ export class PlatformAuditModule extends createGlobalModule(
                     audit: PlatformAuditServiceShape,
                     repository: PlatformAuditRepositoryShape,
                     sessions: SessionResolverShape,
-                    database: { readonly db: GlobalDatabase }
+                    clients: ServiceClients['Service'],
+                    secrets: PlatformSecret['Service']
                 ) =>
                     new PlatformAuditInterceptor.live(
                         audit,
                         repository,
                         sessions,
-                        database
+                        clients,
+                        secrets
                     ),
                 inject: [
                     PlatformAuditService,
                     PlatformAuditRepository,
                     SessionResolver,
-                    DatabasePort,
+                    ServiceClients,
+                    PlatformSecret,
                 ],
             },
         ],
         exports: [
             PlatformAuditRepository,
+            PlatformAuditRetentionRepository,
             PlatformAuditService,
+            PlatformAuditRetentionEnforcement,
             PlatformAuditInterceptor,
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}
 
 /** A dependency error as a sentence for the DSAR source reason. */

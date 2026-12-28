@@ -1,0 +1,30 @@
+{
+  "name": "logs-query-limit-max",
+  "description": "logs.query accepts the inclusive upper limit of 2000.",
+  "procedure": "logs.query",
+  "category": "limits",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/logs",
+    "query": {
+      "limit": 2000
+    },
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-logs-page.schema.json"
+  }
+}

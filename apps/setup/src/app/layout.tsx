@@ -51,7 +51,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 plexMono.variable
             )}
         >
-            <body className="bg-background text-foreground min-h-dvh antialiased">
+            <body
+                // Browser extensions may add body classes (e.g. remail_body) before hydration;
+                // the server layout doesn't own them. This suppresses only the body attribute
+                // warning, not its subtree.
+                suppressHydrationWarning
+                className="bg-background text-foreground min-h-dvh antialiased"
+            >
                 <Providers>{children}</Providers>
             </body>
         </html>

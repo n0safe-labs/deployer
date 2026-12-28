@@ -23,30 +23,29 @@ import {
 } from '@deployer/schema/global/identity/organization'
 import { notificationPreferences } from '@deployer/schema/global/platform/notifications'
 import {
-    projects,
-    projectCollaborators,
-} from '@deployer/schema/global/project/deployment'
-import {
-    environmentTemplates,
-    environments,
-    environmentVariables,
-    variableTemplates,
-} from '@deployer/schema/global/project/environment'
-import { groupGrants, groups } from '@deployer/schema/global/project/group'
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import {
     buildFilterCondition,
     listBuilder,
     type FilterResolvers,
 } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    databaseTransaction,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { userRules } from '../domain/user.rules'
 import { UserRepositoryFailure } from '../user.failures'
 
 import { ownerRemovalRefusal, toUser } from './user.repository.sql'
-import { attempt } from './user.repository.utils'
+import { mapUserRepositoryFailure } from './user.repository.utils'
 
+import type { GlobalTransaction } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
 import type { UserPage } from './user.repository.types'
 import type {
     NewUser,
@@ -204,6 +203,33 @@ export type UserRepositoryShape = {
         userId: string,
         passwordHash: string
     ) => Effect.Effect<void, UserRepositoryFailure, DatabasePort>
+    /**
+     * Store a new password AND revoke every session/API key AND bump the global
+     * authorization epoch in ONE transaction. Admin password changes cannot leave a
+     * live short-lived session token minted under the old epoch.
+     */
+    readonly setPasswordAndRevokeCredentials: (
+        userId: string,
+        passwordHash: string
+    ) => Effect.Effect<void, UserRepositoryFailure, DatabasePort>
+}
+
+/**
+ * Bump the global authorization epoch inside the caller's transaction.
+ *
+ * Session/API-key revocation and the epoch bump must commit together: a deleted session
+ * whose epoch did not move leaves an already-minted short-lived session token verifiable
+ * until its TTL expires. The bump is monotonic in SQL (`value + 1`) so concurrent writers
+ * both land. A missing row becomes `1`, invalidating tokens minted against implicit `0`.
+ */
+function bumpAuthzEpoch(db: Pick<GlobalTransaction, 'insert'>) {
+    return db
+        .insert(authzEpoch)
+        .values({ id: 'global', value: 1 })
+        .onConflictDoUpdate({
+            target: authzEpoch.id,
+            set: { value: sql`${authzEpoch.value} + 1`, updatedAt: new Date() },
+        })
 }
 
 /** The column set one patch maps to. Shared by `update` and the atomic `applySecurityChange`. */
@@ -231,123 +257,830 @@ export class UserRepository extends Context.Service<
     UserRepositoryShape
 >()('identity/UserRepository') {
     static readonly live = class UserRepositoryImpl implements UserRepositoryShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         countByRole(
             role: string
         ): ReturnType<UserRepositoryShape['countByRole']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ value: count() })
-                        .from(user)
-                        .where(eq(user.role, role))
-                    return rows[0]?.value ?? 0
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select({ value: count() })
+                                .from(user)
+                                .where(eq(user.role, role))
+                            return rows[0]?.value ?? 0
+                        })
+                    )
                 })
-            })
+            )
         }
 
         countActiveByRole(
             role: string
         ): ReturnType<UserRepositoryShape['countActiveByRole']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ value: count() })
-                        .from(user)
-                        .where(
-                            and(
-                                eq(user.role, role),
-                                // `banned` is nullable in the generated schema; an unset value is active.
-                                or(eq(user.banned, false), isNull(user.banned))
-                            )
-                        )
-                    return rows[0]?.value ?? 0
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select({ value: count() })
+                                .from(user)
+                                .where(
+                                    and(
+                                        eq(user.role, role),
+                                        // `banned` is nullable in the generated schema; an unset value is active.
+                                        or(
+                                            eq(user.banned, false),
+                                            isNull(user.banned)
+                                        )
+                                    )
+                                )
+                            return rows[0]?.value ?? 0
+                        })
+                    )
                 })
-            })
+            )
         }
 
         countOwnedResources(
             userId: string
         ): ReturnType<UserRepositoryShape['countOwnedResources']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    // One parallel read: a delete must not walk six tables serially to find out it
-                    // is refused, and a failure of any read refuses the delete rather than guess.
-                    const [
-                        projectsOwned,
-                        groupsOwned,
-                        templates,
-                        envs,
-                        vars,
-                        varTemplates,
-                    ] = await Promise.all([
-                        db
-                            .select({ value: count() })
-                            .from(projects)
-                            .where(eq(projects.ownerId, userId)),
-                        db
-                            .select({ value: count() })
-                            .from(groups)
-                            .where(eq(groups.ownerId, userId)),
-                        db
-                            .select({ value: count() })
-                            .from(environmentTemplates)
-                            .where(eq(environmentTemplates.createdBy, userId)),
-                        db
-                            .select({ value: count() })
-                            .from(environments)
-                            .where(eq(environments.createdBy, userId)),
-                        db
-                            .select({ value: count() })
-                            .from(environmentVariables)
-                            .where(eq(environmentVariables.createdBy, userId)),
-                        db
-                            .select({ value: count() })
-                            .from(variableTemplates)
-                            .where(eq(variableTemplates.createdBy, userId)),
-                    ])
-
-                    const counts = {
-                        projects: projectsOwned[0]?.value ?? 0,
-                        groups: groupsOwned[0]?.value ?? 0,
-                        environmentTemplates: templates[0]?.value ?? 0,
-                        environments: envs[0]?.value ?? 0,
-                        environmentVariables: vars[0]?.value ?? 0,
-                        variableTemplates: varTemplates[0]?.value ?? 0,
-                    }
-                    return {
-                        ...counts,
-                        total: Object.values(counts).reduce(
-                            (sum, value) => sum + value,
-                            0
-                        ),
-                    }
+            const peerReads = this.peer
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const peer = yield* requirePeerReads(peerReads)
+                    const { counts } = yield* peer.call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) => client.userOwnedResources({ userId })
+                    )
+                    return counts
                 })
-            })
+            )
         }
 
         exportFor(
             userId: string
         ): ReturnType<UserRepositoryShape['exportFor']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const AUDIT_LIMIT = 1000
-                    const [
-                        sessions,
-                        apiKeys,
-                        passkeys,
-                        twoFactorRows,
-                        grants,
-                        organizationRows,
-                        projectRows,
-                        groupRows,
-                        preferences,
-                        pushSubscriptions,
-                        auditRows,
-                    ] = await Promise.all([
+            const peerReads = this.peer
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const peer = yield* requirePeerReads(peerReads)
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const AUDIT_LIMIT = 1000
+                            const [
+                                sessions,
+                                apiKeys,
+                                passkeys,
+                                twoFactorRows,
+                                grants,
+                                organizationRows,
+                                memberships,
+                                preferences,
+                                pushSubscriptions,
+                                auditRows,
+                            ] = yield* Effect.all(
+                                [
+                                    db
+                                        .select({
+                                            id: session.id,
+                                            createdAt: session.createdAt,
+                                            expiresAt: session.expiresAt,
+                                            ipAddress: session.ipAddress,
+                                            userAgent: session.userAgent,
+                                            impersonatedBy:
+                                                session.impersonatedBy,
+                                        })
+                                        .from(session)
+                                        .where(eq(session.userId, userId))
+                                        .orderBy(desc(session.createdAt)),
+                                    db
+                                        .select({
+                                            id: apikey.id,
+                                            name: apikey.name,
+                                            createdAt: apikey.createdAt,
+                                            expiresAt: apikey.expiresAt,
+                                            lastUsedAt: apikey.lastRequest,
+                                            enabled: apikey.enabled,
+                                        })
+                                        .from(apikey)
+                                        .where(eq(apikey.referenceId, userId))
+                                        .orderBy(desc(apikey.createdAt)),
+                                    db
+                                        .select({
+                                            id: passkey.id,
+                                            name: passkey.name,
+                                            createdAt: passkey.createdAt,
+                                            deviceType: passkey.deviceType,
+                                            backedUp: passkey.backedUp,
+                                            transports: passkey.transports,
+                                        })
+                                        .from(passkey)
+                                        .where(eq(passkey.userId, userId))
+                                        .orderBy(desc(passkey.createdAt)),
+                                    db
+                                        .select({
+                                            twoFactorEnabled:
+                                                user.twoFactorEnabled,
+                                        })
+                                        .from(user)
+                                        .where(eq(user.id, userId))
+                                        .limit(1),
+                                    db
+                                        .select({
+                                            roleName: authzRoles.name,
+                                            permissions: authzGrants.permissions,
+                                            effect: authzGrants.effect,
+                                            scopeType: authzGrants.scopeType,
+                                            scopeId: authzGrants.scopeId,
+                                            source: authzGrants.source,
+                                            createdAt: authzGrants.createdAt,
+                                            expiresAt: authzGrants.expiresAt,
+                                            revokedAt: authzGrants.revokedAt,
+                                        })
+                                        .from(authzGrants)
+                                        .leftJoin(
+                                            authzRoles,
+                                            eq(
+                                                authzGrants.roleId,
+                                                authzRoles.id
+                                            )
+                                        )
+                                        .where(
+                                            and(
+                                                eq(
+                                                    authzGrants.subjectType,
+                                                    'user'
+                                                ),
+                                                eq(
+                                                    authzGrants.subjectId,
+                                                    userId
+                                                )
+                                            )
+                                        )
+                                        .orderBy(desc(authzGrants.createdAt)),
+                                    db
+                                        .select({
+                                            organizationId:
+                                                organizationMember.organizationId,
+                                            organizationName: organization.name,
+                                            role: organizationMember.role,
+                                            joinedAt: organizationMember.joinedAt,
+                                        })
+                                        .from(organizationMember)
+                                        .leftJoin(
+                                            organization,
+                                            eq(
+                                                organizationMember.organizationId,
+                                                organization.id
+                                            )
+                                        )
+                                        .where(
+                                            eq(
+                                                organizationMember.userId,
+                                                userId
+                                            )
+                                        )
+                                        .orderBy(
+                                            desc(organizationMember.joinedAt)
+                                        ),
+                                    peer.call(
+                                        'project',
+                                        projectInternalReadsContract,
+                                        (client) =>
+                                            client.userExportMemberships({
+                                                userId,
+                                            })
+                                    ),
+                                    db
+                                        .select()
+                                        .from(notificationPreferences)
+                                        .where(
+                                            eq(
+                                                notificationPreferences.userId,
+                                                userId
+                                            )
+                                        )
+                                        .limit(1),
+                                    db
+                                        .select({
+                                            id: pushSubscription.id,
+                                            endpoint: pushSubscription.endpoint,
+                                            deviceName: pushSubscription.deviceName,
+                                            userAgent: pushSubscription.userAgent,
+                                            isActive: pushSubscription.isActive,
+                                            createdAt: pushSubscription.createdAt,
+                                            lastUsedAt:
+                                                pushSubscription.lastUsedAt,
+                                        })
+                                        .from(pushSubscription)
+                                        .where(
+                                            eq(pushSubscription.userId, userId)
+                                        )
+                                        .orderBy(
+                                            desc(pushSubscription.createdAt)
+                                        ),
+                                    db
+                                        .select({
+                                            id: authAuditEvents.id,
+                                            action: authAuditEvents.action,
+                                            actorId: authAuditEvents.actorId,
+                                            targetId: authAuditEvents.targetId,
+                                            ip: authAuditEvents.ip,
+                                            userAgent: authAuditEvents.userAgent,
+                                            detail: authAuditEvents.detail,
+                                            createdAt: authAuditEvents.createdAt,
+                                        })
+                                        .from(authAuditEvents)
+                                        .where(
+                                            or(
+                                                eq(
+                                                    authAuditEvents.actorId,
+                                                    userId
+                                                ),
+                                                eq(
+                                                    authAuditEvents.targetId,
+                                                    userId
+                                                )
+                                            )
+                                        )
+                                        .orderBy(
+                                            desc(authAuditEvents.createdAt),
+                                            desc(authAuditEvents.id)
+                                        )
+                                        .limit(AUDIT_LIMIT + 1),
+                                ],
+                                { concurrency: 'unbounded' }
+                            )
+
+                            const preference = preferences[0]
+                            return {
+                                sessions,
+                                apiKeys: apiKeys.map((key) => ({
+                                    ...key,
+                                    enabled: key.enabled ?? true,
+                                })),
+                                passkeys: passkeys.map((entry) => ({
+                                    id: entry.id,
+                                    name: entry.name,
+                                    createdAt: entry.createdAt,
+                                    deviceType: entry.deviceType,
+                                    backedUp: entry.backedUp,
+                                    transports:
+                                        entry.transports === null ||
+                                        entry.transports === ''
+                                            ? []
+                                            : entry.transports
+                                                  .split(',')
+                                                  .map((transport) =>
+                                                      transport.trim()
+                                                  )
+                                                  .filter(
+                                                      (transport) =>
+                                                          transport !== ''
+                                                  ),
+                                })),
+                                twoFactorEnabled:
+                                    twoFactorRows[0]?.twoFactorEnabled ?? false,
+                                grants: grants.map((grant) => ({
+                                    ...grant,
+                                    permissions:
+                                        grant.permissions === null
+                                            ? null
+                                            : [...grant.permissions],
+                                })),
+                                organizationMemberships: organizationRows,
+                                projectMemberships:
+                                    memberships.projectMemberships.map(
+                                        (row) => ({
+                                            projectId: row.projectId,
+                                            projectName: row.projectName,
+                                            role: row.role,
+                                            invitedAt: row.invitedAt,
+                                            acceptedAt: row.acceptedAt,
+                                        })
+                                    ),
+                                groupMemberships:
+                                    memberships.groupMemberships.map((row) => ({
+                                        groupId: row.groupId,
+                                        groupName: row.groupName,
+                                        role: row.role,
+                                        createdAt: row.createdAt,
+                                    })),
+                                notificationPreferences:
+                                    preference === undefined
+                                        ? null
+                                        : {
+                                              enabled: preference.enabled,
+                                              emailEnabled:
+                                                  preference.emailEnabled,
+                                              eventTypes: preference.eventTypes,
+                                              minSeverity:
+                                                  preference.minSeverity,
+                                              quietHoursEnabled:
+                                                  preference.quietHoursEnabled,
+                                              quietHoursStart:
+                                                  preference.quietHoursStart,
+                                              quietHoursEnd:
+                                                  preference.quietHoursEnd,
+                                              quietHoursTimezone:
+                                                  preference.quietHoursTimezone,
+                                              quietHoursAllowCritical:
+                                                  preference.quietHoursAllowCritical,
+                                              digestCadence:
+                                                  preference.digestCadence,
+                                              digestHour: preference.digestHour,
+                                          },
+                                pushSubscriptions,
+                                audit: auditRows.slice(0, AUDIT_LIMIT),
+                                auditTruncated: auditRows.length > AUDIT_LIMIT,
+                            }
+                        })
+                    )
+                })
+            )
+        }
+
+        findById(id: string): ReturnType<UserRepositoryShape['findById']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select()
+                                .from(user)
+                                .where(eq(user.id, id))
+                                .limit(1)
+                            const row = rows[0]
+                            return row === undefined ? null : toUser(row)
+                        })
+                    )
+                })
+            )
+        }
+
+        findByEmail(
+            email: string
+        ): ReturnType<UserRepositoryShape['findByEmail']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select()
+                                .from(user)
+                                .where(
+                                    eq(user.email, userRules.normaliseEmail(email))
+                                )
+                                .limit(1)
+                            const row = rows[0]
+                            return row === undefined ? null : toUser(row)
+                        })
+                    )
+                })
+            )
+        }
+
+        emailExists(
+            email: string,
+            excludingId?: string
+        ): ReturnType<UserRepositoryShape['emailExists']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select({ id: user.id })
+                                .from(user)
+                                .where(
+                                    eq(user.email, userRules.normaliseEmail(email))
+                                )
+                                .limit(2)
+                            return rows.some((row) => row.id !== excludingId)
+                        })
+                    )
+                })
+            )
+        }
+
+        list(query: UserListInput): ReturnType<UserRepositoryShape['list']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const result = yield* listBuilder(query.filter)
+                                .filter(USER_FILTERS)
+                                .order(
+                                    query.sortBy,
+                                    query.sortDirection,
+                                    {
+                                        createdAt: user.createdAt,
+                                        name: user.name,
+                                        email: user.email,
+                                        updatedAt: user.updatedAt,
+                                    },
+                                    user.createdAt
+                                )
+                                .pagination({
+                                    limit: query.limit,
+                                    offset: query.offset,
+                                })
+                                .execute(db, user)
+
+                            return {
+                                data: result.data.map(toUser),
+                                total: result.meta.total,
+                            }
+                        })
+                    )
+                })
+            )
+        }
+
+        count(filter: UserFilter): ReturnType<UserRepositoryShape['count']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select({ value: count() })
+                                .from(user)
+                                .where(
+                                    buildFilterCondition(filter, USER_FILTERS)
+                                )
+                            return rows[0]?.value ?? 0
+                        })
+                    )
+                })
+            )
+        }
+
+        listSecurity(
+            userIds: readonly string[]
+        ): ReturnType<UserRepositoryShape['listSecurity']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    if (userIds.length === 0) return []
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .select({
+                                    userId: user.id,
+                                    twoFactorEnabled: user.twoFactorEnabled,
+                                    // `updatedAt` is set on every touch; `createdAt` is the fallback for a
+                                    // session that has never been updated (and for older rows).
+                                    lastActiveAt: sql<Date | null>`max(coalesce(${session.updatedAt}, ${session.createdAt}))`,
+                                })
+                                .from(user)
+                                .leftJoin(
+                                    session,
+                                    eq(session.userId, user.id)
+                                )
+                                .where(inArray(user.id, [...userIds]))
+                                .groupBy(user.id, user.twoFactorEnabled)
+
+                            return rows.map((row) => ({
+                                userId: row.userId,
+                                // The column is nullable in the generated schema; unset means not enabled.
+                                twoFactorEnabled: row.twoFactorEnabled ?? false,
+                                lastActiveAt:
+                                    row.lastActiveAt === null
+                                        ? null
+                                        : new Date(row.lastActiveAt),
+                            }))
+                        })
+                    )
+                })
+            )
+        }
+
+        insert(
+            input: NewUser & { email: string }
+        ): ReturnType<UserRepositoryShape['insert']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    const row = yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .insert(user)
+                                .values({
+                                    id: crypto.randomUUID(),
+                                    name: input.name,
+                                    email: input.email,
+                                    image: input.image ?? null,
+                                    emailVerified: false,
+                                    // `role` is a projection written by `Grants` (`AUTH-052`), never at insert:
+                                    // the column takes the schema default (the baseline) until a grant says otherwise.
+                                    createdAt: new Date(),
+                                    updatedAt: new Date(),
+                                })
+                                .returning()
+                            return rows[0]
+                        })
+                    )
+
+                    if (row === undefined) {
+                        return yield* new UserRepositoryFailure({
+                            cause: new Error(
+                                'insert into user returned no row'
+                            ),
+                        })
+                    }
+                    return toUser(row)
+                })
+            )
+        }
+
+        update(
+            id: string,
+            patch: UserPatch
+        ): ReturnType<UserRepositoryShape['update']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    const row = yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const rows = yield* db
+                                .update(user)
+                                .set(userPatchSet(patch))
+                                .where(eq(user.id, id))
+                                .returning()
+                            return rows[0]
+                        })
+                    )
+
+                    if (row === undefined) {
+                        return yield* new UserRepositoryFailure({
+                            cause: new Error(
+                                `user ${id} disappeared between read and write`
+                            ),
+                        })
+                    }
+                    return toUser(row)
+                })
+            )
+        }
+
+        delete(id: string): ReturnType<UserRepositoryShape['delete']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* databaseTransaction(database, (tx) =>
+                        Effect.gen(function* () {
+                            // Lock the owners first: a concurrent demotion of the OTHER owner waits here, so two deletes
+                            // cannot each see "one remains" and both commit (`SEC-081`).
+                            const owners = yield* tx
+                                .select({ id: user.id })
+                                .from(user)
+                                .where(
+                                    and(
+                                        eq(user.role, 'superAdmin'),
+                                        or(
+                                            eq(user.banned, false),
+                                            isNull(user.banned)
+                                        )
+                                    )
+                                )
+                                .for('update')
+                            const refusal = ownerRemovalRefusal({
+                                ownerIds: owners.map((owner) => owner.id),
+                                targetId: id,
+                                // A delete removes the account outright.
+                                patch: { role: 'user', banned: true },
+                            })
+                            if (refusal !== null) {
+                                return yield* new UserRepositoryFailure({
+                                    cause: new Error(refusal),
+                                })
+                            }
+
+                            yield* tx.delete(user).where(eq(user.id, id))
+                        })
+                    )
+                })
+            )
+        }
+
+        anonymize(
+            id: string,
+            pii: {
+                readonly name: string
+                readonly email: string
+                readonly image: string | null
+            }
+        ): ReturnType<UserRepositoryShape['anonymize']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* databaseTransaction(database, (tx) =>
+                        Effect.gen(function* () {
+                            const updated = yield* tx
+                                .update(user)
+                                .set({
+                                    name: pii.name,
+                                    email: pii.email,
+                                    image: pii.image,
+                                    // A pseudonymous row must not keep authority: no
+                                    // credential survives, and a deleted account must
+                                    // not count as an active administrator.
+                                    role: 'user',
+                                    banned: true,
+                                    banReason: 'DSAR erasure',
+                                    updatedAt: new Date(),
+                                })
+                                .where(eq(user.id, id))
+                                .returning({ id: user.id })
+                            if (updated[0] === undefined) {
+                                return yield* new UserRepositoryFailure({
+                                    cause: new Error(
+                                        `user ${id} no longer exists`
+                                    ),
+                                })
+                            }
+
+                            const sessions = yield* tx
+                                .delete(session)
+                                .where(eq(session.userId, id))
+                                .returning({ id: session.id })
+                            const apiKeys = yield* tx
+                                .delete(apikey)
+                                .where(eq(apikey.referenceId, id))
+                                .returning({ id: apikey.id })
+                            const passkeys = yield* tx
+                                .delete(passkey)
+                                .where(eq(passkey.userId, id))
+                                .returning({ id: passkey.id })
+                            const memberships = yield* tx
+                                .delete(organizationMember)
+                                .where(eq(organizationMember.userId, id))
+                                .returning({ id: organizationMember.id })
+                            // Credential material with no evidentiary value: password/OAuth
+                            // accounts, TOTP secrets, delivery keys and device endpoints.
+                            yield* tx
+                                .delete(account)
+                                .where(eq(account.userId, id))
+                            yield* tx
+                                .delete(twoFactor)
+                                .where(eq(twoFactor.userId, id))
+                            yield* tx
+                                .delete(userVapidKeys)
+                                .where(eq(userVapidKeys.userId, id))
+                            yield* tx
+                                .delete(pushSubscription)
+                                .where(eq(pushSubscription.userId, id))
+                            // Erasure ends every credential too; bump in the same transaction so a
+                            // short-lived token minted before erasure cannot verify afterwards.
+                            yield* bumpAuthzEpoch(tx)
+
+                            return {
+                                sessions: sessions.length,
+                                apiKeys: apiKeys.length,
+                                passkeys: passkeys.length,
+                                memberships: memberships.length,
+                            }
+                        })
+                    )
+                })
+            )
+        }
+
+        setPassword(
+            userId: string,
+            passwordHash: string
+        ): ReturnType<UserRepositoryShape['setPassword']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    yield* storage(database, (db) =>
+                        Effect.gen(function* () {
+                            const existing = yield* db
+                                .select({ id: account.id })
+                                .from(account)
+                                .where(eq(account.userId, userId))
+                                .limit(1)
+                            const row = existing[0]
+                            if (row === undefined) {
+                                yield* db.insert(account).values({
+                                    id: randomUUID(),
+                                    accountId: userId,
+                                    providerId: 'credential',
+                                    userId,
+                                    password: passwordHash,
+                                    createdAt: new Date(),
+                                    updatedAt: new Date(),
+                                })
+                                return
+                            }
+                            yield* db
+                                .update(account)
+                                .set({
+                                    password: passwordHash,
+                                    updatedAt: new Date(),
+                                })
+                                .where(eq(account.id, row.id))
+                        })
+                    )
+                })
+            )
+        }
+
+        applySecurityChange(
+            id: string,
+            patch: UserPatch
+        ): ReturnType<UserRepositoryShape['applySecurityChange']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* databaseTransaction(database, (tx) =>
+                        Effect.gen(function* () {
+                            // Serialise owner removal on the owner rows themselves: the service's pre-check is the friendly
+                            // refusal, this is the atomic one (`SEC-081`).
+                            const owners = yield* tx
+                                .select({ id: user.id })
+                                .from(user)
+                                .where(
+                                    and(
+                                        eq(user.role, 'superAdmin'),
+                                        or(
+                                            eq(user.banned, false),
+                                            isNull(user.banned)
+                                        )
+                                    )
+                                )
+                                .for('update')
+                            const refusal = ownerRemovalRefusal({
+                                ownerIds: owners.map((owner) => owner.id),
+                                targetId: id,
+                                patch,
+                            })
+                            if (refusal !== null) {
+                                return yield* new UserRepositoryFailure({
+                                    cause: new Error(refusal),
+                                })
+                            }
+
+                            const rows = yield* tx
+                                .update(user)
+                                .set(userPatchSet(patch))
+                                .where(eq(user.id, id))
+                                .returning()
+
+                            const row = rows[0]
+                            if (row === undefined) {
+                                return yield* new UserRepositoryFailure({
+                                    cause: new Error(
+                                        `user "${id}" was not found`
+                                    ),
+                                })
+                            }
+
+                            // A role change is a grant change and a ban invalidates every credential:
+                            // bump the global epoch in the SAME transaction, so no reader can load
+                            // the new authority with the old epoch and no short-lived session token
+                            // keeps verifying after the ban/demotion. An unban or profile-only edit
+                            // invalidates nothing and does not bump.
+                            if (
+                                patch.role !== undefined ||
+                                patch.banned === true
+                            ) {
+                                yield* bumpAuthzEpoch(tx)
+                                // A role change invalidates every session; a ban additionally invalidates every key. An unban
+                                // invalidates nothing, so signing back in still works.
+                                yield* tx
+                                    .delete(session)
+                                    .where(eq(session.userId, id))
+                                yield* tx
+                                    .delete(apikey)
+                                    .where(eq(apikey.referenceId, id))
+                            }
+
+                            return toUser(row)
+                        })
+                    )
+                })
+            )
+        }
+
+        listSessions(
+            userId: string
+        ): ReturnType<UserRepositoryShape['listSessions']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* storage(database, (db) =>
                         db
                             .select({
                                 id: session.id,
@@ -359,663 +1092,111 @@ export class UserRepository extends Context.Service<
                             })
                             .from(session)
                             .where(eq(session.userId, userId))
-                            .orderBy(desc(session.createdAt)),
-                        db
-                            .select({
-                                id: apikey.id,
-                                name: apikey.name,
-                                createdAt: apikey.createdAt,
-                                expiresAt: apikey.expiresAt,
-                                lastUsedAt: apikey.lastRequest,
-                                enabled: apikey.enabled,
-                            })
-                            .from(apikey)
-                            .where(eq(apikey.referenceId, userId))
-                            .orderBy(desc(apikey.createdAt)),
-                        db
-                            .select({
-                                id: passkey.id,
-                                name: passkey.name,
-                                createdAt: passkey.createdAt,
-                                deviceType: passkey.deviceType,
-                                backedUp: passkey.backedUp,
-                                transports: passkey.transports,
-                            })
-                            .from(passkey)
-                            .where(eq(passkey.userId, userId))
-                            .orderBy(desc(passkey.createdAt)),
-                        db
-                            .select({ twoFactorEnabled: user.twoFactorEnabled })
-                            .from(user)
-                            .where(eq(user.id, userId))
-                            .limit(1),
-                        db
-                            .select({
-                                roleName: authzRoles.name,
-                                permissions: authzGrants.permissions,
-                                effect: authzGrants.effect,
-                                scopeType: authzGrants.scopeType,
-                                scopeId: authzGrants.scopeId,
-                                source: authzGrants.source,
-                                createdAt: authzGrants.createdAt,
-                                expiresAt: authzGrants.expiresAt,
-                                revokedAt: authzGrants.revokedAt,
-                            })
-                            .from(authzGrants)
-                            .leftJoin(
-                                authzRoles,
-                                eq(authzGrants.roleId, authzRoles.id)
-                            )
-                            .where(
-                                and(
-                                    eq(authzGrants.subjectType, 'user'),
-                                    eq(authzGrants.subjectId, userId)
-                                )
-                            )
-                            .orderBy(desc(authzGrants.createdAt)),
-                        db
-                            .select({
-                                organizationId:
-                                    organizationMember.organizationId,
-                                organizationName: organization.name,
-                                role: organizationMember.role,
-                                joinedAt: organizationMember.joinedAt,
-                            })
-                            .from(organizationMember)
-                            .leftJoin(
-                                organization,
-                                eq(
-                                    organizationMember.organizationId,
-                                    organization.id
-                                )
-                            )
-                            .where(eq(organizationMember.userId, userId))
-                            .orderBy(desc(organizationMember.joinedAt)),
-                        db
-                            .select({
-                                projectId: projectCollaborators.projectId,
-                                projectName: projects.name,
-                                role: projectCollaborators.role,
-                                invitedAt: projectCollaborators.invitedAt,
-                                acceptedAt: projectCollaborators.acceptedAt,
-                            })
-                            .from(projectCollaborators)
-                            .leftJoin(
-                                projects,
-                                eq(projectCollaborators.projectId, projects.id)
-                            )
-                            .where(eq(projectCollaborators.userId, userId))
-                            .orderBy(desc(projectCollaborators.invitedAt)),
-                        db
-                            .select({
-                                groupId: groupGrants.groupId,
-                                groupName: groups.name,
-                                role: groupGrants.role,
-                                createdAt: groupGrants.createdAt,
-                            })
-                            .from(groupGrants)
-                            .leftJoin(
-                                groups,
-                                eq(groupGrants.groupId, groups.id)
-                            )
-                            .where(
-                                and(
-                                    eq(groupGrants.subjectType, 'user'),
-                                    eq(groupGrants.subjectId, userId)
-                                )
-                            )
-                            .orderBy(desc(groupGrants.createdAt)),
-                        db
-                            .select()
-                            .from(notificationPreferences)
-                            .where(eq(notificationPreferences.userId, userId))
-                            .limit(1),
-                        db
-                            .select({
-                                id: pushSubscription.id,
-                                endpoint: pushSubscription.endpoint,
-                                deviceName: pushSubscription.deviceName,
-                                userAgent: pushSubscription.userAgent,
-                                isActive: pushSubscription.isActive,
-                                createdAt: pushSubscription.createdAt,
-                                lastUsedAt: pushSubscription.lastUsedAt,
-                            })
-                            .from(pushSubscription)
-                            .where(eq(pushSubscription.userId, userId))
-                            .orderBy(desc(pushSubscription.createdAt)),
-                        db
-                            .select({
-                                id: authAuditEvents.id,
-                                action: authAuditEvents.action,
-                                actorId: authAuditEvents.actorId,
-                                targetId: authAuditEvents.targetId,
-                                ip: authAuditEvents.ip,
-                                userAgent: authAuditEvents.userAgent,
-                                detail: authAuditEvents.detail,
-                                createdAt: authAuditEvents.createdAt,
-                            })
-                            .from(authAuditEvents)
-                            .where(
-                                or(
-                                    eq(authAuditEvents.actorId, userId),
-                                    eq(authAuditEvents.targetId, userId)
-                                )
-                            )
-                            .orderBy(
-                                desc(authAuditEvents.createdAt),
-                                desc(authAuditEvents.id)
-                            )
-                            .limit(AUDIT_LIMIT + 1),
-                    ])
-
-                    const preference = preferences[0]
-                    return {
-                        sessions,
-                        apiKeys: apiKeys.map((key) => ({
-                            ...key,
-                            enabled: key.enabled ?? true,
-                        })),
-                        passkeys: passkeys.map((entry) => ({
-                            id: entry.id,
-                            name: entry.name,
-                            createdAt: entry.createdAt,
-                            deviceType: entry.deviceType,
-                            backedUp: entry.backedUp,
-                            transports:
-                                entry.transports === null ||
-                                entry.transports === ''
-                                    ? []
-                                    : entry.transports
-                                          .split(',')
-                                          .map((transport) => transport.trim())
-                                          .filter(
-                                              (transport) => transport !== ''
-                                          ),
-                        })),
-                        twoFactorEnabled:
-                            twoFactorRows[0]?.twoFactorEnabled ?? false,
-                        grants: grants.map((grant) => ({
-                            ...grant,
-                            permissions:
-                                grant.permissions === null
-                                    ? null
-                                    : [...grant.permissions],
-                        })),
-                        organizationMemberships: organizationRows,
-                        projectMemberships: projectRows,
-                        groupMemberships: groupRows,
-                        notificationPreferences:
-                            preference === undefined
-                                ? null
-                                : {
-                                      enabled: preference.enabled,
-                                      emailEnabled: preference.emailEnabled,
-                                      eventTypes: preference.eventTypes,
-                                      minSeverity: preference.minSeverity,
-                                      quietHoursEnabled:
-                                          preference.quietHoursEnabled,
-                                      quietHoursStart:
-                                          preference.quietHoursStart,
-                                      quietHoursEnd: preference.quietHoursEnd,
-                                      quietHoursTimezone:
-                                          preference.quietHoursTimezone,
-                                      quietHoursAllowCritical:
-                                          preference.quietHoursAllowCritical,
-                                      digestCadence: preference.digestCadence,
-                                      digestHour: preference.digestHour,
-                                  },
-                        pushSubscriptions,
-                        audit: auditRows.slice(0, AUDIT_LIMIT),
-                        auditTruncated: auditRows.length > AUDIT_LIMIT,
-                    }
+                            .orderBy(desc(session.createdAt))
+                    )
                 })
-            })
-        }
-
-        findById(id: string): ReturnType<UserRepositoryShape['findById']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(user)
-                        .where(eq(user.id, id))
-                        .limit(1)
-                    const row = rows[0]
-                    return row === undefined ? null : toUser(row)
-                })
-            })
-        }
-
-        findByEmail(
-            email: string
-        ): ReturnType<UserRepositoryShape['findByEmail']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select()
-                        .from(user)
-                        .where(eq(user.email, userRules.normaliseEmail(email)))
-                        .limit(1)
-                    const row = rows[0]
-                    return row === undefined ? null : toUser(row)
-                })
-            })
-        }
-
-        emailExists(
-            email: string,
-            excludingId?: string
-        ): ReturnType<UserRepositoryShape['emailExists']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ id: user.id })
-                        .from(user)
-                        .where(eq(user.email, userRules.normaliseEmail(email)))
-                        .limit(2)
-                    return rows.some((row) => row.id !== excludingId)
-                })
-            })
-        }
-
-        list(query: UserListInput): ReturnType<UserRepositoryShape['list']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const result = await listBuilder(query.filter)
-                        .filter(USER_FILTERS)
-                        .order(
-                            query.sortBy,
-                            query.sortDirection,
-                            {
-                                createdAt: user.createdAt,
-                                name: user.name,
-                                email: user.email,
-                                updatedAt: user.updatedAt,
-                            },
-                            user.createdAt
-                        )
-                        .pagination({
-                            limit: query.limit,
-                            offset: query.offset,
-                        })
-                        .execute(db, user)
-
-                    return {
-                        data: result.data.map(toUser),
-                        total: result.meta.total,
-                    }
-                })
-            })
-        }
-
-        count(filter: UserFilter): ReturnType<UserRepositoryShape['count']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ value: count() })
-                        .from(user)
-                        .where(buildFilterCondition(filter, USER_FILTERS))
-                    return rows[0]?.value ?? 0
-                })
-            })
-        }
-
-        listSecurity(
-            userIds: readonly string[]
-        ): ReturnType<UserRepositoryShape['listSecurity']> {
-            return Effect.gen(function* () {
-                if (userIds.length === 0) return []
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            userId: user.id,
-                            twoFactorEnabled: user.twoFactorEnabled,
-                            // `updatedAt` is set on every touch; `createdAt` is the fallback for a
-                            // session that has never been updated (and for older rows).
-                            lastActiveAt: sql<Date | null>`max(coalesce(${session.updatedAt}, ${session.createdAt}))`,
-                        })
-                        .from(user)
-                        .leftJoin(session, eq(session.userId, user.id))
-                        .where(inArray(user.id, [...userIds]))
-                        .groupBy(user.id, user.twoFactorEnabled)
-
-                    return rows.map((row) => ({
-                        userId: row.userId,
-                        // The column is nullable in the generated schema; unset means not enabled.
-                        twoFactorEnabled: row.twoFactorEnabled ?? false,
-                        lastActiveAt:
-                            row.lastActiveAt === null
-                                ? null
-                                : new Date(row.lastActiveAt),
-                    }))
-                })
-            })
-        }
-
-        insert(
-            input: NewUser & { email: string }
-        ): ReturnType<UserRepositoryShape['insert']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .insert(user)
-                        .values({
-                            id: crypto.randomUUID(),
-                            name: input.name,
-                            email: input.email,
-                            image: input.image ?? null,
-                            emailVerified: false,
-                            // `role` is a projection written by `Grants` (`AUTH-052`), never at insert:
-                            // the column takes the schema default (the baseline) until a grant says otherwise.
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        .returning()
-
-                    const row = rows[0]
-                    if (row === undefined)
-                        throw new Error('insert into user returned no row')
-                    return toUser(row)
-                })
-            })
-        }
-
-        update(
-            id: string,
-            patch: UserPatch
-        ): ReturnType<UserRepositoryShape['update']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .update(user)
-                        .set(userPatchSet(patch))
-                        .where(eq(user.id, id))
-                        .returning()
-
-                    const row = rows[0]
-                    if (row === undefined)
-                        throw new Error(
-                            `user ${id} disappeared between read and write`
-                        )
-                    return toUser(row)
-                })
-            })
-        }
-
-        delete(id: string): ReturnType<UserRepositoryShape['delete']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(() =>
-                    db.transaction(async (tx) => {
-                        // Lock the owners first: a concurrent demotion of the OTHER owner waits here, so two deletes
-                        // cannot each see "one remains" and both commit (`SEC-081`).
-                        const owners = await tx
-                            .select({ id: user.id })
-                            .from(user)
-                            .where(
-                                and(
-                                    eq(user.role, 'superAdmin'),
-                                    or(
-                                        eq(user.banned, false),
-                                        isNull(user.banned)
-                                    )
-                                )
-                            )
-                            .for('update')
-                        const refusal = ownerRemovalRefusal({
-                            ownerIds: owners.map((owner) => owner.id),
-                            targetId: id,
-                            // A delete removes the account outright.
-                            patch: { role: 'user', banned: true },
-                        })
-                        if (refusal !== null) throw new Error(refusal)
-
-                        await tx.delete(user).where(eq(user.id, id))
-                    })
-                )
-            })
-        }
-
-        anonymize(
-            id: string,
-            pii: {
-                readonly name: string
-                readonly email: string
-                readonly image: string | null
-            }
-        ): ReturnType<UserRepositoryShape['anonymize']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(() =>
-                    db.transaction(async (tx) => {
-                        const updated = await tx
-                            .update(user)
-                            .set({
-                                name: pii.name,
-                                email: pii.email,
-                                image: pii.image,
-                                // A pseudonymous row must not keep authority: no
-                                // credential survives, and a deleted account must
-                                // not count as an active administrator.
-                                role: 'user',
-                                banned: true,
-                                banReason: 'DSAR erasure',
-                                updatedAt: new Date(),
-                            })
-                            .where(eq(user.id, id))
-                            .returning({ id: user.id })
-                        if (updated[0] === undefined) {
-                            throw new Error(`user ${id} no longer exists`)
-                        }
-
-                        const sessions = await tx
-                            .delete(session)
-                            .where(eq(session.userId, id))
-                            .returning({ id: session.id })
-                        const apiKeys = await tx
-                            .delete(apikey)
-                            .where(eq(apikey.referenceId, id))
-                            .returning({ id: apikey.id })
-                        const passkeys = await tx
-                            .delete(passkey)
-                            .where(eq(passkey.userId, id))
-                            .returning({ id: passkey.id })
-                        const memberships = await tx
-                            .delete(organizationMember)
-                            .where(eq(organizationMember.userId, id))
-                            .returning({ id: organizationMember.id })
-                        // Credential material with no evidentiary value: password/OAuth
-                        // accounts, TOTP secrets, delivery keys and device endpoints.
-                        await tx.delete(account).where(eq(account.userId, id))
-                        await tx
-                            .delete(twoFactor)
-                            .where(eq(twoFactor.userId, id))
-                        await tx
-                            .delete(userVapidKeys)
-                            .where(eq(userVapidKeys.userId, id))
-                        await tx
-                            .delete(pushSubscription)
-                            .where(eq(pushSubscription.userId, id))
-
-                        return {
-                            sessions: sessions.length,
-                            apiKeys: apiKeys.length,
-                            passkeys: passkeys.length,
-                            memberships: memberships.length,
-                        }
-                    })
-                )
-            })
-        }
-
-        setPassword(
-            userId: string,
-            passwordHash: string
-        ): ReturnType<UserRepositoryShape['setPassword']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const existing = await db
-                        .select({ id: account.id })
-                        .from(account)
-                        .where(eq(account.userId, userId))
-                        .limit(1)
-                    const row = existing[0]
-                    if (row === undefined) {
-                        await db.insert(account).values({
-                            id: randomUUID(),
-                            accountId: userId,
-                            providerId: 'credential',
-                            userId,
-                            password: passwordHash,
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        return
-                    }
-                    await db
-                        .update(account)
-                        .set({ password: passwordHash, updatedAt: new Date() })
-                        .where(eq(account.id, row.id))
-                })
-            })
-        }
-
-        applySecurityChange(
-            id: string,
-            patch: UserPatch
-        ): ReturnType<UserRepositoryShape['applySecurityChange']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(() =>
-                    db.transaction(async (tx) => {
-                        // Serialise owner removal on the owner rows themselves: the service's pre-check is the friendly
-                        // refusal, this is the atomic one (`SEC-081`).
-                        const owners = await tx
-                            .select({ id: user.id })
-                            .from(user)
-                            .where(
-                                and(
-                                    eq(user.role, 'superAdmin'),
-                                    or(
-                                        eq(user.banned, false),
-                                        isNull(user.banned)
-                                    )
-                                )
-                            )
-                            .for('update')
-                        const refusal = ownerRemovalRefusal({
-                            ownerIds: owners.map((owner) => owner.id),
-                            targetId: id,
-                            patch,
-                        })
-                        if (refusal !== null) throw new Error(refusal)
-
-                        const rows = await tx
-                            .update(user)
-                            .set(userPatchSet(patch))
-                            .where(eq(user.id, id))
-                            .returning()
-
-                        const row = rows[0]
-                        if (row === undefined)
-                            throw new Error(`user "${id}" was not found`)
-
-                        // A role change is a grant change: bump the catalogue epoch in the SAME transaction, so no
-                        // reader can load the new role with the old epoch (or the reverse) and cache the mismatch
-                        // (`SEC-055`).
-                        if (patch.role !== undefined) {
-                            await tx
-                                .insert(authzEpoch)
-                                .values({ id: 'global', value: 1 })
-                                .onConflictDoUpdate({
-                                    target: authzEpoch.id,
-                                    set: {
-                                        value: sql`${authzEpoch.value} + 1`,
-                                        updatedAt: new Date(),
-                                    },
-                                })
-                        }
-
-                        // A role change invalidates every session; a ban additionally invalidates every key. An unban
-                        // invalidates nothing, so signing back in still works.
-                        if (patch.role !== undefined || patch.banned === true) {
-                            await tx
-                                .delete(session)
-                                .where(eq(session.userId, id))
-                            await tx
-                                .delete(apikey)
-                                .where(eq(apikey.referenceId, id))
-                        }
-
-                        return toUser(row)
-                    })
-                )
-            })
-        }
-
-        listSessions(
-            userId: string
-        ): ReturnType<UserRepositoryShape['listSessions']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            id: session.id,
-                            createdAt: session.createdAt,
-                            expiresAt: session.expiresAt,
-                            ipAddress: session.ipAddress,
-                            userAgent: session.userAgent,
-                            impersonatedBy: session.impersonatedBy,
-                        })
-                        .from(session)
-                        .where(eq(session.userId, userId))
-                        .orderBy(desc(session.createdAt))
-                    return rows
-                })
-            })
+            )
         }
 
         revokeSession(
             userId: string,
             sessionId: string
         ): ReturnType<UserRepositoryShape['revokeSession']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const deleted = await db
-                        .delete(session)
-                        .where(
-                            and(
-                                eq(session.id, sessionId),
-                                eq(session.userId, userId)
-                            )
-                        )
-                        .returning({ id: session.id })
-                    return deleted.length > 0
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* databaseTransaction(database, (tx) =>
+                        Effect.gen(function* () {
+                            const deleted = yield* tx
+                                .delete(session)
+                                .where(
+                                    and(
+                                        eq(session.id, sessionId),
+                                        eq(session.userId, userId)
+                                    )
+                                )
+                                .returning({ id: session.id })
+                            if (deleted.length === 0) return false
+                            // Global epoch bump: every live session token (for every user)
+                            // stops verifying within the SessionResolver epoch cache TTL; the
+                            // tradeoff is accepted so a revoked session cannot replay its token.
+                            yield* bumpAuthzEpoch(tx)
+                            return true
+                        })
+                    )
                 })
-            })
+            )
         }
 
         revokeCredentials(
             id: string
         ): ReturnType<UserRepositoryShape['revokeCredentials']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    await db.delete(session).where(eq(session.userId, id))
-                    await db.delete(apikey).where(eq(apikey.referenceId, id))
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* databaseTransaction(database, (tx) =>
+                        Effect.gen(function* () {
+                            yield* tx
+                                .delete(session)
+                                .where(eq(session.userId, id))
+                            yield* tx
+                                .delete(apikey)
+                                .where(eq(apikey.referenceId, id))
+                            // Global epoch bump (affects every live session token, not just
+                            // this account): fail closed on pre-revocation tokens.
+                            yield* bumpAuthzEpoch(tx)
+                        })
+                    )
                 })
-            })
+            )
+        }
+
+        setPasswordAndRevokeCredentials(
+            userId: string,
+            passwordHash: string
+        ): ReturnType<UserRepositoryShape['setPasswordAndRevokeCredentials']> {
+            return mapUserRepositoryFailure(
+                Effect.gen(function* () {
+                    const database = yield* DatabasePort
+                    return yield* databaseTransaction(database, (tx) =>
+                        Effect.gen(function* () {
+                            const existing = yield* tx
+                                .select({ id: account.id })
+                                .from(account)
+                                .where(eq(account.userId, userId))
+                                .limit(1)
+                            const row = existing[0]
+                            if (row === undefined) {
+                                yield* tx.insert(account).values({
+                                    id: randomUUID(),
+                                    accountId: userId,
+                                    providerId: 'credential',
+                                    userId,
+                                    password: passwordHash,
+                                    createdAt: new Date(),
+                                    updatedAt: new Date(),
+                                })
+                            } else {
+                                yield* tx
+                                    .update(account)
+                                    .set({
+                                        password: passwordHash,
+                                        updatedAt: new Date(),
+                                    })
+                                    .where(eq(account.id, row.id))
+                            }
+                            yield* tx
+                                .delete(session)
+                                .where(eq(session.userId, userId))
+                            yield* tx
+                                .delete(apikey)
+                                .where(eq(apikey.referenceId, userId))
+                            // Password write, credential deletion and epoch bump commit together.
+                            yield* bumpAuthzEpoch(tx)
+                        })
+                    )
+                })
+            )
         }
     }
 }

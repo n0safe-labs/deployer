@@ -73,7 +73,7 @@ function makeService(
                 findService,
             } as unknown as ScreenReadService['Service']),
             Effect.provideService(ReleasesClientsPort, {
-                effectFor: () => ({ trigger }),
+                bindEffect: () => ({ trigger }),
             } as unknown as ReleasesClientsPort['Service'])
         )
     )
@@ -291,7 +291,7 @@ function makeDiagnosisService(
                 findService: vi.fn(),
             } as unknown as ScreenReadService['Service']),
             Effect.provideService(ReleasesClientsPort, {
-                effectFor: () => ({ findById, getLogs }),
+                bindEffect: () => ({ findById, getLogs }),
             } as unknown as ReleasesClientsPort['Service'])
         )
     )
@@ -430,14 +430,14 @@ describe('logStream forwarding', () => {
     function makeStreamService(source: Observable<DeploymentProgressEvent>) {
         const stream = vi.fn(() => Effect.succeed(source))
         const getLogs = vi.fn()
-        const effectFor = vi.fn(() => ({
+        const bindEffect = vi.fn(() => ({
             stream,
             getLogs,
         }))
         const service = provideTo(new ReleasesService.live(), (effect) =>
             effect.pipe(
                 Effect.provideService(ReleasesClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as unknown as ReleasesClientsPort['Service'])
             )
         )
@@ -455,12 +455,12 @@ describe('logStream forwarding', () => {
             },
             stream,
             getLogs,
-            effectFor,
+            bindEffect,
         }
     }
 
     it('follows the runtime observable instead of polling the log read', async () => {
-        const { service, stream, getLogs, effectFor } = makeStreamService(
+        const { service, stream, getLogs, bindEffect } = makeStreamService(
             sourceOf([
                 { type: 'logAppended', log: log('log-1', 1) },
                 { type: 'logAppended', log: log('log-2', 2) },
@@ -486,7 +486,7 @@ describe('logStream forwarding', () => {
         })
         expect(getLogs).not.toHaveBeenCalled()
         // The client is resolved per call, so the registry's per-call headers apply.
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
     })
 
     it('resumes after Last-Event-ID inside the replayed window', async () => {
@@ -625,7 +625,7 @@ describe('queue snapshot slots', () => {
                         ],
                     }))
         )
-        const effectFor = vi.fn(() => ({
+        const bindEffect = vi.fn(() => ({
             queueListJobs,
             listRetryPolicies,
             queueConcurrency,
@@ -637,7 +637,7 @@ describe('queue snapshot slots', () => {
                     findProject: vi.fn(),
                 } as unknown as ScreenReadService['Service']),
                 Effect.provideService(ReleasesClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as unknown as ReleasesClientsPort['Service'])
             )
         )
@@ -766,7 +766,7 @@ describe('queue dead letters', () => {
         const queueListDeadLetterJobs = vi.fn(() =>
             Effect.succeed({ items: [], total: 0, hasMore: false })
         )
-        const effectFor = vi.fn(() => ({ queueListDeadLetterJobs }))
+        const bindEffect = vi.fn(() => ({ queueListDeadLetterJobs }))
         const service = provideTo(new ReleasesService.live(), (effect) =>
             effect.pipe(
                 Effect.provideService(ScreenReadService, {
@@ -774,7 +774,7 @@ describe('queue dead letters', () => {
                     findProject: vi.fn(),
                 } as unknown as ScreenReadService['Service']),
                 Effect.provideService(ReleasesClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as unknown as ReleasesClientsPort['Service'])
             )
         ) as unknown as {
@@ -818,11 +818,11 @@ describe('queue dead letters', () => {
             })
     ) {
         const breakGlass = vi.fn(decide)
-        const effectFor = vi.fn(() => ({ breakGlass }))
+        const bindEffect = vi.fn(() => ({ breakGlass }))
         const service = provideTo(new ReleasesService.live(), (effect) =>
             effect.pipe(
                 Effect.provideService(ReleasesClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as unknown as ReleasesClientsPort['Service'])
             )
         )
@@ -832,17 +832,17 @@ describe('queue dead letters', () => {
                 reason: string
             ) => Effect.Effect<ReleaseDecisionResult, unknown>
         }
-        return { service: handle, breakGlass, effectFor }
+        return { service: handle, breakGlass, bindEffect }
     }
 
     it('forwards the id and the reason and answers with the decision', async () => {
-        const { service, breakGlass, effectFor } = makeBreakGlassService()
+        const { service, breakGlass, bindEffect } = makeBreakGlassService()
 
         const answer = await Effect.runPromise(
             service.breakGlass(RELEASE_ID, 'incident 4711')
         )
 
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
         expect(breakGlass).toHaveBeenCalledWith({
             params: { id: RELEASE_ID },
             body: { reason: 'incident 4711' },
@@ -1027,7 +1027,7 @@ function makePassportService(
                 message: 'Rollback queued',
             })
         )
-    const effectFor = vi.fn(() => ({
+    const bindEffect = vi.fn(() => ({
         findById,
         getApproval,
         list,
@@ -1051,7 +1051,7 @@ function makePassportService(
                 findOperator,
             } as unknown as ScreenReadService['Service']),
             Effect.provideService(ReleasesClientsPort, {
-                effectFor,
+                bindEffect,
             } as unknown as ReleasesClientsPort['Service'])
         )
     )

@@ -1307,7 +1307,15 @@ export class RouteBuilder<
         // changed accordingly: `route`/`inputSchema`/`outputSchema` became
         // `meta`/`inputSchemas`/`outputSchemas`, so the metadata must be attached
         // here or every procedure silently falls back to POST + router-derived path.
-        const withOpenApi = contractWithOutput.meta(openapi(finalRouteMetadata))
+        // The declared errors are part of the contract's runtime identity:
+        // without them `reconcileORPCError` cannot mark matching errors as
+        // `defined` or validate their `data`, and OpenAPI emits `defined:false`
+        // for every declared failure.
+        const withErrors =
+            Object.keys(this._errors).length > 0
+                ? contractWithOutput.errors(this._errors)
+                : contractWithOutput
+        const withOpenApi = withErrors.meta(openapi(finalRouteMetadata))
         const contract = this._extraMeta.reduce(
             (current, plugin) =>
                 current.meta(plugin as Parameters<typeof current.meta>[0]),

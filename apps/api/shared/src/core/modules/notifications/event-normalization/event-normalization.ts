@@ -1,5 +1,7 @@
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
+import type { ServiceHealthAlertConfig } from '../alert-rules/alert-rules'
+
 /**
  * Turns the raw bus events into the events a notification is built from (`OBS-020`).
  *
@@ -47,6 +49,35 @@ export type EventContext = {
     /** The environment row id, when the producer named a deployment. */
     readonly environmentId: string | null
     readonly serviceName: string | null
+    /**
+     * The service's alert columns, carried by a `service.down`/`service.up` payload
+     * instead of read from `service_health_configs` here. Absent on older events and
+     * on every other event type; `null` means no health alert channels.
+     */
+    readonly alertConfig?: ServiceHealthAlertConfig | null
+}
+
+/**
+ * Read the three alert columns a health event carries. Anything else in the payload
+ * object is ignored, so a producer cannot push arbitrary fields into the channel plan.
+ */
+export function alertConfigFromPayload(
+    value: unknown
+): ServiceHealthAlertConfig | null {
+    if (value === null || typeof value !== 'object') return null
+    const config = value as Record<string, unknown>
+    return {
+        alertOnFailure:
+            typeof config.alertOnFailure === 'boolean'
+                ? config.alertOnFailure
+                : false,
+        alertWebhookUrl:
+            typeof config.alertWebhookUrl === 'string'
+                ? config.alertWebhookUrl
+                : null,
+        alertEmail:
+            typeof config.alertEmail === 'string' ? config.alertEmail : null,
+    }
 }
 
 /**

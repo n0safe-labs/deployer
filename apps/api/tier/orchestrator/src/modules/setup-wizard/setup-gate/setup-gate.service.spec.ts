@@ -1,16 +1,22 @@
+import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { NodeConfigRow } from '@deployer/node-state'
 import { ManagedServices } from '@deployer/shared/core/modules/managed-services/managed-services.service'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
+import type { NodeConfigBackfillOutcome } from '@/modules/node-config-backfill/node-config-backfill.service'
 import type { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
 import { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 import { testEnvService } from '@/test-support/env'
 
 import { SetupGateService } from './setup-gate.service'
+
+afterEach(() => {
+    vi.restoreAllMocks()
+})
 
 /**
  * The gate is the single point that decides whether the API may start, and it is
@@ -66,7 +72,12 @@ describe('SetupGateService', () => {
      * the profile that actually converges an engine. Plain `dev` is asserted
      * separately — it is the one profile that must NOT touch the engine.
      */
-    function makeGate(env: Record<string, string> = { SETUP_MODE: 'prod' }) {
+    function makeGate(
+        env: Record<string, string> = { SETUP_MODE: 'prod' },
+        backfill?: {
+            readonly run: () => Effect.Effect<NodeConfigBackfillOutcome>
+        }
+    ) {
         const phases = new SetupPhase.live()
         const repo = makeRepository(null)
         // The cluster is stubbed: the gate's job is to ASK for convergence, and the
@@ -83,7 +94,8 @@ describe('SetupGateService', () => {
             envService,
             new ManagedServices.live(envService),
             cluster as unknown as ClusterOrchestratorService['Service'],
-            orchestration
+            orchestration,
+            backfill
         )
         return { gate, phases, repo, cluster }
     }
@@ -184,6 +196,19 @@ describe('SetupGateService', () => {
             })
 
             expect(cluster.start).toHaveBeenCalledWith({ kind: 'found' })
+        })
+
+        it('triggers the agent backfill after persisting choices', async () => {
+            const run = vi.fn((): Effect.Effect<NodeConfigBackfillOutcome> =>
+                Effect.succeed({ status: 'noop', fields: [] } as const)
+            )
+            const { gate } = makeGate({ SETUP_MODE: 'dev' }, { run })
+
+            await gate.open({
+                existingDatabaseUrl: 'postgresql://u:p@db:5432/deployer',
+            })
+
+            expect(run).toHaveBeenCalledTimes(1)
         })
 
         it('persists an operator-supplied database URL before converging', async () => {
@@ -312,6 +337,104 @@ describe('SetupGateService', () => {
         })
     })
 
+    describe('logging order and backfill failures', () => {
+        it.each([
+            { mode: 'dev', phase: 'launching' },
+            { mode: 'prod', phase: 'clustering' },
+        ] as const)(
+            'logs trigger accepted before phase notification in $mode',
+            async ({ mode, phase }) => {
+                const timeline: string[] = []
+                vi.spyOn(Logger.prototype, 'log').mockImplementation(
+                    (message: unknown) => {
+                        timeline.push(String(message))
+                    }
+                )
+                const { gate, phases } = makeGate({ SETUP_MODE: mode })
+                phases.onEnter(phase).subscribe(() => {
+                    timeline.push(`subscriber:${phase}`)
+                })
+
+                await gate.open({
+                    existingDatabaseUrl: 'postgresql://u:p@db:5432/deployer',
+                })
+
+                const triggerIndex = timeline.findIndex((line) =>
+                    line.startsWith('🚀 Setup trigger accepted')
+                )
+                const transitionIndex = timeline.findIndex(
+                    (line) =>
+                        line.startsWith('Setup phase ') &&
+                        line.includes(`→ ${phase}`)
+                )
+                const subscriberIndex = timeline.indexOf(`subscriber:${phase}`)
+                expect(triggerIndex).toBeGreaterThanOrEqual(0)
+                expect(transitionIndex).toBeGreaterThan(triggerIndex)
+                expect(subscriberIndex).toBeGreaterThan(transitionIndex)
+            }
+        )
+
+        it('logs a bounded warning when the backfill rejects, without failing open', async () => {
+            const warnings: string[] = []
+            vi.spyOn(Logger.prototype, 'warn').mockImplementation(
+                (message: unknown) => {
+                    warnings.push(String(message))
+                }
+            )
+            const run = vi.fn((): Effect.Effect<NodeConfigBackfillOutcome> =>
+                Effect.die(
+                    new Error(
+                        'agent unreachable at postgresql://deployer:supersecret@postgres:5432/deployer'
+                    )
+                )
+            )
+            const { gate, phases } = makeGate({ SETUP_MODE: 'dev' }, { run })
+
+            await expect(
+                gate.open({
+                    existingDatabaseUrl: 'postgresql://u:p@db:5432/deployer',
+                })
+            ).resolves.toBeUndefined()
+            await new Promise((resolve) => setTimeout(resolve, 0))
+
+            expect(phases.isReady()).toBe(true)
+            expect(run).toHaveBeenCalledTimes(1)
+            expect(warnings).toHaveLength(1)
+            const warning = warnings[0] ?? ''
+            expect(warning).toContain(
+                'Node config backfill failed after persisting choices:'
+            )
+            expect(warning).toContain('boot backfill will retry')
+            expect(warning).not.toContain('supersecret')
+            expect(warning).not.toContain('postgresql://deployer')
+        })
+
+        it('logs applied backfill at info with field names only', async () => {
+            const logs: string[] = []
+            vi.spyOn(Logger.prototype, 'log').mockImplementation(
+                (message: unknown) => {
+                    logs.push(String(message))
+                }
+            )
+            const run = vi.fn((): Effect.Effect<NodeConfigBackfillOutcome> =>
+                Effect.succeed({
+                    status: 'applied',
+                    fields: ['platformSecret'],
+                } as const)
+            )
+            const { gate } = makeGate({ SETUP_MODE: 'dev' }, { run })
+
+            await gate.open({
+                existingDatabaseUrl: 'postgresql://u:p@db:5432/deployer',
+            })
+            await new Promise((resolve) => setTimeout(resolve, 0))
+
+            expect(logs).toContain(
+                'Node config backfill applied (fields: platformSecret)'
+            )
+        })
+    })
+
     describe('the restart path', () => {
         it('converges the swarm from the PERSISTED row, without the wizard', () => {
             const { gate, phases, cluster } = makeRestartGate({
@@ -392,6 +515,36 @@ describe('SetupGateService', () => {
 
             expect(cluster.start).not.toHaveBeenCalled()
             expect(phases.isReady()).toBe(false)
+        })
+    })
+
+    describe('dismissing post-setup hints', () => {
+        it('merges the dismissed flag into the existing row and persists the full row', async () => {
+            const { gate, repo } = makeRestartGate({
+                setupState: 'setup_done',
+                databaseUrl: 'postgresql://u:p@db:5432/deployer',
+                postSetupFlags: { 'setup.managedWeb': 'api-only' },
+            })
+
+            await gate.dismissPostSetupHint('scanning')
+
+            expect(repo.upsert).toHaveBeenCalledTimes(1)
+            expect(repo._row()?.postSetupFlags).toEqual({
+                'setup.managedWeb': 'api-only',
+                scanning: 'dismissed',
+            })
+            expect(repo._row()?.databaseUrl).toBe(
+                'postgresql://u:p@db:5432/deployer'
+            )
+        })
+
+        it('rejects when there is no config row to dismiss a hint on', async () => {
+            const { gate, repo } = makeGate({ SETUP_MODE: 'dev' })
+
+            await expect(
+                gate.dismissPostSetupHint('scanning')
+            ).rejects.toMatchObject({ _tag: 'NodeConfigNotFound' })
+            expect(repo.upsert).not.toHaveBeenCalled()
         })
     })
 })

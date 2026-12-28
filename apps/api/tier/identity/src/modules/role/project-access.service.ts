@@ -1,27 +1,32 @@
 import { Context, Effect } from 'effect'
 
-import type { Permission } from '@deployer/auth/authz'
-import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability/project-scope-capability.source'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    SYSTEM_ROLES_TABLE,
+    permissionsInRoles,
+    type Permission,
+} from '@deployer/auth/authz'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 /**
  * The project facts identity may READ but never own (`FEAT-112`).
  *
- * A project-scoped custom role needs two answers from the project service's rows: what an actor
- * may do in a project (project manage access) and which project an environment belongs to. The
- * shared `ProjectScopeCapabilitySource` already owns both reads for the authorization gate; this
- * port narrows it to the two methods the role writer uses, so identity never imports the project
- * tables and the rule lives in one place.
+ * A project-scoped custom role needs two answers from the project service: what an actor
+ * may do in a project (project manage access) and which project an environment belongs to.
+ * Both are read through project's peer read contract, so the rule lives in one place and
+ * identity never imports the project tables.
  */
 export type ProjectAccessShape = {
     readonly projectPermissions: (
         actorId: string,
         projectId: string
-    ) => Effect.Effect<readonly Permission[], never, DatabasePort>
+    ) => Effect.Effect<readonly Permission[], never>
     readonly environmentProjectId: (
         environmentId: string
-    ) => Effect.Effect<string | null, never, DatabasePort>
+    ) => Effect.Effect<string | null, never>
 }
 
 export class ProjectAccessService extends Context.Service<
@@ -29,30 +34,47 @@ export class ProjectAccessService extends Context.Service<
     ProjectAccessShape
 >()('identity/ProjectAccessService') {
     static readonly live = class ProjectAccessServiceImpl implements ProjectAccessShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         projectPermissions(
             actorId: string,
             projectId: string
         ): ReturnType<ProjectAccessShape['projectPermissions']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                const source = new ProjectScopeCapabilitySource.live(database)
-                const capabilities = yield* Effect.promise(() =>
-                    source.projectCapabilities(actorId, projectId)
+                const peer = yield* requirePeerReads(peerReads)
+                const { access } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) => client.projectAccess({ projectId, actorId })
                 )
-                return capabilities?.permissions ?? []
-            })
+                if (access === null) return []
+                const role =
+                    access.ownerId === actorId
+                        ? 'owner'
+                        : access.collaboratorRole
+                if (role === null) return []
+                return permissionsInRoles(
+                    SYSTEM_ROLES_TABLE,
+                    role,
+                    'project'
+                ) as readonly Permission[]
+            }).pipe(Effect.orDie)
         }
 
         environmentProjectId(
             environmentId: string
         ): ReturnType<ProjectAccessShape['environmentProjectId']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                const source = new ProjectScopeCapabilitySource.live(database)
-                return yield* Effect.promise(() =>
-                    source.environmentProjectId(environmentId)
+                const peer = yield* requirePeerReads(peerReads)
+                const { projectId } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) => client.environmentProjectId({ environmentId })
                 )
-            })
+                return projectId ?? null
+            }).pipe(Effect.orDie)
         }
     }
 }

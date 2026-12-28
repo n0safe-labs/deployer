@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { and, desc, eq, gt, lte } from 'drizzle-orm'
-import { Context, Effect } from 'effect'
-
-import { fromAbortable } from '@n0safe-labs/effect-core'
+import { Cause, Context, Effect } from 'effect'
 
 import type {
     OrganizationInvitationStatus,
@@ -16,7 +14,13 @@ import {
     user,
 } from '@deployer/schema/global/identity/index'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    StorageFailure,
+    databaseTransaction,
+    storage,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { OrganizationRepositoryFailure } from '../organization.errors'
 
@@ -128,26 +132,74 @@ export type OrganizationInvitationRepositoryShape = {
     >
 }
 
-function attempt<T>(
-    operation: (signal: AbortSignal) => Promise<T>
-): Effect.Effect<T, OrganizationRepositoryFailure> {
-    return fromAbortable(
-        operation,
-        (cause) => new OrganizationRepositoryFailure({ cause })
+function toRepositoryFailure(
+    cause: unknown
+): OrganizationRepositoryFailure {
+    return cause instanceof OrganizationRepositoryFailure
+        ? cause
+        : new OrganizationRepositoryFailure({
+              cause: cause instanceof StorageFailure ? cause.cause : cause,
+          })
+}
+
+/** One Effect query boundary; driver errors become the typed failure. */
+function attempt<A, E, R>(
+    database: DatabaseShape,
+    operation: (db: DatabaseShape['db']) => Effect.Effect<A, E, R>
+): Effect.Effect<A, OrganizationRepositoryFailure, R> {
+    return storage(database, operation).pipe(
+        Effect.mapError(toRepositoryFailure)
     )
 }
 
+const MAX_CAUSE_HOPS = 10
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null
+}
+
 function isUniqueViolation(cause: unknown): boolean {
-    if (typeof cause !== 'object' || cause === null) return false
-    const record = cause as Record<string, unknown>
-    const code = record.code
-    const message = record.message
-    return (
-        code === '23505' ||
-        code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-        (typeof message === 'string' &&
-            message.includes('UNIQUE constraint failed'))
-    )
+    const seen = new Set<object>()
+    const queue: Array<{ readonly value: unknown; readonly hops: number }> = [
+        { value: cause, hops: 0 },
+    ]
+
+    for (let head = 0; head < queue.length; head++) {
+        const entry = queue[head]
+        if (entry === undefined) continue
+        const { value, hops } = entry
+        if (!isRecord(value) || seen.has(value)) continue
+        seen.add(value)
+
+        const code = value.code
+        const message = value.message
+        if (
+            code === '23505' ||
+            code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+            (typeof message === 'string' &&
+                message.includes('UNIQUE constraint failed'))
+        ) {
+            return true
+        }
+        if (hops >= MAX_CAUSE_HOPS) continue
+
+        const enqueue = (next: unknown) => {
+            if (isRecord(next)) queue.push({ value: next, hops: hops + 1 })
+        }
+
+        if (Cause.isCause(value)) {
+            for (const reason of value.reasons) {
+                if (Cause.isFailReason(reason)) enqueue(reason.error)
+                else if (Cause.isDieReason(reason)) enqueue(reason.defect)
+            }
+            continue
+        }
+
+        if ('cause' in value) enqueue(value.cause)
+        if ('reason' in value) enqueue(value.reason)
+    }
+
+    return false
 }
 
 /** `expired` is derived from the clock; the other four are stored transitions. */
@@ -193,34 +245,41 @@ export class OrganizationInvitationRepository extends Context.Service<
             >[0]
         ): ReturnType<OrganizationInvitationRepositoryShape['insert']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    try {
-                        const rows = await db
-                            .insert(organizationInvitation)
-                            .values({
-                                id: randomUUID(),
-                                organizationId: input.organizationId,
-                                email: input.email,
-                                role: input.role,
-                                status: 'pending',
-                                tokenHash: input.tokenHash,
-                                inviterId: input.inviterId,
-                                expiresAt: input.expiresAt,
-                            })
-                            .returning()
-                        const row = rows[0]
-                        if (row === undefined) {
-                            throw new Error(
-                                'insert into organization_invitation returned no row'
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
+                        .insert(organizationInvitation)
+                        .values({
+                            id: randomUUID(),
+                            organizationId: input.organizationId,
+                            email: input.email,
+                            role: input.role,
+                            status: 'pending',
+                            tokenHash: input.tokenHash,
+                            inviterId: input.inviterId,
+                            expiresAt: input.expiresAt,
+                        })
+                        .returning()
+                ).pipe(
+                    Effect.catch((cause) =>
+                        Effect.gen(function* () {
+                            if (isUniqueViolation(cause)) return null
+                            return yield* Effect.fail(
+                                toRepositoryFailure(cause)
                             )
-                        }
-                        return toRow(row, null, new Date())
-                    } catch (cause) {
-                        if (isUniqueViolation(cause)) return null
-                        throw cause
-                    }
-                })
+                        })
+                    )
+                )
+                if (rows === null) return null
+                const row = rows[0]
+                if (row === undefined) {
+                    return yield* new OrganizationRepositoryFailure({
+                        cause: new Error(
+                            'insert into organization_invitation returned no row'
+                        ),
+                    })
+                }
+                return toRow(row, null, new Date())
             })
         }
 
@@ -229,29 +288,31 @@ export class OrganizationInvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<OrganizationInvitationRepositoryShape['list']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            invitation: organizationInvitation,
-                            inviterEmail: user.email,
-                        })
-                        .from(organizationInvitation)
-                        .leftJoin(
-                            user,
-                            eq(user.id, organizationInvitation.inviterId)
-                        )
-                        .where(
-                            eq(
-                                organizationInvitation.organizationId,
-                                organizationId
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                invitation: organizationInvitation,
+                                inviterEmail: user.email,
+                            })
+                            .from(organizationInvitation)
+                            .leftJoin(
+                                user,
+                                eq(user.id, organizationInvitation.inviterId)
                             )
+                            .where(
+                                eq(
+                                    organizationInvitation.organizationId,
+                                    organizationId
+                                )
+                            )
+                            .orderBy(desc(organizationInvitation.createdAt))
+                        return rows.map((row) =>
+                            toRow(row.invitation, row.inviterEmail ?? null, now)
                         )
-                        .orderBy(desc(organizationInvitation.createdAt))
-                    return rows.map((row) =>
-                        toRow(row.invitation, row.inviterEmail ?? null, now)
-                    )
-                })
+                    })
+                )
             })
         }
 
@@ -261,25 +322,30 @@ export class OrganizationInvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<OrganizationInvitationRepositoryShape['pendingExists']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ id: organizationInvitation.id })
-                        .from(organizationInvitation)
-                        .where(
-                            and(
-                                eq(
-                                    organizationInvitation.organizationId,
-                                    organizationId
-                                ),
-                                eq(organizationInvitation.email, email),
-                                eq(organizationInvitation.status, 'pending'),
-                                gt(organizationInvitation.expiresAt, now)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({ id: organizationInvitation.id })
+                            .from(organizationInvitation)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationInvitation.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(organizationInvitation.email, email),
+                                    eq(
+                                        organizationInvitation.status,
+                                        'pending'
+                                    ),
+                                    gt(organizationInvitation.expiresAt, now)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return rows.length > 0
-                })
+                            .limit(1)
+                        return rows.length > 0
+                    })
+                )
             })
         }
 
@@ -288,42 +354,46 @@ export class OrganizationInvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<OrganizationInvitationRepositoryShape['previewByToken']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            invitation: organizationInvitation,
-                            organizationName: organization.name,
-                            organizationSlug: organization.slug,
-                        })
-                        .from(organizationInvitation)
-                        .innerJoin(
-                            organization,
-                            eq(
-                                organization.id,
-                                organizationInvitation.organizationId
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                invitation: organizationInvitation,
+                                organizationName: organization.name,
+                                organizationSlug: organization.slug,
+                            })
+                            .from(organizationInvitation)
+                            .innerJoin(
+                                organization,
+                                eq(
+                                    organization.id,
+                                    organizationInvitation.organizationId
+                                )
                             )
-                        )
-                        .where(eq(organizationInvitation.tokenHash, tokenHash))
-                        .limit(1)
-                    const found = rows[0]
-                    if (found === undefined) return null
-                    const status = found.invitation
-                        .status as OrganizationInvitationStatus
-                    return {
-                        organizationId: found.invitation.organizationId,
-                        organizationName: found.organizationName,
-                        organizationSlug: found.organizationSlug,
-                        email: found.invitation.email,
-                        role: found.invitation.role as OrganizationRole,
-                        status: deriveInvitationStatus(
-                            status,
-                            found.invitation.expiresAt,
-                            now
-                        ),
-                        expiresAt: found.invitation.expiresAt,
-                    }
-                })
+                            .where(
+                                eq(organizationInvitation.tokenHash, tokenHash)
+                            )
+                            .limit(1)
+                        const found = rows[0]
+                        if (found === undefined) return null
+                        const status = found.invitation
+                            .status as OrganizationInvitationStatus
+                        return {
+                            organizationId: found.invitation.organizationId,
+                            organizationName: found.organizationName,
+                            organizationSlug: found.organizationSlug,
+                            email: found.invitation.email,
+                            role: found.invitation.role as OrganizationRole,
+                            status: deriveInvitationStatus(
+                                status,
+                                found.invitation.expiresAt,
+                                now
+                            ),
+                            expiresAt: found.invitation.expiresAt,
+                        }
+                    })
+                )
             })
         }
 
@@ -334,122 +404,122 @@ export class OrganizationInvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<OrganizationInvitationRepositoryShape['accept']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    try {
-                        return await db.transaction(async (tx) => {
-                            const pending = await tx
-                                .select()
-                                .from(organizationInvitation)
-                                .where(
-                                    and(
-                                        eq(
-                                            organizationInvitation.tokenHash,
-                                            tokenHash
-                                        ),
-                                        eq(
-                                            organizationInvitation.status,
-                                            'pending'
-                                        ),
-                                        gt(
-                                            organizationInvitation.expiresAt,
-                                            now
-                                        )
-                                    )
+                const database = yield* DatabasePort
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const pending = yield* tx
+                            .select()
+                            .from(organizationInvitation)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationInvitation.tokenHash,
+                                        tokenHash
+                                    ),
+                                    eq(
+                                        organizationInvitation.status,
+                                        'pending'
+                                    ),
+                                    gt(organizationInvitation.expiresAt, now)
                                 )
-                                .limit(1)
-                            const invitation = pending[0]
-                            if (invitation === undefined) {
-                                return { kind: 'not_pending' as const }
-                            }
-                            if (
-                                invitation.email.toLowerCase() !==
-                                email.toLowerCase()
-                            ) {
-                                return { kind: 'email_mismatch' as const }
-                            }
+                            )
+                            .limit(1)
+                        const invitation = pending[0]
+                        if (invitation === undefined) {
+                            return { kind: 'not_pending' as const }
+                        }
+                        if (
+                            invitation.email.toLowerCase() !==
+                            email.toLowerCase()
+                        ) {
+                            return { kind: 'email_mismatch' as const }
+                        }
 
-                            const existing = await tx
-                                .select({
-                                    id: organizationMember.id,
-                                })
-                                .from(organizationMember)
-                                .where(
-                                    and(
-                                        eq(
-                                            organizationMember.organizationId,
-                                            invitation.organizationId
-                                        ),
-                                        eq(organizationMember.userId, userId)
-                                    )
+                        const existing = yield* tx
+                            .select({
+                                id: organizationMember.id,
+                            })
+                            .from(organizationMember)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationMember.organizationId,
+                                        invitation.organizationId
+                                    ),
+                                    eq(organizationMember.userId, userId)
                                 )
-                                .limit(1)
-                            if (existing.length > 0) {
-                                return { kind: 'already_member' as const }
-                            }
-
-                            const claimed = await tx
-                                .update(organizationInvitation)
-                                .set({
-                                    status: 'accepted',
-                                    acceptedBy: userId,
-                                    acceptedAt: now,
-                                    updatedAt: now,
-                                })
-                                .where(
-                                    and(
-                                        eq(
-                                            organizationInvitation.tokenHash,
-                                            tokenHash
-                                        ),
-                                        eq(
-                                            organizationInvitation.status,
-                                            'pending'
-                                        ),
-                                        gt(
-                                            organizationInvitation.expiresAt,
-                                            now
-                                        )
-                                    )
-                                )
-                                .returning()
-                            const spent = claimed[0]
-                            if (spent === undefined) {
-                                return { kind: 'not_pending' as const }
-                            }
-
-                            const membership = await tx
-                                .insert(organizationMember)
-                                .values({
-                                    id: randomUUID(),
-                                    organizationId: spent.organizationId,
-                                    userId,
-                                    role: spent.role as OrganizationRole,
-                                })
-                                .onConflictDoNothing()
-                                .returning({ id: organizationMember.id })
-                            if (membership.length === 0) {
-                                // Lost a race: another writer added the membership.
-                                // Throwing rolls the invitation claim back.
-                                throw new AlreadyMemberSignal()
-                            }
-
-                            return {
-                                kind: 'accepted' as const,
-                                accepted: {
-                                    organizationId: spent.organizationId,
-                                    email: spent.email,
-                                    role: spent.role as OrganizationRole,
-                                },
-                            }
-                        })
-                    } catch (cause) {
-                        if (cause instanceof AlreadyMemberSignal) {
+                            )
+                            .limit(1)
+                        if (existing.length > 0) {
                             return { kind: 'already_member' as const }
                         }
-                        throw cause
-                    }
-                })
+
+                        const claimed = yield* tx
+                            .update(organizationInvitation)
+                            .set({
+                                status: 'accepted',
+                                acceptedBy: userId,
+                                acceptedAt: now,
+                                updatedAt: now,
+                            })
+                            .where(
+                                and(
+                                    eq(
+                                        organizationInvitation.tokenHash,
+                                        tokenHash
+                                    ),
+                                    eq(
+                                        organizationInvitation.status,
+                                        'pending'
+                                    ),
+                                    gt(organizationInvitation.expiresAt, now)
+                                )
+                            )
+                            .returning()
+                        const spent = claimed[0]
+                        if (spent === undefined) {
+                            return { kind: 'not_pending' as const }
+                        }
+
+                        const membership = yield* tx
+                            .insert(organizationMember)
+                            .values({
+                                id: randomUUID(),
+                                organizationId: spent.organizationId,
+                                userId,
+                                role: spent.role as OrganizationRole,
+                            })
+                            .onConflictDoNothing()
+                            .returning({ id: organizationMember.id })
+                        if (membership.length === 0) {
+                            // Lost a race: another writer added the membership.
+                            // Failing rolls the invitation claim back.
+                            return yield* Effect.fail(
+                                new AlreadyMemberSignal()
+                            )
+                        }
+
+                        return {
+                            kind: 'accepted' as const,
+                            accepted: {
+                                organizationId: spent.organizationId,
+                                email: spent.email,
+                                role: spent.role as OrganizationRole,
+                            },
+                        }
+                    })
+                ).pipe(
+                    Effect.catch((cause) =>
+                        Effect.gen(function* () {
+                            if (cause instanceof AlreadyMemberSignal) {
+                                return { kind: 'already_member' as const }
+                            }
+                            return yield* Effect.fail(
+                                toRepositoryFailure(cause)
+                            )
+                        })
+                    )
+                )
             })
         }
 
@@ -459,47 +529,63 @@ export class OrganizationInvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<OrganizationInvitationRepositoryShape['decline']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const pending = await db
-                        .select({ email: organizationInvitation.email })
-                        .from(organizationInvitation)
-                        .where(
-                            and(
-                                eq(organizationInvitation.tokenHash, tokenHash),
-                                eq(organizationInvitation.status, 'pending'),
-                                gt(organizationInvitation.expiresAt, now)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const pending = yield* db
+                            .select({ email: organizationInvitation.email })
+                            .from(organizationInvitation)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationInvitation.tokenHash,
+                                        tokenHash
+                                    ),
+                                    eq(
+                                        organizationInvitation.status,
+                                        'pending'
+                                    ),
+                                    gt(organizationInvitation.expiresAt, now)
+                                )
                             )
-                        )
-                        .limit(1)
-                    const found = pending[0]
-                    if (found === undefined) {
-                        return 'not_pending' as const
-                    }
-                    if (found.email.toLowerCase() !== email.toLowerCase()) {
-                        return 'email_mismatch' as const
-                    }
-                    const rows = await db
-                        .update(organizationInvitation)
-                        .set({
-                            status: 'declined',
-                            declinedAt: now,
-                            updatedAt: now,
-                        })
-                        .where(
-                            and(
-                                eq(organizationInvitation.tokenHash, tokenHash),
-                                eq(organizationInvitation.status, 'pending'),
-                                gt(organizationInvitation.expiresAt, now)
+                            .limit(1)
+                        const found = pending[0]
+                        if (found === undefined) {
+                            return 'not_pending' as const
+                        }
+                        if (
+                            found.email.toLowerCase() !== email.toLowerCase()
+                        ) {
+                            return 'email_mismatch' as const
+                        }
+                        const rows = yield* db
+                            .update(organizationInvitation)
+                            .set({
+                                status: 'declined',
+                                declinedAt: now,
+                                updatedAt: now,
+                            })
+                            .where(
+                                and(
+                                    eq(
+                                        organizationInvitation.tokenHash,
+                                        tokenHash
+                                    ),
+                                    eq(
+                                        organizationInvitation.status,
+                                        'pending'
+                                    ),
+                                    gt(organizationInvitation.expiresAt, now)
+                                )
                             )
-                        )
-                        .returning({
-                            id: organizationInvitation.id,
-                        })
-                    return rows.length > 0
-                        ? ('declined' as const)
-                        : ('not_pending' as const)
-                })
+                            .returning({
+                                id: organizationInvitation.id,
+                            })
+                        return rows.length > 0
+                            ? ('declined' as const)
+                            : ('not_pending' as const)
+                    })
+                )
             })
         }
 
@@ -509,64 +595,72 @@ export class OrganizationInvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<OrganizationInvitationRepositoryShape['revoke']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .update(organizationInvitation)
-                        .set({
-                            status: 'revoked',
-                            revokedAt: now,
-                            updatedAt: now,
-                        })
-                        .where(
-                            and(
-                                eq(
-                                    organizationInvitation.organizationId,
-                                    organizationId
-                                ),
-                                eq(organizationInvitation.id, invitationId),
-                                eq(organizationInvitation.status, 'pending'),
-                                gt(organizationInvitation.expiresAt, now)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .update(organizationInvitation)
+                            .set({
+                                status: 'revoked',
+                                revokedAt: now,
+                                updatedAt: now,
+                            })
+                            .where(
+                                and(
+                                    eq(
+                                        organizationInvitation.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(organizationInvitation.id, invitationId),
+                                    eq(
+                                        organizationInvitation.status,
+                                        'pending'
+                                    ),
+                                    gt(organizationInvitation.expiresAt, now)
+                                )
                             )
-                        )
-                        .returning({ id: organizationInvitation.id })
-                    if (rows.length > 0) return 'revoked' as const
+                            .returning({ id: organizationInvitation.id })
+                        if (rows.length > 0) return 'revoked' as const
 
-                    const existing = await db
-                        .select({ id: organizationInvitation.id })
-                        .from(organizationInvitation)
-                        .where(
-                            and(
-                                eq(
-                                    organizationInvitation.organizationId,
-                                    organizationId
-                                ),
-                                eq(organizationInvitation.id, invitationId)
+                        const existing = yield* db
+                            .select({ id: organizationInvitation.id })
+                            .from(organizationInvitation)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationInvitation.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(organizationInvitation.id, invitationId)
+                                )
                             )
-                        )
-                        .limit(1)
-                    if (existing.length === 0) return 'missing' as const
+                            .limit(1)
+                        if (existing.length === 0) return 'missing' as const
 
-                    // A pending row whose deadline passed reads as expired, not revocable.
-                    const pending = await db
-                        .select({ id: organizationInvitation.id })
-                        .from(organizationInvitation)
-                        .where(
-                            and(
-                                eq(
-                                    organizationInvitation.organizationId,
-                                    organizationId
-                                ),
-                                eq(organizationInvitation.id, invitationId),
-                                eq(organizationInvitation.status, 'pending'),
-                                lte(organizationInvitation.expiresAt, now)
+                        // A pending row whose deadline passed reads as expired, not revocable.
+                        const pending = yield* db
+                            .select({ id: organizationInvitation.id })
+                            .from(organizationInvitation)
+                            .where(
+                                and(
+                                    eq(
+                                        organizationInvitation.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(organizationInvitation.id, invitationId),
+                                    eq(
+                                        organizationInvitation.status,
+                                        'pending'
+                                    ),
+                                    lte(organizationInvitation.expiresAt, now)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return pending.length > 0
-                        ? ('missing' as const)
-                        : ('inactive' as const)
-                })
+                            .limit(1)
+                        return pending.length > 0
+                            ? ('missing' as const)
+                            : ('inactive' as const)
+                    })
+                )
             })
         }
     }

@@ -204,7 +204,7 @@ export class LocalEventOutboxRepository extends Context.Service<
             limit: number,
             nodeId: string
         ): ReturnType<LocalEventOutboxRepositoryShape['claimDue']> {
-            return storage(this.database, async (db) => {
+            return storage(this.database, (db) => Effect.gen(function* () {
                 const claim = sql`
                     UPDATE ${localEventOutbox}
                        SET state = 'dispatching',
@@ -237,14 +237,14 @@ export class LocalEventOutboxRepository extends Context.Service<
                 `
                 // `db.execute` hands back the driver's rows, keyed by COLUMN name: without the casts above,
                 // `row.retryCount` is `undefined` and every retry schedules an invalid date.
-                const result = await db.execute(claim)
+                const result = yield* db.execute(claim)
                 return [...(result.rows as OutboxRow[])].sort(
                     (left, right) =>
                         new Date(left.createdAt).getTime() -
                             new Date(right.createdAt).getTime() ||
                         left.id.localeCompare(right.id)
                 )
-            })
+            }))
         }
 
         reclaimExpired(

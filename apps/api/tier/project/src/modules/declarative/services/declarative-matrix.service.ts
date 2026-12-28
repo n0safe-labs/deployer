@@ -1,6 +1,5 @@
 import { Context, Effect } from 'effect'
 
-import { DbError } from '@deployer/effect-infra'
 import {
     hashSecretValue,
     parseSecretReference,
@@ -19,12 +18,11 @@ import {
     ProjectInvalid,
     ResourceNotFound,
 } from '@/modules/project/domain/project/project.errors'
-import { refuse, type AttemptFailure } from '@/modules/project/project-effects'
-import { ProjectInfraFailure } from '@/modules/project/project.failures'
+import { refuse } from '@/modules/project/project-effects'
 import { EnvironmentVariableStore } from '@/modules/project/repositories/environment-variable.repository'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-import { ProjectDb } from '@project/core/database/project-db'
+import { projectTransaction } from '@project/core/database/project-db'
 import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
@@ -459,7 +457,6 @@ export class DeclarativeMatrixServiceImpl {
         return Effect.gen({ self: this }, function* () {
             const matrix = yield* EnvironmentMatrixRepository
             const variables = yield* EnvironmentVariableStore
-            const database = yield* ProjectDb
 
             const writes: EnvironmentMatrixWrite[] = rows.map((row) => ({
                 key: row.key,
@@ -477,69 +474,61 @@ export class DeclarativeMatrixServiceImpl {
                 existingRows.map((row) => [row.key, row] as const)
             )
 
-            yield* database
-                .transaction(
-                    Effect.gen(function* () {
-                        yield* matrix.replaceEnvironmentRows(
-                            projectId,
-                            environmentId,
-                            writes,
-                            actorId
-                        )
-                        for (const row of rows) {
-                            if (parseSecretReference(row.secretRef) !== null) {
-                                continue
-                            }
-                            if (
-                                typeof row.value !== 'string' ||
-                                row.value === ''
-                            ) {
-                                continue
-                            }
-                            const existing = byKey.get(row.key)
-                            if (existing !== undefined) {
-                                const updated = yield* variables.update(
-                                    environmentId,
-                                    existing.id,
-                                    { value: row.value, isSecret: row.isSecret }
+            yield* projectTransaction(() =>
+                Effect.gen(function* () {
+                    yield* matrix.replaceEnvironmentRows(
+                        projectId,
+                        environmentId,
+                        writes,
+                        actorId
+                    )
+                    for (const row of rows) {
+                        if (parseSecretReference(row.secretRef) !== null) {
+                            continue
+                        }
+                        if (
+                            typeof row.value !== 'string' ||
+                            row.value === ''
+                        ) {
+                            continue
+                        }
+                        const existing = byKey.get(row.key)
+                        if (existing !== undefined) {
+                            const updated = yield* variables.update(
+                                environmentId,
+                                existing.id,
+                                { value: row.value, isSecret: row.isSecret }
+                            )
+                            if (updated === null) {
+                                return yield* Effect.fail(
+                                    new ProjectInvalid({
+                                        reason: `Variable "${row.key}" could not be written.`,
+                                    })
                                 )
-                                if (updated === null) {
-                                    return yield* Effect.fail(
-                                        new ProjectInvalid({
-                                            reason: `Variable "${row.key}" could not be written.`,
-                                        })
-                                    )
-                                }
-                            } else {
-                                const created = yield* variables.create(
-                                    environmentId,
-                                    {
-                                        key: row.key,
-                                        value: row.value,
-                                        isSecret: row.isSecret,
-                                        description: row.description ?? null,
-                                    },
-                                    actorId,
-                                    null
+                            }
+                        } else {
+                            const created = yield* variables.create(
+                                environmentId,
+                                {
+                                    key: row.key,
+                                    value: row.value,
+                                    isSecret: row.isSecret,
+                                    description: row.description ?? null,
+                                },
+                                actorId,
+                                null
+                            )
+                            if (created === null) {
+                                return yield* Effect.fail(
+                                    new ProjectInvalid({
+                                        reason: `Variable "${row.key}" could not be written.`,
+                                    })
                                 )
-                                if (created === null) {
-                                    return yield* Effect.fail(
-                                        new ProjectInvalid({
-                                            reason: `Variable "${row.key}" could not be written.`,
-                                        })
-                                    )
-                                }
                             }
                         }
-                    })
-                )
-                .pipe(
-                    Effect.mapError((cause): AttemptFailure =>
-                        cause instanceof DbError
-                            ? new ProjectInfraFailure({ cause })
-                            : cause
-                    )
-                )
+                    }
+                })
+            )
         })
     }
 }

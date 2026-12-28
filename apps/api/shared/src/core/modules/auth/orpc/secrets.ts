@@ -4,8 +4,10 @@ import { Context, type Effect } from 'effect'
 export type SecretShape = { readonly get: () => Effect.Effect<string | null> }
 
 /**
- * The platform secret system-actor claims are signed and verified with: generated on this node's first boot and stored in
- * `node_config`, never the environment (`provide` it from `NodeStateModule`).
+ * Legacy platform secret surface, kept for un-migrated consumers. In projection v2 this service maps to the `claim`
+ * purpose (system-actor signing/verification) for compatibility: new consumers that need the `session`, `column`,
+ * `ingress` or `workload` purpose should request `PurposeSecrets` with that purpose instead. No raw root is exposed in
+ * projection v2; legacy modes return the root ring.
  */
 export type PlatformSecretShape = SecretShape & {
     /**

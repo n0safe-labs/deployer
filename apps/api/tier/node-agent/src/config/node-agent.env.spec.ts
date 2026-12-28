@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiServicePort } from '@deployer/env'
 
 import {
+    DEFAULT_SECRETS_DIR,
     MAX_RELAY_MAX_HOPS,
     dataplaneWarning,
     doorImageWarning,
@@ -12,6 +13,7 @@ import {
     resolveDataplane,
     resolveDoorImage,
     resolveRelaySettings,
+    resolveSecretsDir,
     resolveSocketOwnership,
     resolveStunServers,
 } from './node-agent.env'
@@ -117,12 +119,26 @@ describe('resolveStunServers', () => {
     })
 })
 
+describe('resolveSecretsDir', () => {
+    it("defaults to the projection mount point and takes the deployment's directory", () => {
+        expect(resolveSecretsDir({})).toBe(DEFAULT_SECRETS_DIR)
+        expect(resolveSecretsDir({})).toBe('/var/lib/deployer/node-secrets')
+        expect(
+            resolveSecretsDir({ NODE_AGENT_SECRETS_DIR: '/run/secrets' })
+        ).toBe('/run/secrets')
+    })
+})
+
 describe('parseNodeAgentEnv', () => {
     it('declares the engine socket and accepts the state dir, so both are validated rather than raw', () => {
-        const env = parseNodeAgentEnv({ NODE_AGENT_STATE_DIR: '/run/agent' })
+        const env = parseNodeAgentEnv({
+            NODE_AGENT_STATE_DIR: '/run/agent',
+            NODE_AGENT_SECRETS_DIR: '/run/node-secrets',
+        })
 
         expect(env.NODE_AGENT_DOCKER_SOCKET).toBe('/var/run/docker.sock')
         expect(env.NODE_AGENT_STATE_DIR).toBe('/run/agent')
+        expect(env.NODE_AGENT_SECRETS_DIR).toBe('/run/node-secrets')
     })
 
     it('requires MESH_AGENT_DATAPLANE in production, so an unset var cannot boot a no-mesh node', () => {
@@ -159,6 +175,112 @@ describe('parseNodeAgentEnv', () => {
         expect(() =>
             parseNodeAgentEnv({ MESH_AGENT_DATAPLANE: 'on' })
         ).toThrow()
+    })
+
+    it('accepts production with the default loopback peer door and with an overlay + wireguard bind', () => {
+        expect(
+            parseNodeAgentEnv({
+                NODE_ENV: 'production',
+                MESH_AGENT_DATAPLANE: 'wireguard',
+            }).NODE_AGENT_BIND_ADDRESS
+        ).toBeUndefined()
+        expect(
+            parseNodeAgentEnv({
+                NODE_ENV: 'production',
+                MESH_AGENT_DATAPLANE: 'wireguard',
+                NODE_AGENT_BIND_ADDRESS: '127.0.0.1',
+                NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: 'true',
+            }).NODE_AGENT_BIND_ADDRESS
+        ).toBe('127.0.0.1')
+        expect(
+            parseNodeAgentEnv({
+                NODE_ENV: 'production',
+                MESH_AGENT_DATAPLANE: 'wireguard',
+                NODE_AGENT_BIND_ADDRESS: '10.88.4.2',
+            }).NODE_AGENT_BIND_ADDRESS
+        ).toBe('10.88.4.2')
+        expect(
+            parseNodeAgentEnv({
+                NODE_ENV: 'production',
+                MESH_AGENT_DATAPLANE: 'wireguard',
+                NODE_AGENT_BIND_ADDRESS: '10.88.4.2',
+                NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: 'true',
+            }).NODE_AGENT_BIND_ADDRESS
+        ).toBe('10.88.4.2')
+    })
+
+    it('accepts a plaintext bind in development with the explicit opt-in, including the wildcard', () => {
+        expect(
+            parseNodeAgentEnv({
+                NODE_ENV: 'development',
+                MESH_AGENT_DATAPLANE: 'wireguard',
+                NODE_AGENT_BIND_ADDRESS: '10.1.2.3',
+                NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: 'true',
+            }).NODE_AGENT_BIND_ADDRESS
+        ).toBe('10.1.2.3')
+        expect(
+            parseNodeAgentEnv({
+                NODE_ENV: 'development',
+                MESH_AGENT_DATAPLANE: 'wireguard',
+                NODE_AGENT_BIND_ADDRESS: '0.0.0.0',
+                NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: 'true',
+            }).NODE_AGENT_BIND_ADDRESS
+        ).toBe('0.0.0.0')
+    })
+
+    it('rejects a production plaintext opt-in even when the bind is a LAN address', () => {
+        const secret = 'node-agent-secret-value-must-not-leak-1234567890'
+        const refuse = () =>
+            parseNodeAgentEnv({
+                NODE_ENV: 'production',
+                MESH_AGENT_DATAPLANE: 'wireguard',
+                NODE_AGENT_BIND_ADDRESS: '10.1.2.3',
+                NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: 'true',
+                NODE_AGENT_SECRET: secret,
+            })
+        let message = ''
+        try {
+            refuse()
+        } catch (error) {
+            message = error instanceof Error ? error.message : String(error)
+        }
+
+        expect(message).toMatch(/NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true/)
+        expect(message).toMatch(/NODE_ENV=production/)
+        expect(message).toMatch(/development-only/)
+        expect(message).toMatch(/docs\/runbooks\/firewall\.md/)
+        expect(message).not.toContain(secret)
+    })
+
+    it('rejects plaintext configuration outside development, even without a production NODE_ENV', () => {
+        for (const nodeEnv of ['production', 'staging', undefined]) {
+            for (const bindAddress of [
+                '10.1.2.3',
+                '0.0.0.0',
+                'node-a.example',
+            ]) {
+                const env: Record<string, unknown> = {
+                    MESH_AGENT_DATAPLANE: 'wireguard',
+                    NODE_AGENT_BIND_ADDRESS: bindAddress,
+                    NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: 'true',
+                }
+                if (nodeEnv !== undefined) env.NODE_ENV = nodeEnv
+
+                expect(() => parseNodeAgentEnv(env)).toThrow(
+                    /Plaintext peer door exposure.*refused/
+                )
+            }
+        }
+    })
+
+    it('rejects the default plaintext LAN opt-in when NODE_ENV is not development', () => {
+        expect(() =>
+            parseNodeAgentEnv({
+                NODE_ENV: 'production',
+                MESH_AGENT_DATAPLANE: 'wireguard',
+                NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: 'true',
+            })
+        ).toThrow(/development-only/)
     })
 })
 

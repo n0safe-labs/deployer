@@ -1,10 +1,11 @@
-import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { Effect, Logger } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
 
 import { SourceCircuit } from '@deployer/service-client'
 
 import {
     DEFAULT_SOURCE_TIMEOUT_MS,
+    SLOW_SOURCE_THRESHOLD_MS,
     SourceTimeout,
     optional,
     type Section,
@@ -18,6 +19,14 @@ class FakeServiceTimeout extends Error {
 /** An unreachable-shaped failure from the service transport, matched by `_tag`. */
 class FakeServiceUnreachable extends Error {
     public readonly _tag = 'ServiceUnreachable'
+}
+
+function warningLogger(warnings: string[]): Logger.Logger<unknown, undefined> {
+    return Logger.make<unknown, undefined>(({ logLevel, message }) => {
+        if (logLevel !== 'Warn') return
+        const parts = Array.isArray(message) ? message : [message]
+        warnings.push(parts.map(String).join(' '))
+    })
 }
 
 describe('optional', () => {
@@ -71,13 +80,14 @@ describe('optional', () => {
 
     it('returns null with timedOut when a hung effect exceeds a short budget', async () => {
         const sections: Section[] = []
+        const warnings: string[] = []
         const circuit = new SourceCircuit()
 
         const value = await Effect.runPromise(
             optional(sections, 'runtime', Effect.never, {
                 timeoutMs: 10,
                 circuit,
-            })
+            }).pipe(Effect.provide(Logger.layer([warningLogger(warnings)])))
         )
 
         expect(value).toBeNull()
@@ -85,8 +95,54 @@ describe('optional', () => {
             name: 'runtime',
             ok: false,
             reason: 'timed out after 10ms',
+            latencyMs: expect.any(Number),
+            budgetMs: 10,
             timedOut: true,
         })
+        expect(warnings).toHaveLength(1)
+        expect(warnings[0]).toContain(
+            'Source "runtime" not read: timed out after 10ms'
+        )
+        expect(warnings[0]).toContain('latencyMs=')
+        expect(warnings[0]).toContain('budgetMs=10')
+    })
+
+    it('logs one warning for a slow successful source and keeps its value', async () => {
+        const sections: Section[] = []
+        const warnings: string[] = []
+        let now = 1_000
+        const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+        try {
+            const value = await Effect.runPromise(
+                optional(
+                    sections,
+                    'projects',
+                    Effect.sync(() => {
+                        now = 1_000 + SLOW_SOURCE_THRESHOLD_MS + 500
+                        return 42
+                    }),
+                    {
+                        timeoutMs: 2_000,
+                        circuit: new SourceCircuit({ now: () => 0 }),
+                    }
+                ).pipe(Effect.provide(Logger.layer([warningLogger(warnings)])))
+            )
+
+            expect(value).toBe(42)
+            expect(sections[0]).toMatchObject({
+                name: 'projects',
+                ok: true,
+                latencyMs: SLOW_SOURCE_THRESHOLD_MS + 500,
+            })
+            expect(warnings).toHaveLength(1)
+            expect(warnings[0]).toContain(
+                `Source "projects" slow: answered in ${String(SLOW_SOURCE_THRESHOLD_MS + 500)}ms`
+            )
+            expect(warnings[0]).toContain('budgetMs=2000')
+        } finally {
+            clock.mockRestore()
+        }
     })
 
     it('opens the breaker after three timeouts and fast-fails the next read', async () => {

@@ -5,6 +5,7 @@ import type {
     CdnConfigurationRow,
     CdnPurgeRow,
 } from '@deployer/schema/global/runtime/cdn'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {
@@ -69,7 +70,11 @@ function harness(
         find: vi.fn(() => Effect.succeed(config)),
         activeIngressDocuments: vi.fn(() =>
             options.documents === null
-                ? Effect.fail({ _tag: 'StorageFailure' } as never)
+                ? Effect.fail(
+                      new StorageFailure({
+                          cause: new Error('ingress ledger unavailable'),
+                      })
+                  )
                 : Effect.succeed(options.documents ?? [publishedDocument])
         ),
         createPurge: vi.fn((input: Omit<CdnPurgeRow, 'id' | 'createdAt'>) => {

@@ -64,6 +64,7 @@ function makeRepository() {
         update: vi.fn(),
         applySecurityChange: vi.fn(),
         setPassword: vi.fn(),
+        setPasswordAndRevokeCredentials: vi.fn(),
         listSessions: vi.fn(),
         revokeSession: vi.fn(),
         delete: vi.fn(),
@@ -251,11 +252,12 @@ describe('UserService', () => {
                 service.setPassword(admin, 'user-1', 'temporary-password')
             )
 
-            expect(repo.setPassword).toHaveBeenCalledWith(
+            expect(repo.setPasswordAndRevokeCredentials).toHaveBeenCalledWith(
                 'user-1',
                 expect.any(String)
             )
-            expect(repo.revokeCredentials).toHaveBeenCalledWith('user-1')
+            expect(repo.setPassword).not.toHaveBeenCalled()
+            expect(repo.revokeCredentials).not.toHaveBeenCalled()
         })
 
         it('refuses a target that outranks the actor', async () => {
@@ -268,7 +270,7 @@ describe('UserService', () => {
                     service.setPassword(admin, 'user-1', 'temporary-password')
                 )
             ).resolves.toBeInstanceOf(UserForbidden)
-            expect(repo.setPassword).not.toHaveBeenCalled()
+            expect(repo.setPasswordAndRevokeCredentials).not.toHaveBeenCalled()
         })
 
         it('refuses an actor without `user:set-password`', async () => {

@@ -4,10 +4,26 @@
 # compose-manage the ingress (MANAGED_TRAEFIK_ENABLED); the API still
 # WRITES the dynamic config into the shared volume.
 # =====================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   traefik:
+    # Default line pins v3.6 (running 3.6.25). DL-100: Traefik advertises
+    # 3.8.3; R3.2 defers the minor bump until the ingress regression suite and
+    # supervisor schema parity are updated (3.8 adds aliasHeadersStrategy and
+    # post-quantum warnings). CVE review 2026-12-21 found advisories fixed in
+    # 3.8.3/3.7.23 affecting 3.6.25 (GHSA-jh7r-pf92-7jp8, GHSA-7vpc-68c2-vjw4,
+    # GHSA-h7j7-gm2j-mq6j, GHSA-h422-c34x-hh7w, GHSA-m3gr-xf9r-m4pm,
+    # GHSA-mr26-95m4-7g93, GHSA-wggr-xpvg-397w); schedule that upgrade before
+    # production exposure or override MANAGED_TRAEFIK_IMAGE=traefik:v3.8.3
+    # after reviewing docs/runbooks/dev-stack.md#traefik-version-decision.
     image: ${MANAGED_TRAEFIK_IMAGE:-traefik:v3.6}
     restart: unless-stopped
+    logging: *logging
     command:
       # INFO, not the default WARN: with no level set Traefik is silent, so a
       # dynamic config it refuses (or a provider it cannot reach) looks
@@ -16,6 +32,18 @@ services:
       # provider error, which is the difference between "the config is wrong"
       # and "the config was never loaded".
       - --log.level=INFO
+      # Dev JSON access logs on stdout (no --accesslog.filepath): the runtime
+      # TraefikAccessLogSource reads them from Docker logs. Header and query
+      # capture are dropped by default (DL-102), so credential headers and
+      # URL query tokens are never logged. Container log rotation comes from
+      # the shared `x-logging` anchor (DL-005, R3.2).
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.fields.headers.defaultmode=drop
+      - --accesslog.fields.queryparameters.defaultmode=drop
+      # `/ping` on the container-internal `traefik` entrypoint (:8080, never
+      # host-published) is what the healthcheck calls (DL-004, R3.2).
+      - --ping=true
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
       - --providers.file.directory=/config
@@ -30,11 +58,37 @@ services:
       - --entrypoints.web.address=:80
       - --entrypoints.private.address=:8001
       - --entrypoints.public.address=:8002
+      # DL-099: reject every encoded separator/control character on every
+      # entrypoint so Traefik returns HTTP 400 rather than decoding a path
+      # into a different route. Same reject-all policy as the swarm ingress.
+      - --entrypoints.web.http.encodedcharacters.allowencodedslash=false
+      - --entrypoints.web.http.encodedcharacters.allowencodedbackslash=false
+      - --entrypoints.web.http.encodedcharacters.allowencodednullcharacter=false
+      - --entrypoints.web.http.encodedcharacters.allowencodedsemicolon=false
+      - --entrypoints.web.http.encodedcharacters.allowencodedpercent=false
+      - --entrypoints.web.http.encodedcharacters.allowencodedquestionmark=false
+      - --entrypoints.web.http.encodedcharacters.allowencodedhash=false
+      - --entrypoints.private.http.encodedcharacters.allowencodedslash=false
+      - --entrypoints.private.http.encodedcharacters.allowencodedbackslash=false
+      - --entrypoints.private.http.encodedcharacters.allowencodednullcharacter=false
+      - --entrypoints.private.http.encodedcharacters.allowencodedsemicolon=false
+      - --entrypoints.private.http.encodedcharacters.allowencodedpercent=false
+      - --entrypoints.private.http.encodedcharacters.allowencodedquestionmark=false
+      - --entrypoints.private.http.encodedcharacters.allowencodedhash=false
+      - --entrypoints.public.http.encodedcharacters.allowencodedslash=false
+      - --entrypoints.public.http.encodedcharacters.allowencodedbackslash=false
+      - --entrypoints.public.http.encodedcharacters.allowencodednullcharacter=false
+      - --entrypoints.public.http.encodedcharacters.allowencodedsemicolon=false
+      - --entrypoints.public.http.encodedcharacters.allowencodedpercent=false
+      - --entrypoints.public.http.encodedcharacters.allowencodedquestionmark=false
+      - --entrypoints.public.http.encodedcharacters.allowencodedhash=false
     ports:
       # ── LOOPBACK BY DEFAULT: THE DEV STACK IS THIS MACHINE'S ──────────────
-      # This is the only app-facing port the dev stack publishes. The operator's
-      # browser reaches `web|setup|api.deployer.localhost` on 127.0.0.1, and
-      # nothing on the LAN can reach the platform.
+      # This is the only app-facing ingress port the dev stack publishes. The
+      # operator's browser reaches `web|setup|api.deployer.localhost` on
+      # 127.0.0.1, and nothing on the LAN can reach the platform. Auxiliary
+      # services (doc, Drizzle gateway, OTel/Tempo) publish separate
+      # loopback-only ports for their own local surfaces.
       #
       # Containers do NOT depend on this host mapping. Setup and the BFF verify
       # routes by the compose SERVICE name (`traefik:80`), which is reachable
@@ -46,6 +100,14 @@ services:
       # (e.g. testing from another device), or leave the default for a private
       # single-operator stack.
       - "${MANAGED_TRAEFIK_BIND:-127.0.0.1}:${MANAGED_TRAEFIK_HTTP_PORT:-80}:80"
+    healthcheck:
+      # DL-004: `/ping` is enabled above; `traefik healthcheck --ping` returns
+      # non-zero and prints the connection/status failure to stderr (R2.2).
+      test: ['CMD', '/usr/local/bin/traefik', 'healthcheck', '--ping']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     volumes:
       # Config files are shared via a NAMED VOLUME: the API writes them under
       # /app/traefik-configs (mounted from the volume by compose) and this

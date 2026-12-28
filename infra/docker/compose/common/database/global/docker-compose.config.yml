@@ -1,5 +1,7 @@
 # =====================================================================
-# Global Postgres BASE config — INCLUDE-ONLY.
+# Global ops Postgres BASE config — INCLUDE-ONLY.
+# Holds only control-plane/global ops tables; service and platform data live
+# in their own databases (`<service>_db`, `platform_db`).
 #
 # ── WHY COMPOSE OWNS THIS IN DEV ────────────────────────────────────────
 # `dev:services` sets `MANAGED_GLOBAL_DB_ENABLED=true` on every app, which means
@@ -30,9 +32,39 @@
 # sets `MANAGED_GLOBAL_DB_ENABLED=false` and has no such include, so it keeps
 # exercising the supervisor + swarm path.
 # =====================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   global-db:
     image: postgres:16-alpine
+    logging: *logging
+    # Dev IO tuning for the slow checkpoints measured in the 2026-12-18 audit
+    # (write phase p90 ~200s; shared_buffers 128MB, max_wal_size 1GB). Sized for
+    # a single dev node; production keeps its own database configuration.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - max_wal_size=2GB
+      - -c
+      - min_wal_size=256MB
+      - -c
+      - wal_compression=on
+      - -c
+      - checkpoint_timeout=5min
+      - -c
+      - checkpoint_completion_target=0.9
     # This IS the dependency, not a process that "refuses to serve without" one,
     # so `unless-stopped` is right here where it was wrong for the apps: there is
     # no clean exit to preserve and a crash is the only reason to restart.
@@ -41,6 +73,13 @@ services:
       POSTGRES_USER: ${MANAGED_GLOBAL_DB_USER:-deployer}
       POSTGRES_PASSWORD: ${MANAGED_GLOBAL_DB_PASSWORD:-deployer}
       POSTGRES_DB: ${MANAGED_GLOBAL_DB_NAME:-deployer}
+      # Dev-only: local socket connections use trust (passwordless local psql/pg_dump
+      # in backup.sh/restore.sh/e2e/preview tooling depends on it), while TCP/host
+      # connections require scram-sha-256. initdb may still warn about trust; that
+      # warning is expected in dev. Production must use real credentials/scram, never
+      # this dev compose config. Applies only when initialising a FRESH volume;
+      # existing volumes keep their pg_hba.conf. Never delete volumes to apply it.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=trust"
     # No published host port: consumers reach it by service name on the platform
     # network. Publishing 5432 would collide with a local Postgres, and the SQL
     # surface is `drizzle-gateway`, which already is that surface.
@@ -50,7 +89,7 @@ services:
       # pass before the real server accepts TCP — which is the path apps use.
       test:
         - CMD-SHELL
-        - pg_isready -h 127.0.0.1 -U ${MANAGED_GLOBAL_DB_USER:-deployer} -d ${MANAGED_GLOBAL_DB_NAME:-deployer}
+        - "out=$$(pg_isready -h 127.0.0.1 -U ${MANAGED_GLOBAL_DB_USER:-deployer} -d ${MANAGED_GLOBAL_DB_NAME:-deployer} 2>&1); rc=$$?; if [ $$rc -ne 0 ]; then echo \"healthcheck pg_isready failed (exit $$rc): $$out\" >&2; exit $$rc; fi"
       interval: 5s
       timeout: 3s
       retries: 12

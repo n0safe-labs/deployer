@@ -1,6 +1,6 @@
 /**
  * What the orchestrator needs from the wizard's trigger payload, and the one
- * decision about which database the job installs into.
+ * decision about which database the local install targets.
  */
 
 export interface LocalInstallPayload {
@@ -62,9 +62,9 @@ export function localInstallPayloadOf(
  * the gate persists `explicit ?? managed` into that row when it opens, so the
  * row can only ever repeat one of the two inputs above.
  *
- * There is no "spawn a database" outcome: that was the API's `local` provisioning
- * (a swarm Postgres), which a one-shot job cannot do. No URL is an error that
- * says so.
+ * The orchestrator's local install path ensures the database directly before
+ * split-database provisioning; there is no "spawn a database" outcome in this
+ * resolver. No URL is an error that says so.
  */
 export function resolveInstallDatabaseUrl(source: {
     readonly managedUrl: string | null

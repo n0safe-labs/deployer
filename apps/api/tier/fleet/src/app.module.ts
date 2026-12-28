@@ -6,23 +6,24 @@ import {
 } from '@deployer/nest-effect'
 import { registerSchemaCodecs } from '@deployer/shared/config/drizzle/schema-codecs'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
-import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
-import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
+import { RoleCatalogueRemoteModule } from '@deployer/shared/core/authz/role-catalogue-remote.module'
+import { RemoteAuthModule } from '@deployer/shared/core/modules/auth/remote-auth.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import { MeshCoreModule } from '@deployer/shared/core/modules/mesh/mesh-core.module'
+import { ProjectionNodeSecretsModule } from '@deployer/shared/core/modules/node-state/projection-node-secrets.module'
 import { SupervisorsModule } from '@deployer/shared/core/modules/supervision/index'
 import { EdgeConnectorHandoffModule } from '@deployer/shared/core/modules/supervisors/platform/edge-connector-handoff.module'
 import { SwarmInventoryModule } from '@deployer/shared/core/modules/swarm/swarm-inventory.module'
 import {
     DEPENDENCIES,
-    HealthModule,
     PreflightModule,
     ServiceClientModule,
     ServiceHealthModule,
     createOrpcModule,
 } from '@deployer/shared/server'
+import { HealthModule } from '@deployer/shared/server/health/health.module'
 
 import { CloudModule } from './modules/cloud/cloud.module'
 import { ClusterModule } from './modules/cluster/cluster.module'
@@ -32,6 +33,8 @@ import { FleetModule } from './modules/fleet/fleet.module'
 import { GitProvidersModule } from './modules/git-providers/git-providers.module'
 import { PreviewsModule } from './modules/git-providers/previews/previews.module'
 import { IngressModule } from './modules/ingress/ingress.module'
+import { InternalReadsModule } from './modules/internal-reads/internal-reads.module'
+import { InternalWritesModule } from './modules/internal-writes/internal-writes.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { PlatformModule } from './modules/platform/platform.module'
 import { ProviderSchemaModule } from './modules/provider-schema/provider-schema.module'
@@ -39,11 +42,13 @@ import { ProvidersModule } from './modules/providers/providers.module'
 import { ReachabilityModule } from './modules/reachability/reachability.module'
 import { SecretsModule } from './modules/secrets/secrets.module'
 import { StatusChecksModule } from './modules/status-checks/status-checks.module'
+import { WorkerTasksModule } from './modules/worker-tasks/worker-tasks.module'
 
 // ── THE NODE INVENTORY: WHAT MAKES `/nodes/servers` NON-EMPTY ──────────────
 // `SwarmInventoryModule` owns `NodeInventoryService`, the only writer of the
 // SHARED `cluster_nodes` table (`GlobalClusterNodesRepository.enrollLocalNode`)
-// and the periodic `docker node ls` sweep that keeps it fresh.
+// and the `docker node ls` sweep that keeps it fresh; the one-shot
+// `node-inventory-sync` worker task drives it.
 //
 // It was imported by NOTHING in this tier (this is blocker 5 in
 // `docs/API-CUTOVER-STATUS.md`). The monolith imports it, which is why
@@ -91,9 +96,13 @@ export class FleetServiceModule extends createModuleContext({
         AppLifecycleModule.forRoot(),
         DatabaseModule,
         CoreDockerModule,
-        // The authz gate decides from the `roles` table; without this it falls back to the code table
-        // and would refuse every custom role (`SEC-062`, `SEC-055`).
-        RoleCatalogueModule,
+        // DB-free global secret projections (PlatformSecret + PurposeSecrets) required by
+        // RemoteAuthModule and RoleCatalogueRemoteModule.
+        ProjectionNodeSecretsModule,
+        // The authz gate's roles come from identity's catalogue; this refreshes them remotely
+        // (no local database read) and refuses custom roles when the catalogue is unavailable
+        // (`SEC-062`, `SEC-055`).
+        RoleCatalogueRemoteModule,
         // The `EffectHost` every module forks background work on and the request context is read from.
         EffectHostModule,
         // ── WHY EVERY SERVICE IMPORTS THE AUTH MODULE ────────────────────────────
@@ -103,11 +112,11 @@ export class FleetServiceModule extends createModuleContext({
         // the Symbol(ORPC_NEST_MODULE_CONFIG) … AuthCoreService at index [1]`, which
         // names neither this module nor the missing import.
         //
-        // A service is NOT the session authority — the BFF is — but it must still be
+        // A service is NOT the session authority — identity is — but it must still be
         // able to RESOLVE a session from the request the BFF forwards, which is what
-        // binding the same plugin everywhere buys. This is the identical wiring the
-        // BFF uses, deliberately: the two sides must agree on what a session is.
-        AuthModule,
+        // binding the same remote plugin everywhere buys. This is the identical wiring
+        // the BFF uses, deliberately: the two sides must agree on what a session is.
+        RemoteAuthModule,
         PreflightModule.forRoot({ dependencies: DEPENDENCIES.database }),
         ServiceHealthModule,
         HealthModule.forRoot({ indicators: 'database' }),
@@ -161,16 +170,20 @@ export class FleetServiceModule extends createModuleContext({
         SecretsModule,
         // Takes a node that holds a join token into the fleet.
         EnrollmentModule,
-        // Enrolls this node into `cluster_nodes` on boot and keeps the fleet
-        // inventory fresh. See the import comment above for what breaks without it.
+        // Enrolls this node into `cluster_nodes` on boot and serves the fleet
+        // inventory; the one-shot `node-inventory-sync` worker task keeps it fresh.
+        // See the import comment above for what breaks without it.
         SwarmInventoryModule,
         PlatformModule,
         IngressModule,
+        InternalReadsModule,
+        InternalWritesModule,
         ProvidersModule,
         GitProvidersModule,
         PreviewsModule,
         ProviderSchemaModule,
         ReachabilityModule,
         StatusChecksModule,
+        WorkerTasksModule,
     ],
 }) {}

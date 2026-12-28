@@ -45,11 +45,15 @@ export function proxy(request: NextRequest): NextResponse {
         case 'pass':
             return NextResponse.next()
         case 'refuse':
+            console.warn(
+                `[setup] claim refused reason=${decision.reason} status=${decision.status} path=${pathname}`
+            )
             return NextResponse.json(
                 { message: decision.message },
                 { status: decision.status }
             )
         case 'exchange': {
+            console.info(`[setup] claim exchanged path=${pathname} status=302`)
             // An ABSOLUTE Location, on the origin the browser used. A relative one throws
             // `Invalid URL` (Next's proxy layer re-parses the header as a URL), and one built from
             // `request.url` would send the browser to the container's own address instead of the

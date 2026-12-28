@@ -60,6 +60,7 @@
         "eslint": "catalog:linting",
         "rimraf": "catalog:build",
         "typescript": "catalog:build",
+        "vitest": "catalog:testing",
         "ws": "^8.23.1"
     }
 }

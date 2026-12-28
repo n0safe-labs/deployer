@@ -90,15 +90,15 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                 `Finding GitHub deployment rule by ID: ${id}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [rule] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [rule] = yield* db
                             .select()
                             .from(githubDeploymentRules)
                             .where(eq(githubDeploymentRules.id, id))
                             .limit(1)
 
                         return rule ?? null
-                    })
+                    }))
                 )
             )
         }
@@ -113,8 +113,8 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                 `Finding GitHub deployment rules for project ${projectId} and event ${event}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        return await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        return yield* db
                             .select()
                             .from(githubDeploymentRules)
                             .where(
@@ -126,7 +126,7 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                                     eq(githubDeploymentRules.event, event)
                                 )
                             )
-                    })
+                    }))
                 )
             )
         }
@@ -140,15 +140,15 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                 `Finding all GitHub deployment rules for project: ${projectId}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        return await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        return yield* db
                             .select()
                             .from(githubDeploymentRules)
                             .where(
                                 eq(githubDeploymentRules.projectId, projectId)
                             )
                             .orderBy(desc(githubDeploymentRules.priority))
-                    })
+                    }))
                 )
             )
         }
@@ -162,8 +162,8 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                 `Finding active GitHub deployment rules for project: ${projectId}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        return await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        return yield* db
                             .select()
                             .from(githubDeploymentRules)
                             .where(
@@ -176,7 +176,7 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                                 )
                             )
                             .orderBy(desc(githubDeploymentRules.priority))
-                    })
+                    }))
                 )
             )
         }
@@ -190,20 +190,18 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                 `Creating GitHub deployment rule: ${data.name}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [rule] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [rule] = yield* db
                             .insert(githubDeploymentRules)
                             .values(data)
                             .returning()
 
                         if (!rule) {
-                            throw new Error(
-                                'Failed to create GitHub deployment rule'
-                            )
+                            return yield* Effect.fail(new Error('Failed to create GitHub deployment rule'))
                         }
 
                         return rule
-                    })
+                    }))
                 )
             )
         }
@@ -219,8 +217,8 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                 `Updating GitHub deployment rule: ${id}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const [rule] = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const [rule] = yield* db
                             .update(githubDeploymentRules)
                             .set({
                                 ...data,
@@ -238,7 +236,7 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                             .returning()
 
                         return rule ?? null
-                    })
+                    }))
                 )
             )
         }
@@ -253,12 +251,12 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                 `Recording trigger state for deployment rule: ${id}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        yield* db
                             .update(githubDeploymentRules)
                             .set({ triggerState: state })
                             .where(eq(githubDeploymentRules.id, id))
-                    })
+                    }))
                 ),
                 Effect.asVoid
             )
@@ -274,8 +272,8 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                 `Deleting GitHub deployment rule: ${id}`
             ).pipe(
                 Effect.andThen(
-                    storage(database, async (db) => {
-                        const result = await db
+                    storage(database, (db) => Effect.gen(function* () {
+                        const result = yield* db
                             .delete(githubDeploymentRules)
                             .where(
                                 and(
@@ -288,7 +286,7 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                             )
 
                         return result.rowCount ? result.rowCount > 0 : false
-                    })
+                    }))
                 )
             )
         }

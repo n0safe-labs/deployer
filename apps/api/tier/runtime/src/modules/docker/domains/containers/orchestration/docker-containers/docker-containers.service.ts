@@ -27,10 +27,7 @@ import type {
     DockerContainerWriteFileBodyInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import {
-    RuntimeDb,
-    RuntimeDatabasePort,
-} from '../../../../../../core/database/runtime-db'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { DockerContainerLinks } from '../../../../repositories/containers/links/docker-container-links/docker-container-links'
 import { DockerContainerLinksLookup } from '../../../../repositories/containers/links/docker-container-links-lookup.repository'
 import {
@@ -107,8 +104,7 @@ type LinkedListRequirements =
     | DockerContainerResolutionPorts
     | DockerContainerLinks
     | DockerContainerLinksLookup
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
 
 /**
  * The file/terminal operations, with the access tag they are reached through: a caller provides both the tag and the

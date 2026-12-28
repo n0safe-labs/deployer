@@ -15,6 +15,7 @@ import type {
     WebhookUpdateBody,
 } from '@deployer/runtime-contracts/modules/webhooks'
 import type { TargetGuardOptions } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeInvalid, RuntimeNotFound } from '../../core/runtime.errors'
@@ -40,8 +41,13 @@ import type {
 } from './webhooks.types'
 
 export type WebhookServiceStore = {
-    readonly list: () => Promise<WebhookSubscription[]>
-    readonly findById: (id: string) => Promise<WebhookSubscription | null>
+    readonly list: () => Effect.Effect<
+        WebhookSubscription[],
+        StorageFailure
+    >
+    readonly findById: (
+        id: string
+    ) => Effect.Effect<WebhookSubscription | null, StorageFailure>
     readonly create: (input: {
         readonly name: string
         readonly url: string
@@ -52,7 +58,7 @@ export type WebhookServiceStore = {
         readonly secret: string
         readonly timeoutMs: number
         readonly retry: WebhookSubscription['retry']
-    }) => Promise<WebhookSubscription>
+    }) => Effect.Effect<WebhookSubscription, StorageFailure>
     readonly update: (
         id: string,
         input: {
@@ -68,10 +74,13 @@ export type WebhookServiceStore = {
             readonly timeoutMs?: number | undefined
             readonly retry?: WebhookSubscription['retry'] | undefined
         }
-    ) => Promise<WebhookSubscription | null>
-    readonly remove: (id: string) => Promise<boolean>
-    readonly latestDeliveryBySubscription: () => Promise<
-        Map<string, WebhookDeliveryRecord>
+    ) => Effect.Effect<WebhookSubscription | null, StorageFailure>
+    readonly remove: (
+        id: string
+    ) => Effect.Effect<boolean, StorageFailure>
+    readonly latestDeliveryBySubscription: () => Effect.Effect<
+        Map<string, WebhookDeliveryRecord>,
+        StorageFailure
     >
     readonly listDeliveries: (input: {
         readonly subscriptionId?: string | undefined
@@ -79,11 +88,13 @@ export type WebhookServiceStore = {
         readonly cursor?: string | undefined
         readonly search?: string | undefined
         readonly limit?: number | undefined
-    }) => Promise<WebhookDeliveryRecord[]>
-    readonly findDelivery: (id: string) => Promise<WebhookDeliveryRecord | null>
+    }) => Effect.Effect<WebhookDeliveryRecord[], StorageFailure>
+    readonly findDelivery: (
+        id: string
+    ) => Effect.Effect<WebhookDeliveryRecord | null, StorageFailure>
     readonly listAttempts: (
         deliveryId: string
-    ) => Promise<WebhookDeliveryAttemptRecord[]>
+    ) => Effect.Effect<WebhookDeliveryAttemptRecord[], StorageFailure>
 }
 
 export type WebhookServiceShape = {
@@ -205,10 +216,8 @@ export class WebhookService extends Context.Service<
 
         list(): ReturnType<WebhookServiceShape['list']> {
             return Effect.gen({ self: this }, function* () {
-                const subscriptions = yield* attempt(() => this.store.list())
-                const latest = yield* attempt(() =>
-                    this.store.latestDeliveryBySubscription()
-                )
+                const subscriptions = yield* this.store.list()
+                const latest = yield* this.store.latestDeliveryBySubscription()
                 return {
                     webhooks: subscriptions.map((subscription) =>
                         toView(
@@ -245,19 +254,17 @@ export class WebhookService extends Context.Service<
                         return asInvalid(error)
                     }
                 })
-                const subscription = yield* attempt(() =>
-                    this.store.create({
-                        name: input.name,
-                        url: validated.url,
-                        eventTypes: validated.eventTypes,
-                        enabled: input.enabled,
-                        active: input.active,
-                        headers: validated.headers,
-                        secret: validated.secret,
-                        timeoutMs: validated.timeoutMs,
-                        retry: validated.retry,
-                    })
-                )
+                const subscription = yield* this.store.create({
+                    name: input.name,
+                    url: validated.url,
+                    eventTypes: validated.eventTypes,
+                    enabled: input.enabled,
+                    active: input.active,
+                    headers: validated.headers,
+                    secret: validated.secret,
+                    timeoutMs: validated.timeoutMs,
+                    retry: validated.retry,
+                })
                 // The caller supplied a secret or we generated one; either way
                 // this is the only time it is readable, so it travels in the
                 // create answer and never appears in a later read.
@@ -273,7 +280,7 @@ export class WebhookService extends Context.Service<
             input: WebhookUpdateBody
         ): ReturnType<WebhookServiceShape['update']> {
             return Effect.gen({ self: this }, function* () {
-                const current = yield* attempt(() => this.store.findById(id))
+                const current = yield* this.store.findById(id)
                 if (current === null)
                     return yield* new RuntimeNotFound({
                         reason: `Webhook '${id}' not found`,
@@ -326,39 +333,33 @@ export class WebhookService extends Context.Service<
                               secret: resolveWebhookSecret(input.secret),
                               secretRotatedAt: new Date(),
                           }
-                const updated = yield* attempt(() =>
-                    this.store.update(id, {
-                        ...(input.name === undefined
-                            ? {}
-                            : { name: input.name }),
-                        url: validated.url,
-                        eventTypes: validated.eventTypes,
-                        ...(input.enabled === undefined
-                            ? {}
-                            : { enabled: input.enabled }),
-                        ...(input.active === undefined
-                            ? {}
-                            : { active: input.active }),
-                        headers: validated.headers,
-                        retry: validated.retry,
-                        timeoutMs: validated.timeoutMs,
-                        ...secretRotated,
-                    })
-                )
+                const updated = yield* this.store.update(id, {
+                    ...(input.name === undefined ? {} : { name: input.name }),
+                    url: validated.url,
+                    eventTypes: validated.eventTypes,
+                    ...(input.enabled === undefined
+                        ? {}
+                        : { enabled: input.enabled }),
+                    ...(input.active === undefined
+                        ? {}
+                        : { active: input.active }),
+                    headers: validated.headers,
+                    retry: validated.retry,
+                    timeoutMs: validated.timeoutMs,
+                    ...secretRotated,
+                })
                 if (updated === null)
                     return yield* new RuntimeNotFound({
                         reason: `Webhook '${id}' not found`,
                     })
-                const latest = yield* attempt(() =>
-                    this.store.latestDeliveryBySubscription()
-                )
+                const latest = yield* this.store.latestDeliveryBySubscription()
                 return toView(updated, latest.get(id) ?? null)
             })
         }
 
         remove(id: string): ReturnType<WebhookServiceShape['remove']> {
             return Effect.gen({ self: this }, function* () {
-                const removed = yield* attempt(() => this.store.remove(id))
+                const removed = yield* this.store.remove(id)
                 if (!removed)
                     return yield* new RuntimeNotFound({
                         reason: `Webhook '${id}' not found`,
@@ -369,7 +370,7 @@ export class WebhookService extends Context.Service<
 
         test(id: string): ReturnType<WebhookServiceShape['test']> {
             return Effect.gen({ self: this }, function* () {
-                return yield* attempt(() => this.dispatcher.test(id)).pipe(
+                return yield* this.dispatcher.test(id).pipe(
                     Effect.catch((error) =>
                         error instanceof WebhookNotFoundError
                             ? Effect.fail(
@@ -388,38 +389,30 @@ export class WebhookService extends Context.Service<
             input: WebhookRotateSecretBody
         ): ReturnType<WebhookServiceShape['rotateSecret']> {
             return Effect.gen({ self: this }, function* () {
-                const current = yield* attempt(() => this.store.findById(id))
+                const current = yield* this.store.findById(id)
                 if (current === null)
                     return yield* new RuntimeNotFound({
                         reason: `Webhook '${id}' not found`,
                     })
-                const secret = yield* attempt(() =>
-                    Promise.resolve(resolveWebhookSecret(input.secret))
-                ).pipe(
-                    Effect.catch((error) =>
-                        Effect.fail(
-                            new RuntimeInvalid({
-                                reason:
-                                    error instanceof WebhookValidationError
-                                        ? error.reason
-                                        : 'Invalid secret',
-                            })
-                        )
-                    )
-                )
-                const updated = yield* attempt(() =>
-                    this.store.update(id, {
-                        secret,
-                        secretRotatedAt: new Date(),
-                    })
-                )
+                const secret = yield* Effect.try({
+                    try: () => resolveWebhookSecret(input.secret),
+                    catch: (error) =>
+                        new RuntimeInvalid({
+                            reason:
+                                error instanceof WebhookValidationError
+                                    ? error.reason
+                                    : 'Invalid secret',
+                        }),
+                })
+                const updated = yield* this.store.update(id, {
+                    secret,
+                    secretRotatedAt: new Date(),
+                })
                 if (updated === null)
                     return yield* new RuntimeNotFound({
                         reason: `Webhook '${id}' not found`,
                     })
-                const latest = yield* attempt(() =>
-                    this.store.latestDeliveryBySubscription()
-                )
+                const latest = yield* this.store.latestDeliveryBySubscription()
                 return {
                     webhook: toView(updated, latest.get(id) ?? null),
                     secret,
@@ -444,9 +437,10 @@ export class WebhookService extends Context.Service<
                     })
                 }
                 const limit = input.limit ?? 50
-                const rows = yield* attempt(() =>
-                    this.store.listDeliveries({ ...input, limit })
-                )
+                const rows = yield* this.store.listDeliveries({
+                    ...input,
+                    limit,
+                })
                 const last = rows[rows.length - 1]
                 return {
                     deliveries: rows.map(toDeliveryView),
@@ -463,16 +457,12 @@ export class WebhookService extends Context.Service<
 
         delivery(id: string): ReturnType<WebhookServiceShape['delivery']> {
             return Effect.gen({ self: this }, function* () {
-                const delivery = yield* attempt(() =>
-                    this.store.findDelivery(id)
-                )
+                const delivery = yield* this.store.findDelivery(id)
                 if (delivery === null)
                     return yield* new RuntimeNotFound({
                         reason: `Webhook delivery '${id}' not found`,
                     })
-                const attempts = yield* attempt(() =>
-                    this.store.listAttempts(id)
-                )
+                const attempts = yield* this.store.listAttempts(id)
                 return {
                     delivery: toDeliveryView(delivery),
                     attempts: attempts.map(toAttemptView),
@@ -486,7 +476,7 @@ export class WebhookService extends Context.Service<
 
         redeliver(id: string): ReturnType<WebhookServiceShape['redeliver']> {
             return Effect.gen({ self: this }, function* () {
-                return yield* attempt(() => this.dispatcher.redeliver(id)).pipe(
+                return yield* this.dispatcher.redeliver(id).pipe(
                     Effect.map(toDeliveryView),
                     Effect.catch((error) =>
                         error instanceof WebhookNotFoundError

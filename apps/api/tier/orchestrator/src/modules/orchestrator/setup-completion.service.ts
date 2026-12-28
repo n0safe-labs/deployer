@@ -6,6 +6,7 @@ import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import { deployedEnvSeed } from '../service-release/deployed-release'
 
+import type { NodeConfigBackfillService } from '../node-config-backfill/node-config-backfill.service'
 import type { ServiceDatabaseProvisioner } from '../service-release/service-database'
 import type { UpgradeRepository } from '../upgrade/upgrade.repository'
 
@@ -29,9 +30,8 @@ export type SetupCompletionShape = {
      * Write `setupState = 'setup_done'` over the wizard's persisted row.
      *
      * `configuredAt` is the durable "first configured" timestamp the dashboard
-     * and `deployer status` read. The install-job path used to set only
-     * `setupState`, leaving a configured node with no completion time; the
-     * timestamp is now written here, once, and preserved on later calls.
+     * and `deployer status` read. It is written here, once, and preserved on
+     * later calls.
      */
     readonly markDone: (
         configuredAt?: string
@@ -54,7 +54,11 @@ export class SetupCompletionService extends Context.Service<
         constructor(
             private readonly nodeConfig: NodeConfigRepositoryShape,
             private readonly repository: UpgradeRepository['Service'],
-            private readonly provisioner: ServiceDatabaseProvisioner['Service']
+            private readonly provisioner: ServiceDatabaseProvisioner['Service'],
+            private readonly backfill?: Pick<
+                NodeConfigBackfillService['Service'],
+                'run'
+            >
         ) {}
 
         markDone(
@@ -98,9 +102,21 @@ export class SetupCompletionService extends Context.Service<
                         Effect.asVoid
                     )
 
+                this.triggerBackfill()
+
                 yield* this.seedDeployedRelease()
                 yield* this.convergeServiceDatabases()
             }).pipe(Effect.asVoid)
+        }
+
+        /**
+         * Push the completed local row to the agent so its projection follows.
+         * Best-effort: the admin socket may not answer yet; boot/setup-gate
+         * backfill retries. Never logs values.
+         */
+        private triggerBackfill(): void {
+            if (this.backfill === undefined) return
+            void Effect.runPromise(this.backfill.run()).catch(() => undefined)
         }
 
         /**
@@ -121,19 +137,18 @@ export class SetupCompletionService extends Context.Service<
                     return
                 if (seed.services.length === 0) return
 
-                const saved =
-                    yield* this.repository
-                        .saveDeployedRelease({
-                            releaseVersion: seed.releaseVersion,
-                            services: seed.services,
-                        })
-                        .pipe(
-                            Effect.catchCause((cause) =>
-                                Effect.logWarning(
-                                    `deployed release seed not recorded: ${Cause.pretty(cause)}`
-                                ).pipe(Effect.as(null))
-                            )
+                const saved = yield* this.repository
+                    .saveDeployedRelease({
+                        releaseVersion: seed.releaseVersion,
+                        services: seed.services,
+                    })
+                    .pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `deployed release seed not recorded: ${Cause.pretty(cause)}`
+                            ).pipe(Effect.as(null))
                         )
+                    )
                 if (saved === null)
                     yield* Effect.logWarning(
                         'deployed release seed not recorded; the next boot or upgrade records it'
@@ -142,9 +157,10 @@ export class SetupCompletionService extends Context.Service<
         }
 
         /**
-         * Converge split service databases before setup completes. `bootstrap`
-         * treats "nothing selected" as a skip; a real failure must keep the
-         * handover from releasing a tier against schemas that do not exist.
+         * Converge every per-service database and `platform_db` before setup
+         * completes. `bootstrap` provisions and migrates all five service
+         * databases plus platform; a real failure must keep the handover from
+         * releasing a tier against schemas that do not exist.
          */
         private convergeServiceDatabases(): Effect.Effect<
             void,

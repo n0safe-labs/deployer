@@ -18,7 +18,8 @@ import { alertRules, notificationEscalationPolicies } from './notifications'
 import type { NotificationSeverity } from './notifications'
 
 /**
- * Routing rules, acknowledgement deadlines and route digests.
+ * Routing rules, acknowledgement deadlines and route digests, owned by identity;
+ * the BFF reaches them through identity's peer-only internal contract.
  *
  * ── WHY A ROUTE PROJECTS INTO `alert_rules` ─────────────────────────────────
  * Channels, adapters, cooldowns, the incident memo and the delivery ledger

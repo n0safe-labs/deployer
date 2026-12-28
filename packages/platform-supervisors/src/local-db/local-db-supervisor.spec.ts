@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Database } from 'bun:sqlite'
-import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { Effect, Logger } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
 
 import { makeLocalDbSupervisor, type LocalSqlite } from './local-db-supervisor'
 
@@ -138,5 +138,86 @@ describe('local-db supervisor', () => {
             tableCount: 2,
             migrationsApplied: 2,
         })
+    })
+
+    it('warns once with a sanitized cause on repeated probe failures', async () => {
+        const warn = vi.fn()
+        const supervisor = makeLocalDbSupervisor({
+            sqlite: over(
+                seeded(),
+                Effect.fail(
+                    new Error(
+                        'database is locked postgres://u:supersecret@host/db password=hunter2'
+                    )
+                )
+            ),
+            logger: { warn },
+        })
+
+        const first = await run(supervisor.spec.probe)
+        const second = await run(supervisor.spec.probe)
+
+        expect(first.healthy).toBe(false)
+        expect(first.detail).toContain('SELECT 1 failed:')
+        expect(first.detail).not.toContain('supersecret')
+        expect(first.detail).not.toContain('hunter2')
+        expect(second.healthy).toBe(false)
+        expect(warn).toHaveBeenCalledTimes(1)
+        const warning = String(warn.mock.calls[0]?.[0])
+        expect(warning).toContain('local-db probe failed:')
+        expect(warning).not.toContain('supersecret')
+        expect(warning).not.toContain('hunter2')
+    })
+
+    it('warns once with a sanitized cause on repeated measurement failures', async () => {
+        const warn = vi.fn()
+        const database = seeded()
+        const sqlite: LocalSqlite = {
+            ...over(database),
+            get: (sql) =>
+                sql === 'PRAGMA journal_mode'
+                    ? Effect.fail(
+                          new Error(
+                              'measurement failed postgres://u:supersecret@host/db'
+                          )
+                      )
+                    : Effect.try({
+                          try: () => database.query(sql).get(),
+                          catch: (cause) => cause,
+                      }),
+        }
+        const supervisor = makeLocalDbSupervisor({ sqlite, logger: { warn } })
+
+        const first = await run(supervisor.spec.probe)
+        const second = await run(supervisor.spec.probe)
+
+        expect(first.healthy).toBe(true)
+        expect(first.payload.journalMode).toBe('unknown')
+        expect(second.healthy).toBe(true)
+        expect(warn).toHaveBeenCalledTimes(1)
+        const warning = String(warn.mock.calls[0]?.[0])
+        expect(warning).toContain('local-db journal mode failed:')
+        expect(warning).not.toContain('supersecret')
+    })
+
+    it('falls back to Effect.logWarning when no logger is supplied', async () => {
+        const messages: string[] = []
+        const logger = Logger.make(({ message }) => {
+            messages.push(String(message))
+        })
+        await run(
+            makeLocalDbSupervisor({
+                sqlite: over(
+                    seeded(),
+                    Effect.fail(new Error('database is locked'))
+                ),
+            }).spec.probe.pipe(Effect.provide(Logger.layer([logger])))
+        )
+
+        expect(
+            messages.some((message) =>
+                message.includes('local-db probe failed:')
+            )
+        ).toBe(true)
     })
 })

@@ -223,4 +223,53 @@ describe('UnionPlanner', () => {
         expect(logger).toHaveLength(1)
         expect(logger[0]?.contributors).toEqual(['api', 'dependency-builder'])
     })
+
+    it('logs only the union summary at info and per-member contributors at debug', () => {
+        const root = repo({
+            '.': { name: 'root', private: true },
+            'apps/api': {
+                name: 'api',
+                dependencies: { '@deployer/shared': '*' },
+            },
+            'apps/web': {
+                name: 'web',
+                dependencies: { '@deployer/shared': '*' },
+            },
+            'packages/shared': { name: '@deployer/shared' },
+        })
+        const info: string[] = []
+        const debug: string[] = []
+        const planner = new UnionPlanner(new WorkspaceScanner())
+        ;(
+            planner as unknown as {
+                logger: {
+                    info: (message: string) => void
+                    debug: (message: string) => void
+                }
+            }
+        ).logger = {
+            info: (message) => {
+                info.push(message)
+            },
+            debug: (message) => {
+                debug.push(message)
+            },
+        }
+
+        const union = planner.plan(root, ['api', 'web'])
+
+        expect(union.map((member) => member.name)).toContain(
+            '@deployer/shared'
+        )
+        expect(info).toHaveLength(1)
+        expect(info[0]).toContain('Union of')
+        expect(info.some((message) => message.includes('<-'))).toBe(false)
+        expect(
+            debug.some(
+                (message) =>
+                    message.includes('@deployer/shared') &&
+                    message.includes('<- api, web')
+            )
+        ).toBe(true)
+    })
 })

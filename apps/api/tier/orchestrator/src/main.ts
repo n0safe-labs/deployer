@@ -3,11 +3,16 @@ import 'reflect-metadata'
 import '@orpc/effect/extensions/effect'
 import '@deployer/shared/core/orpc/context'
 
+import { logger } from '@n0safe-labs/logger'
+
 import { apiServicePort } from '@deployer/env'
 import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet } from '@deployer/nest-effect'
-import { orchestratorContract } from '@deployer/orchestrator-contracts'
-import { bootstrapApiServer } from '@deployer/shared/server'
+import {
+    orchestratorContract,
+    orchestratorPlatformInternalContract,
+} from '@deployer/orchestrator-contracts'
+import { bootstrapApiServer, getBootId } from '@deployer/shared/server'
 
 import { OrchestratorServiceModule } from './app.module'
 import { PhaseRunner } from './modules/orchestrator/phase-runner'
@@ -18,6 +23,18 @@ import type { Server } from 'node:http'
 
 const PORT = apiServicePort('orchestrator')
 const NAME = 'svc-orchestrator'
+const appLog = logger.scope(NAME)
+
+const logFailure = (message: string, error: unknown): void => {
+    appLog.error(message, {
+        app: NAME,
+        bootId: getBootId(),
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorMessage: (
+            error instanceof Error ? error.message : String(error)
+        ).slice(0, 500),
+    })
+}
 
 const rootModule = assertRequirementsMet(OrchestratorServiceModule)
 
@@ -25,12 +42,6 @@ void bootstrapApiServer({
     rootModule,
     port: PORT,
     name: NAME,
-    // Explicit exception to the strict-by-default access audit: none of this
-    // app's procedures declare access yet (setup/onboarding flows are
-    // token- and envelope-gated by design), and strict mode would refuse
-    // this boot — stalling the platform gate every other app waits on.
-    // Declarations are an owner decision tracked with the P0-5 follow-up.
-    accessAudit: 'report',
     // No dependencies to wait for, but `PreflightModule` IS imported: omitting
     // the key runs its (empty) check suite and binds readiness. Passing `[]`
     // would skip that lookup, leaving `/health/ready` on "checks have not run"
@@ -52,10 +63,7 @@ void bootstrapApiServer({
                 .get<ApiServiceProvisioner['Service']>(ApiServiceProvisioner)
                 .ensureSelfOnOverlay()
         } catch (error: unknown) {
-            console.error(
-                '[Orchestrator] could not join the platform overlay:',
-                error
-            )
+            logFailure('could not join the platform overlay', error)
         }
 
         runner.start()
@@ -74,10 +82,7 @@ void bootstrapApiServer({
                 >(SetupSessionService)
                 .start()
         } catch (error: unknown) {
-            console.error(
-                '[Orchestrator] the setup session could not start:',
-                error
-            )
+            logFailure('the setup session could not start', error)
         }
 
         // Re-raise so the container's default termination still applies; the
@@ -94,7 +99,10 @@ void bootstrapApiServer({
             service: 'orchestrator',
             port: PORT,
             server: app.getHttpServer() as Server,
-            contracts: [orchestratorContract] as never,
+            contracts: [
+                orchestratorContract,
+                orchestratorPlatformInternalContract,
+            ] as never,
         })
         ;(app.getHttpServer() as Server).once(
             'close',
@@ -102,6 +110,6 @@ void bootstrapApiServer({
         )
     })
     .catch((error: unknown) => {
-        console.error('[Orchestrator] boot failed:', error)
+        logFailure('boot failed', error)
         process.exit(5)
     })

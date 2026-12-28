@@ -33,7 +33,7 @@ const database = {
     insert: () => ({
         values: () => ({
             onConflictDoUpdate: () => ({
-                returning: () => Promise.resolve([updated]),
+                returning: () => Effect.succeed([updated]),
             }),
         }),
     }),

@@ -5,8 +5,10 @@ import {
     cronMatches,
     nextCronRun,
     openBackup,
+    openBackupWithKeys,
     planRetention,
     sealBackup,
+    sealBackupWithKeys,
 } from './backup.rules'
 
 const SECRET = 'a-test-secret-long-enough'
@@ -43,6 +45,62 @@ describe('backup encryption', () => {
         // A fresh salt/iv each time, so two seals of the same dump differ.
         expect(backupChecksum(first)).not.toBe(backupChecksum(second))
         expect(backupChecksum(first)).toBe(backupChecksum(first))
+    })
+
+    it('seals with the first purpose key and opens old raw-root artifacts through the fallback list', () => {
+        const plaintext = Buffer.from('dump-bytes')
+        const backupKey = 'b'.repeat(64)
+        const legacyRoot = 'a-legacy-root-secret-long-enough'
+        const oldArtifact = sealBackup(plaintext, legacyRoot)
+
+        expect(
+            openBackupWithKeys(oldArtifact, [backupKey, legacyRoot])
+        ).toEqual(plaintext)
+
+        const sealed = sealBackupWithKeys(plaintext, [backupKey, legacyRoot])
+        expect(openBackupWithKeys(sealed, [backupKey])).toEqual(plaintext)
+        expect(
+            openBackupWithKeys(sealed, ['wrong-key-long-enough', backupKey])
+        ).toEqual(plaintext)
+    })
+
+    it('prefers the purpose key when an artifact happens to be openable by both', () => {
+        const plaintext = Buffer.from('dump-bytes')
+        const chosen = 'purpose-key-long-enough'
+        const other = 'a-legacy-root-secret-long-enough'
+        const sealed = sealBackupWithKeys(plaintext, [chosen, other])
+        // First candidate opens it; the fallback is never needed.
+        expect(openBackupWithKeys(sealed, [chosen, other])).toEqual(plaintext)
+        expect(() => openBackupWithKeys(sealed, [other])).toThrow()
+    })
+
+    it('fails closed when no keys are available', () => {
+        expect(() => sealBackupWithKeys(Buffer.from('dump-bytes'), [])).toThrow(
+            /No backup encryption key/
+        )
+        expect(() => openBackupWithKeys(Buffer.from('dump-bytes'), [])).toThrow(
+            /No backup decryption key/
+        )
+    })
+
+    it('never leaks key material in open or seal errors', () => {
+        const key = 'super-secret-key-material-long-enough'
+        const sealed = sealBackup(Buffer.from('dump-bytes'), key)
+        try {
+            openBackupWithKeys(sealed, ['another-secret-key-long-enough'])
+            throw new Error('expected openBackupWithKeys to throw')
+        } catch (error) {
+            expect(String(error)).not.toContain(key)
+            expect(String(error)).not.toContain(
+                'another-secret-key-long-enough'
+            )
+        }
+        try {
+            sealBackupWithKeys(Buffer.from('dump-bytes'), [])
+            throw new Error('expected sealBackupWithKeys to throw')
+        } catch (error) {
+            expect(String(error)).not.toContain(key)
+        }
     })
 })
 

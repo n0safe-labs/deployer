@@ -1,7 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
@@ -52,7 +50,6 @@ export class ReleasesModule extends createModuleContext(
         // module still owns the reads; the assistant never queries a table.
         exports: [ReleasesService],
     },
-    DatabasePort,
     PlatformAuditRepository,
     PlatformAuditService
 ) {}

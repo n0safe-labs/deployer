@@ -9,16 +9,12 @@ import type {
     EmailTestResult,
 } from '@deployer/bff-contracts'
 import type { ApiEnv } from '@deployer/env'
-import {
-    NotificationChannelInvalid,
-    NotificationRepository,
-    isValidEmailAddress,
-    normalizeRecipients,
-    resolveSmtpConfig,
-    sendSmtpMail,
-    type NotificationChannelRow,
-    type NotificationRepositoryShape,
-} from '@deployer/shared/core/modules/notifications/index'
+import { NotificationChannelInvalid } from '@deployer/shared/core/modules/notifications/errors'
+import { isValidEmailAddress, normalizeRecipients, resolveSmtpConfig, sendSmtpMail } from '@deployer/shared/core/modules/notifications/channels/smtp/smtp'
+
+import { NotificationRepository } from '../../notifications/remote/notification.repository'
+import type { NotificationChannelRow } from '../../notifications/remote/types'
+import type { NotificationRepositoryShape } from '../../notifications/remote/notification.repository'
 
 import { EmailEnvPort } from '../email.ports'
 

@@ -34,10 +34,10 @@
         "@deployer/contracts-entities": "*",
         "@deployer/docker": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
+        "@effect/sql-pg": "catalog:database",
         "@deployer/node-agent-container": "*",
         "@deployer/supervision": "*",
         "effect": "catalog:effect",
-        "pg": "catalog:api:nest",
         "zod": "catalog:utils"
     },
     "devDependencies": {
@@ -45,7 +45,6 @@
         "@types/bun": "catalog:build",
         "@types/dockerode": "^4.0.2",
         "@types/node": "catalog:build",
-        "@types/pg": "^8.23.1",
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",

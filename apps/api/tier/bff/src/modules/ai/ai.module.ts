@@ -1,8 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
 import { InboxModule } from '../inbox/inbox.module'
 import { ReleasesModule } from '../releases/releases.module'
@@ -77,5 +76,6 @@ export class AiModule extends createModuleContext(
             { provide: AiService, useClass: AiService.live },
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

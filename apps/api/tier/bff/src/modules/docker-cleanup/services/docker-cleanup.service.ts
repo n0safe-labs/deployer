@@ -26,7 +26,7 @@ const LOCAL_NODE_CACHE_MS = 30_000
 function runtime() {
     return Effect.gen(function* () {
         const clients = yield* DockerCleanupClientsPort
-        return clients.effectFor('runtime', dockerContract).cleanup
+        return clients.bindEffect('runtime', dockerContract).cleanup
     })
 }
 
@@ -61,7 +61,7 @@ class DockerCleanupServiceImpl {
 
             const clients = yield* DockerCleanupClientsPort
             const answer = yield* clients
-                .effectFor('fleet', meshContract)
+                .bindEffect('fleet', meshContract)
                 .getLocalNode({})
                 .pipe(Effect.catch(() => Effect.succeed(null)))
 

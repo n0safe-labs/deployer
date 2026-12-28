@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
@@ -6,8 +6,13 @@ import {
     giteaApps,
     giteaWebhookEvents,
 } from '@deployer/schema/global/fleet/gitea-provider'
-import { services } from '@deployer/schema/global/project/deployment'
-import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { storage } from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
@@ -54,11 +59,13 @@ export function isUnderGiteaAccount(
  * yields `FleetDb` when it runs.
  */
 export class GiteaAppsStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     /** List all Gitea accounts, oldest first. The secret itself never leaves the store. */
     list() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) =>
+            return yield* storage(database, (db) =>
                 db
                     .select({
                         id: giteaApps.id,
@@ -82,14 +89,16 @@ export class GiteaAppsStoreImpl {
     findByName(name: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({ id: giteaApps.id })
-                    .from(giteaApps)
-                    .where(eq(giteaApps.name, name))
-                    .limit(1)
-                return rows[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({ id: giteaApps.id })
+                        .from(giteaApps)
+                        .where(eq(giteaApps.name, name))
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
@@ -97,14 +106,16 @@ export class GiteaAppsStoreImpl {
     findById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(giteaApps)
-                    .where(eq(giteaApps.id, id))
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(giteaApps)
+                        .where(eq(giteaApps.id, id))
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -116,9 +127,9 @@ export class GiteaAppsStoreImpl {
     findAccountForRepositoryUrl(repositoryUrl: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<GiteaPreviewAccount | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select({
                             id: giteaApps.id,
                             url: giteaApps.url,
@@ -135,7 +146,7 @@ export class GiteaAppsStoreImpl {
                             normalizeUrl(a.url).length
                     )
                     return matches[0] ?? null
-                }
+                })
             )
         })
     }
@@ -144,15 +155,17 @@ export class GiteaAppsStoreImpl {
     findFirstActive() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(giteaApps)
-                    .where(eq(giteaApps.isActive, true))
-                    .orderBy(asc(giteaApps.createdAt))
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(giteaApps)
+                        .where(eq(giteaApps.isActive, true))
+                        .orderBy(asc(giteaApps.createdAt))
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -160,9 +173,9 @@ export class GiteaAppsStoreImpl {
     findActiveWebhookAccounts() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<GiteaWebhookAccount[]> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select({
                             id: giteaApps.id,
                             url: giteaApps.url,
@@ -186,7 +199,7 @@ export class GiteaAppsStoreImpl {
                                   },
                               ]
                     )
-                }
+                })
             )
         })
     }
@@ -201,20 +214,22 @@ export class GiteaAppsStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .insert(giteaApps)
-                    .values({
-                        name: input.name,
-                        url: input.url,
-                        username: input.username,
-                        accessToken: input.accessToken,
-                        webhookSecret: input.webhookSecret ?? null,
-                        isActive: true,
-                    })
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .insert(giteaApps)
+                        .values({
+                            name: input.name,
+                            url: input.url,
+                            username: input.username,
+                            accessToken: input.accessToken,
+                            webhookSecret: input.webhookSecret ?? null,
+                            isActive: true,
+                        })
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -222,14 +237,16 @@ export class GiteaAppsStoreImpl {
     updateById(id: string, values: Partial<GiteaAppInsert>) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .update(giteaApps)
-                    .set({ ...values, updatedAt: new Date() })
-                    .where(eq(giteaApps.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(giteaApps)
+                        .set({ ...values, updatedAt: new Date() })
+                        .where(eq(giteaApps.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -237,13 +254,15 @@ export class GiteaAppsStoreImpl {
     deleteById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const removed = await db
-                    .delete(giteaApps)
-                    .where(eq(giteaApps.id, id))
-                    .returning({ id: giteaApps.id })
-                return removed[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const removed = yield* db
+                        .delete(giteaApps)
+                        .where(eq(giteaApps.id, id))
+                        .returning({ id: giteaApps.id })
+                    return removed[0] ?? null
+                })
+            )
         })
     }
 
@@ -256,30 +275,33 @@ export class GiteaAppsStoreImpl {
      * linked to several services (a monorepo), so every match is returned.
      */
     findServicesBySourceUrl(sourceUrl: string, projectId?: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const normalized = sourceUrl
-                    .trim()
-                    .toLowerCase()
-                    .replace(/\/+$/, '')
-                const rows = projectId
-                    ? await db
-                          .select()
-                          .from(services)
-                          .where(eq(services.projectId, projectId))
-                    : await db.select().from(services)
-                return rows.filter((row) => {
-                    const source = (
-                        row.providerConfig as { sourceUrl?: string } | null
-                    )?.sourceUrl
-                    return (
-                        source !== undefined &&
-                        typeof source === 'string' &&
-                        source.trim().toLowerCase().replace(/\/+$/, '') ===
-                            normalized
-                    )
-                })
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({
+                        providerId: 'gitea',
+                        ...(projectId === undefined ? {} : { projectId }),
+                        limit: 500,
+                    })
+            )
+            const normalized = sourceUrl
+                .trim()
+                .toLowerCase()
+                .replace(/\/+$/, '')
+            return services.filter((row) => {
+                const source = (
+                    row.providerConfig as { sourceUrl?: string } | null
+                )?.sourceUrl
+                return (
+                    source !== undefined &&
+                    typeof source === 'string' &&
+                    source.trim().toLowerCase().replace(/\/+$/, '') ===
+                        normalized
+                )
             })
         })
     }
@@ -297,22 +319,24 @@ export class GiteaAppsStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<boolean> => {
-                const [row] = await db
-                    .insert(giteaWebhookEvents)
-                    .values({
-                        giteaAppId: input.appId,
-                        event: input.event,
-                        deliveryId: input.deliveryId,
-                        payload: input.payload,
-                        processed: false,
-                    })
-                    .onConflictDoNothing({
-                        target: giteaWebhookEvents.deliveryId,
-                    })
-                    .returning({ id: giteaWebhookEvents.id })
-                return row !== undefined
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .insert(giteaWebhookEvents)
+                        .values({
+                            giteaAppId: input.appId,
+                            event: input.event,
+                            deliveryId: input.deliveryId,
+                            payload: input.payload,
+                            processed: false,
+                        })
+                        .onConflictDoNothing({
+                            target: giteaWebhookEvents.deliveryId,
+                        })
+                        .returning({ id: giteaWebhookEvents.id })
+                    return row !== undefined
+                })
+            )
         })
     }
 
@@ -320,19 +344,21 @@ export class GiteaAppsStoreImpl {
     findLastDelivery(appId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select({
-                        deliveryId: giteaWebhookEvents.deliveryId,
-                        event: giteaWebhookEvents.event,
-                        receivedAt: giteaWebhookEvents.createdAt,
-                    })
-                    .from(giteaWebhookEvents)
-                    .where(eq(giteaWebhookEvents.giteaAppId, appId))
-                    .orderBy(desc(giteaWebhookEvents.createdAt))
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select({
+                            deliveryId: giteaWebhookEvents.deliveryId,
+                            event: giteaWebhookEvents.event,
+                            receivedAt: giteaWebhookEvents.createdAt,
+                        })
+                        .from(giteaWebhookEvents)
+                        .where(eq(giteaWebhookEvents.giteaAppId, appId))
+                        .orderBy(desc(giteaWebhookEvents.createdAt))
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -342,51 +368,76 @@ export class GiteaAppsStoreImpl {
      * Null when no service under the account has a preview.
      */
     findLastPreviewUrl(accountUrl: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        id: services.id,
-                        providerId: services.providerId,
-                        providerConfig: services.providerConfig,
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({
+                        providerId: 'gitea',
+                        limit: 500,
                     })
-                    .from(services)
-                const serviceIds = rows
-                    .filter((row) => {
-                        if (row.providerId !== 'gitea') return false
-                        const source = (
-                            row.providerConfig as { sourceUrl?: unknown } | null
-                        )?.sourceUrl
-                        return (
-                            typeof source === 'string' &&
-                            source.trim() !== '' &&
-                            isUnderGiteaAccount(source, accountUrl)
-                        )
-                    })
-                    .map((row) => row.id)
-                if (serviceIds.length === 0) return null
+            )
+            const serviceIds = services
+                .filter((row) => {
+                    if (row.providerId !== 'gitea') return false
+                    const source = (
+                        row.providerConfig as {
+                            sourceUrl?: unknown
+                        } | null
+                    )?.sourceUrl
+                    return (
+                        typeof source === 'string' &&
+                        source.trim() !== '' &&
+                        isUnderGiteaAccount(source, accountUrl)
+                    )
+                })
+                .map((row) => row.id)
+            if (serviceIds.length === 0) return null
 
-                const [preview] = await db
-                    .select({ fullDomain: previewEnvironments.fullDomain })
+            const database = yield* FleetDb
+            const previews = yield* storage(database, (db) =>
+                db
+                    .select({
+                        fullDomain: previewEnvironments.fullDomain,
+                        deploymentId: previewEnvironments.deploymentId,
+                    })
                     .from(previewEnvironments)
-                    .innerJoin(
-                        deployments,
-                        eq(deployments.id, previewEnvironments.deploymentId)
-                    )
-                    .where(
-                        and(
-                            eq(previewEnvironments.isActive, true),
-                            inArray(deployments.serviceId, serviceIds)
-                        )
-                    )
+                    .where(eq(previewEnvironments.isActive, true))
                     .orderBy(desc(previewEnvironments.createdAt))
-                    .limit(1)
-                if (!preview) return null
-                return /^https?:\/\//.test(preview.fullDomain)
-                    ? preview.fullDomain
-                    : `https://${preview.fullDomain}`
+            )
+            if (previews.length === 0) return null
+
+            const deploymentServiceIds = new Map<string, string>()
+            const deploymentIds = [
+                ...new Set(previews.map((preview) => preview.deploymentId)),
+            ]
+            for (let index = 0; index < deploymentIds.length; index += 500) {
+                const { rows } = yield* peer.call(
+                    'runtime',
+                    runtimeInternalReadsContract,
+                    (client) =>
+                        client.deploymentsByIds({
+                            ids: deploymentIds.slice(index, index + 500),
+                        })
+                )
+                for (const row of rows) {
+                    deploymentServiceIds.set(row.id, row.serviceId)
+                }
+            }
+            const wanted = new Set(serviceIds)
+            const preview = previews.find((candidate) => {
+                const serviceId = deploymentServiceIds.get(
+                    candidate.deploymentId
+                )
+                return serviceId !== undefined && wanted.has(serviceId)
             })
+            if (preview === undefined) return null
+            return /^https?:\/\//.test(preview.fullDomain)
+                ? preview.fullDomain
+                : `https://${preview.fullDomain}`
         })
     }
 }

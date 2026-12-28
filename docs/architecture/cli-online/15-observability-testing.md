@@ -138,9 +138,9 @@ and the secret-leak canary in this report.
   is the model integration test: real gate/phase/cluster/handover services, faked world
   leaves, one timeline, assertions about order and absence across a configuration matrix
   (`:222-356`, `:482-603`, `:605-645`).
-- `apps/api/tier/orchestrator/src/modules/setup-install/install-job.output.spec.ts` and
-  `install-job.timeline.spec.ts` cover the JSON-lines job protocol and step timeline.
-- `apps/api/tier/orchestrator/src/modules/setup-install/install-job.redact.spec.ts:1-65`
+- `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.timeline.spec.ts`
+  covers the step timeline.
+- `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.redact.spec.ts:1-65`
   covers verbatim secrets, longer-secret-first ordering, URL userinfo, decoded and raw
   passwords, and non-URL fallback.
 - `apps/api/tier/orchestrator/src/modules/setup-session/setup-session.service.spec.ts`
@@ -231,7 +231,7 @@ and the secret-leak canary in this report.
    revision 3 (`docs/architecture/03-configurator-protocol.md:158-171`). Current setup
    tests only exercise the step timeline.
 6. **`completed.result.databaseUrl` is schema-legal and redaction is producer-local.**
-   `apps/api/tier/orchestrator/src/modules/setup-install/install-job.service.ts:315-318`
+   `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.service.ts`
    calls `redactDatabaseUrl`, but
    `packages/contracts/entities/src/entities/setup/index.ts:328-336` allows any string and
    another producer could emit an unredacted URL. Redaction must be enforced at the
@@ -271,7 +271,7 @@ and the secret-leak canary in this report.
 browser ── oRPC/WS ──► relay ── oRPC/WS ──► CLI ── oRPC/HTTP ──► orchestrator
    │                     │                   │                      │
    │ product events      │ frame metadata    │ local logs/traces    │ phase/apply/health
-   │ (revisioned)        │ + session audit   │ + support bundle     │ + install job
+   │ (revisioned)        │ + session audit   │ + support bundle     │ + provisioning
    ▼                     ▼                   ▼                      ▼
  product plane        operational plane   operational plane      operational plane
                       + audit             + audit                + audit
@@ -409,7 +409,7 @@ orchestrator log to stdout only; the platform's log collector owns retention.
    `OTEL_EXPORTER_OTLP_HEADERS`. A record containing one is either dropped or replaced
    with `"[redacted]"` and `redacted: ["field"]` is added.
 2. **Known-value pass:** for each apply, build the secret list with the existing
-   `secretsOf` logic (`install-job.redact.ts:32-51`): admin password, database password
+   `secretsOf` logic (`install-job/install-job.redact.ts:32-51`): admin password, database password
    raw and percent-decoded. Run `redactSecrets` (`:16-25`) over every free-text field,
    longest first. This is the pattern the orchestrator already tests.
 3. **URLs:** strip userinfo and query strings from every logged URL. Log
@@ -507,8 +507,8 @@ orchestrator log to stdout only; the platform's log collector owns retention.
 | `deployer_setup_gate_wait_seconds`             | histogram     | `service`, `outcome`         | Who waits on the gate       |
 | `deployer_setup_handover_duration_seconds`     | histogram     | `outcome`                    | Trigger → ingress swapped   |
 | `deployer_setup_handover_failures_total`       | counter       | `step`, `reason`             | Where handover failed       |
-| `deployer_setup_install_job_duration_seconds`  | histogram     | `step`, `outcome`            | Migration/admin time        |
-| `deployer_setup_install_job_failures_total`    | counter       | `step`, `reason`             | Install job failure reasons |
+| `deployer_setup_provisioning_duration_seconds` | histogram     | `step`, `outcome`            | Provisioning/migration time |
+| `deployer_setup_provisioning_failures_total`   | counter       | `step`, `reason`             | Provisioning failure reasons |
 | `deployer_setup_db_provision_duration_seconds` | histogram     | `outcome`                    | Managed DB creation         |
 | `deployer_setup_api_ready_wait_seconds`        | histogram     | `outcome`                    | API boot wait               |
 | `deployer_setup_ingress_swap_duration_seconds` | histogram     | `outcome`                    | Port release → serving      |
@@ -681,7 +681,7 @@ captured sink**.
 | F28 | Local build failure                             | fake Docker build error; missing Dockerfile                           | `local_build_failed` with the failing target; no half-started stack                                                                                                                   | no `node_config` write; `doctor` shows build/source                             | Integration + E2E  |
 | F29 | Compose service missing / port busy             | remove a service from a temp compose project; bind 80                 | CLI reports which service/port; does not rewrite compose; retry is safe                                                                                                               | compose files unchanged (read-only check); explicit error                       | Integration + E2E  |
 | F30 | `node_config` corrupt/unreadable                | chmod/truncate; invalid JSON                                          | Treated as unconfigured for the boot decision (existing rule), but `status` reports corrupt; no crash loop                                                                            | one warning; wizard shown; no crash; operator can recover/repair                | Unit + integration |
-| F31 | Install job timeout                             | job sleeps past `DEFAULT_TIMEOUT_MS`                                  | `InstallJobFailed` with timeout reason; container removed; retryable                                                                                                                  | no orphan container; no partial admin                                           | Integration        |
+| F31 | In-process provisioning timeout                 | provisioning exceeds `DEFAULT_TIMEOUT_MS`                             | `InstallJobFailed` with timeout reason; retryable                                                                                                                                     | no partial admin                                                                | Integration        |
 | F32 | Duplicate admin on restart                      | restart after setup                                                   | Existing setup path already asserts one user (`prod-handover.sh:285-305`); new CLI path must too                                                                                      | exactly 1 admin; no second known password                                       | E2E                |
 | F33 | Setup container exits 0 on configured node      | restart local compose                                                 | `already-configured` → exit 0; no wizard; ingress still answers                                                                                                                       | container state `exited(0)`; no restart loop                                    | E2E                |
 | F34 | Secret seal key lost/expired                    | expire/delete CLI ephemeral key                                       | `sealed_payload_expired`/`sealed_payload_invalid`; UI re-prompts; no apply                                                                                                            | no partial config; no plaintext in logs                                         | Unit + E2E         |
@@ -711,7 +711,7 @@ captured sink**.
    with `sequence > snapshot.sequence`.
 3. **CLI kill (F5).** The orchestrator owns the apply, not the CLI. If the CLI dies, the
    operation must either continue to a terminal state or be recoverable by a restart. The
-   install job's container must be cleaned up by label; migrations must be idempotent. The
+   in-process provisioning must leave no partial admin; migrations must be idempotent. The
    new CLI must query the operation before deciding to retry.
 4. **Browser refresh (F7).** The UI must not resend `implementation.start`. It reconnects,
    reads `session.snapshot`, and folds only newer events. The existing
@@ -721,7 +721,7 @@ captured sink**.
 5. **Orchestrator restart (F9).** The CLI's local session client must distinguish
    "connection refused" (retry) from "operation gone" (report interruption). The
    orchestrator must persist enough to avoid duplicate admin/migrations; the existing
-   `setup_done` and install-job idempotency are the foundation. A restarted orchestrator
+   `setup_done` and in-process provisioning idempotency are the foundation. A restarted orchestrator
    must not reopen the wizard (`SetupSessionService.start()` already checks
    `nodeConfig.find()`, `apps/api/tier/orchestrator/src/modules/setup-session/setup-session.service.ts:44-71`).
 6. **Ingress swap (F11).** In the target hosted topology, the node's ingress is not on the
@@ -732,7 +732,7 @@ captured sink**.
    does not see a false terminal state.
 7. **DB failure (F12/F13/F14).** The setup contract must carry a stable
    `error.code` plus the step; the installer must not mark `setup_done` on a failed
-   migration. The retry must be safe (the install job's `ensure_empty`/migrate/seed
+   migration. The retry must be safe (in-process provisioning's converge/migrate/seed
    contract). The test must assert row counts, not just exit codes.
 8. **Version mismatch (F15/F16).** Three versions are checked independently: protocol
    (relay rejects), UI artifact (relay rejects/redirects), build (CLI `doctor`/`status`
@@ -809,7 +809,7 @@ No Docker, no Testcontainers. Use real HTTP/WS servers in-process.
    expiry, duplicate/backpressure. This is the main transport test.
 3. **Orchestrator + fake Docker/ingress/node_config.** Real phase service, cluster and
    handover pipelines; fake world leaves. Assert failure paths: engine down, API never
-   ready, ingress not serving, install job failure, DB failure. Model:
+   ready, ingress not serving, provisioning failure, DB failure. Model:
    `join-flow.integration.spec.ts`.
 4. **Setup UI + fake backend.** Real oRPC contract server; headless client; assert
    reconnect/refresh/dedupe, claim refusal, 503 rendering, verification. For DOM
@@ -991,7 +991,7 @@ Acceptance: AC-6.
 2. Relay forwards ciphertext only; its logs/traces contain `ciphertextBytes`/`keyId`,
    never plaintext.
 3. CLI decrypts in memory, prompts locally for any field not sealed, and sends the
-   secret only to the orchestrator/install job environment.
+   secret only to the orchestrator's in-memory provisioning inputs.
 4. Canary grep across relay logs, traces, metrics, support bundle, browser events and
    `node_config` finds zero plaintext.
 5. Expired/wrong key yields `sealed_payload_expired`/`invalid`; UI re-prompts; no apply.
@@ -1155,7 +1155,7 @@ layers; none may be tested with a `ws.on('message')` switch or a custom frame ar
 ### 4.6 What changes in existing tests
 
 - Keep pure tests (`machine`, `sse`, `tasks`, `draft`, `claim`, `forward`, `verification`,
-  protocol schema round-trips, install-job parsing/redaction).
+  protocol schema round-trips, provisioning parsing/redaction).
 - Replace stub-`fetch` tests for anything that is a target oRPC surface with real
   `RPCLink`/`OpenAPILink` integration tests. The device-flow REST fake may stay.
 - Keep `join-flow.integration.spec.ts` as the orchestrator integration model; add a
@@ -1481,7 +1481,7 @@ export const METRIC_LABELS = {
         'handover',
         'ingress',
         'verify',
-        // install-job step ids are a bounded set owned by the orchestrator
+        // provisioning step ids are a bounded set owned by the orchestrator
         'provision_database',
         'ensure_empty',
         'run_migrations',
@@ -1661,11 +1661,11 @@ consumer) and F20 (expired session).
 | ----------------------- | ---------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
 | Relay unreachable       | `relay_unreachable` + retry count; local apply may continue      | "Cannot reach the setup session"              | `tunnel.reconnect_scheduled`, trace to relay                 | Retry; check DNS/TLS; `doctor`             |
 | WS drop mid-apply       | `tunnel_dropped` (warn); apply continues                         | "Reconnecting to the node"                    | `relay.frame` gap + replay counter                           | Automatic; snapshot on reconnect           |
-| CLI killed              | Shell exits; node status `PROVISIONING` or `FAILED`              | "Node disconnected"                           | Last operation state + install-job logs                      | Restart `deployer start`; operation lookup |
+| CLI killed              | Shell exits; node status `PROVISIONING` or `FAILED`              | "Node disconnected"                           | Last operation state + provisioning logs                     | Restart `deployer start`; operation lookup |
 | Browser refresh         | No CLI impact                                                    | Reloads, restores snapshot                    | `relay.replay` counter                                       | Automatic                                  |
 | Orchestrator restart    | `orchestrator_unreachable`/`apply_interrupted`                   | "Node restarted, retrying"                    | Phase + container/service events                             | Retry; idempotent                          |
 | Ingress swap            | Step `promote_ingress`; may show a brief reconnect in local mode | Reconnect or no drop (hosted)                 | `ingress_swap_duration_seconds`                              | Automatic; retry handover                  |
-| DB failure              | `db_unavailable`/`migration_failed` + step                       | Failure with reason + support code            | `deployer_setup_install_job_failures_total{step}` + DB probe | Fix DB; retry                              |
+| DB failure              | `db_unavailable`/`migration_failed` + step                       | Failure with reason + support code            | `deployer_setup_provisioning_failures_total{step}` + DB probe | Fix DB; retry                             |
 | Version mismatch        | `version_mismatch` + three versions                              | "Update the CLI" or "UI incompatible"         | `artifact/version` fields                                    | Install matching build/UI                  |
 | Duplicate frames        | No visible duplicate; maybe a dedupe debug line                  | One step/log                                  | `command.deduped`, replay counter                            | None needed                                |
 | Slow consumer           | Backpressure warning; command may be rejected                    | Progress pauses; resyncs                      | Queue depth/backpressure metrics                             | Retry command; snapshot                    |
@@ -1739,7 +1739,7 @@ secret field. The test greps:
 
 - relay logs/traces/metrics (captured by the fake collector);
 - CLI logs and support bundle;
-- orchestrator logs and install-job output;
+- orchestrator logs and in-process provisioning output;
 - browser event payloads and snapshots;
 - `node_config` and any generated Compose env (excluding the credential file itself).
 
@@ -1838,7 +1838,7 @@ or `common/**` (`00-shared-brief.md:36-53`). The transition is additive until Ga
 - `apps/api/tier/orchestrator/src/modules/setup-wizard/{wizard-stream.service.ts,wizard-upstream.service.ts,setup-gate.service.ts}`.
 - `apps/api/tier/orchestrator/src/modules/setup-handover/services/{handover-orchestrator.service.ts,api-readiness-watcher.service.ts}`;
   `setup-handover/join-flow.integration.spec.ts`.
-- `apps/api/tier/orchestrator/src/modules/setup-install/{install-job.service.ts,install-job.output.ts,install-job.redact.ts,install-job.timeline.ts}`
+- `apps/api/tier/orchestrator/src/modules/setup-install/install-job/{install-job.service.ts,install-job.redact.ts,install-job.timeline.ts}`
   and specs.
 - `apps/api/tier/orchestrator/src/modules/setup-session/setup-session.service.ts`.
 - `apps/api/tier/orchestrator/src/modules/orchestrator/{phase-runner.ts,orchestrator.service.ts}`.

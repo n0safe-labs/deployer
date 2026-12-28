@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import {
     IncidentPostmortemRepository,
@@ -224,7 +225,8 @@ function makeService(repository: IncidentPostmortemRepositoryShape) {
             | IncidentService
             | IncidentPostmortemRepository
             | IncidentRepository
-            | DatabasePort
+            | ServiceClients
+            | PlatformSecret
         >
     ) =>
         Effect.runPromise(
@@ -235,7 +237,11 @@ function makeService(repository: IncidentPostmortemRepositoryShape) {
                     repository as never
                 ),
                 Effect.provideService(IncidentRepository, {} as never),
-                Effect.provideService(DatabasePort, { db: {} } as never)
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
             )
         )
     return { service, run, head }

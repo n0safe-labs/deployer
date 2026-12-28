@@ -1,12 +1,12 @@
 import { Context, Effect } from 'effect'
 
-import { gitlabApps } from '@deployer/schema/global/fleet/gitlab-provider'
 import type { GitCredential } from '@deployer/shared/core/modules/git/services/git-credential/git-credential'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    fleetInternalReadsContract,
+    PeerReads,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 
 /** The columns this resolver needs from a `gitlab_apps` row; the token decrypts on read. */
@@ -34,11 +34,7 @@ export type GitlabCredentialsShape = {
      */
     readonly forRepository: (
         repositoryUrl: string
-    ) => Effect.Effect<
-        GitCredential | null,
-        RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort
-    >
+    ) => Effect.Effect<GitCredential | null, RuntimeInvalid>
 }
 
 /** The host of an http(s) URL, lowercased; null for anything else (an ssh remote authenticates by key). */
@@ -54,22 +50,22 @@ function httpHostOf(url: string): string | null {
 }
 
 class GitlabCredentialsImpl implements GitlabCredentialsShape {
-    private rows(): Effect.Effect<
-        GitlabAccount[],
-        RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort
-    > {
+    constructor(private readonly peer?: PeerReads) {}
+
+    private rows(): Effect.Effect<GitlabAccount[], RuntimeInvalid> {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(async (db) =>
-                db
-                    .select({
-                        url: gitlabApps.url,
-                        accessToken: gitlabApps.accessToken,
-                        isActive: gitlabApps.isActive,
-                    })
-                    .from(gitlabApps)
+            const peer = yield* requirePeerReads(peerReads)
+            const { apps } = yield* peer.call(
+                'fleet',
+                fleetInternalReadsContract,
+                (client) => client.gitlabApps({})
             )
+            return apps.map((row) => ({
+                url: row.url,
+                accessToken: row.accessToken,
+                isActive: row.isActive,
+            }))
         }).pipe(
             Effect.catch((cause) =>
                 Effect.fail(

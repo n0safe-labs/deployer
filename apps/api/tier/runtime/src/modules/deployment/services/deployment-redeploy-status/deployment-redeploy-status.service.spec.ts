@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
@@ -65,15 +66,15 @@ function setup(overrides?: {
     const assertReadAccess = vi.fn(() => Effect.void)
     const repository = {
         getRuntimeConfigurationSeed: vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 projectId: '44444444-4444-4444-8444-444444444444',
                 projectSettings: null,
                 service: savedService(),
             })
         ),
-        resolveEnvironment: vi.fn(() => Promise.resolve(environment)),
+        resolveEnvironment: vi.fn(() => Effect.succeed(environment)),
         getDeploymentEnforcementSeed: vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 environment: {
                     id: environment.id,
                     isActive: true,
@@ -85,7 +86,7 @@ function setup(overrides?: {
             })
         ),
         findLatestSuccessfulDeployment: vi.fn(() =>
-            Promise.resolve(
+            Effect.succeed(
                 overrides?.latest === undefined
                     ? {
                           id: '22222222-2222-4222-8222-222222222222',
@@ -136,7 +137,8 @@ function setup(overrides?: {
                 Effect.provideService(
                     RuntimeConfigurationAccessorService,
                     accessor as never
-                )
+                ),
+                Effect.provideService(ProjectAccessRepository, {} as never)
             )
         )
 

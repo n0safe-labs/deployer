@@ -37,8 +37,7 @@ import { orchestratorContract } from '@deployer/orchestrator-contracts'
 import { standardErrorActions } from '@deployer/orpc-utils'
 import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { dockerContract } from '@deployer/runtime-contracts'
-
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { assertNodeScope } from '../../../core/node-scope'
 import {
@@ -65,7 +64,7 @@ import {
 } from '../fleet.mappers'
 import { FleetClientsPort, ScanClientsPort } from '../fleet.clients.port'
 
-type Clients = Pick<ServiceClientRegistry, 'effectFor'>
+type Clients = Pick<ServiceClientRegistry, 'bindEffect'>
 
 const DEFAULT_PAGE = 50
 
@@ -110,9 +109,9 @@ function scanUnavailable(imageId: string, error: unknown) {
  */
 function readCore(clients: Clients) {
     return Effect.gen(function* () {
-        const nodes = clients.effectFor('fleet', nodesContract)
-        const cluster = clients.effectFor('fleet', clusterContract)
-        const mesh = clients.effectFor('fleet', meshContract)
+        const nodes = clients.bindEffect('fleet', nodesContract)
+        const cluster = clients.bindEffect('fleet', clusterContract)
+        const mesh = clients.bindEffect('fleet', meshContract)
         const sections: Section[] = []
 
         const [servers, inventory, master, snapshot, pending] =
@@ -195,7 +194,7 @@ class FleetServiceImpl {
 
             const clients = yield* FleetClientsPort
             const answer = yield* clients
-                .effectFor('fleet', meshContract)
+                .bindEffect('fleet', meshContract)
                 .getLocalNode({})
                 .pipe(Effect.catch(() => Effect.succeed(null)))
 
@@ -237,8 +236,8 @@ class FleetServiceImpl {
     node(nodeId: string) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const nodes = clients.effectFor('fleet', nodesContract)
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const nodes = clients.bindEffect('fleet', nodesContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             const core = yield* readCore(clients)
             const found =
                 core.rows.find(
@@ -364,7 +363,7 @@ class FleetServiceImpl {
     platformServices() {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const orchestrator = clients.effectFor(
+            const orchestrator = clients.bindEffect(
                 'orchestrator',
                 orchestratorContract
             )
@@ -394,7 +393,7 @@ class FleetServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const nodes = clients.effectFor('fleet', nodesContract)
+            const nodes = clients.bindEffect('fleet', nodesContract)
             const sections: Section[] = []
             const [page, servers] = yield* Effect.all(
                 [
@@ -453,8 +452,8 @@ class FleetServiceImpl {
     membership(input?: { nodeIds?: readonly string[] | undefined }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const nodes = clients.effectFor('fleet', nodesContract)
-            const mesh = clients.effectFor('fleet', meshContract)
+            const nodes = clients.bindEffect('fleet', nodesContract)
+            const mesh = clients.bindEffect('fleet', meshContract)
             const sections: Section[] = []
             const [snapshot, servers, overlay, guests, tokens] =
                 yield* Effect.all(
@@ -588,7 +587,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const page = yield* optional(
                 sections,
@@ -641,7 +640,7 @@ class FleetServiceImpl {
     containerLogs(containerId: string, tail: number | undefined) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const snapshot = yield* optional(
                 sections,
@@ -676,7 +675,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const page = yield* optional(
                 sections,
@@ -733,7 +732,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* ScanClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             return yield* Effect.matchEffect(
                 docker.images.security.scanning.stream({
                     query: {
@@ -787,7 +786,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const page = yield* optional(
                 sections,
@@ -824,7 +823,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             // The list is mesh-merged; a remove acts on the console node's engine. Resolve
             // the action target once and describe it on every row instead of dropping rows.
             const localNodeId = yield* this.localNodeId()
@@ -887,7 +886,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const page = yield* optional(
                 sections,
@@ -959,7 +958,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const events = yield* docker.runtime.activityStream({
                 query: {
                     ...(query.source === undefined
@@ -986,7 +985,7 @@ class FleetServiceImpl {
     swarmServices() {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             const sections: Section[] = []
             const [services, tasks, nodes] = yield* Effect.all(
                 [
@@ -1021,8 +1020,8 @@ class FleetServiceImpl {
     swarmService(serviceName: string) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
-            const docker = clients.effectFor('runtime', dockerContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const [services, nodes] = yield* Effect.all(
                 [
@@ -1116,7 +1115,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const [page, containers] = yield* Effect.all(
                 [
@@ -1174,7 +1173,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const page = yield* optional(
                 sections,
@@ -1236,7 +1235,7 @@ class FleetServiceImpl {
     nodeEvacuation() {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             return yield* cluster.getNodeEvacuationStatus({})
         })
     }
@@ -1245,7 +1244,7 @@ class FleetServiceImpl {
     triggerNodeEvacuation(input: ClusterTriggerNodeEvacuationInput) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             return yield* cluster.triggerNodeEvacuation(input)
         })
     }
@@ -1259,7 +1258,7 @@ class FleetServiceImpl {
     planRegionFailover(input: PlanRegionFailoverInput) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             return yield* cluster.planRegionFailover(input)
         })
     }
@@ -1268,7 +1267,7 @@ class FleetServiceImpl {
     listRegionFailoverDecisions(environmentId?: string, limit?: number) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             return yield* cluster.listRegionFailoverDecisions({
                 query: {
                     ...(environmentId === undefined ? {} : { environmentId }),
@@ -1281,7 +1280,7 @@ class FleetServiceImpl {
     changeNode(nodeId: string, action: FleetNodeAction) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             const params = { nodeId }
             const failedSteps: string[] = []
             switch (action) {
@@ -1331,7 +1330,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             yield* cluster.updateNode({
                 params: { nodeId: input.nodeId },
                 body: {
@@ -1357,7 +1356,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const nodes = clients.effectFor('fleet', nodesContract)
+            const nodes = clients.bindEffect('fleet', nodesContract)
             yield* nodes.setServerCapacity(input)
             return { ok: true }
         })
@@ -1373,7 +1372,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const nodes = clients.effectFor('fleet', nodesContract)
+            const nodes = clients.bindEffect('fleet', nodesContract)
             yield* nodes.upsertAllocation({
                 serverNodeId: input.serverNodeId,
                 allocationMode: input.mode,
@@ -1389,7 +1388,7 @@ class FleetServiceImpl {
     deleteAllocation(serverNodeId: string) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const nodes = clients.effectFor('fleet', nodesContract)
+            const nodes = clients.bindEffect('fleet', nodesContract)
             const result = yield* nodes.deleteAllocation({
                 serverNodeId,
             })
@@ -1405,7 +1404,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const nodes = clients.effectFor('fleet', nodesContract)
+            const nodes = clients.bindEffect('fleet', nodesContract)
             yield* nodes.resolveAdmissionRequest({
                 requestId: input.requestId,
                 decision: input.decision,
@@ -1426,7 +1425,7 @@ class FleetServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const mesh = clients.effectFor('fleet', meshContract)
+            const mesh = clients.bindEffect('fleet', meshContract)
             const issued = yield* mesh.issueJoinToken({
                 ttlMs: (input.ttlMinutes ?? 15) * 60 * 1000,
                 ...(input.nodeId === undefined ? {} : { nodeId: input.nodeId }),
@@ -1441,7 +1440,7 @@ class FleetServiceImpl {
     revokeJoinToken(id: string) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const mesh = clients.effectFor('fleet', meshContract)
+            const mesh = clients.bindEffect('fleet', meshContract)
             const result = yield* mesh.revokeJoinToken({ params: { id } })
             return { ok: result.revoked }
         })
@@ -1467,7 +1466,7 @@ class FleetServiceImpl {
                 )
             }
             const clients = yield* FleetClientsPort
-            const mesh = clients.effectFor('fleet', meshContract)
+            const mesh = clients.bindEffect('fleet', meshContract)
             const issued = yield* mesh.issueAdmission({
                 ttlMs: (input.ttlMinutes ?? 60) * 60_000,
                 scope: input.scope ?? [],
@@ -1483,7 +1482,7 @@ class FleetServiceImpl {
     revokeGuest(nodeId: string) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const mesh = clients.effectFor('fleet', meshContract)
+            const mesh = clients.bindEffect('fleet', meshContract)
             yield* mesh.revokeAdmission({ nodeId })
             return { ok: true }
         })
@@ -1492,7 +1491,7 @@ class FleetServiceImpl {
     retryOverlay() {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const mesh = clients.effectFor('fleet', meshContract)
+            const mesh = clients.bindEffect('fleet', meshContract)
             const outcome = yield* mesh.retryOverlayAdmission({})
             return { ok: outcome.admitted }
         })
@@ -1501,7 +1500,7 @@ class FleetServiceImpl {
     containerAction(containerId: string, action: FleetContainerAction) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             yield* docker.containers.actions.run({
                 containerId,
                 action,
@@ -1514,7 +1513,7 @@ class FleetServiceImpl {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertNodeTarget(nodeId)
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             yield* cluster.removeVolume({ name, createdAt })
             return { nodeId, name, removed: true as const }
         })
@@ -1524,7 +1523,7 @@ class FleetServiceImpl {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertNodeTarget(nodeId)
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             const answer = yield* cluster.pullImage({ reference })
             return {
                 ...answer,
@@ -1544,7 +1543,7 @@ class FleetServiceImpl {
         return Effect.gen({ self: this }, function* () {
             yield* this.assertNodeTarget(nodeId)
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             const pruned = yield* cluster.pruneImages({
                 all: all ?? false,
             })
@@ -1560,7 +1559,7 @@ class FleetServiceImpl {
     scaleSwarmService(serviceId: string, replicas: number) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             const scaled = yield* cluster.scaleService({
                 params: { serviceId },
                 body: { replicas },
@@ -1573,7 +1572,7 @@ class FleetServiceImpl {
     removeSwarmService(serviceId: string) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             const removed = yield* cluster.removeService({
                 // `id` is the entity param the standard `.delete()` builder
                 // adds; the route is keyed by `serviceId`.
@@ -1587,7 +1586,7 @@ class FleetServiceImpl {
     rollbackSwarmService(serviceId: string) {
         return Effect.gen(function* () {
             const clients = yield* FleetClientsPort
-            const cluster = clients.effectFor('fleet', clusterContract)
+            const cluster = clients.bindEffect('fleet', clusterContract)
             const rolledBack = yield* cluster.rollbackService({
                 params: { serviceId },
             })

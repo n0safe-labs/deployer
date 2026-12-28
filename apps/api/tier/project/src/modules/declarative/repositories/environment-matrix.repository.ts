@@ -3,10 +3,7 @@ import { Context, Effect } from 'effect'
 
 import { environmentMatrixRows } from '@deployer/schema/global/project/environment-matrix'
 
-import { attempt } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import { projectStorage } from '@project/core/database/project-db'
 
 /**
  * `environment_matrix_rows` — the SHAPE of one key per environment.
@@ -56,29 +53,27 @@ const matrixColumns = {
 export class EnvironmentMatrixRepositoryImpl {
     listByProject(projectId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+            const rows = yield* projectStorage((db) =>
+                db
                     .select(matrixColumns)
                     .from(environmentMatrixRows)
                     .where(eq(environmentMatrixRows.projectId, projectId))
-                return rows.map(toRecord)
-            })
+            )
+            return rows.map(toRecord)
         })
     }
 
     listByEnvironment(environmentId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+            const rows = yield* projectStorage((db) =>
+                db
                     .select(matrixColumns)
                     .from(environmentMatrixRows)
                     .where(
                         eq(environmentMatrixRows.environmentId, environmentId)
                     )
-                return rows.map(toRecord)
-            })
+            )
+            return rows.map(toRecord)
         })
     }
 
@@ -97,9 +92,8 @@ export class EnvironmentMatrixRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             if (rows.length === 0) return
-            const database = yield* ProjectDb
             for (const row of rows) {
-                yield* database.use((db) =>
+                yield* projectStorage((db) =>
                     db
                         .insert(environmentMatrixRows)
                         .values({
@@ -140,8 +134,7 @@ export class EnvironmentMatrixRepositoryImpl {
     deleteByKeys(environmentId: string, keys: readonly string[]) {
         return Effect.gen(function* () {
             if (keys.length === 0) return
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .delete(environmentMatrixRows)
                     .where(

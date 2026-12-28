@@ -15,7 +15,8 @@ import {
 import { user } from '../identity/auth'
 
 /**
- * The persisted AI suggestions (C10).
+ * The persisted AI suggestions (C10), owned by identity; the BFF composes the
+ * assistant and reaches these rows through identity's peer-only contract.
  *
  * ── WHY A SUGGESTION IS A ROW AND NOT A STREAM ─────────────────────────────
  * The assistant is advisory: it never deploys, rolls back, edits a secret or

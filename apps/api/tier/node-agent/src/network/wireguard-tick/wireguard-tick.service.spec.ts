@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 
-import { Effect } from 'effect'
+import { Effect, Logger } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentOverlay } from '@deployer/node-agent-contracts'
@@ -42,16 +42,23 @@ const stun = vi.hoisted(() => ({
         port: number
         portTrusted: boolean
     } | null,
+    failure: undefined as unknown,
+    calls: 0,
 }))
 vi.mock('../endpoint-discovery/endpoint-discovery', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../endpoint-discovery/endpoint-discovery')>()),
-    discoverReflexiveEndpoint: () => Promise.resolve(stun.answer),
+    discoverReflexiveEndpoint: () => {
+        stun.calls += 1
+        if (stun.failure !== undefined) return Promise.reject(stun.failure)
+        return Promise.resolve(stun.answer)
+    },
 }))
 
 import { WireguardPaths } from '../wireguard-paths.port'
 import {
     OverlaySettings,
     WireguardTick,
+    resetWireguardTickState,
     type WireguardConvergence,
 } from './wireguard-tick.service'
 import { WireguardDriver, type WireguardDriverShape } from '../wireguard/wireguard.service'
@@ -139,6 +146,12 @@ function harness(
         run: () => Effect.succeed({ code: 0, stdout: '', stderr: '' }),
         runWithInput: () => Effect.succeed({ code: 0, stdout: '', stderr: '' }),
     }
+    const logs: { level: string; message: string }[] = []
+    const logger = Logger.layer([
+        Logger.make(({ message, logLevel }) => {
+            logs.push({ level: String(logLevel), message: String(message) })
+        }),
+    ])
 
     const run = () =>
         Effect.runPromise(
@@ -167,7 +180,8 @@ function harness(
                     interfaceName: 'wg-test',
                     configPath: '/tmp/mesh-wg-test.conf',
                 }),
-                Effect.provideService(HostCommands, commands)
+                Effect.provideService(HostCommands, commands),
+                Effect.provide(logger)
             ) as Effect.Effect<WireguardConvergence>
         )
 
@@ -180,6 +194,7 @@ function harness(
         mtus,
         removals,
         store,
+        logs,
         get generated() {
             return generated
         },
@@ -192,6 +207,9 @@ describe('WireguardTick', () => {
     afterEach(() => {
         lan.addresses = []
         stun.answer = null
+        stun.failure = undefined
+        stun.calls = 0
+        resetWireguardTickState()
     })
 
     it("generates its keys once, advertises itself and applies the peers' plan", async () => {
@@ -449,5 +467,122 @@ describe('WireguardTick', () => {
         expect(tick.removals).toEqual(['remove'])
         expect(tick.calls).toEqual([])
         expect(tick.configs).toEqual([])
+    })
+
+    it('logs applied once for identical passes and again only when the convergence changes', async () => {
+        const tick = harness({
+            nodeId: 'node-log-applied',
+            agents: [agent('peer-1', PEER)],
+        })
+        const first = await tick.run()
+        await tick.run()
+
+        const applied = () =>
+            tick.logs.filter((entry) =>
+                entry.message.includes('WireGuard applied')
+            )
+        expect(applied()).toHaveLength(1)
+        expect(first.applied).toBe(true)
+        if (first.applied) {
+            expect(applied()[0]?.message).toContain(first.address)
+            expect(applied()[0]?.message).toContain('peers=1')
+            expect(applied()[0]?.message).toContain(`salt=${String(first.salt)}`)
+        }
+        expect(
+            tick.logs.some(
+                (entry) =>
+                    entry.message.includes('priv-') ||
+                    entry.message.includes('pub-')
+            )
+        ).toBe(false)
+
+        const changed = harness({
+            nodeId: 'node-log-applied',
+            agents: [
+                agent('peer-1', PEER),
+                agent('peer-2', {
+                    ...PEER,
+                    wireguardKey: 'PEERKEY2',
+                    meshAddress: '10.88.2.4',
+                }),
+            ],
+        })
+        await changed.run()
+
+        const after = changed.logs.filter((entry) =>
+            entry.message.includes('WireGuard applied')
+        )
+        expect(after).toHaveLength(1)
+        expect(after[0]?.message).toContain('peers=2')
+    })
+
+    it('logs a missing endpoint once and logs the applied recovery', async () => {
+        const missing = harness({
+            nodeId: 'node-log-endpoint',
+            advertised: '',
+        })
+        await missing.run()
+        await missing.run()
+
+        expect(
+            missing.logs.filter((entry) =>
+                entry.message.includes('no-endpoint')
+            )
+        ).toHaveLength(1)
+
+        const recovered = harness({
+            nodeId: 'node-log-endpoint',
+            agents: [agent('peer-1', PEER)],
+        })
+        await recovered.run()
+
+        expect(
+            recovered.logs.filter((entry) =>
+                entry.message.includes('WireGuard applied')
+            )
+        ).toHaveLength(1)
+    })
+
+    it('warns once on revoked while the state persists', async () => {
+        const tick = harness({ agents: [agent('peer-1', PEER)] })
+        await Effect.runPromise(
+            tick.store.putSecret(MESH_REVOKED_SECRET, String(Date.now()))
+        )
+
+        await tick.run()
+        await tick.run()
+
+        const warnings = tick.logs.filter(
+            (entry) =>
+                entry.level === 'Warn' &&
+                entry.message.includes('WireGuard revoked')
+        )
+        expect(warnings).toHaveLength(1)
+        expect(
+            tick.logs.some((entry) =>
+                entry.message.includes('WireGuard applied')
+            )
+        ).toBe(false)
+    })
+
+    it('warns once with a bounded cause when STUN lookup fails', async () => {
+        stun.failure = new Error('x'.repeat(500))
+        const tick = harness({
+            nodeId: 'node-log-stun',
+            advertised: 'not-a-url',
+            declared: ['203.0.113.7'],
+            stunServers: ['stun.example:3478'],
+        })
+
+        await tick.run()
+        await tick.run()
+
+        expect(stun.calls).toBe(1)
+        const failures = tick.logs.filter((entry) =>
+            entry.message.includes('STUN lookup failed')
+        )
+        expect(failures).toHaveLength(1)
+        expect(failures[0]?.message).toContain('x'.repeat(300))
+        expect(failures[0]?.message).not.toContain('x'.repeat(301))
     })
 })

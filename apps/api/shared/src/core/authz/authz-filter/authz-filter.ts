@@ -78,14 +78,16 @@ export class AuthzFilter extends Context.Service<
         constructor(private readonly store: PermissionStore) {}
 
         filter(request: FilterRequest): Effect.Effect<AccessFilter> {
-            return Effect.map(
-                Effect.promise(() =>
-                    this.store.capabilities(request.actor, {
-                        kind: 'platform',
-                    })
-                ),
-                (capabilities) => filterOf(capabilities.permissions, request)
-            )
+            return this.store
+                .capabilities(request.actor, {
+                    kind: 'platform',
+                })
+                .pipe(
+                    Effect.orDie,
+                    Effect.map((capabilities) =>
+                        filterOf(capabilities.permissions, request)
+                    )
+                )
         }
 
         revalidating<A, E, R>(

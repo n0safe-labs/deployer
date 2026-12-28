@@ -7,6 +7,7 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import { DockerEngine } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { MeteringRepositoryPort } from '../metering.ports'
 import {
@@ -198,7 +199,7 @@ export type MeteringCollectorShape =
     ServiceLifecycleShape<MeteringCollectorRequirements> & {
         readonly collectOnce: () => Effect.Effect<
             MeteringCollectionResult,
-            never,
+            StorageFailure,
             MeteringCollectorRequirements
         >
     }
@@ -590,9 +591,7 @@ export class MeteringCollector extends Context.Service<
                 }
 
                 if (samples.length > 0) {
-                    yield* Effect.promise(() =>
-                        repository.recordSamples(samples)
-                    )
+                    yield* repository.recordSamples(samples)
                 }
 
                 this.prunePrevious(nowMs)

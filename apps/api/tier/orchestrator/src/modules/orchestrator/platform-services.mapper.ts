@@ -2,8 +2,12 @@ import {
     API_SERVICES,
     apiServiceName,
     apiServicePort,
-    apiServiceUrl,
+    WORKER_SCOPES,
+    WORKER_SERVICES,
+    workerServiceName,
+    workerServicePort,
     type ApiServiceName,
+    type WorkerScopeName,
 } from '@deployer/env'
 import type {
     PlatformProcess,
@@ -22,8 +26,10 @@ import { SERVICE_TIER } from '../provisioning/services-tier-provisioner/services
 type Role = PlatformService['role']
 type Dependency = PlatformService['dependsOn'][number]
 
-/** A name the catalog schedules: every `API_SERVICES` entry plus the BFF, which is the surface and not a namespace. */
-export type CatalogName = ApiServiceName | 'bff'
+type WorkerCatalogName = keyof typeof WORKER_SERVICES
+
+/** A name the catalog schedules: every `API_SERVICES` entry, the queue workers and the BFF (the surface, not a namespace). */
+export type CatalogName = ApiServiceName | WorkerCatalogName | 'bff'
 
 /**
  * The role of each service, decided HERE and nowhere else. Typed over the catalog so a service added to
@@ -36,9 +42,18 @@ const ROLE: Record<CatalogName, Role> = {
     project: 'control-plane',
     fleet: 'control-plane',
     runtime: 'control-plane',
+    jobs: 'control-plane',
+    agent: 'control-plane',
     'node-agent': 'mesh',
+    'execution-worker': 'control-plane',
+    'delivery-worker': 'control-plane',
+    'maintenance-worker': 'control-plane',
+    'reconciliation-worker': 'control-plane',
     bff: 'control-plane',
 }
+
+const workerName = (scope: WorkerScopeName): WorkerCatalogName =>
+    `${scope}-worker` as WorkerCatalogName
 
 const BFF_DESCRIPTION =
     "The dashboard's API: the tier's only public HTTP surface, composing the services behind it."
@@ -55,7 +70,7 @@ export interface CatalogEntry {
 
 /**
  * The services the orchestrator provisions or names, with the edges its provisioning encodes:
- *  - the BFF is scheduled LAST, "once its backends exist", and reaches each tier service at `apiServiceUrl()`;
+ *  - the BFF is scheduled LAST, "once its backends exist", and reaches each tier service at its prefixed service name/address;
  *  - every scheduled app is given `NODE_AGENT_SOCKET`, so each one depends on the node's agent.
  * Nothing else is stated: the database, redis, ingress and dashboard are the BFF's supervisors' business and are
  * unknown to the orchestrator.
@@ -77,13 +92,29 @@ export function platformCatalog(
         (name): CatalogEntry => ({
             name,
             engineName: apiServiceName(name, prefix),
-            address: apiServiceUrl(name),
+            address: `http://${apiServiceName(name, prefix)}:${String(apiServicePort(name))}`,
             port: apiServicePort(name),
             role: ROLE[name],
             description: API_SERVICES[name].description,
             dependsOn: scheduled.has(name) ? [agent] : [],
         })
     )
+
+    const workers: CatalogEntry[] = WORKER_SCOPES.map((scope) => {
+        const name = workerName(scope)
+        const service = WORKER_SERVICES[name]
+        const engineName = workerServiceName(scope, prefix)
+        const port = workerServicePort(scope)
+        return {
+            name,
+            engineName,
+            address: `http://${engineName}:${String(port)}`,
+            port,
+            role: ROLE[name],
+            description: service.description,
+            dependsOn: [agent],
+        }
+    })
 
     const bff: CatalogEntry = {
         name: 'bff',
@@ -102,7 +133,7 @@ export function platformCatalog(
         ],
     }
 
-    return [...fromCatalog, bff]
+    return [...fromCatalog, ...workers, bff]
 }
 
 // ─── Engine records (structural, so tests need no Docker types) ─────────────

@@ -4,7 +4,6 @@ import { Effect } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
 import {
-    accessDeferred,
     accessDelegated,
     accessPublic,
     procedure,
@@ -23,18 +22,18 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
-import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
-import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update.service'
+import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
+import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update/deployment-image-auto-update.service'
 import { DeploymentPreviewService } from '../services/deployment-preview.service'
-import { DeploymentProbeService } from '../services/deployment-probe.service'
-import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status.service'
-import { DeploymentScaleService } from '../services/deployment-scale.service'
+import { DeploymentProbeService } from '../services/deployment-probe/deployment-probe.service'
+import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status/deployment-redeploy-status.service'
+import { DeploymentScaleService } from '../services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from '../services/deployment-settings-impact.service'
-import { DeploymentService } from '../services/deployment.service'
-import { OrphanReconciliationService } from '../services/orphan-reconciliation.service'
-import { PreviewTeardownService } from '../services/preview-teardown.service'
-import { DeployHookService } from '../triggers/deploy-hook.service'
-import { DeploymentEventTriggerService } from '../triggers/deployment-event-trigger.service'
+import { DeploymentService } from '../services/deployment/deployment.service'
+import { OrphanReconciliationService } from '../services/orphan-reconciliation/orphan-reconciliation.service'
+import { PreviewTeardownService } from '../services/preview-teardown/preview-teardown.service'
+import { DeployHookService } from '../triggers/deploy-hook/deploy-hook.service'
+import { DeploymentEventTriggerService } from '../triggers/deployment-event-trigger/deployment-event-trigger.service'
 
 import { callerId, platformRoleOf } from './requester'
 
@@ -49,6 +48,14 @@ const READ_SCOPE_REASON =
 /** A mutation names a stored resource whose project the service resolves before acting (`SEC-010`). */
 const WRITE_SCOPE_REASON =
     'the deployment service checks project membership against the stored deployment/service before acting'
+
+/** A platform-operator route: the role middleware is the policy and no project membership check runs. */
+const PLATFORM_SCOPE_REASON =
+    'a platform-operator role gate is the policy; the handler performs no project membership check and acts on platform-wide deployment state'
+
+/** A pure compute/catalog route over deployment data: no project resource is read or written. */
+const COMPUTE_SCOPE_REASON =
+    'authenticated compute over deployment catalog data; no project resource is read or written'
 
 /** A PEER call: the relaying service signs the claim that authenticates it, and the runtime checks the delivery inside. */
 const EVENT_PEER_REASON =
@@ -139,7 +146,7 @@ export class DeploymentController {
     previewSleep() {
         return procedure(deploymentPeerContract.previewSleep)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const previews = yield* DeploymentPreviewService
                 return yield* previews.sleep(
@@ -154,7 +161,7 @@ export class DeploymentController {
     previewWake() {
         return procedure(deploymentPeerContract.previewWake)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const previews = yield* DeploymentPreviewService
                 return yield* previews.wake(
@@ -260,7 +267,7 @@ export class DeploymentController {
     list() {
         return procedure(deploymentContract.list)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -280,7 +287,7 @@ export class DeploymentController {
     listPendingApprovals() {
         return procedure(deploymentContract.listPendingApprovals)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.listPendingApprovals(
@@ -295,7 +302,7 @@ export class DeploymentController {
     listServicePreviews() {
         return procedure(deploymentContract.listServicePreviews)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -313,7 +320,7 @@ export class DeploymentController {
     promoteServicePreview() {
         return procedure(deploymentContract.promoteServicePreview)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.promoteServicePreview(
@@ -329,7 +336,7 @@ export class DeploymentController {
     findById() {
         return procedure(deploymentContract.findById)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -350,7 +357,7 @@ export class DeploymentController {
     reconcileOrphans() {
         return procedure(deploymentContract.reconcileOrphans)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const reconciler = yield* OrphanReconciliationService
@@ -365,7 +372,7 @@ export class DeploymentController {
     scale() {
         return procedure(deploymentContract.scale)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const scaling = yield* DeploymentScaleService
                 return yield* scaling.scale({
@@ -386,7 +393,7 @@ export class DeploymentController {
     dryRun() {
         return procedure(deploymentContract.dryRun)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.dryRunDeployment(
@@ -401,7 +408,7 @@ export class DeploymentController {
     canaryPromote() {
         return procedure(deploymentContract.canaryPromote)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.setDeploymentCanary(
@@ -418,7 +425,7 @@ export class DeploymentController {
     canaryAbort() {
         return procedure(deploymentContract.canaryAbort)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.setDeploymentCanary(
@@ -440,7 +447,7 @@ export class DeploymentController {
     redeployStatus() {
         return procedure(deploymentContract.redeployStatus)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const redeploy = yield* DeploymentRedeployStatusService
                 return yield* redeploy.redeployStatus({
@@ -521,7 +528,7 @@ export class DeploymentController {
     checkImageAutoUpdate() {
         return procedure(deploymentContract.checkImageAutoUpdate)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const updates = yield* DeploymentImageAutoUpdate
                 return yield* updates.checkNow(
@@ -536,7 +543,7 @@ export class DeploymentController {
     trigger() {
         return procedure(deploymentContract.trigger)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 const deployment = yield* deployments.triggerDeployment(
@@ -559,7 +566,7 @@ export class DeploymentController {
     uploadBundle() {
         return procedure(deploymentContract.uploadBundle)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.uploadBundle(
@@ -580,7 +587,7 @@ export class DeploymentController {
     cancel() {
         return procedure(deploymentContract.cancel)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 const result = yield* deployments.cancelDeployment(
@@ -602,7 +609,7 @@ export class DeploymentController {
     rollback() {
         return procedure(deploymentContract.rollback)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 const rollback = yield* deployments.rollbackDeployment(
@@ -623,7 +630,7 @@ export class DeploymentController {
     promote() {
         return procedure(deploymentContract.promote)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 const promoted = yield* deployments.promoteDeployment(
@@ -648,7 +655,7 @@ export class DeploymentController {
     getLogs() {
         return procedure(deploymentContract.getLogs)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -677,7 +684,7 @@ export class DeploymentController {
     downloadLogs() {
         return procedure(deploymentContract.downloadLogs)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 const query = input.query ?? {}
@@ -701,7 +708,7 @@ export class DeploymentController {
     retry() {
         return procedure(deploymentContract.retry)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 const retry = yield* deployments.retryDeployment(
@@ -723,7 +730,7 @@ export class DeploymentController {
     replay() {
         return procedure(deploymentContract.replay)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.replayDeployment(
@@ -739,7 +746,7 @@ export class DeploymentController {
     rollbackFromManifest() {
         return procedure(deploymentContract.rollbackFromManifest)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 const rollback = yield* deployments.rollbackFromManifest(
@@ -760,7 +767,7 @@ export class DeploymentController {
     getPassport() {
         return procedure(deploymentContract.getPassport)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -776,7 +783,7 @@ export class DeploymentController {
     getApproval() {
         return procedure(deploymentContract.getApproval)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.getDeploymentApproval(
@@ -791,7 +798,7 @@ export class DeploymentController {
     approve() {
         return procedure(deploymentContract.approve)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.approveDeployment(
@@ -807,7 +814,7 @@ export class DeploymentController {
     reject() {
         return procedure(deploymentContract.reject)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.rejectDeployment(
@@ -823,7 +830,7 @@ export class DeploymentController {
     breakGlass() {
         return procedure(deploymentContract.breakGlass)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.breakGlassDeployment(
@@ -843,7 +850,7 @@ export class DeploymentController {
     probeHealth() {
         return procedure(deploymentContract.probeHealth)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -860,7 +867,7 @@ export class DeploymentController {
     getRollbackHistory() {
         return procedure(deploymentContract.getRollbackHistory)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -876,7 +883,7 @@ export class DeploymentController {
     stream() {
         return procedure(deploymentContract.stream)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -897,7 +904,7 @@ export class DeploymentController {
     streamService() {
         return procedure(deploymentContract.streamService)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -917,7 +924,7 @@ export class DeploymentController {
     streamQuery() {
         return procedure(deploymentContract.streamQuery)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -947,7 +954,7 @@ export class DeploymentController {
     streamsList() {
         return procedure(deploymentContract.streamsList)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -963,7 +970,7 @@ export class DeploymentController {
     streamFindById() {
         return procedure(deploymentContract.streamFindById)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -981,7 +988,7 @@ export class DeploymentController {
     getTemplateProvenance() {
         return procedure(deploymentContract.getTemplateProvenance)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -997,7 +1004,7 @@ export class DeploymentController {
     upsertTemplateProvenance() {
         return procedure(deploymentContract.upsertTemplateProvenance)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 // A provenance write names a deployment: the caller must be able to read it before changing it.
@@ -1017,7 +1024,7 @@ export class DeploymentController {
     getTemplateProvenanceByRun() {
         return procedure(deploymentContract.getTemplateProvenanceByRun)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1035,7 +1042,7 @@ export class DeploymentController {
     createCompiledPlanSnapshot() {
         return procedure(deploymentContract.createCompiledPlanSnapshot)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1054,7 +1061,7 @@ export class DeploymentController {
     listCompiledPlanSnapshots() {
         return procedure(deploymentContract.listCompiledPlanSnapshots)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1072,7 +1079,7 @@ export class DeploymentController {
     getCompiledPlanSnapshot() {
         return procedure(deploymentContract.getCompiledPlanSnapshot)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1090,7 +1097,7 @@ export class DeploymentController {
     getCompiledPlanSnapshotByRun() {
         return procedure(deploymentContract.getCompiledPlanSnapshotByRun)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1108,7 +1115,7 @@ export class DeploymentController {
     compilePlan() {
         return procedure(deploymentContract.compilePlan)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1124,7 +1131,7 @@ export class DeploymentController {
     compilePlanPreview() {
         return procedure(deploymentContract.compilePlanPreview)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1140,7 +1147,7 @@ export class DeploymentController {
     compileRollbackEdges() {
         return procedure(deploymentContract.compileRollbackEdges)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(COMPUTE_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.compileRollbackEdges(input)
@@ -1151,7 +1158,7 @@ export class DeploymentController {
     queueEnqueueJob() {
         return procedure(deploymentContract.queueEnqueueJob)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1163,7 +1170,7 @@ export class DeploymentController {
     queueClaimJobs() {
         return procedure(deploymentContract.queueClaimJobs)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1175,7 +1182,7 @@ export class DeploymentController {
     queueHeartbeatJob() {
         return procedure(deploymentContract.queueHeartbeatJob)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1190,7 +1197,7 @@ export class DeploymentController {
     queueCompleteJob() {
         return procedure(deploymentContract.queueCompleteJob)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1205,7 +1212,7 @@ export class DeploymentController {
     queueFailJob() {
         return procedure(deploymentContract.queueFailJob)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1220,7 +1227,7 @@ export class DeploymentController {
     queueFindJobById() {
         return procedure(deploymentContract.queueFindJobById)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1236,7 +1243,7 @@ export class DeploymentController {
     queueListJobs() {
         return procedure(deploymentContract.queueListJobs)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1260,7 +1267,7 @@ export class DeploymentController {
     queueConcurrency() {
         return procedure(deploymentContract.queueConcurrency)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* () {
                 const queue = yield* DeploymentQueueLifecycle
@@ -1272,7 +1279,7 @@ export class DeploymentController {
     queueListDeadLetterJobs() {
         return procedure(deploymentContract.queueListDeadLetterJobs)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1284,7 +1291,7 @@ export class DeploymentController {
     queueFindDeadLetterJobById() {
         return procedure(deploymentContract.queueFindDeadLetterJobById)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1302,7 +1309,7 @@ export class DeploymentController {
     queueReplayDeadLetterJob() {
         return procedure(deploymentContract.queueReplayDeadLetterJob)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1314,7 +1321,7 @@ export class DeploymentController {
     listRetryPolicies() {
         return procedure(deploymentContract.listRetryPolicies)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(COMPUTE_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.listRetryPolicies(input.query)
@@ -1325,7 +1332,7 @@ export class DeploymentController {
     resolveRetryPolicy() {
         return procedure(deploymentContract.resolveRetryPolicy)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(COMPUTE_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.resolveRetryPolicy(input)
@@ -1336,7 +1343,7 @@ export class DeploymentController {
     cancelExecution() {
         return procedure(deploymentContract.cancelExecution)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1351,7 +1358,7 @@ export class DeploymentController {
     resumeExecution() {
         return procedure(deploymentContract.resumeExecution)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1366,7 +1373,7 @@ export class DeploymentController {
     getExecutionCheckpoint() {
         return procedure(deploymentContract.getExecutionCheckpoint)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1384,7 +1391,7 @@ export class DeploymentController {
     getExecutionCheckpointByRun() {
         return procedure(deploymentContract.getExecutionCheckpointByRun)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1402,7 +1409,7 @@ export class DeploymentController {
     emitNodeLifecycleEvent() {
         return procedure(deploymentContract.emitNodeLifecycleEvent)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1417,7 +1424,7 @@ export class DeploymentController {
     listNodeLifecycleEvents() {
         return procedure(deploymentContract.listNodeLifecycleEvents)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1436,7 +1443,7 @@ export class DeploymentController {
     streamNodeLifecycleEvents() {
         return procedure(deploymentContract.streamNodeLifecycleEvents)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.assertReadAccess(
@@ -1457,7 +1464,7 @@ export class DeploymentController {
     listPhaseTransitions() {
         return procedure(deploymentContract.listPhaseTransitions)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(COMPUTE_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.listPhaseTransitions(
@@ -1470,7 +1477,7 @@ export class DeploymentController {
     validatePhaseTransition() {
         return procedure(deploymentContract.validatePhaseTransition)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(COMPUTE_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
                 return yield* deployments.validatePhaseTransition(input)
@@ -1481,7 +1488,7 @@ export class DeploymentController {
     applyPhaseTransition() {
         return procedure(deploymentContract.applyPhaseTransition)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(PLATFORM_SCOPE_REASON))
             .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
             .effect(function* ({ input }) {
                 const deployments = yield* DeploymentService
@@ -1496,7 +1503,7 @@ export class DeploymentController {
     delete() {
         return procedure(deploymentContract.delete)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const deployments = yield* DeploymentService
                 yield* deployments.deleteDeployment(

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common'
+import { sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
@@ -15,17 +16,17 @@ import type {
     DatabaseProbeServiceShape,
     ProbeResult,
 } from './database-probe.service'
-import type { Pool } from 'pg'
+import type { GlobalDatabase } from '../global/global-database/global-database.service'
 
 export type DatabaseStartupGuardShape = {
     /**
-     * Verifies the shared pool answers before the boot continues: waits for a
-     * database that is still starting, tries a stopped dev container, and
-     * otherwise fails with a diagnostic (and the lifecycle in ERROR). Skips when
-     * no database URL is configured yet.
+     * Verifies the shared database handle answers before the boot continues:
+     * waits for a database that is still starting, tries a stopped dev container,
+     * and otherwise fails with a diagnostic (and the lifecycle in ERROR). Skips
+     * when no database URL is configured yet.
      */
     readonly ensureDatabaseAvailable: (
-        pool: Pool
+        database: GlobalDatabase
     ) => Effect.Effect<void, DatabaseStartupBlocked>
 }
 
@@ -78,10 +79,10 @@ export class DatabaseStartupGuard extends Context.Service<
         }
 
         ensureDatabaseAvailable(
-            pool: Pool
+            database: GlobalDatabase
         ): Effect.Effect<void, DatabaseStartupBlocked> {
             return Effect.tryPromise({
-                try: () => this.attemptEnsure(pool),
+                try: () => this.attemptEnsure(database),
                 catch: (cause) =>
                     cause instanceof DatabaseStartupBlocked
                         ? cause
@@ -96,7 +97,7 @@ export class DatabaseStartupGuard extends Context.Service<
         }
 
         /** The body of `ensureDatabaseAvailable`, as plain async code. */
-        private async attemptEnsure(pool: Pool): Promise<void> {
+        private async attemptEnsure(database: GlobalDatabase): Promise<void> {
             const url = (
                 await runPromiseUnwrapped(this.nodeConfigRepository.find())
             )?.databaseUrl?.trim()
@@ -110,7 +111,7 @@ export class DatabaseStartupGuard extends Context.Service<
                 message: 'Testing database connectivity…',
             })
 
-            const reachable = await this.tryPoolConnect(pool)
+            const reachable = await this.tryDatabaseReachable(database)
             if (reachable) {
                 this.logger.log('✅ Database reachable')
                 return
@@ -119,7 +120,7 @@ export class DatabaseStartupGuard extends Context.Service<
             // Not reachable on the first try — almost always because the
             // dependency is still starting (swarm scheduling is asynchronous).
             // Wait for it.
-            if (await this.waitForDatabase(pool, url)) {
+            if (await this.waitForDatabase(database, url)) {
                 this.logger.log(
                     '✅ Database reachable (after waiting for it to start)'
                 )
@@ -165,21 +166,19 @@ export class DatabaseStartupGuard extends Context.Service<
         }
 
         /**
-         * One `SELECT 1` over the shared pool. `false` means "not usable right
-         * now" (pool error, refused connection, unresolvable host, failing
+         * One `SELECT 1` over the shared Effect database handle. `false` means
+         * "not usable right now" (connection error, unresolvable host, failing
          * query) — the caller decides whether that is fatal or just early.
          */
-        private async tryPoolConnect(pool: Pool): Promise<boolean> {
-            const client = await pool.connect().catch(() => null)
-            if (!client) return false
-            try {
-                await client.query('SELECT 1')
-                return true
-            } catch {
-                return false
-            } finally {
-                client.release()
-            }
+        private tryDatabaseReachable(
+            database: GlobalDatabase
+        ): Promise<boolean> {
+            return runPromiseUnwrapped(
+                database.execute(sql`SELECT 1`, 'objects').pipe(
+                    Effect.as(true),
+                    Effect.catch(() => Effect.succeed(false))
+                )
+            )
         }
 
         /**
@@ -188,7 +187,7 @@ export class DatabaseStartupGuard extends Context.Service<
          * every attempt.
          */
         private async waitForDatabase(
-            pool: Pool,
+            database: GlobalDatabase,
             url: string
         ): Promise<boolean> {
             const host = this.safeHost(url)
@@ -203,7 +202,7 @@ export class DatabaseStartupGuard extends Context.Service<
                     setTimeout(resolve, CONNECT_RETRY_MS)
                 )
                 attempts += 1
-                if (await this.tryPoolConnect(pool)) {
+                if (await this.tryDatabaseReachable(database)) {
                     this.logger.log(
                         `Database became reachable after ${String(attempts)} attempt(s)`
                     )

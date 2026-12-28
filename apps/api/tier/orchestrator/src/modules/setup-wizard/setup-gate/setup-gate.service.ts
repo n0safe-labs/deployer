@@ -9,8 +9,14 @@ import { resolveManagedGlobalDbUrl } from '@deployer/env'
 import type { NodeConfigRow } from '@deployer/node-state'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { ManagedServicesShape } from '@deployer/shared/core/modules/managed-services/managed-services.service'
+import { writeNodeRecord } from '@deployer/shared/core/modules/mesh/services/node-record.client'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
+import { NodeConfigNotFound } from '@deployer/shared/core/modules/setup/setup.errors'
 
+import type {
+    NodeConfigBackfillOutcome,
+    NodeConfigBackfillService,
+} from '@/modules/node-config-backfill/node-config-backfill.service'
 import type { ClusterEntryMode } from '@/modules/setup-cluster/cluster.types'
 import type { ClusterOrchestratorService } from '@/modules/setup-cluster/services/cluster-orchestrator.service'
 import type { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
@@ -18,6 +24,35 @@ import type { OrchestrationStreamService } from '@/modules/setup-progress/servic
 
 /** `postSetupFlags` key holding the operator's dashboard choice. */
 const MANAGED_WEB_FLAG = 'setup.managedWeb'
+
+const MAX_BACKFILL_REASON_LENGTH = 300
+
+function boundedBackfillErrorReason(error: unknown): string {
+    const raw =
+        error instanceof Error
+            ? error.message
+            : typeof error === 'object' &&
+                error !== null &&
+                'message' in error &&
+                typeof (error as { readonly message?: unknown }).message ===
+                    'string'
+              ? (error as { readonly message: string }).message
+              : typeof error === 'string'
+                ? error
+                : 'unknown error'
+    const cleaned = raw
+        .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s"'`]+/gi, '$1***')
+        .replace(
+            /\b(password|passwd|secret|token|api[_-]?key|authorization|dsn)\b\s*(?:[:=]|\s)\s*[^\s,;]+/gi,
+            '$1 ***'
+        )
+        .replace(/\s+/g, ' ')
+        .trim()
+    if (cleaned.length === 0) return 'unknown error'
+    return cleaned.length > MAX_BACKFILL_REASON_LENGTH
+        ? `${cleaned.slice(0, MAX_BACKFILL_REASON_LENGTH)}…`
+        : cleaned
+}
 
 type SetupChoices = {
     readonly databaseUrl: string | null
@@ -75,7 +110,11 @@ class SetupGateServiceImpl {
         private readonly env: EnvService,
         private readonly managed: ManagedServicesShape,
         private readonly cluster: ClusterOrchestratorService['Service'],
-        private readonly orchestration: OrchestrationStreamService['Service']
+        private readonly orchestration: OrchestrationStreamService['Service'],
+        private readonly backfill?: Pick<
+            NodeConfigBackfillService['Service'],
+            'run'
+        >
     ) {}
 
     /**
@@ -133,6 +172,44 @@ class SetupGateServiceImpl {
         if (persisted?.[MANAGED_WEB_FLAG] === 'managed') return true
         if (persisted?.[MANAGED_WEB_FLAG] === 'api-only') return false
         return null
+    }
+
+    /**
+     * Record a dismissed post-setup hint.
+     *
+     * The orchestrator is the setup writer, so dismissal persists to the local
+     * `node_config` row first and then pushes the flags to the agent's
+     * projection (best effort). There is no setup-mutability gate: hints are
+     * dismissed after setup completes, when the wizard is closed.
+     */
+    dismissPostSetupHint(hintId: string): Promise<void> {
+        const existing = runSyncUnwrapped(this.nodeConfig.find())
+        if (existing === null) {
+            return Promise.reject(new NodeConfigNotFound({}))
+        }
+        const flags = {
+            ...(existing.postSetupFlags ?? {}),
+            [hintId]: 'dismissed',
+        }
+        const { id: _id, ...rest } = existing
+        runSyncUnwrapped(
+            this.nodeConfig.upsert({
+                ...rest,
+                postSetupFlags: flags,
+                updatedAt: new Date().toISOString(),
+            })
+        )
+        return Effect.runPromise(
+            writeNodeRecord({ postSetupFlags: flags }, { door: 'admin' }).pipe(
+                Effect.catch(() => Effect.succeed(null))
+            )
+        ).then((written) => {
+            if (written === null) {
+                this.logger.debug(
+                    `Post-setup hint ${hintId} dismissed locally; the node agent is unavailable`
+                )
+            }
+        })
     }
 
     /**
@@ -272,6 +349,9 @@ class SetupGateServiceImpl {
         // publishes `launching` when the engine reports active, which is why this
         // branch does not publish it itself.
         if (!this.startsCluster()) {
+            this.logger.log(
+                '🚀 Setup trigger accepted — the gate is open; compose starts the API'
+            )
             this.orchestration.snapshot([
                 { id: 'start_api', status: 'in_progress' },
                 { id: 'await_api_boot', status: 'pending' },
@@ -285,19 +365,14 @@ class SetupGateServiceImpl {
                 'launching',
                 'Details collected — compose may start the platform API'
             )
-
-            this.logger.log(
-                '🚀 Setup trigger accepted — the gate is open; compose starts the API'
-            )
             return
         }
-
-        this.phases.record('clustering', 'Founding the cluster…')
-        this.cluster.start(this.entryModeFrom(input))
 
         this.logger.log(
             '🚀 Setup trigger accepted — converging the swarm; the gate opens when it is active'
         )
+        this.phases.record('clustering', 'Founding the cluster…')
+        this.cluster.start(this.entryModeFrom(input))
     }
 
     /**
@@ -526,6 +601,44 @@ class SetupGateServiceImpl {
         this.logger.log(
             `Choices persisted (databaseUrl=${choices.databaseUrl === null ? 'provision' : 'provided'}, strategy=${choices.strategy ?? existing?.strategy ?? 'local'})`
         )
+        this.triggerBackfill()
+    }
+
+    /**
+     * Push the just-persisted local row to the node agent so its projection is written. A restart
+     * is covered by the boot provider; this covers the first setup in the same process. Best-effort:
+     * the admin socket may not exist yet or the agent may be replacing; the boot path retries.
+     */
+    private triggerBackfill(): void {
+        if (this.backfill === undefined) return
+        void Effect.runPromise(this.backfill.run()).then(
+            (outcome) => {
+                this.logBackfillOutcome(outcome)
+            },
+            (error: unknown) => {
+                this.logger.warn(
+                    `Node config backfill failed after persisting choices: ${boundedBackfillErrorReason(error)}; boot backfill will retry`
+                )
+            }
+        )
+    }
+
+    private logBackfillOutcome(outcome: NodeConfigBackfillOutcome): void {
+        if (outcome.status === 'applied') {
+            this.logger.log(
+                `Node config backfill applied (fields: ${outcome.fields.join(', ')})`
+            )
+        } else if (outcome.status === 'write-failed') {
+            this.logger.warn(
+                `Node config backfill write failed (fields: ${outcome.fields.join(', ')})`
+            )
+        } else if (outcome.status === 'skipped') {
+            this.logger.warn(
+                `Node config backfill skipped (reason: ${outcome.reason})`
+            )
+        } else {
+            this.logger.debug('Node config backfill noop (fields: none)')
+        }
     }
 
     /** The operator's strategy, or the persisted one, or the only default. */

@@ -1,4 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm'
+import type { EffectDrizzleQueryError } from 'drizzle-orm/effect-core'
+import { Effect } from 'effect'
+import type { SqlError } from 'effect/sql/SqlError'
 
 import { normalizeReleasePolicy } from '@deployer/project-contracts'
 import { services } from '@deployer/schema/global/project/deployment'
@@ -60,136 +63,147 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  *    hook fields, merged over the current config;
  *  - `service_settings` with `env_kind = null` — the deploy gates' keys.
  */
-export async function upsertReleasePolicy(
+export function upsertReleasePolicy(
     db: ReleasePolicyWriteDb,
     serviceId: string,
     policy: unknown,
     options: UpsertReleasePolicyOptions
-): Promise<UpsertReleasePolicyResult> {
-    const normalized = normalizeReleasePolicy(policy)
-    if (normalized === null) {
-        throw new ProjectInvalid({
-            reason: `The release policy of service '${serviceId}' is not valid for the current schema.`,
-        })
-    }
+): Effect.Effect<
+    UpsertReleasePolicyResult,
+    ProjectInvalid | ProjectConflict | EffectDrizzleQueryError | SqlError
+> {
+    return Effect.gen(function* () {
+        const normalized = normalizeReleasePolicy(policy)
+        if (normalized === null) {
+            return yield* Effect.fail(
+                new ProjectInvalid({
+                    reason: `The release policy of service '${serviceId}' is not valid for the current schema.`,
+                })
+            )
+        }
 
-    const [service] = await db
-        .select({
-            id: services.id,
-            builderConfig: services.builderConfig,
-            providerConfig: services.providerConfig,
-        })
-        .from(services)
-        .where(eq(services.id, serviceId))
-        .limit(1)
-    if (service === undefined) {
-        throw new ProjectInvalid({
-            reason: `Service '${serviceId}' does not exist.`,
-        })
-    }
+        const [service] = yield* db
+            .select({
+                id: services.id,
+                builderConfig: services.builderConfig,
+                providerConfig: services.providerConfig,
+            })
+            .from(services)
+            .where(eq(services.id, serviceId))
+            .limit(1)
+        if (service === undefined) {
+            return yield* Effect.fail(
+                new ProjectInvalid({
+                    reason: `Service '${serviceId}' does not exist.`,
+                })
+            )
+        }
 
-    const [existing] = await db
-        .select({
-            id: serviceReleasePolicies.id,
-            version: serviceReleasePolicies.version,
-        })
-        .from(serviceReleasePolicies)
-        .where(eq(serviceReleasePolicies.serviceId, serviceId))
-        .limit(1)
+        const [existing] = yield* db
+            .select({
+                id: serviceReleasePolicies.id,
+                version: serviceReleasePolicies.version,
+            })
+            .from(serviceReleasePolicies)
+            .where(eq(serviceReleasePolicies.serviceId, serviceId))
+            .limit(1)
 
-    const storedVersion = existing?.version ?? 0
-    if (
-        options.expectedVersion !== undefined &&
-        options.expectedVersion !== null &&
-        options.expectedVersion !== storedVersion
-    ) {
-        throw new ProjectConflict({
-            reason: `The release policy changed since it was read (expected version ${String(options.expectedVersion)}, stored ${String(storedVersion)}). Reload and edit again.`,
-        })
-    }
+        const storedVersion = existing?.version ?? 0
+        if (
+            options.expectedVersion !== undefined &&
+            options.expectedVersion !== null &&
+            options.expectedVersion !== storedVersion
+        ) {
+            return yield* Effect.fail(
+                new ProjectConflict({
+                    reason: `The release policy changed since it was read (expected version ${String(options.expectedVersion)}, stored ${String(storedVersion)}). Reload and edit again.`,
+                })
+            )
+        }
 
-    const nextVersion = storedVersion + 1
-    if (existing === undefined) {
-        await db.insert(serviceReleasePolicies).values({
-            serviceId,
-            policy: normalized,
-            version: nextVersion,
-            updatedBy: options.updatedBy,
-        })
-    } else {
-        await db
-            .update(serviceReleasePolicies)
-            .set({
+        const nextVersion = storedVersion + 1
+        if (existing === undefined) {
+            yield* db.insert(serviceReleasePolicies).values({
+                serviceId,
                 policy: normalized,
                 version: nextVersion,
                 updatedBy: options.updatedBy,
-                updatedAt: new Date(),
             })
-            .where(eq(serviceReleasePolicies.serviceId, serviceId))
-    }
-
-    const mirror = releasePolicyMirror(normalized)
-    const builderConfig = isRecord(service.builderConfig)
-        ? service.builderConfig
-        : {}
-    const providerConfig = isRecord(service.providerConfig)
-        ? service.providerConfig
-        : {}
-    await db
-        .update(services)
-        .set({
-            builderConfig: {
-                ...builderConfig,
-                ...mirror.builderConfig,
-            },
-            providerConfig: {
-                ...providerConfig,
-                ...mirror.providerConfig,
-            },
-            updatedAt: new Date(),
-        })
-        .where(eq(services.id, serviceId))
-
-    // The deploy path resolves these per service with `env_kind = null`,
-    // exactly like `service-settings.repository.ts` writes them.
-    for (const [key, value] of Object.entries(mirror.settings)) {
-        const [setting] = await db
-            .select({
-                id: serviceSettings.id,
-                version: serviceSettings.version,
-            })
-            .from(serviceSettings)
-            .where(
-                and(
-                    eq(serviceSettings.serviceId, serviceId),
-                    eq(serviceSettings.key, key),
-                    isNull(serviceSettings.envKind)
-                )
-            )
-            .limit(1)
-        if (setting === undefined) {
-            await db.insert(serviceSettings).values({
-                serviceId,
-                key,
-                envKind: null,
-                value,
-                version: 1,
-            })
-            continue
+        } else {
+            yield* db
+                .update(serviceReleasePolicies)
+                .set({
+                    policy: normalized,
+                    version: nextVersion,
+                    updatedBy: options.updatedBy,
+                    updatedAt: new Date(),
+                })
+                .where(eq(serviceReleasePolicies.serviceId, serviceId))
         }
-        await db
-            .update(serviceSettings)
+
+        const mirror = releasePolicyMirror(normalized)
+        const builderConfig = isRecord(service.builderConfig)
+            ? service.builderConfig
+            : {}
+        const providerConfig = isRecord(service.providerConfig)
+            ? service.providerConfig
+            : {}
+        yield* db
+            .update(services)
             .set({
-                value,
-                version: setting.version + 1,
+                builderConfig: {
+                    ...builderConfig,
+                    ...mirror.builderConfig,
+                },
+                providerConfig: {
+                    ...providerConfig,
+                    ...mirror.providerConfig,
+                },
                 updatedAt: new Date(),
             })
-            .where(eq(serviceSettings.id, setting.id))
-    }
+            .where(eq(services.id, serviceId))
 
-    return {
-        serviceId,
-        version: nextVersion,
-        created: existing === undefined,
-    }
+        // The deploy path resolves these per service with `env_kind = null`,
+        // exactly like `service-settings.repository.ts` writes them.
+        for (const [key, value] of Object.entries(mirror.settings)) {
+            const [setting] = yield* db
+                .select({
+                    id: serviceSettings.id,
+                    version: serviceSettings.version,
+                })
+                .from(serviceSettings)
+                .where(
+                    and(
+                        eq(serviceSettings.serviceId, serviceId),
+                        eq(serviceSettings.key, key),
+                        isNull(serviceSettings.envKind)
+                    )
+                )
+                .limit(1)
+            if (setting === undefined) {
+                yield* db.insert(serviceSettings).values({
+                    serviceId,
+                    key,
+                    envKind: null,
+                    value,
+                    version: 1,
+                })
+                continue
+            }
+            yield* db
+                .update(serviceSettings)
+                .set({
+                    value,
+                    version: setting.version + 1,
+                    updatedAt: new Date(),
+                })
+                .where(eq(serviceSettings.id, setting.id))
+        }
+
+        return {
+            serviceId,
+            version: nextVersion,
+            created: existing === undefined,
+        }
+    })
 }

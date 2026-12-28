@@ -5,7 +5,6 @@ import {
 } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
-import { ServiceClientModule } from '@deployer/shared/server'
 
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
@@ -32,7 +31,6 @@ export class TemplateDomainModule extends createModuleContext(
         imports: [
             DatabaseModule,
             ProjectCoreModule,
-            ServiceClientModule.forRoot(),
             ConfigHistoryModule,
             ProjectDomainModule,
             ServiceDomainModule,

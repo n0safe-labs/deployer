@@ -107,7 +107,9 @@ command -v curl >/dev/null 2>&1 || skip "curl is required"
 if [ "$MODE" = images ]; then
     for var in DEPLOYER_BFF_IMAGE DEPLOYER_SVC_HEALTH_IMAGE \
         DEPLOYER_SVC_IDENTITY_IMAGE DEPLOYER_SVC_PROJECT_IMAGE \
-        DEPLOYER_SVC_FLEET_IMAGE DEPLOYER_SVC_RUNTIME_IMAGE; do
+        DEPLOYER_SVC_FLEET_IMAGE DEPLOYER_SVC_RUNTIME_IMAGE DEPLOYER_SVC_JOBS_IMAGE DEPLOYER_SVC_AGENT_IMAGE \
+        DEPLOYER_WORKER_EXECUTION_IMAGE DEPLOYER_WORKER_DELIVERY_IMAGE \
+        DEPLOYER_WORKER_MAINTENANCE_IMAGE DEPLOYER_WORKER_RECONCILIATION_IMAGE; do
         [ -n "${!var:-}" ] ||
             skip "--images needs ${var} (release manifest); use --build instead"
     done
@@ -208,17 +210,15 @@ tier_converged() {
 }
 
 admin_count() {
-    local pg db user
+    local pg user
     pg=$(docker ps -q --filter 'name=deployer-postgres' | head -1)
     [ -n "$pg" ] || {
         printf 'no-postgres'
         return
     }
-    db=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$pg" |
-        sed -n 's/^POSTGRES_DB=//p' | tail -1)
     user=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$pg" |
         sed -n 's/^POSTGRES_USER=//p' | tail -1)
-    docker exec -u postgres "$pg" psql -U "${user:-deployer}" -d "${db:-deployer}" \
+    docker exec -u postgres "$pg" psql -U "${user:-deployer}" -d identity_db \
         -tAc 'select count(*) from "user"' | tr -d '[:space:]'
 }
 
@@ -271,11 +271,11 @@ wait_until "the API to be ready through the swarm ingress" "$TIMEOUT" api_ready
 health_is_up || die "setup health is not 200 after completion"
 log "Handover complete"
 
-# ── ARCH-105: the six-service tier, not just the BFF ──────────────────────
+# ── ARCH-105: the full tier, including queue jobs + standalone workers ─────
 wait_until "every svc-* swarm service to converge" "$TIMEOUT" tier_converged
 tier_count=$(docker service ls --format '{{.Name}}' | grep -cE '(^|-)svc-')
-[ "$tier_count" -ge 6 ] ||
-    die "expected the BFF + 5 services in the swarm, found ${tier_count} svc-* service(s)"
+[ "$tier_count" -ge 12 ] ||
+    die "expected BFF + 7 services + 4 workers in the swarm, found ${tier_count} svc-* service(s)"
 wait_until "the platform health roll-up to be ready" 180 tier_rollup_ready
 log "Tier converged (${tier_count} services) and the platform roll-up is ready"
 

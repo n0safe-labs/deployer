@@ -18,6 +18,7 @@ apps/api/
     project/               @deployer/svc-project
     runtime/               @deployer/svc-runtime
     fleet/                 @deployer/svc-fleet
+    agent/                 @deployer/svc-agent        ← internal Agent API (capabilities + workflows)
     node-agent/            @deployer/svc-node-agent
     orchestrator/          @deployer/svc-orchestrator
 ```
@@ -38,6 +39,21 @@ is ported here, never imported.
 services it needs — often several — and composes the answer the screen wants. A BFF
 endpoint that is a single pass-through call is a design smell: either the payload
 belongs to the UI (fix it here) or the rule belongs to a service (move it there).
+
+**The BFF does not open a database.** It composes service contracts through the one
+canonical client stack: `@deployer/service-client` (`ServiceClientRegistry`,
+`BaseClient`, `bindEffect`, `bindEffectWithHeaders`) wired by
+`ServiceClientModule.forRoot(options?)` and yielded via `ServiceClients` from
+`@deployer/shared/server`. Never construct oRPC/mesh clients directly in app code.
+Remaining BFF-owned tables and legacy shared DB modules are shrink-only debt tracked by
+`bun run check:bff-db-boundary`; see [standardization](../../docs/architecture/standardization.md).
+
+The **Agent API is not the BFF and not an LLM runtime.** `apps/api/tier/agent`
+serves an allowlisted capability gateway and curated workflows for external
+agents (`apps/mcp` is its protocol adapter). It authenticates its own callers,
+calls domain services through typed internal clients, never reads domain tables
+directly, and never becomes a public HTTP surface. See
+`docs/architecture/30a-agent-api.md`.
 
 ## The shared package
 
@@ -77,6 +93,7 @@ Each service has its own contract package, and a service imports **only its own*
 | `@deployer/project-contracts` | `svc-project` |
 | `@deployer/runtime-contracts` | `svc-runtime` |
 | `@deployer/fleet-contracts` | `svc-fleet` |
+| `@deployer/agent-contracts` | `svc-agent` — agent-facing capability gateway + workflows |
 | `@deployer/health-contracts` | `svc-health` |
 | `@deployer/node-agent-contracts` | `svc-node-agent` |
 | `@deployer/orchestrator-contracts` | `svc-orchestrator` |
@@ -240,7 +257,7 @@ check() {
   resource (a constructor-built handle holding a `Scope`) stays a provider and owns its own hooks — but the Effect work
   still lives in the package's shape, not in the hook body.
 - Something that needs real construction stays an ordinary Nest provider, still under its Effect tag:
-  a pool-bound database handle (`{ provide: ProjectDb, useFactory: makeProjectDb, inject: [GlobalDatabaseService] }`),
+  a database port alias (`{ provide: ProjectDb, useExisting: DatabasePort }`; repositories use the Effect Drizzle driver via `storage` / `databaseTransaction` — see `docs/architecture/effect-postgres.md`),
   an event bus over the shared stream pool, or anything with a lifetime (a timer, a fiber: a registration the
   module builds with `useFactory`, returning a handle with the shutdown hook, like `startIngressDnsReconciler`). Keep a module's providers next to
   the controllers that use them; the root only imports `EffectRuntimeModule`.

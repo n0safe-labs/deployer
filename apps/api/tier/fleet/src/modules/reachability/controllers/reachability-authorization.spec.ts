@@ -1,6 +1,6 @@
 import '@orpc/effect/extensions/effect'
 
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { AccessPolicy, auditController } from '@deployer/nest-effect'
@@ -20,7 +20,7 @@ import { ReachabilityController } from './reachability.controller'
  * the anonymous one.
  */
 const store = {
-    capabilities: () => Promise.resolve({ permissions: [], sources: [] }),
+    capabilities: () => Effect.succeed({ permissions: [], sources: [] }),
 }
 const policy = { store, mode: 'off' as const }
 

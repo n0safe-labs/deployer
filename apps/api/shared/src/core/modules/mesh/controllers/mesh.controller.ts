@@ -1,13 +1,15 @@
 import * as crypto from 'node:crypto'
 
+import {
+    layer as pgClientLayer,
+    PgClient as PgClientTag,
+} from '@effect/sql-pg/PgClient'
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { Effect } from 'effect'
-import { Client } from 'pg'
+import { Effect, Redacted } from 'effect'
 
 import { meshContract } from '@deployer/fleet-contracts'
 import {
-    accessDeferred,
     accessPublic,
     accessRequired,
     procedure,
@@ -108,12 +110,9 @@ export class MeshController {
         return (
             procedure(meshContract.getNodeConfig)
                 .use(requireAuth())
-                // The body is optional, so the static middleware cannot take the input; the handler makes the same check.
-                .use(
-                    accessDeferred(
-                        'the optional empty body carries nothing to scope on; the handler checks mesh:read'
-                    )
-                )
+                // The body is optional, so the handler keeps the explicit mesh:read check
+                // in addition to the static declaration used by the access audit.
+                .use(accessRequired(Mesh.can('read')))
                 .effect(function* () {
                     yield* Mesh.require('read')
                     const repository = yield* NodeConfigRepository
@@ -202,25 +201,31 @@ export class MeshController {
             .use(requireAuth())
             .use(accessRequired(Mesh.can('operate')))
             .effect(function* ({ input }) {
-                const client = new Client({
-                    connectionString: input.databaseUrl,
-                    connectionTimeoutMillis: 5_000,
-                })
+                const failed = (cause: unknown) =>
+                    Effect.succeed({
+                        connected: false,
+                        isNewDatabase: null,
+                        error:
+                            cause instanceof Error
+                                ? cause.message
+                                : String(cause),
+                    })
 
-                // The driver is Promise-based and is NOT an Effect service, so `tryPromise`
-                // is what carries its rejection into the effect's error channel. The handler
-                // answers `{ connected: false, error }` rather than failing: an unreachable
-                // database is the ANSWER this procedure exists to report, not an error of it.
-                return yield* Effect.tryPromise({
-                    try: async () => {
-                        await client.connect()
-                        const result = await client.query<{ exists: boolean }>(
+                // A scoped one-connection Effect `PgClient`; the scope closes it on success,
+                // failure or interruption. An unreachable database is the ANSWER this procedure
+                // exists to report, not an error of the handler.
+                return yield* Effect.scoped(
+                    Effect.gen(function* () {
+                        const client = yield* PgClientTag
+                        const result = yield* client.unsafe<{
+                            exists: boolean
+                        }>(
                             `SELECT EXISTS (
                                 SELECT 1 FROM information_schema.tables
                                 WHERE table_schema = 'public' AND table_name = 'user'
                             ) AS exists`
                         )
-                        const tableExists = result.rows[0]?.exists ?? false
+                        const tableExists = result[0]?.exists ?? false
                         if (!tableExists) {
                             return {
                                 connected: true,
@@ -228,11 +233,11 @@ export class MeshController {
                                 error: null,
                             }
                         }
-                        const countResult = await client.query<{
-                            count: string
+                        const countResult = yield* client.unsafe<{
+                            count: string | number
                         }>(`SELECT COUNT(*) FROM "user" LIMIT 1`)
                         const userCount = parseInt(
-                            countResult.rows[0]?.count ?? '0',
+                            String(countResult[0]?.count ?? '0'),
                             10
                         )
                         return {
@@ -240,26 +245,20 @@ export class MeshController {
                             isNewDatabase: userCount === 0,
                             error: null,
                         }
-                    },
-                    catch: (error) =>
-                        error instanceof Error
-                            ? error
-                            : new Error('Unknown connection error'),
-                }).pipe(
-                    Effect.catch((error) =>
-                        Effect.succeed({
-                            connected: false,
-                            isNewDatabase: null,
-                            error: error.message,
-                        })
-                    ),
-                    // `ensuring` runs on success, failure AND interruption, which is what
-                    // `finally` was doing — and it also runs when the request is cancelled.
-                    Effect.ensuring(
-                        Effect.promise(() =>
-                            client.end().catch(() => undefined)
+                    }).pipe(
+                        Effect.provide(
+                            pgClientLayer({
+                                url: Redacted.make(input.databaseUrl),
+                                maxConnections: 1,
+                                minConnections: 0,
+                                connectTimeout: 5_000,
+                                acquireTimeout: 5_000,
+                            })
                         )
                     )
+                ).pipe(
+                    Effect.catch((error) => failed(error)),
+                    Effect.catchDefect((defect) => failed(defect))
                 )
             })
     }

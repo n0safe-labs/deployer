@@ -20,18 +20,18 @@ function makeService(
         ),
         ...cluster,
     }
-    const effectFor = vi.fn(() => fleet)
+    const bindEffect = vi.fn(() => fleet)
     const service = provideTo(new FleetService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(FleetClientsPort, {
-                effectFor,
+                bindEffect,
             } as never),
             Effect.provideService(ScanClientsPort, {
-                effectFor,
+                bindEffect,
             } as never)
         )
     )
-    return { service, effectFor, cluster: fleet, fleet }
+    return { service, bindEffect, cluster: fleet, fleet }
 }
 
 describe('the fleet node-evacuation surface', () => {
@@ -51,11 +51,11 @@ describe('the fleet node-evacuation surface', () => {
         const cluster = {
             getNodeEvacuationStatus: vi.fn(() => Effect.succeed(status)),
         }
-        const { service, effectFor } = makeService(cluster)
+        const { service, bindEffect } = makeService(cluster)
 
         const result = await Effect.runPromise(service.nodeEvacuation())
 
-        expect(effectFor).toHaveBeenCalledWith('fleet', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('fleet', expect.anything())
         expect(cluster.getNodeEvacuationStatus).toHaveBeenCalledWith({})
         expect(result).toBe(status)
     })
@@ -250,7 +250,7 @@ describe('the fleet activity stream', () => {
     ) {
         const activityStream = vi.fn(() => Effect.succeed(source))
         const list = vi.fn()
-        const effectFor = vi.fn(() => ({
+        const bindEffect = vi.fn(() => ({
             runtime: {
                 activityStream,
                 activity: { list },
@@ -259,10 +259,10 @@ describe('the fleet activity stream', () => {
         const service = provideTo(new FleetService.live(), (effect) =>
             effect.pipe(
                 Effect.provideService(FleetClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as never),
                 Effect.provideService(ScanClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as never)
             )
         )
@@ -283,12 +283,12 @@ describe('the fleet activity stream', () => {
             },
             activityStream,
             list,
-            effectFor,
+            bindEffect,
         }
     }
 
     it('forwards the runtime stream and filters the mapped rows by status', async () => {
-        const { service, activityStream, list, effectFor } =
+        const { service, activityStream, list, bindEffect } =
             makeActivityService(
                 sourceOf([activity('a-1', 'info'), activity('a-2', 'error')])
             )
@@ -313,7 +313,7 @@ describe('the fleet activity stream', () => {
         })
         expect(list).not.toHaveBeenCalled()
         // The client is resolved per call, so the registry's per-call headers apply.
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
     })
 
     it('unsubscribes from the runtime stream when the caller cancels', async () => {

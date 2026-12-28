@@ -40,15 +40,15 @@ export const WORKLOAD_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
 
 /**
  * Raised when a token cannot be minted. The only current cause is a
- * missing platform secret — and that fails the DEPLOYMENT loudly rather
- * than deploying a workload with no token (or, worse, a token signed with
- * an empty key). No token, no silent skip.
+ * missing workload purpose secret — and that fails the DEPLOYMENT loudly
+ * rather than deploying a workload with no token (or, worse, a token signed
+ * with an empty key). No token, no silent skip.
  */
 export class WorkloadTokenMintError extends RuntimeInvalid {
     constructor() {
         super({
             reason:
-                'Cannot mint a workload runtime token: the platform secret is missing. ' +
+                'Cannot mint a workload runtime token: the workload purpose secret is missing. ' +
                 'Refusing to start a workload without its scoped runtime identity.',
         })
     }
@@ -65,8 +65,8 @@ function base64urlJson(value: unknown): string {
 
 /**
  * Mint a workload's runtime-door token: a compact `header.payload.signature`
- * string, each part base64url, signed HMAC-SHA256 with the platform secret
- * as the raw UTF-8 key bytes.
+ * string, each part base64url, signed HMAC-SHA256 with the workload purpose
+ * secret as the raw UTF-8 key bytes.
  *
  * Fail-closed: a `null`/empty secret throws {@link WorkloadTokenMintError}
  * so the deployment fails instead of starting a workload that carries no
@@ -87,7 +87,16 @@ export function mintWorkloadToken(
         deployment: claims.deploymentId,
         project: claims.projectId,
         environment: claims.environment,
-        scopes: ['identity', 'discovery', 'logs.read'],
+        scopes: [
+            'identity',
+            'discovery',
+            'logs.read',
+            'metrics.read',
+            'config.read',
+            'flags.read',
+            'jobs.read',
+            'jobs.run',
+        ],
         iat: nowSeconds,
         exp: nowSeconds + WORKLOAD_TOKEN_TTL_SECONDS,
     }

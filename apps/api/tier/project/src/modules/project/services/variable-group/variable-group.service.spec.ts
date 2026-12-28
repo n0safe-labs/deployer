@@ -2,7 +2,6 @@ import { Cause, Effect, Exit } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import {
     ProjectConflict,
@@ -61,7 +60,7 @@ describe('VariableGroupService', () => {
         effect: Effect.Effect<
             A,
             E,
-            ProjectStore | VariableGroupStore | ProjectDb | DatabasePort
+            ProjectStore | VariableGroupStore | DatabasePort
         >
     ) =>
         Effect.runPromise(
@@ -75,8 +74,7 @@ describe('VariableGroupService', () => {
                     groupStore as unknown as VariableGroupStoreShape
                 ),
                 // The stores are faked; the requirement is only in the type.
-                Effect.provideService(ProjectDb, {} as never),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(DatabasePort, { db: {} as never })
             )
         )
 
@@ -85,7 +83,7 @@ describe('VariableGroupService', () => {
         effect: Effect.Effect<
             A,
             E,
-            ProjectStore | VariableGroupStore | ProjectDb | DatabasePort
+            ProjectStore | VariableGroupStore | DatabasePort
         >
     ) => {
         const exit = await run(Effect.exit(effect))
@@ -101,7 +99,7 @@ describe('VariableGroupService', () => {
         effect: Effect.Effect<
             A,
             E,
-            ProjectStore | VariableGroupStore | ProjectDb | DatabasePort
+            ProjectStore | VariableGroupStore | DatabasePort
         >
     ): Promise<unknown> {
         const result = await runFailure(effect)

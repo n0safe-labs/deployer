@@ -8,11 +8,14 @@ import {
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
-import type { Pool } from 'pg'
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
 
 export type DatabaseFailureTrackerShape = ServiceLifecycleShape & {
     /** Counts a database failure; the fifth in a row moves the lifecycle to DEGRADED and schedules a recovery probe. */
-    readonly recordFailure: (pool: Pool) => void
+    readonly recordFailure: () => void
     /** Resets the count, and leaves DEGRADED if the platform was in it. */
     readonly recordSuccess: () => void
 }
@@ -33,7 +36,8 @@ export class DatabaseFailureTracker extends Context.Service<
             private readonly lifecycle: Pick<
                 AppLifecycleShape,
                 'stateNow' | 'transitionNow'
-            >
+            >,
+            private readonly client?: PgClientShape | null
         ) {}
 
         recordSuccess(): void {
@@ -51,7 +55,7 @@ export class DatabaseFailureTracker extends Context.Service<
             }
         }
 
-        private scheduleRecovery(pool: Pool): void {
+        private scheduleRecovery(): void {
             const delay = Math.min(
                 2_000 * Math.pow(2, this.failureCount - THRESHOLD),
                 30_000
@@ -59,18 +63,22 @@ export class DatabaseFailureTracker extends Context.Service<
             this.recoveryTimer = setTimeout(() => {
                 void (async () => {
                     try {
-                        const client = await pool.connect()
-                        await client.query('SELECT 1')
-                        client.release()
+                        const client = this.client
+                        if (client === undefined || client === null) return
+                        await Effect.runPromise(
+                            client
+                                .unsafe<Record<string, unknown>>('SELECT 1')
+                                .pipe(Effect.asVoid)
+                        )
                         this.recordSuccess()
                     } catch {
-                        this.scheduleRecovery(pool)
+                        this.scheduleRecovery()
                     }
                 })()
             }, delay)
         }
 
-        recordFailure(pool: Pool): void {
+        recordFailure(): void {
             this.failureCount++
             if (
                 this.failureCount >= THRESHOLD &&
@@ -83,7 +91,8 @@ export class DatabaseFailureTracker extends Context.Service<
                     error: `${String(this.failureCount)} consecutive database failures`,
                     databaseReachable: false,
                 })
-                this.scheduleRecovery(pool)
+                if (this.client !== undefined && this.client !== null)
+                    this.scheduleRecovery()
             }
         }
 

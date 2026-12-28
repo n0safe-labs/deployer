@@ -9,6 +9,7 @@ published pages summarise.
 | Architecture | [`architecture/README.md`](./architecture/README.md) |
 | Runbooks | [`runbooks/`](./runbooks/) |
 | QA / audits | [`qa/`](./qa/) |
+| Log audits | [`audit-2026-12-18-dev-logs/`](./audit-2026-12-18-dev-logs/README.md) |
 | Feature status | [`feature-status/`](./feature-status/) |
 | Model-defined API | [`model-defined-api/`](./model-defined-api/) |
 | Swarm orchestration | [`swarm-orchestration/`](./swarm-orchestration/) |

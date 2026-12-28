@@ -23,7 +23,7 @@ import { join, resolve } from 'node:path'
 import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { previewDatabaseName } from '@deployer/shared/core/modules/deployment/preview/db-branching/db-branching'
 import {
     isPreviewDatabaseName,
@@ -34,13 +34,11 @@ import {
     previewDatabaseSeedStrategy,
     shouldProvisionPreviewDatabase,
 } from '@deployer/shared/core/modules/deployment/preview/preview-database/preview-database'
+import { PurposeSecrets } from '@deployer/shared/core/modules/node-state/purpose-secrets'
 
-import {
-    RuntimeDb,
-    RuntimeDatabasePort,
-} from '../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
-import { openBackup } from '../../../database/backup/backup.rules'
+import { loadBackupKeys } from '../../../database/backup/backup-keys'
+import { openBackupWithKeys } from '../../../database/backup/backup.rules'
 import {
     databaseConnectionString,
     managedDatabaseServiceName,
@@ -72,9 +70,8 @@ export type PreviewDatabaseRequirements =
     | DockerEngine
     | ManagedDatabaseService
     | ManagedDatabaseStore
-    | PlatformSecret
-    | RuntimeDatabasePort
-    | RuntimeDb
+    | PurposeSecrets
+    | DatabasePort
 
 export type PreviewDatabaseServiceShape = {
     /** Null when the dependency is not an owned database: nothing is created. */
@@ -132,7 +129,7 @@ export class PreviewDatabaseService extends Context.Service<
                 const store = yield* ManagedDatabaseStore
                 const databases = yield* ManagedDatabaseService
                 const docker = yield* DockerEngine
-                const secretService = yield* PlatformSecret
+                const backupKeys = yield* loadBackupKeys()
 
                 const project = yield* store.list({
                     filter: {
@@ -224,21 +221,20 @@ export class PreviewDatabaseService extends Context.Service<
                                 })
                             )
                         }
-                        const secret = yield* secretService.get()
-                        if (secret === null) {
+                        if (backupKeys.accepted.length === 0) {
                             return yield* Effect.fail(
                                 new RuntimeInvalid({
-                                    reason: 'The platform secret is unavailable; a preview backup cannot be decrypted',
+                                    reason: 'The backup purpose secret is unavailable; a preview backup cannot be decrypted',
                                 })
                             )
                         }
                         const plaintext = yield* Effect.tryPromise({
                             try: async () =>
-                                openBackup(
+                                openBackupWithKeys(
                                     await readFile(
                                         join(backupRoot(), storageKey)
                                     ),
-                                    secret
+                                    backupKeys.accepted
                                 ),
                             catch: (cause) =>
                                 new RuntimeInvalid({

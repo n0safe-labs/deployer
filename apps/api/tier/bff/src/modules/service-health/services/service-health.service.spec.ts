@@ -157,7 +157,7 @@ function makeService(options: HarnessOptions = {}) {
         options.history ?? (() => Effect.succeed(snapshot()))
     )
 
-    const effectFor = vi.fn(() => ({
+    const bindEffect = vi.fn(() => ({
         containers: { list: listContainers },
     }))
     const reads = {
@@ -170,7 +170,7 @@ function makeService(options: HarnessOptions = {}) {
         Effect.runPromise(
             service.health(SERVICE_ID).pipe(
                 Effect.provideService(ServiceHealthClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as unknown as ServiceHealthClientsPort['Service']),
                 Effect.provideService(ScreenReadService, reads),
                 Effect.provideService(ServiceHealthHistoryRepository, {

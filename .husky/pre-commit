@@ -3,8 +3,8 @@ set -e
 
 # Skip during rebase/merge/cherry-pick: blocking --continue on a full check is hostile.
 GIT_DIR=$(git rev-parse --git-dir)
-if [ -d "$GIT_DIR/rebase-merge" ] || [ -d "$GIT_DIR/rebase-apply" ] || [ -f "$GIT_DIR/MERGE_HEAD" ]; then
-    echo "⏭  pre-commit: skipped (rebase/merge in progress)"
+if [ -d "$GIT_DIR/rebase-merge" ] || [ -d "$GIT_DIR/rebase-apply" ] || [ -f "$GIT_DIR/MERGE_HEAD" ] || [ -f "$GIT_DIR/CHERRY_PICK_HEAD" ] || [ -f "$GIT_DIR/REVERT_HEAD" ]; then
+    echo "⏭  pre-commit: skipped (rebase/merge/cherry-pick in progress)"
     exit 0
 fi
 
@@ -15,15 +15,23 @@ if [ -z "$STAGED" ]; then
 fi
 
 # The workspace packages the staged files belong to (by nearest package.json), one per line.
+# Root-level files are excluded: the root package.json is not a workspace package,
+# and emitting `./.` would make turbo treat the whole repository as a staged package.
 PACKAGE_DIRS=$(printf '%s\n' "$STAGED" | while IFS= read -r file; do
     dir=$(dirname "$file")
     while [ "$dir" != "." ] && [ "$dir" != "/" ] && [ ! -f "$dir/package.json" ]; do
         dir=$(dirname "$dir")
     done
-    [ -f "$dir/package.json" ] && printf './%s\n' "${dir#./}"
+    if [ "$dir" != "." ] && [ "$dir" != "/" ] && [ -f "$dir/package.json" ]; then
+        printf './%s\n' "${dir#./}"
+    fi
 done | sort -u)
 
-echo "🔎 pre-commit: type-check + tests for the staged packages, lint for the staged files"
+# ── FORMAT ──────────────────────────────────────────────────────────────────
+# Bun 1.5's built-in formatter: check staged files (read-only, nonzero on drift)
+# so a dirty staged file never lands unformatted.
+echo "🎨 pre-commit: Bun 1.5 built-in lint/format, staged format check, turbo type-check + test for the staged packages"
+bun fmt --check --staged
 
 # ── SCOPE ───────────────────────────────────────────────────────────────────
 # The packages are resolved from the STAGED FILES (nearest package.json), not from turbo's `[HEAD]`: a staged root
@@ -33,8 +41,7 @@ echo "🔎 pre-commit: type-check + tests for the staged packages, lint for the 
 # type-check: the staged packages and, through turbo's dependency graph, the packages they import, because a change
 #   here can break a consumer that still compiles on its own.
 # test: the staged packages only. A dependency's suite is long, and it is the dependency's own commit that proves it.
-#   The dashboard's `test` is the unit project; the pre-push gate runs the full check, compile included, so e2e is
-#   covered there.
+#   The dashboard's `test` is the unit project; the full repo check gate runs compile, test including e2e.
 #
 # turbo is invoked ONCE per task with every staged package as a repeated --filter, never once per package: one
 # process lets Turbo schedule the graph and re-pays its startup cost once (AGENTS.md rule 4b).
@@ -59,6 +66,9 @@ fi
 # lint runs on the staged FILES, not the packages: `bun lint` exits non-zero on
 # real problems, and the tree carries pre-existing warnings in files nobody
 # touched. Linting the diff is the version that can be enforced today.
+# Bun 1.5's root-level `bun lint --staged` is broken here (it tries to load every
+# workspace ESLint config and fails/times out on some), so pass the staged files
+# explicitly instead; per-file lint from the root works.
 LINTABLE=$(printf '%s\n' "$STAGED" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$' || true)
 if [ -n "$LINTABLE" ]; then
     printf '%s\n' "$LINTABLE" | tr '\n' '\0' | xargs -0 bun lint --no-script --type-aware

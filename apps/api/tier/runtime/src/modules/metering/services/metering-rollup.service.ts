@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { MeteringRepositoryPort } from '../metering.ports'
 import {
@@ -28,7 +29,11 @@ export type MeteringRollupShape =
         /** Rebuild recent buckets, then apply retention. Safe to call repeatedly. */
         readonly rebuild: (
             now: Date
-        ) => Effect.Effect<MeteringRollupResult, never, MeteringRepositoryPort>
+        ) => Effect.Effect<
+            MeteringRollupResult,
+            StorageFailure,
+            MeteringRepositoryPort
+        >
     }
 
 /**
@@ -77,13 +82,11 @@ export class MeteringRollupService extends Context.Service<
                 const rollups: MeteringRollup[] = []
 
                 if (!this.backfilled) {
-                    const samples = yield* Effect.promise(() =>
-                        repository.listSamples(
-                            new Date(
-                                now.getTime() - METERING_RETENTION_DAYS * DAY_MS
-                            ),
-                            now
-                        )
+                    const samples = yield* repository.listSamples(
+                        new Date(
+                            now.getTime() - METERING_RETENTION_DAYS * DAY_MS
+                        ),
+                        now
                     )
                     rollups.push(
                         ...buildRollups(samples, 'hour'),
@@ -94,11 +97,13 @@ export class MeteringRollupService extends Context.Service<
                     const windows = bucketsToRebuild(now)
                     const hourStart = windows.hours[0] ?? now
                     const dayStart = windows.days[0] ?? now
-                    const hourSamples = yield* Effect.promise(() =>
-                        repository.listSamples(hourStart, now)
+                    const hourSamples = yield* repository.listSamples(
+                        hourStart,
+                        now
                     )
-                    const daySamples = yield* Effect.promise(() =>
-                        repository.listSamples(dayStart, now)
+                    const daySamples = yield* repository.listSamples(
+                        dayStart,
+                        now
                     )
                     const wantedHours = new Set(
                         windows.hours.map((entry) => entry.getTime())
@@ -129,20 +134,20 @@ export class MeteringRollupService extends Context.Service<
                         rollup
                     )
                 }
-                yield* Effect.promise(() =>
-                    repository.upsertRollups([...unique.values()])
-                )
+                yield* repository.upsertRollups([...unique.values()])
 
                 // Retention runs AFTER the upsert, so a day is rolled up before
                 // its source samples disappear.
-                const deletedSamples = yield* Effect.promise(() =>
-                    repository.deleteSamplesBefore(cutoffs.samplesBefore)
+                const deletedSamples = yield* repository.deleteSamplesBefore(
+                    cutoffs.samplesBefore
                 )
-                const deletedHourly = yield* Effect.promise(() =>
-                    repository.deleteRollupsBefore('hour', cutoffs.hourlyBefore)
+                const deletedHourly = yield* repository.deleteRollupsBefore(
+                    'hour',
+                    cutoffs.hourlyBefore
                 )
-                const deletedDaily = yield* Effect.promise(() =>
-                    repository.deleteRollupsBefore('day', cutoffs.dailyBefore)
+                const deletedDaily = yield* repository.deleteRollupsBefore(
+                    'day',
+                    cutoffs.dailyBefore
                 )
 
                 return {

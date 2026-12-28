@@ -108,4 +108,37 @@ export class AuthCoreService extends Context.Service<
                 : Effect.sync(() => generate({}))
         }
     }
+
+    /**
+     * The same tag in a process that does not own Better Auth (`AUTH_PROVIDER=remote`).
+     *
+     * The transport still needs an auth context and `requireAuth`, so those work. Anything that would call Better Auth
+     * itself is a programming error here: identity answers sessions, and silently answering nothing would hide it.
+     */
+    static readonly remote = class RemoteAuthCoreServiceImpl implements AuthCoreServiceShape {
+        get api(): AuthCoreServiceShape['api'] {
+            throw new Error(REMOTE_AUTH_MESSAGE)
+        }
+
+        get instance(): AuthCoreServiceShape['instance'] {
+            throw new Error(REMOTE_AUTH_MESSAGE)
+        }
+
+        getModuleOptions = (): AuthModuleOptions => {
+            throw new Error(REMOTE_AUTH_MESSAGE)
+        }
+
+        createEmptyAuthUtils = (): AuthUtilsEmpty => new AuthUtilsEmpty()
+
+        requireAuth = (session: UserSession | null): UserSession =>
+            new AuthUtils(session).requireAuth()
+
+        generateAuthOpenAPISchema = (): Effect.Effect<
+            unknown,
+            AuthOpenApiGeneratorMissing
+        > => Effect.fail(new AuthOpenApiGeneratorMissing({}))
+    }
 }
+
+const REMOTE_AUTH_MESSAGE =
+    'Better Auth is not available in this process: AUTH_PROVIDER=remote'

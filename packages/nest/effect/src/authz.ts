@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/server'
-import { Context, Effect, Layer, Ref } from 'effect'
+import { Context, Effect, Layer } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
@@ -19,10 +19,7 @@ import {
     type Scope,
 } from '@deployer/auth/authz'
 import { accessOf } from '@deployer/auth/authz/meta'
-import type {
-    PermissionCatalogue,
-    PermissionStore,
-} from '@deployer/auth/permissions'
+import type { PermissionStore } from '@deployer/auth/permissions'
 
 import { Forbidden, Unauthenticated } from './access/errors'
 
@@ -228,39 +225,25 @@ export type AuthzShape = {
 }
 
 class AuthzImpl implements AuthzShape {
-    // One memo per instance. A request-scoped layer gives one per request; a process-wide one would need the
-    // `authz_epoch` key, which is a later optimisation rather than a correctness dependency.
-    private readonly memo: Ref.Ref<Map<string, CapabilitySet>>
-
-    constructor(private readonly store: PermissionStore) {
-        this.memo = Ref.makeUnsafe(new Map<string, CapabilitySet>())
-    }
+    constructor(private readonly store: PermissionStore) {}
 
     private capabilitiesFor(
         actor: Actor,
         scope: Scope
     ): Effect.Effect<CapabilitySet, AuthzUnavailable> {
-        return Effect.gen({ self: this }, function* () {
-            // The role is part of the key: a user's capabilities change when their grants change, and the legacy store
-            // derives them from the role.
-            const key = `${actor.id}\u0000${actor.role}\u0000${scope.kind}\u0000${scope.id ?? ''}`
-            const hit = (yield* Ref.get(this.memo)).get(key)
-            if (hit !== undefined) return hit
-            const resolved = yield* Effect.tryPromise({
-                try: () => this.store.capabilities(actor, scope),
-                // Fail closed: a store that cannot answer is `AuthzUnavailable`, never an empty set that reads as a
-                // policy denial and hides the outage (`SEC-055`, `SEC-098`).
-                catch: (cause) =>
-                    new AuthzUnavailable({
-                        reason: 'the permission store could not answer',
-                        cause,
-                    }),
-            })
-            yield* Ref.update(this.memo, (current) =>
-                new Map(current).set(key, resolved)
+        const unavailable = (cause: unknown) =>
+            Effect.fail(
+                new AuthzUnavailable({
+                    reason: 'the permission store could not answer',
+                    cause,
+                })
             )
-            return resolved
-        })
+        // Fail closed: a store that cannot answer is `AuthzUnavailable`, never an empty set that reads as a
+        // policy denial and hides the outage (`SEC-055`, `SEC-098`).
+        return Effect.suspend(() => this.store.capabilities(actor, scope)).pipe(
+            Effect.catch(unavailable),
+            Effect.catchDefect(unavailable)
+        )
     }
 
     private decisionOf(
@@ -347,8 +330,8 @@ export function platformRoleStore(
     table: RoleTable = SYSTEM_ROLES_TABLE
 ): PermissionStore {
     return {
-        capabilities: (actor: Actor, scope: Scope): Promise<CapabilitySet> =>
-            Promise.resolve({
+        capabilities: (actor: Actor, scope: Scope) =>
+            Effect.succeed({
                 // The table is seeded from the authz model, so these ARE catalog permissions; the projection widens them to
                 // strings because a `roles` row can only carry strings.
                 permissions: permissionsInRoles(
@@ -360,8 +343,8 @@ export function platformRoleStore(
                     scope.kind === 'platform' ? [`role ${actor.role}`] : [],
             }),
         // A process that never installed a database snapshot answers with the declaration the seed is written from.
-        snapshot: (): Promise<PermissionCatalogue> =>
-            Promise.resolve({
+        snapshot: () =>
+            Effect.succeed({
                 epoch: 0,
                 roles: Object.values(table).map((role) => ({
                     name: role.name,
@@ -567,7 +550,9 @@ export function authzGate(options: AuthzOptions) {
 
         let capabilities: CapabilitySet
         try {
-            capabilities = await options.store.capabilities(actor, scope)
+            capabilities = await Effect.runPromise(
+                options.store.capabilities(actor, scope)
+            )
         } catch {
             // `SEC-098` P-FAILCLOSED: a resolver that throws is an outage, never an allow. In enforce mode the request
             // stops with 503 (not 500: the caller may retry, the platform is degraded); in shadow it still runs, because

@@ -15,12 +15,24 @@ import {
 } from '@deployer/shared/core/modules/events/base/index'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/services/core-event-sync.service'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ProjectTransferController } from '@/modules/project-transfer/project-transfer.controller'
-import { ProjectTransferRepository } from '@/modules/project-transfer/repository'
+import {
+    ProjectTransferRepository,
+    ProjectTransferRepositoryImpl,
+} from '@/modules/project-transfer/repository'
 import { ProjectTransferService } from '@/modules/project-transfer/service'
 
 import {
@@ -35,6 +47,7 @@ import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
 import { ServiceController } from './controllers/service.controller'
+import { ServiceInternalController } from './controllers/service-internal.controller'
 import { ServiceSettingsRepository } from './repositories/service-settings.repository'
 import { ServiceStore } from './repositories/service.repository'
 import { PreviewTopologyService } from './services/preview-topology/preview-topology.service'
@@ -73,7 +86,11 @@ export class ServiceDomainModule extends createModuleContext(
             ProjectDomainModule,
             ConfigHistoryModule,
         ],
-        controllers: [ServiceController, ProjectTransferController],
+        controllers: [
+            ServiceController,
+            ServiceInternalController,
+            ProjectTransferController,
+        ],
         providers: [
             effectHostProvider(),
             // `live` scope plugins for the declarations this module's controllers write (`AUTHZ-017`).
@@ -126,7 +143,14 @@ export class ServiceDomainModule extends createModuleContext(
             },
             {
                 provide: ProjectTransferRepository,
-                useValue: ProjectTransferRepository.live,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new ProjectTransferRepositoryImpl(
+                        new PeerReads(services, secrets, 'svc-project')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
             },
             {
                 provide: ProjectTransferService,

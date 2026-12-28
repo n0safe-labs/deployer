@@ -3,6 +3,7 @@ import { Effect } from 'effect'
 
 import {
     nextPhaseFromHealth,
+    PROBED_SERVICES,
     probeServices,
     type FetchLike,
 } from '@deployer/orchestrator'
@@ -11,6 +12,7 @@ import type { OrchestratorShape } from './orchestrator.service'
 import type { ProvisioningService } from '../provisioning/provisioning.service'
 
 const DEFAULT_INTERVAL_MS = 2_000
+const PROBE_LOG_INTERVAL_MS = 30_000
 
 export interface PhaseRunnerOptions {
     readonly intervalMs?: number
@@ -34,6 +36,11 @@ export class PhaseRunner {
     private readonly logger = new Logger('PhaseRunner')
     private timer: ReturnType<typeof setInterval> | undefined
     private ticking = false
+    private readonly failingSince = new Map<string, number>()
+    private readonly lastFailureLogAt = new Map<string, number>()
+    private lastUnhealthyKey: string | undefined
+    private lastUnhealthySummaryAt = 0
+    private probeAttempts = 0
 
     constructor(
         private readonly orchestrator: OrchestratorShape,
@@ -43,10 +50,11 @@ export class PhaseRunner {
 
     start(): void {
         if (this.timer !== undefined) return
-        this.timer = setInterval(
-            () => void this.tick(),
-            this.options.intervalMs ?? DEFAULT_INTERVAL_MS
+        const intervalMs = this.options.intervalMs ?? DEFAULT_INTERVAL_MS
+        this.logger.log(
+            `Phase runner started (intervalMs=${String(intervalMs)})`
         )
+        this.timer = setInterval(() => void this.tick(), intervalMs)
         // Never hold the process open for the poller alone.
         this.timer.unref()
     }
@@ -55,6 +63,54 @@ export class PhaseRunner {
         if (this.timer === undefined) return
         clearInterval(this.timer)
         this.timer = undefined
+        this.logger.debug('Phase runner stopped')
+    }
+
+    /** WARN on a service's healthy→failed transition; summarise persistent failures at most every 30s. */
+    private recordProbeFailure(
+        service: string,
+        status?: number,
+        error?: string
+    ): void {
+        const now = Date.now()
+        const cause =
+            error ??
+            (status === undefined ? 'unhealthy' : `HTTP ${String(status)}`)
+        const firstAt = this.failingSince.get(service)
+        if (firstAt === undefined) {
+            this.failingSince.set(service, now)
+            this.lastFailureLogAt.set(service, now)
+            this.logger.warn(`Readiness probe failed for ${service}: ${cause}`)
+            return
+        }
+        const lastLogAt = this.lastFailureLogAt.get(service) ?? firstAt
+        if (now - lastLogAt >= PROBE_LOG_INTERVAL_MS) {
+            this.lastFailureLogAt.set(service, now)
+            this.logger.debug(
+                `Readiness probe still failing for ${service} after ${String(now - firstAt)} ms: ${cause}`
+            )
+        }
+    }
+
+    /** INFO when a previously failing service answers again. */
+    private recordProbeHealthy(service: string): void {
+        const firstAt = this.failingSince.get(service)
+        if (firstAt === undefined) return
+        this.failingSince.delete(service)
+        this.lastFailureLogAt.delete(service)
+        this.logger.log(
+            `Readiness probe recovered for ${service} after ${String(Date.now() - firstAt)} ms`
+        )
+    }
+
+    private recordProbe(event: {
+        readonly service: string
+        readonly ok: boolean
+        readonly status?: number
+        readonly error?: string
+    }): void {
+        if (event.ok) this.recordProbeHealthy(event.service)
+        else this.recordProbeFailure(event.service, event.status, event.error)
     }
 
     /** One reconcile-and-maybe-advance; public so the loop has a direct test. */
@@ -107,14 +163,45 @@ export class PhaseRunner {
 
             const healthy = await probeServices(
                 this.options.fetchImpl,
-                this.options.timeoutMs
+                this.options.timeoutMs,
+                (event) => {
+                    this.recordProbe(event)
+                }
             )
+            this.probeAttempts += 1
+            const unhealthy = PROBED_SERVICES.filter(
+                (service) => !healthy[service]
+            )
+            if (unhealthy.length > 0) {
+                const key = unhealthy.join(',')
+                const now = Date.now()
+                if (
+                    key !== this.lastUnhealthyKey ||
+                    now - this.lastUnhealthySummaryAt >= PROBE_LOG_INTERVAL_MS
+                ) {
+                    this.lastUnhealthyKey = key
+                    this.lastUnhealthySummaryAt = now
+                    this.logger.log(
+                        `Readiness probe summary: ${String(unhealthy.length)} service(s) unhealthy (${key}); probe ${String(this.probeAttempts)}; phase ${phase}`
+                    )
+                }
+                return
+            }
+            this.lastUnhealthyKey = undefined
+            this.lastUnhealthySummaryAt = 0
+
             const next = nextPhaseFromHealth({ phase, healthy })
             if (next === phase) return
 
             Effect.runSync(
                 this.orchestrator.advance(next, 'every service is healthy')
             )
+            this.logger.log(
+                `Tier released: phase ${phase} -> ${next} after ${String(this.probeAttempts)} probe(s)`
+            )
+            this.probeAttempts = 0
+            this.failingSince.clear()
+            this.lastFailureLogAt.clear()
             this.stop()
         } finally {
             this.ticking = false

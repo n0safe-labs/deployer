@@ -9,8 +9,8 @@ import {
 } from './mesh-initialization.service'
 
 function service(client: {
-    ping: () => Promise<unknown>
-    getLocalNode: () => Promise<unknown>
+    ping: () => Effect.Effect<unknown, unknown>
+    getLocalNode: () => Effect.Effect<unknown, unknown>
 }) {
     const createClient = vi.fn(() => client) as unknown as MeshClientFactory &
         ReturnType<typeof vi.fn>
@@ -20,8 +20,8 @@ function service(client: {
 describe('MeshInitializationService.connectToMesh', () => {
     it("opens a session on the peer's origin after pinging it", async () => {
         const { shape, createClient } = service({
-            ping: () => Promise.resolve({ ok: true }),
-            getLocalNode: () => Promise.resolve({ nodeId: 'n2' }),
+            ping: () => Effect.succeed({ ok: true }),
+            getLocalNode: () => Effect.succeed({ nodeId: 'n2' }),
         })
 
         const session = await Effect.runPromise(
@@ -43,8 +43,8 @@ describe('MeshInitializationService.connectToMesh', () => {
 
     it('fails with MeshPeerUrlInvalid for something that is not a URL', async () => {
         const { shape } = service({
-            ping: () => Promise.resolve({}),
-            getLocalNode: () => Promise.resolve({}),
+            ping: () => Effect.succeed({}),
+            getLocalNode: () => Effect.succeed({}),
         })
         expect(
             await Effect.runPromise(Effect.flip(shape.connectToMesh('nope')))
@@ -53,8 +53,8 @@ describe('MeshInitializationService.connectToMesh', () => {
 
     it('fails with MeshPeerUnreachable, carrying the reason, when the peer does not answer the ping', async () => {
         const { shape } = service({
-            ping: () => Promise.reject(new Error('ECONNREFUSED')),
-            getLocalNode: () => Promise.resolve({}),
+            ping: () => Effect.fail(new Error('ECONNREFUSED')),
+            getLocalNode: () => Effect.succeed({}),
         })
         const failure = await Effect.runPromise(
             Effect.flip(shape.connectToMesh('https://peer.example.com'))

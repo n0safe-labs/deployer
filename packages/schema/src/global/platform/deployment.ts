@@ -1,9 +1,13 @@
 import { pgEnum } from 'drizzle-orm/pg-core'
 
-import { sourceTypeSchema } from '@deployer/contracts-common'
-
-import { zodEnumToPgEnumValues } from '../utils/zod-enum'
-
+// PG appends enum labels: 0005 creates the base set and 0080 appends gitea and
+// bitbucket, so this list must match that applied migration order.
 export const sourceTypeEnum = pgEnum('source_type', [
-    ...zodEnumToPgEnumValues(sourceTypeSchema),
+    'github',
+    'gitlab',
+    'git',
+    'upload',
+    'custom',
+    'gitea',
+    'bitbucket',
 ])

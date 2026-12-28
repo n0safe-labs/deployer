@@ -5,10 +5,7 @@ import type {
     RetentionPolicyRow,
     RetentionEnforcementRunRow,
 } from '@deployer/schema/global/platform/retention'
-import {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { PlatformAuditEnforcementFailedError } from '../platform-audit.enforcement-failed.error'
 import {
@@ -108,7 +105,6 @@ function doubles() {
             | PlatformAuditRepository
             | PlatformAuditRetentionRepository
             | PlatformAuditService
-            | DatabasePort
         >
     ) =>
         Effect.runPromise(
@@ -124,10 +120,7 @@ function doubles() {
                 Effect.provideService(
                     PlatformAuditRepository,
                     {} as unknown as PlatformAuditRepository['Service']
-                ),
-                Effect.provideService(DatabasePort, {
-                    db: null as never,
-                })
+                )
             )
         )
 

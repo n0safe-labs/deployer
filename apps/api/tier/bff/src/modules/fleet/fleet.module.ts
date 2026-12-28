@@ -1,6 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { bffServiceClientOptions } from '@/clients/service-client-options'
 
 import { FleetController } from './controllers/fleet.controller'
 import { FleetClientsPort, ScanClientsPort } from './fleet.clients.port'
@@ -22,7 +23,11 @@ export class FleetModule extends createModuleContext({
         },
         {
             provide: ScanClientsPort,
-            useFactory: () => new ServiceClientRegistry({ timeoutMs: 300_000 }),
+            useFactory: () =>
+                new ServiceClientRegistry({
+                    ...bffServiceClientOptions,
+                    timeoutMs: 300_000,
+                }),
         },
         { provide: FleetService, useClass: FleetService.live },
     ],

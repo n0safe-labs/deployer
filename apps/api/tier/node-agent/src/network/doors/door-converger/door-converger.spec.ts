@@ -1,5 +1,7 @@
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { nodeAgentLog } from '@/observability/log'
 
 import {
     type ContainerSummary,
@@ -7,7 +9,7 @@ import {
     type DockerEngineShape,
     DockerEngineError,
 } from '../docker-engine/docker-engine'
-import { DoorConverger } from './door-converger'
+import { DoorConverger, resetDoorConvergerLogState } from './door-converger'
 import {
     DOOR_HASH_LABEL,
     DOOR_LABEL,
@@ -41,12 +43,14 @@ function memoryEngine() {
         network: true,
         portHolder: null as string | null,
         failStart: null as string | null,
+        failRemove: null as string | null,
     }
     const counts = { created: 0, removed: 0 }
 
     const engine: DockerEngineShape = {
         inspectContainer: (name) =>
             Effect.succeed(containers.get(name) ?? null),
+        containerStats: () => Effect.succeed({}),
         listContainers: () => Effect.succeed([]),
         containerLogs: () =>
             Effect.succeed(
@@ -94,11 +98,19 @@ function memoryEngine() {
                 if (container !== undefined) container.running = true
             })
         },
-        removeContainer: (id) =>
-            Effect.sync(() => {
+        removeContainer: (id) => {
+            if (state.failRemove !== null)
+                return Effect.fail(
+                    new DockerEngineError({
+                        status: 500,
+                        message: state.failRemove,
+                    })
+                )
+            return Effect.sync(() => {
                 counts.removed += 1
                 containers.delete(id)
-            }),
+            })
+        },
         imageExists: () => Effect.succeed(true),
         pullImage: () => Effect.void,
         networkExists: () => Effect.succeed(state.network),
@@ -121,6 +133,15 @@ const converge = (
     )
 
 describe('DoorConverger', () => {
+    beforeEach(() => {
+        resetDoorConvergerLogState()
+    })
+
+    afterEach(() => {
+        resetDoorConvergerLogState()
+        vi.restoreAllMocks()
+    })
+
     it('does nothing before the API published a plan', async () => {
         const fake = memoryEngine()
 
@@ -265,6 +286,33 @@ describe('DoorConverger', () => {
         expect(fake.containers.size).toBe(0)
     })
 
+    it('logs a cleanup failure after a failed start instead of swallowing it', async () => {
+        const warn = vi
+            .spyOn(nodeAgentLog, 'warn')
+            .mockImplementation(() => undefined)
+        const fake = memoryEngine()
+        fake.state.failStart = 'address already in use'
+        fake.state.failRemove = 'engine refused removal'
+
+        const views = await converge(fake.engine, setting, null, null)
+
+        expect(views[0]).toMatchObject({
+            state: 'failed',
+            detail: 'address already in use',
+        })
+        const messages = warn.mock.calls.map(([message]) => String(message))
+        expect(
+            messages.some((message) =>
+                message.includes('cleanup after failed start failed')
+            )
+        ).toBe(true)
+        expect(
+            messages.some((message) =>
+                message.includes('engine refused removal')
+            )
+        ).toBe(true)
+    })
+
     it('waits for the overlay instead of failing hard', async () => {
         const fake = memoryEngine()
         fake.state.network = false
@@ -283,5 +331,174 @@ describe('DoorConverger', () => {
 
         expect(labels[DOOR_LABEL]).toBe('local')
         expect(labels[DOOR_HASH_LABEL]).toMatch(/^[0-9a-f]{16}$/)
+    })
+
+    it('logs creation once and stays quiet on a steady pass', async () => {
+        const info = vi
+            .spyOn(nodeAgentLog, 'info')
+            .mockImplementation(() => undefined)
+        const fake = memoryEngine()
+        const single = {
+            ...setting,
+            lanes: { ...setting.lanes, private: null },
+        }
+
+        await converge(fake.engine, single, '100.88.4.2', null)
+        expect(info).toHaveBeenCalledTimes(1)
+        expect(info.mock.calls[0]?.[0]).toContain('created')
+
+        await converge(fake.engine, single, '100.88.4.2', null)
+        expect(info).toHaveBeenCalledTimes(1)
+    })
+
+    it('logs a port-held wait once and logs recovery', async () => {
+        const info = vi
+            .spyOn(nodeAgentLog, 'info')
+            .mockImplementation(() => undefined)
+        const fake = memoryEngine()
+        const single = {
+            ...setting,
+            lanes: { ...setting.lanes, private: null },
+        }
+        fake.state.portHolder = 'deployer-traefik'
+
+        await converge(fake.engine, single, '100.88.4.2', null)
+        await converge(fake.engine, single, '100.88.4.2', null)
+
+        const waits = info.mock.calls.filter(([message]) =>
+            String(message).includes('waiting')
+        )
+        expect(waits).toHaveLength(1)
+        expect(String(waits[0]?.[0])).toContain('deployer-traefik')
+
+        fake.state.portHolder = null
+        await converge(fake.engine, single, '100.88.4.2', null)
+
+        const recovered = info.mock.calls.filter(([message]) =>
+            String(message).includes('recovered')
+        )
+        expect(recovered).toHaveLength(1)
+    })
+
+    it('logs a missing-network wait once and logs recovery', async () => {
+        const info = vi
+            .spyOn(nodeAgentLog, 'info')
+            .mockImplementation(() => undefined)
+        const fake = memoryEngine()
+        const single = {
+            ...setting,
+            lanes: { ...setting.lanes, private: null },
+        }
+        fake.state.network = false
+
+        await converge(fake.engine, single, '100.88.4.2', null)
+        await converge(fake.engine, single, '100.88.4.2', null)
+
+        expect(
+            info.mock.calls.filter(([message]) =>
+                String(message).includes('waiting')
+            )
+        ).toHaveLength(1)
+
+        fake.state.network = true
+        await converge(fake.engine, single, '100.88.4.2', null)
+
+        expect(
+            info.mock.calls.filter(([message]) =>
+                String(message).includes('recovered')
+            )
+        ).toHaveLength(1)
+    })
+
+    it('logs a failed start once while it persists, logs a changed failure, and logs recovery', async () => {
+        const warn = vi
+            .spyOn(nodeAgentLog, 'warn')
+            .mockImplementation(() => undefined)
+        const info = vi
+            .spyOn(nodeAgentLog, 'info')
+            .mockImplementation(() => undefined)
+        const fake = memoryEngine()
+        const single = {
+            ...setting,
+            lanes: { ...setting.lanes, private: null },
+        }
+        fake.state.failStart = 'address already in use'
+
+        await converge(fake.engine, single, null, null)
+        await converge(fake.engine, single, null, null)
+
+        const failed = warn.mock.calls.filter(([message]) =>
+            String(message).includes('failed')
+        )
+        expect(failed).toHaveLength(1)
+        expect(String(failed[0]?.[0])).toContain('address already in use')
+
+        fake.state.failStart = 'permission denied'
+        await converge(fake.engine, single, null, null)
+        expect(
+            warn.mock.calls.filter(([message]) =>
+                String(message).includes('permission denied')
+            )
+        ).toHaveLength(1)
+
+        fake.state.failStart = null
+        await converge(fake.engine, single, null, null)
+        expect(
+            info.mock.calls.filter(([message]) =>
+                String(message).includes('recovered')
+            )
+        ).toHaveLength(1)
+    })
+
+    it('logs a foreign container failure once and not on every pass', async () => {
+        const warn = vi
+            .spyOn(nodeAgentLog, 'warn')
+            .mockImplementation(() => undefined)
+        const fake = memoryEngine()
+        const single = {
+            ...setting,
+            lanes: { ...setting.lanes, private: null },
+        }
+        fake.containers.set('deployer-door-local', {
+            id: 'foreign-1',
+            running: true,
+            labels: {},
+            networks: [],
+            networkAddresses: {},
+            publishedPorts: [],
+            health: 'none',
+            healthcheckCommand: null,
+            healthLog: null,
+        })
+
+        await converge(fake.engine, single, null, null)
+        await converge(fake.engine, single, null, null)
+
+        const warnings = warn.mock.calls.filter(([message]) =>
+            String(message).includes('is not a door')
+        )
+        expect(warnings).toHaveLength(1)
+    })
+
+    it('logs removal when a lane is disabled', async () => {
+        const info = vi
+            .spyOn(nodeAgentLog, 'info')
+            .mockImplementation(() => undefined)
+        const fake = memoryEngine()
+        await converge(fake.engine, setting, '100.88.4.2', null)
+        info.mockClear()
+
+        await converge(
+            fake.engine,
+            { ...setting, lanes: { ...setting.lanes, private: null } },
+            '100.88.4.2',
+            null
+        )
+
+        expect(
+            info.mock.calls.some(([message]) =>
+                String(message).includes('Removed door deployer-door-private')
+            )
+        ).toBe(true)
     })
 })

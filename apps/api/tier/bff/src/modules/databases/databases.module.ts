@@ -1,6 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { DatabasesController } from './controllers/databases.controller'
 import { DatabasesClientsPort } from './databases.clients.port'

@@ -8,10 +8,6 @@ import {
     RuntimeTimeoutError,
     isRuntimeError,
 } from '../errors'
-import {
-    combineSignals,
-    timeoutSignal,
-} from '@deployer/orpc-utils/client/fetch-with-timeout'
 import { isTimeoutError } from '@deployer/orpc-utils/client/normalize-error'
 import { redactSecret } from '@deployer/orpc-utils/client/redact'
 
@@ -41,7 +37,10 @@ export type UnixSocketFetchOptions = {
      * adds it to a URL, a header the caller did not send, or a log.
      */
     readonly token?: string
-    /** Deadline for a response, in milliseconds; `0` disables it. */
+    /**
+     * Deadline for the response headers, in milliseconds; `0` disables it. A
+     * streaming body (SSE) that outlives the deadline is not cut.
+     */
     readonly timeoutMs?: number
 }
 
@@ -55,7 +54,13 @@ type PreparedRequest = {
 }
 
 type AbortPlan = {
+    /** The caller's signal, forwarded unchanged; the transport adds none. */
     readonly signal: AbortSignal | undefined
+    /**
+     * Rejects with a `TimeoutError` when no response headers arrived in time;
+     * `undefined` when `timeoutMs` is `0`.
+     */
+    readonly deadline: Promise<never> | undefined
     readonly timedOut: () => boolean
     readonly cleanup: () => void
 }
@@ -136,14 +141,26 @@ export function unixSocketFetch(
             inFlight.delete(outgoing)
         })
 
+        const headers = receiveResponse(outgoing, prepared.body)
+        // The deadline can win this race, and the destroy below then rejects
+        // `headers` late. Attach the handler before the race so that late
+        // rejection is not reported as unhandled.
+        void headers.catch(() => undefined)
+
         try {
-            const incoming = await receiveResponse(outgoing, prepared.body)
+            const incoming =
+                abort.deadline === undefined
+                    ? await headers
+                    : await Promise.race([headers, abort.deadline])
+            // The headers arrived, so the deadline is spent. A streaming body
+            // (an SSE log stream) is allowed to stay open from here on.
+            abort.cleanup()
             inFlight.add(incoming)
             incoming.once('close', () => {
                 inFlight.delete(incoming)
             })
-            // The caller's abort link must stay live while the body streams;
-            // it is released when the response ends or is destroyed.
+            // Idempotent: the headers already cleared the deadline, and a
+            // response that ends or is destroyed must leave the plan inert.
             incoming.once('close', abort.cleanup)
             if (isClosed()) {
                 // `close()` won the race with the response headers: do not hand
@@ -153,6 +170,9 @@ export function unixSocketFetch(
             }
             return toResponse(incoming, prepared.method)
         } catch (error) {
+            // A deadline that won the race leaves the request pending, so
+            // release the socket instead of waiting for a server that is late.
+            if (abort.timedOut()) outgoing.destroy()
             abort.cleanup()
             throw mapRequestError(error, {
                 socketPath,
@@ -321,43 +341,55 @@ function createAbortPlan(
     caller: AbortSignal | undefined
 ): AbortPlan {
     let timedOut = false
-    const cleanups: (() => void)[] = []
-    let timeout: AbortSignal | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let deadline: Promise<never> | undefined
 
     if (timeoutMs > 0) {
-        // `timeoutSignal` is `AbortSignal.timeout` where the runtime has it
-        // and a guarded controller fallback (with a `TimeoutError` reason)
-        // elsewhere; either way the listener below marks the timeout.
-        timeout = timeoutSignal(timeoutMs)
-        if (timeout.aborted) {
-            if (isTimeoutError(timeout.reason)) timedOut = true
-        } else {
-            const markTimedOut = (): void => {
+        deadline = new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => {
+                // The mapper reads the flag, the race reads the reason; both
+                // have to say "timeout".
                 timedOut = true
-            }
-            timeout.addEventListener('abort', markTimedOut, { once: true })
-            const signal = timeout
-            cleanups.push(() => {
-                signal.removeEventListener('abort', markTimedOut)
-            })
-        }
+                reject(deadlineReason())
+            }, timeoutMs)
+        })
+        // A deadline nobody waits for after the headers must not keep the
+        // process alive.
+        const unref = (
+            timer as unknown as { readonly unref?: (() => void) | undefined }
+        ).unref
+        if (typeof unref === 'function') unref.call(timer)
     }
 
-    // The shared combinator forwards either source's abort reason (caller's
-    // first, as before) and hands back the cleanup for its fallback listeners.
-    const combined = combineSignals(caller, timeout)
-    cleanups.push(combined.cleanup)
-    const signal = combined.signal
     let cleaned = false
     return {
-        signal,
+        // The deadline bounds the wait for headers, so it must not be a request
+        // signal: `request()` destroys the response when its signal aborts,
+        // which would cut a streaming body. Only the caller cancels both.
+        signal: caller,
+        deadline,
         timedOut: () => timedOut,
         cleanup: () => {
             if (cleaned) return
             cleaned = true
-            for (const cleanup of cleanups) cleanup()
+            if (timer !== undefined) clearTimeout(timer)
         },
     }
+}
+
+/** The rejection a deadline produces; classification matches on the name. */
+function deadlineReason(): Error {
+    if (typeof DOMException !== 'undefined') {
+        return new DOMException(
+            'The runtime API sent no headers before the deadline.',
+            'TimeoutError'
+        )
+    }
+    const error = new Error(
+        'The runtime API sent no headers before the deadline.'
+    )
+    error.name = 'TimeoutError'
+    return error
 }
 
 function receiveResponse(

@@ -38,6 +38,7 @@ import {
 } from '@deployer/supervision'
 
 import {
+    describeDockerFailure,
     SupervisedResourceMissing,
     SupervisedResourceUnavailable,
 } from '../errors'
@@ -79,7 +80,10 @@ export type GlobalDbHaConfig = {
 export type GlobalDbDeps = {
     readonly engine: DockerEngineShape
     readonly config: GlobalDbConfig
-    readonly logger: { readonly log: (message: string) => void }
+    readonly logger: {
+        readonly log: (message: string) => void
+        readonly warn?: (message: string) => void
+    }
 }
 
 export type GlobalDbSupervisor = {
@@ -96,6 +100,16 @@ export function makeGlobalDbSupervisor({
 }: GlobalDbDeps): GlobalDbSupervisor {
     const ops = new SwarmServiceOpsLive(engine)
     const provisioner = makePostgresProvisioner(engine)
+
+    const warn = (message: string): void => {
+        if (logger.warn !== undefined) logger.warn(message)
+        else logger.log(message)
+    }
+    let lastManagedProbeFailure: string | null = null
+    let lastExternalStatus: {
+        readonly healthy: boolean
+        readonly cause: string | null
+    } | null = null
 
     const serviceName = () => managedPostgresServiceName(config.prefix())
     const swarmSpec = (): SwarmServiceSpecInput =>
@@ -221,6 +235,15 @@ export function makeGlobalDbSupervisor({
      * running task. A single-task database with HA requested is `single` (and unhealthy), never "HA".
      */
     const probeManaged = Effect.gen(function* () {
+        let failure: string | null = null
+        const recordFailure = (error: unknown): void => {
+            const cause = describeDockerFailure(error)
+            if (failure === null) failure = cause
+            if (lastManagedProbeFailure === cause) return
+            lastManagedProbeFailure = cause
+            warn(`managed Postgres probe failed: ${cause}`)
+        }
+
         const service = yield* ops.serviceHealth(serviceName()).pipe(
             Effect.map((health) => ({
                 serviceId: health.id ?? null,
@@ -231,13 +254,27 @@ export function makeGlobalDbSupervisor({
                 runningTasks: health.runningTasks,
                 totalTasks: health.totalTasks,
             })),
-            // Absent (404) or the engine is not a manager.
-            Effect.orElseSucceed(() => null)
+            // Absent (404) is missing; any other engine failure is a failed probe, never "missing".
+            Effect.catchTag('DockerNotFound', () => Effect.succeed(null)),
+            Effect.catch((error) =>
+                Effect.sync(() => {
+                    recordFailure(error)
+                    return null
+                })
+            )
         )
         // Data-volume usage (`Size` may be null until docker has COW stats).
         const inspected = yield* engine.volumes
             .inspect(MANAGED_POSTGRES_VOLUME_NAME)
-            .pipe(Effect.orElseSucceed(() => null))
+            .pipe(
+                Effect.catchTag('DockerNotFound', () => Effect.succeed(null)),
+                Effect.catch((error) =>
+                    Effect.sync(() => {
+                        recordFailure(error)
+                        return null
+                    })
+                )
+            )
         const volume =
             inspected === null
                 ? null
@@ -273,7 +310,17 @@ export function makeGlobalDbSupervisor({
                     )
                     const health = yield* ops
                         .serviceHealth(name)
-                        .pipe(Effect.orElseSucceed(() => null))
+                        .pipe(
+                            Effect.catchTag('DockerNotFound', () =>
+                                Effect.succeed(null)
+                            ),
+                            Effect.catch((error) =>
+                                Effect.sync(() => {
+                                    recordFailure(error)
+                                    return null
+                                })
+                            )
+                        )
                     replicas.push({
                         name,
                         runningTasks: health?.runningTasks ?? 0,
@@ -290,11 +337,14 @@ export function makeGlobalDbSupervisor({
         }
 
         return {
-            mode: 'managed' as const,
-            service,
-            volume,
-            publishedPort: swarmSpec().endpointPorts[0]?.publishedPort ?? null,
-            ha: { requested, state, reason, replicas },
+            managed: {
+                mode: 'managed' as const,
+                service,
+                volume,
+                publishedPort: swarmSpec().endpointPorts[0]?.publishedPort ?? null,
+                ha: { requested, state, reason, replicas },
+            },
+            failure,
         }
     })
 
@@ -312,37 +362,74 @@ export function makeGlobalDbSupervisor({
 
         if (!isManagedDatabase()) {
             const external = yield* probeExternalDatabase(config.databaseUrl())
+            const failureCause = external.select1.ok
+                ? null
+                : (external.failureReason ?? 'SELECT 1 failed')
+            const detail = external.select1.ok
+                ? `database reachable (${String(external.tableCount)} tables in "${external.database}")`
+                : `database unreachable — ${failureCause ?? 'SELECT 1 failed'}`
+            if (
+                lastExternalStatus === null ||
+                lastExternalStatus.healthy !== external.select1.ok ||
+                lastExternalStatus.cause !== failureCause
+            ) {
+                const recovered =
+                    external.select1.ok &&
+                    lastExternalStatus !== null &&
+                    !lastExternalStatus.healthy
+                lastExternalStatus = {
+                    healthy: external.select1.ok,
+                    cause: failureCause,
+                }
+                if (external.select1.ok) {
+                    logger.log(
+                        `${recovered ? 'External database UP (recovered)' : 'External database UP'}: ${detail}`
+                    )
+                } else {
+                    warn(`External database DOWN: ${failureCause ?? 'SELECT 1 failed'}`)
+                }
+            }
             return {
                 healthy: external.select1.ok,
-                detail: external.select1.ok
-                    ? `database reachable (${String(external.tableCount)} tables in "${external.database}")`
-                    : 'database unreachable — SELECT 1 failed',
+                detail,
                 payload: {
                     ...stamp(startedAt),
                     mode: 'external' as const,
-                    ...external,
+                    select1: external.select1,
+                    tableCount: external.tableCount,
+                    tables: external.tables,
+                    database: external.database,
                 },
             }
         }
 
-        const managed = yield* probeManaged
+        const observed = yield* probeManaged
+        const managed = observed.managed
+        if (observed.failure === null) lastManagedProbeFailure = null
         const runningTasks = managed.service?.runningTasks ?? 0
         const exists = managed.service?.exists === true
         const haConverged =
             !managed.ha.requested || managed.ha.state === 'replicas-converged'
-        const healthy = exists && runningTasks > 0 && haConverged
+        const healthy =
+            observed.failure === null &&
+            exists &&
+            runningTasks > 0 &&
+            haConverged
         const haNote = managed.ha.requested
             ? `; HA ${managed.ha.state}${managed.ha.reason === null ? '' : `: ${managed.ha.reason}`}`
             : ''
         return {
             healthy,
-            detail: healthy
-                ? `managed Postgres service running (tasks=${String(runningTasks)}, host :${String(managed.publishedPort ?? '?')}, volume ${String(managed.volume?.sizeBytes ?? '?')} B${haNote})`
-                : !exists
-                  ? 'managed Postgres swarm service missing'
-                  : runningTasks > 0
-                    ? `managed Postgres primary is running but HA is not converged (tasks=${String(runningTasks)}${haNote})`
-                    : `managed Postgres service exists but has no running task (tasks=${String(runningTasks)})${haNote}`,
+            detail:
+                observed.failure !== null
+                    ? `managed Postgres probe failed: ${observed.failure}`
+                    : healthy
+                      ? `managed Postgres service running (tasks=${String(runningTasks)}, host :${String(managed.publishedPort ?? '?')}, volume ${String(managed.volume?.sizeBytes ?? '?')} B${haNote})`
+                      : !exists
+                        ? 'managed Postgres swarm service missing'
+                        : runningTasks > 0
+                          ? `managed Postgres primary is running but HA is not converged (tasks=${String(runningTasks)}${haNote})`
+                          : `managed Postgres service exists but has no running task (tasks=${String(runningTasks)})${haNote}`,
             payload: { ...stamp(startedAt), ...managed },
         }
     })

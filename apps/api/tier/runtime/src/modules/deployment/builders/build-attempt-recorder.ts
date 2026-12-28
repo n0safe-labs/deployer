@@ -1,12 +1,15 @@
-import { Context, Effect } from 'effect'
+import { Effect } from 'effect'
 
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-import type { BuildStage as ContractBuildStage } from '@deployer/runtime-contracts/modules/builds'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+    type DatabaseShape,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+import type { BuildStage as ContractBuildStage } from '@deployer/runtime-contracts/modules/builds'
+import type { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     appendBuildLogChunk,
@@ -28,8 +31,6 @@ import {
     BuildLogPipeline,
     type BuildLogChunkPayload,
 } from '../../builds/build-log-pipeline/build-log-pipeline'
-
-type RuntimeDbHandle = Context.Service.Shape<typeof RuntimeDb>
 
 export type OpenBuildAttemptRecorderInput = {
     readonly deploymentId: string
@@ -63,10 +64,7 @@ export class BuildAttemptRecorder {
         readonly projectId: string | null,
         readonly buildServerLabel: string | null,
         readonly startedAt: string | null,
-        private readonly database: RuntimeDbHandle,
-        private readonly port: Context.Service.Shape<
-            typeof RuntimeDatabasePort
-        >,
+        private readonly database: DatabaseShape,
         input: OpenBuildAttemptRecorderInput
     ) {
         const id = this.attemptId
@@ -102,51 +100,40 @@ export class BuildAttemptRecorder {
 
     /**
      * Opens a row, or returns a tail-only recorder when the ledger is
-     * unreachable (existing specs provide a bare handle; a database blip must
-     * not stop a build).
+     * unreachable (a database blip must not stop a build).
      */
     static open(
-        input: OpenBuildAttemptRecorderInput
-    ): Effect.Effect<
-        BuildAttemptRecorder,
-        never,
-        RuntimeDb | RuntimeDatabasePort
-    > {
+        input: OpenBuildAttemptRecorderInput,
+        peer?: PeerReads
+    ): Effect.Effect<BuildAttemptRecorder, never, DatabasePort> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            const port = yield* RuntimeDatabasePort
+            const database = yield* DatabasePort
             const serviceId = input.serviceId
-            const opened =
-                typeof (database as { use?: unknown } | null)?.use ===
-                'function'
-                    ? yield* database
-                          .use((db) =>
-                              openBuildAttempt(db, {
-                                  deploymentId: input.deploymentId,
-                                  serviceId:
-                                      serviceId.trim() === ''
-                                          ? null
-                                          : serviceId,
-                                  builderRequested: input.builderRequested,
-                                  sourceRef: input.sourceRef,
-                              })
-                          )
-                          .pipe(
-                              Effect.provideService(RuntimeDatabasePort, port),
-                              Effect.catchCause((cause) =>
-                                  Effect.logWarning(
-                                      `The build attempt could not be opened; continuing without attempt bookkeeping (${String(cause)})`
-                                  ).pipe(Effect.as(null))
-                              )
-                          )
-                    : null
+            const opened = yield* storage(database, (db) =>
+                openBuildAttempt(
+                    db,
+                    {
+                        deploymentId: input.deploymentId,
+                        serviceId:
+                            serviceId.trim() === '' ? null : serviceId,
+                        builderRequested: input.builderRequested,
+                        sourceRef: input.sourceRef,
+                    },
+                    peer
+                )
+            ).pipe(
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `The build attempt could not be opened; continuing without attempt bookkeeping (${String(cause)})`
+                    ).pipe(Effect.as(null))
+                )
+            )
             return new BuildAttemptRecorder(
                 opened?.attempt.id ?? null,
                 opened?.projectId ?? null,
                 opened?.buildServerLabel ?? null,
                 opened?.attempt.startedAt?.toISOString() ?? null,
                 database,
-                port,
                 input
             )
         })
@@ -261,16 +248,14 @@ export class BuildAttemptRecorder {
         )
     }
 
-    private attemptEffect<A>(
-        fn: (db: GlobalDatabase) => Promise<A>
-    ): Effect.Effect<A, unknown> {
-        return this.database
-            .use(fn)
-            .pipe(Effect.provideService(RuntimeDatabasePort, this.port))
+    private attemptEffect<A, E>(
+        fn: (db: GlobalDatabase) => Effect.Effect<A, E>
+    ): Effect.Effect<A, StorageFailure> {
+        return storage(this.database, fn)
     }
 
-    private bestEffort(
-        fn: (db: GlobalDatabase) => Promise<unknown>
+    private bestEffort<E>(
+        fn: (db: GlobalDatabase) => Effect.Effect<unknown, E>
     ): Effect.Effect<void> {
         if (this.attemptId === null) return Effect.void
         return this.attemptEffect(fn).pipe(

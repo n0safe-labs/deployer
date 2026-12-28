@@ -1,12 +1,21 @@
 # =====================================================================
 # Drizzle Gateway BASE config — INCLUDE-ONLY (real base: image, ports,
-# store volume). Reaches DBs over the shared network by alias. Host port
-# defaults to 4984 (4983 collides with api-dev drizzle-studio).
+# store volume, DB healthcheck). Reaches DBs over the shared network by
+# alias (`global-db`; the dev global-db also carries `compose-global-db`
+# there). Host port defaults to 4984 (4983 collides with api-dev
+# drizzle-studio).
 # =====================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   drizzle-gateway:
     image: ghcr.io/drizzle-team/gateway:latest
     restart: unless-stopped
+    logging: *logging
     environment:
       PORT: "4983"
       MASTERPASS: ${DRIZZLE_GATEWAY_MASTERPASS:-change-me}
@@ -14,3 +23,28 @@ services:
       - "127.0.0.1:${DRIZZLE_GATEWAY_PORT:-4984}:4983"
     volumes:
       - drizzle-gateway:/app
+    healthcheck:
+      # The image's baked probe only checks the local `/health` listener, so a
+      # gateway with an unresolvable DB hostname still reports healthy
+      # (DL-048). Bun is in the image (there is no shell): probe the local
+      # listener AND run one real query against `DATABASE_URL_Deployer`.
+      test:
+        - CMD
+        - bun
+        - -e
+        - |
+          let ok = false
+          try {
+            const port = Number.parseInt(process.env.PORT || '4983', 10)
+            const res = await fetch('http://127.0.0.1:' + port + '/health', { signal: AbortSignal.timeout(3000) })
+            if (res.status !== 200) throw new Error('gateway health status ' + res.status)
+            const sql = new Bun.SQL({ url: process.env.DATABASE_URL_Deployer, max: 1, connectionTimeout: 3 })
+            try { await sql`select 1`; ok = true } finally { await sql.close() }
+          } catch (error) {
+            console.error(String(error?.message ?? error).replace(/\/\/[^@]+@/, '//***@'))
+          }
+          process.exit(ok ? 0 : 1)
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { parseTraefikAccessLogLine } from './requests.parser'
 import {
     describeSource,
     toTraefikIngress,
@@ -35,6 +36,40 @@ describe('toTraefikIngress', () => {
             writesToFile: false,
         })
         expect(traefikAccessLogUsable(source)).toBe(true)
+    })
+
+    it('accepts the dev compose flags with dropped headers and parses v3.6 JSON stdout', () => {
+        const source = ingress([
+            '--log.level=INFO',
+            '--accesslog=true',
+            '--accesslog.format=json',
+            '--accesslog.fields.headers.defaultmode=drop',
+        ])
+        expect(traefikAccessLogUsable(source)).toBe(true)
+
+        const event = parseTraefikAccessLogLine(
+            JSON.stringify({
+                ClientAddr: '203.0.113.7:53124',
+                ClientHost: '203.0.113.7',
+                RequestHost: 'api.deployer.localhost',
+                RequestMethod: 'GET',
+                RequestPath: '/health',
+                DownstreamStatus: 200,
+                StartUTC: '2026-12-18T12:34:56.789Z',
+                Duration: 1_500_000,
+                DownstreamContentSize: 2,
+                RouterName: 'api@docker',
+                ServiceName: 'api@docker',
+                entryPointName: 'web',
+            })
+        )
+        expect(event).toMatchObject({
+            method: 'GET',
+            host: 'api.deployer.localhost',
+            path: '/health',
+            status: 200,
+            entryPoint: 'web',
+        })
     })
 
     it('treats a missing --accesslog as not configured', () => {

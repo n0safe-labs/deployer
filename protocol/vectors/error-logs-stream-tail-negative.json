@@ -1,0 +1,32 @@
+{
+  "name": "error-logs-stream-tail-negative",
+  "description": "logs.stream rejects tail=-1 below the minimum of 0 with 400 BAD_REQUEST.",
+  "procedure": "logs.stream",
+  "category": "error",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/logs/stream",
+    "query": {
+      "tail": -1
+    },
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 400,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "BAD_REQUEST"
+    }
+  }
+}

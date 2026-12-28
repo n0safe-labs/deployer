@@ -28,7 +28,7 @@ import {
     type SwarmProcessInfo,
 } from '@deployer/supervision'
 
-import { SupervisedResourceMissing } from '../errors'
+import { describeDockerFailure, SupervisedResourceMissing } from '../errors'
 import {
     attachOverlay,
     SwarmServiceOpsLive,
@@ -215,6 +215,8 @@ export function makeRedisSupervisor({
 
     const network = () => platformNetworkName(config.prefix())
 
+    let lastManagedMessage: string | null = null
+
     const converge: Effect.Effect<void, unknown> = Effect.suspend(() => {
         const { runtime } = resolveRuntime()
 
@@ -222,16 +224,20 @@ export function makeRedisSupervisor({
             return ops.wireExternalToSwarm(network(), serviceName()).pipe(
                 Effect.tap((overlay) =>
                     Effect.sync(() => {
-                        logger.log(
+                        const message =
                             overlay === null
                                 ? 'Redis managed (compose/operator) — no swarm to bridge, compose network only'
                                 : `Redis managed (compose/operator) — wired external to swarm overlay ${overlay}`
-                        )
+                        if (lastManagedMessage === message) return
+                        lastManagedMessage = message
+                        logger.log(message)
                     })
                 ),
                 Effect.asVoid
             )
         }
+
+        lastManagedMessage = null
 
         const swarm = Effect.gen(function* () {
             const overlay = yield* ops.ensureOverlay(network())
@@ -290,7 +296,7 @@ export function makeRedisSupervisor({
             Effect.catch((error) =>
                 Effect.succeed<ProbeResult<RedisSupervisorPayload>>({
                     healthy: false,
-                    detail: `Redis swarm service probe failed: ${error instanceof Error ? error.message : String(error)}`,
+                    detail: `Redis swarm service probe failed: ${describeDockerFailure(error)}`,
                     payload: payload(startedAt, runtime),
                 })
             )

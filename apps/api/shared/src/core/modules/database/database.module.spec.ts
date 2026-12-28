@@ -16,7 +16,11 @@ import {
 } from './database-connection'
 import { DatabaseModule } from './database.module'
 import { GlobalDatabaseService } from './global/global-database/global-database.service'
-import { BackgroundDatabasePort } from './storage'
+import { PlatformDatabaseResource } from './global/platform-database'
+import {
+    BackgroundDatabasePort,
+    PlatformDatabasePort,
+} from './storage'
 
 // Mock heavy sub-modules that trigger env validation and real DB connections
 vi.mock('./global/global-database.module', async () => {
@@ -30,12 +34,17 @@ vi.mock('./global/global-database.module', async () => {
     } = await import('./database-connection')
     const { GlobalDatabaseService } =
         await import('./global/global-database/global-database.service')
+    const { PlatformDatabaseResource } =
+        await import('./global/platform-database')
     return {
         GlobalDatabaseModule: {
             global: true,
             module: class {},
             providers: [
-                { provide: GLOBAL_DATABASE_POOL, useValue: {} },
+                {
+                    provide: GLOBAL_DATABASE_POOL,
+                    useValue: { unsafe: vi.fn() },
+                },
                 { provide: GLOBAL_DATABASE_BACKGROUND_POOL, useValue: {} },
                 {
                     provide: GlobalDatabaseService,
@@ -53,6 +62,10 @@ vi.mock('./global/global-database.module', async () => {
                     provide: GLOBAL_DATABASE_BACKGROUND_SERVICE,
                     useValue: { db: { execute: vi.fn() } },
                 },
+                {
+                    provide: PlatformDatabaseResource,
+                    useValue: { database: { execute: vi.fn() } },
+                },
             ],
             exports: [
                 GLOBAL_DATABASE_POOL,
@@ -61,6 +74,7 @@ vi.mock('./global/global-database.module', async () => {
                 GLOBAL_DATABASE_CONNECTION,
                 GLOBAL_DATABASE_BACKGROUND_CONNECTION,
                 GLOBAL_DATABASE_BACKGROUND_SERVICE,
+                PlatformDatabaseResource,
             ],
         },
     }
@@ -127,7 +141,7 @@ describe('DatabaseModule', () => {
             .overrideProvider(GLOBAL_DATABASE_CONNECTION)
             .useValue({ execute: vi.fn() })
             .overrideProvider(GLOBAL_DATABASE_POOL)
-            .useValue({})
+            .useValue({ unsafe: vi.fn() })
             .overrideProvider(GLOBAL_DATABASE_BACKGROUND_POOL)
             .useValue({})
             .compile()
@@ -153,6 +167,20 @@ describe('DatabaseModule', () => {
         expect(module.get(BackgroundDatabasePort)).toBe(
             module.get(GLOBAL_DATABASE_BACKGROUND_SERVICE)
         )
+    })
+
+    it('should provide and export PlatformDatabasePort over the platform resource', () => {
+        const resource = module.get(
+            PlatformDatabaseResource
+        ) as unknown as { database: unknown }
+        expect(module.get(PlatformDatabasePort)).toEqual({
+            db: resource.database,
+        })
+        expect(
+            (Reflect.getMetadata('exports', DatabaseModule) as unknown[]).includes(
+                PlatformDatabasePort
+            )
+        ).toBe(true)
     })
 
     it('should provide LOCAL_DATABASE_CONNECTION', () => {

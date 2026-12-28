@@ -66,7 +66,7 @@ const storeOf = (grants: Readonly<Record<string, readonly Permission[]>>) => ({
         _actor: unknown,
         scope: { readonly kind: string; readonly id?: string }
     ) =>
-        Promise.resolve({
+        Effect.succeed({
             permissions: grants[`${scope.kind}:${scope.id ?? ''}`] ?? [],
             sources: [],
         }),

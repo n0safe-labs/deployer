@@ -70,9 +70,9 @@ the deployment env file — `scripts/install.sh` runs
 1. fetches the manifest (or a channel index and then the selected manifest);
 2. verifies the Ed25519 signature with the pinned public key;
 3. refuses a registry image that is not pinned by digest;
-4. maps all twelve platform images onto the existing `DEPLOYER_*_IMAGE`,
-   `MANAGED_WEB_APP_IMAGE`, `NODE_AGENT_IMAGE`, `DEPLOYER_SCANNER_RUNNER_IMAGE`
-   and `DEPLOYER_INSTALL_IMAGE` variables.
+4. maps all eighteen platform images onto the existing `DEPLOYER_*_IMAGE`,
+   `MANAGED_WEB_APP_IMAGE`, `NODE_AGENT_IMAGE` and
+   `DEPLOYER_SCANNER_RUNNER_IMAGE` variables.
 
 Only then does the installer pull, retag setup and run Compose. A verified
 manifest wins over stale image tags already present in `.env`.
@@ -196,9 +196,26 @@ forward `-L 8080:127.0.0.1:80`.
 The claim token is the second gate (SETUP-003): the wizard refuses
 `/setup/trigger`, the probes, the mesh join and the hint dismissal without it,
 and the claim link is retired once a trigger succeeds. Opening the wizard
-without `?claim=` leaves it read-only. The token lives in `.env` as
-`SETUP_CLAIM_TOKEN` and is repeated in the setup container's log at boot, so it
-is recoverable without re-running the installer.
+without `?claim=` leaves it read-only. The token is written to `.env` as
+`SETUP_CLAIM_TOKEN` and printed by the installer; recover it from `.env`, the
+process environment, or the installer output. The setup boot log masks it as
+`?claim=<redacted>` and shows only the source (`generated for this process` or
+`supplied via SETUP_CLAIM_TOKEN`) and a short non-reversible sha256 fingerprint.
+An empty/missing `SETUP_CLAIM_TOKEN` mints an ephemeral in-memory token that is
+never logged, so the claim URL is not redeemable until the token is configured
+(the boot log warns about this).
+
+Look up the configured token from the repo root:
+
+```bash
+grep '^SETUP_CLAIM_TOKEN=' .env
+grep -n 'SETUP_CLAIM_TOKEN' infra/docker/compose/common/setup/docker-compose.config.dev.yml
+```
+
+The second command locates the dev-compose default placeholder (shared with the
+orchestrator for local parity); it is dev-only and production refuses it. A
+non-production boot with a supplied token logs a dev-only warning without the
+token value. Never reuse the dev placeholder outside dev.
 
 ### Exposure window
 

@@ -96,11 +96,9 @@ export function evaluate<R>(
                 ? [PLATFORM]
                 : [...(yield* lineageOf(id)), PLATFORM]
         const scope = lineage[0] ?? PLATFORM
-        const capabilities = yield* Effect.promise(() =>
-            Promise.all(
-                lineage.map((ref) => options.store.capabilities(caller, ref))
-            )
-        )
+        const capabilities = yield* Effect.all(
+            lineage.map((ref) => options.store.capabilities(caller, ref))
+        ).pipe(Effect.orDie)
         const decision: Decision = decide({
             permission: spec.permission,
             scope,

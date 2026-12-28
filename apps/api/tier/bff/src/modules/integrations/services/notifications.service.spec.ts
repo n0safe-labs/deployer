@@ -77,7 +77,7 @@ function harness(list: NotificationChannel[] = []) {
         },
     }
     const port = {
-        effectFor: () => client,
+        bindEffect: () => client,
     }
     const service = new NotificationsService.live()
     const provide = <A, E>(

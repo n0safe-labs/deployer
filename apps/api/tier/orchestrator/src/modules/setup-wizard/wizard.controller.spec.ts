@@ -36,9 +36,13 @@ interface Mocks {
         forward: ReturnType<typeof vi.fn>
         urlFor: ReturnType<typeof vi.fn>
     }
-    gate: { open: ReturnType<typeof vi.fn> }
+    gate: {
+        open: ReturnType<typeof vi.fn>
+        dismissPostSetupHint: ReturnType<typeof vi.fn>
+    }
     state: { getNodeStatus: ReturnType<typeof vi.fn> }
     phase: { current: ReturnType<typeof vi.fn> }
+    initialization: { trigger: ReturnType<typeof vi.fn> }
 }
 
 /** The minimum a local trigger must carry to build an install. */
@@ -47,6 +51,12 @@ const completeLocalTrigger = {
     name: 'Admin',
     email: 'admin@example.test',
     password: 'a-strong-password',
+    serverUrl: 'http://setup.test',
+} as const
+
+const completeRemoteTrigger = {
+    strategy: 'remote',
+    token: 'fleet-grant',
     serverUrl: 'http://setup.test',
 } as const
 
@@ -74,10 +84,16 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
                 forward: vi.fn(),
                 urlFor: vi.fn((path: string) => `http://bff:3005${path}`),
             },
-            gate: { open: vi.fn(() => Promise.resolve()) },
+            gate: {
+                open: vi.fn(() => Promise.resolve()),
+                dismissPostSetupHint: vi.fn(() => Promise.resolve()),
+            },
             state: { getNodeStatus: vi.fn(() => ({ isConfigured: false })) },
             // Nothing running: the wizard is collecting its answers.
             phase: { current: vi.fn(() => ({ phase: 'collecting' })) },
+            initialization: {
+                trigger: vi.fn(() => ({ accepted: true, delivered: true })),
+            },
         }
 
         controller = new WizardController(
@@ -91,7 +107,8 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             {} as never,
             // No `AUTH_SECRET` in the spec: claim enforcement is OFF, which is
             // the dev branch; the claim itself is covered in `setup-claim.spec`.
-            { get: () => undefined } as never
+            { get: () => undefined } as never,
+            mocks.initialization as never
         )
     })
 
@@ -108,11 +125,10 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
         ).rejects.toMatchObject({ code: 'CONFLICT' })
         expect(mocks.gate.open).not.toHaveBeenCalled()
         expect(mocks.upstream.forward).not.toHaveBeenCalled()
+        expect(mocks.initialization.trigger).not.toHaveBeenCalled()
     })
 
-    it('still opens the gate on a node that is not configured', async () => {
-        mocks.upstream.forward.mockResolvedValue(upstreamResponse(201))
-
+    it('local install leaves provisioning to the handover: gate opens, no runner, no forward', async () => {
         controller.triggerInitialize()
 
         await expect(
@@ -120,11 +136,42 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
                 context: { request: {} },
                 input: completeLocalTrigger,
             })
-        ).resolves.toMatchObject({
+        ).resolves.toEqual({
             status: 201,
+            headers: {},
+            body: { accepted: true, delivered: false },
+        })
+        expect(mocks.gate.open).toHaveBeenCalledOnce()
+        expect(mocks.initialization.trigger).not.toHaveBeenCalled()
+        expect(mocks.upstream.forward).not.toHaveBeenCalled()
+    })
+
+    it('remote join starts the orchestrator runner and still forwards the trigger', async () => {
+        mocks.upstream.forward.mockResolvedValue(upstreamResponse(201))
+
+        controller.triggerInitialize()
+
+        await expect(
+            lastHandler()({
+                context: { request: {} },
+                input: completeRemoteTrigger,
+            })
+        ).resolves.toEqual({
+            status: 201,
+            headers: {},
             body: { accepted: true, delivered: true },
         })
         expect(mocks.gate.open).toHaveBeenCalledOnce()
+        expect(mocks.initialization.trigger).toHaveBeenCalledWith(
+            completeRemoteTrigger
+        )
+        expect(mocks.upstream.forward).toHaveBeenCalledWith(
+            '/setup/trigger',
+            expect.objectContaining({
+                method: 'POST',
+                body: JSON.stringify(completeRemoteTrigger),
+            })
+        )
     })
 
     it.each(['clustering', 'launching', 'provisioning', 'handover'])(
@@ -147,12 +194,12 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             // is forwarded, and the cluster pipeline is not started again.
             expect(mocks.gate.open).not.toHaveBeenCalled()
             expect(mocks.upstream.forward).not.toHaveBeenCalled()
+            expect(mocks.initialization.trigger).not.toHaveBeenCalled()
         }
     )
 
-    it('lets the operator retry after a run failed', async () => {
+    it('lets the operator retry a local install after a run failed', async () => {
         mocks.phase.current.mockReturnValue({ phase: 'failed' })
-        mocks.upstream.forward.mockResolvedValue(upstreamResponse(201))
 
         controller.triggerInitialize()
 
@@ -161,8 +208,33 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
                 context: { request: {} },
                 input: completeLocalTrigger,
             })
-        ).resolves.toMatchObject({ status: 201 })
+        ).resolves.toEqual({
+            status: 201,
+            headers: {},
+            body: { accepted: true, delivered: false },
+        })
         expect(mocks.gate.open).toHaveBeenCalledOnce()
+        expect(mocks.initialization.trigger).not.toHaveBeenCalled()
+        expect(mocks.upstream.forward).not.toHaveBeenCalled()
+    })
+
+    it('lets the operator retry a remote join after a run failed', async () => {
+        mocks.phase.current.mockReturnValue({ phase: 'failed' })
+        mocks.upstream.forward.mockResolvedValue(upstreamResponse(201))
+
+        controller.triggerInitialize()
+
+        await expect(
+            lastHandler()({
+                context: { request: {} },
+                input: completeRemoteTrigger,
+            })
+        ).resolves.toMatchObject({ status: 201, body: { delivered: true } })
+        expect(mocks.gate.open).toHaveBeenCalledOnce()
+        expect(mocks.initialization.trigger).toHaveBeenCalledWith(
+            completeRemoteTrigger
+        )
+        expect(mocks.upstream.forward).toHaveBeenCalledOnce()
     })
 
     it('refuses a trigger that cannot produce a working install, before the gate', async () => {
@@ -185,6 +257,7 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             })
         ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
         expect(mocks.gate.open).not.toHaveBeenCalled()
+        expect(mocks.initialization.trigger).not.toHaveBeenCalled()
     })
 
     it('does not dial a database probe the API refuses', async () => {
@@ -210,11 +283,7 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
         )
     })
 
-    it('does not dismiss a hint the API refuses', async () => {
-        mocks.upstream.forward.mockResolvedValue(
-            upstreamResponse(409, 'Setup is already complete on this node')
-        )
-
+    it('dismisses a post-setup hint locally through the gate, not the API', async () => {
         controller.dismissPostSetupHint()
 
         await expect(
@@ -222,10 +291,31 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
                 context: { request: {} },
                 input: { hintId: 'scanning' },
             })
-        ).rejects.toMatchObject({ code: 'BAD_GATEWAY' })
-        expect(mocks.upstream.forward).toHaveBeenCalledWith(
-            '/setup/post-setup/hints/dismiss',
-            expect.anything()
-        )
+        ).resolves.toEqual({
+            status: 201,
+            headers: {},
+            body: { ok: true },
+        })
+        expect(mocks.gate.dismissPostSetupHint).toHaveBeenCalledWith('scanning')
+        expect(mocks.upstream.forward).not.toHaveBeenCalled()
+    })
+
+    it('dismisses a post-setup hint even after setup completed', async () => {
+        mocks.state.getNodeStatus.mockReturnValue({ isConfigured: true })
+
+        controller.dismissPostSetupHint()
+
+        await expect(
+            lastHandler()({
+                context: { request: {} },
+                input: { hintId: 'domain' },
+            })
+        ).resolves.toEqual({
+            status: 201,
+            headers: {},
+            body: { ok: true },
+        })
+        expect(mocks.gate.dismissPostSetupHint).toHaveBeenCalledWith('domain')
+        expect(mocks.upstream.forward).not.toHaveBeenCalled()
     })
 })

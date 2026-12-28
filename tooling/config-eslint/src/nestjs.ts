@@ -25,8 +25,9 @@ const nestjs = bindDefaults(workspaceNestjs, '@deployer/config-eslint/nestjs')
  * (`@deployer/schema/global`) is banned outright: it is what makes an unowned
  * table reachable regardless of ownership.
  *
- * To give a service access to a table you either claim the table for it, or add it
- * to `SHARED_TABLES` with a reason — both are reviewed changes to the registry.
+ * To give a service access to a table either it owns the table (TABLE_OWNERSHIP) or
+ * it calls the owning service internal contract — cross-owner direct schema imports
+ * are refused.
  *
  * ── WHY TEST FILES ARE EXEMPT ───────────────────────────────────────────────
  * An e2e fixture that exercises a deployment flow has to create a whole aggregate

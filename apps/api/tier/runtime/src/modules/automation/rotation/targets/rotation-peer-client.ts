@@ -6,11 +6,12 @@ import {
 } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ACTIVE_ORGANIZATION_HEADER } from '@deployer/shared/core/modules/tenant/tenant-context'
-import { ServiceClient } from '@deployer/shared/server'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { rotationReason } from './rotation-target.types'
 
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
+import type { EffectClient } from '@orpc/effect'
 
 /**
  * The typed client a rotation adapter calls a peer with.
@@ -19,16 +20,19 @@ import type { ContractRouterClient, RouterContract } from '@orpc/contract'
  * The call has no browser session: the signed system-actor claim is what
  * authenticates it, and the tenant header is what makes the peer's repositories
  * read and write the policy's organization instead of the default one. The
- * dedicated `systemActorClientFor` carries only the claim, so a scheduled
+ * dedicated `systemActorEffectFor` carries only the claim, so a scheduled
  * rotation of a non-default tenant would rotate the wrong row or miss it. The
- * generic `clientForWithHeaders` is the supported seam for exactly this: a
+ * generic `bindEffectWithHeaders` is the supported seam for exactly this: a
  * caller that must present more than one identity fact.
  *
  * The claim's `aud` is the service name, so a token minted for project cannot
  * be replayed against identity.
  */
 export type PeerRotationClientResult<C extends RouterContract> =
-    | { readonly ok: true; readonly client: ContractRouterClient<C> }
+    | {
+          readonly ok: true
+          readonly client: EffectClient<ContractRouterClient<C>>
+      }
     | { readonly ok: false; readonly reason: string }
 
 export function peerRotationClient<C extends RouterContract>(input: {
@@ -40,7 +44,7 @@ export function peerRotationClient<C extends RouterContract>(input: {
 }): Effect.Effect<
     PeerRotationClientResult<C>,
     never,
-    PlatformSecret | ServiceClient
+    PlatformSecret | ServiceClients
 > {
     return Effect.gen(function* () {
         const secrets = yield* PlatformSecret
@@ -74,7 +78,7 @@ export function peerRotationClient<C extends RouterContract>(input: {
         )
         if (!signed.ok) return signed
 
-        const clients = yield* ServiceClient
+        const clients = yield* ServiceClients
         const headers: Readonly<Record<string, string>> = {
             [SYSTEM_ACTOR_HEADER]: signed.token,
             [ACTIVE_ORGANIZATION_HEADER]: input.organizationId,
@@ -82,7 +86,7 @@ export function peerRotationClient<C extends RouterContract>(input: {
 
         return {
             ok: true as const,
-            client: clients.clientForWithHeaders(
+            client: clients.bindEffectWithHeaders(
                 input.service,
                 input.contract,
                 () => headers

@@ -11,7 +11,6 @@ import {
     normalizeReleasePolicy,
     type ConfigRepoAppliedProject,
 } from '@deployer/project-contracts'
-import { user } from '@deployer/schema/global/identity/auth'
 import {
     configRevisions,
     type ConfigRevisionRow,
@@ -24,7 +23,13 @@ import {
 import { environments } from '@deployer/schema/global/project/environment'
 import { groups } from '@deployer/schema/global/project/group'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
+import type { GlobalTransaction } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    identityInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
@@ -44,10 +49,20 @@ import {
     defaultRunnerConfig,
 } from '@/modules/service/services/service-config-defaults'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 
 const defaultEnvironmentRules = environmentRulesSchema.parse({})
+
+function asStorageFailure<A, E>(
+    effect: Effect.Effect<A, E | StorageFailure>
+): Effect.Effect<A, StorageFailure> {
+    return Effect.mapError(effect, (cause) =>
+        cause instanceof StorageFailure ? cause : new StorageFailure({ cause })
+    )
+}
 
 /**
  * The pre-`kind` `type` column only knows the four built-in names. A custom
@@ -133,10 +148,11 @@ export type ConfigRepoRevisionInput = {
  * therefore writes the whole diff (and, for a git commit, its revision row) in
  * ONE transaction; the project-scoped manifest apply calls the same method.
  */
-class ConfigRepoStoreImpl {
+export class ConfigRepoStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     snapshot() {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
             const [
                 projectRows,
                 environmentRows,
@@ -144,20 +160,32 @@ class ConfigRepoStoreImpl {
                 dependencyRows,
                 groupRows,
                 releasePolicyRows,
-            ] = yield* Effect.promise(() =>
-                Promise.all([
-                    db.select().from(projects),
-                    db.select().from(environments),
-                    db.select().from(services),
-                    db.select().from(serviceDependencies),
-                    db.select().from(groups),
-                    db
+            ] = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const projectRows = yield* db.select().from(projects)
+                    const environmentRows = yield* db
+                        .select()
+                        .from(environments)
+                    const serviceRows = yield* db.select().from(services)
+                    const dependencyRows = yield* db
+                        .select()
+                        .from(serviceDependencies)
+                    const groupRows = yield* db.select().from(groups)
+                    const releasePolicyRows = yield* db
                         .select({
                             serviceId: serviceReleasePolicies.serviceId,
                             policy: serviceReleasePolicies.policy,
                         })
-                        .from(serviceReleasePolicies),
-                ])
+                        .from(serviceReleasePolicies)
+                    return [
+                        projectRows,
+                        environmentRows,
+                        serviceRows,
+                        dependencyRows,
+                        groupRows,
+                        releasePolicyRows,
+                    ] as const
+                })
             )
 
             const releasePolicyByService = new Map(
@@ -252,23 +280,23 @@ class ConfigRepoStoreImpl {
     }
 
     findUserByEmail(email: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
-                db
-                    .select({ id: user.id })
-                    .from(user)
-                    .where(eq(user.email, email))
-                    .limit(1)
+            const peer = yield* requirePeerReads(peerReads)
+            const { userId } = yield* asStorageFailure(
+                peer.call(
+                    'identity',
+                    identityInternalReadsContract,
+                    (client) => client.userByEmail({ email })
+                )
             )
-            return row ?? null
+            return userId === null ? null : { id: userId }
         })
     }
 
     findRevision(commitSha: string, planHash: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(configRevisions)
@@ -286,8 +314,7 @@ class ConfigRepoStoreImpl {
 
     appliedCommit(commitSha: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(configRevisions)
@@ -305,8 +332,7 @@ class ConfigRepoStoreImpl {
      */
     history(limit: number) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const rows = yield* Effect.promise(() =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(configRevisions)
@@ -339,8 +365,7 @@ class ConfigRepoStoreImpl {
 
     revisionCount() {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const rows = yield* Effect.promise(() =>
+            const rows = yield* projectStorage((db) =>
                 db.select({ id: configRevisions.id }).from(configRevisions)
             )
             return rows.length
@@ -350,8 +375,7 @@ class ConfigRepoStoreImpl {
     /** The newest applied revision: what drift is measured from. */
     latestApplied() {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(configRevisions)
@@ -374,18 +398,17 @@ class ConfigRepoStoreImpl {
         revision?: ConfigRepoRevisionInput
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
             const applied: ConfigRepoAppliedProject[] = []
             const outcome: { revision: ConfigRevisionRow | null } = {
                 revision: null,
             }
-            yield* database.transaction(
-                database.use(async (tx) => {
+            yield* projectTransaction((tx) =>
+                Effect.gen(function* () {
                     for (const write of writes) {
-                        await applyProject(tx, write, applied)
+                        yield* applyProject(tx, write, applied)
                     }
                     if (revision) {
-                        const inserted = await tx
+                        const inserted = yield* tx
                             .insert(configRevisions)
                             .values(revision)
                             .onConflictDoNothing()
@@ -399,462 +422,464 @@ class ConfigRepoStoreImpl {
     }
 }
 
-async function applyProject(
-    db: GlobalDatabase,
+function applyProject(
+    db: GlobalTransaction,
     write: ConfigRepoProjectWrite,
     applied: ConfigRepoAppliedProject[]
-): Promise<string> {
-    const lock: ProjectManifestLock = {
-        managed: true,
-        manifestHash: write.manifestHash,
-        manifest: write.manifest,
-        resolvedConfig: write.resolvedConfig,
-        appliedAt: write.appliedAt,
-        appliedBy: write.appliedBy,
-    }
-    const projectMetadata = { manifest: lock } as Record<string, unknown>
+) {
+    return Effect.gen(function* () {
+        const lock: ProjectManifestLock = {
+            managed: true,
+            manifestHash: write.manifestHash,
+            manifest: write.manifest,
+            resolvedConfig: write.resolvedConfig,
+            appliedAt: write.appliedAt,
+            appliedBy: write.appliedBy,
+        }
+        const projectMetadata = { manifest: lock } as Record<string, unknown>
 
-    const appliedChanges: ConfigRepoAppliedProject['applied'] = []
-    const skipped: ConfigRepoAppliedProject['skipped'] = []
+        const appliedChanges: ConfigRepoAppliedProject['applied'] = []
+        const skipped: ConfigRepoAppliedProject['skipped'] = []
 
-    let projectId = write.projectId
-    const existing =
-        projectId === null
-            ? undefined
-            : (
-                  await db
-                      .select()
-                      .from(projects)
-                      .where(
-                          and(
-                              eq(projects.id, projectId),
-                              eq(
-                                  projects.organizationId,
-                                  currentOrganizationId()
+        let projectId = write.projectId
+        const existing =
+            projectId === null
+                ? undefined
+                : (
+                      yield* db
+                          .select()
+                          .from(projects)
+                          .where(
+                              and(
+                                  eq(projects.id, projectId),
+                                  eq(
+                                      projects.organizationId,
+                                      currentOrganizationId()
+                                  )
                               )
                           )
-                      )
-                      .limit(1)
-              )[0]
+                          .limit(1)
+                  )[0]
 
-    if (!existing) {
-        const inserted = await db
-            .insert(projects)
-            .values({
-                id: randomUUID(),
-                organizationId: currentOrganizationId(),
-                name: write.project,
-                description: write.diff.projectWrite?.description ?? null,
-                baseDomain: write.diff.projectWrite?.baseDomain ?? null,
-                ownerId: write.ownerId,
-                metadata: projectMetadata,
-            })
-            .returning()
-        projectId = inserted[0]?.id ?? randomUUID()
-        appliedChanges.push({
-            entity: 'project',
-            name: write.project,
-            action: 'create',
-        })
-    } else {
-        await db
-            .update(projects)
-            .set({
-                ...(write.diff.projectWrite ?? {}),
-                metadata: {
-                    ...(existing.metadata ?? {}),
-                    ...projectMetadata,
-                },
-                updatedAt: new Date(),
-            })
-            .where(eq(projects.id, existing.id))
-        projectId = existing.id
-        if (write.diff.projectWrite) {
+        if (!existing) {
+            const inserted = yield* db
+                .insert(projects)
+                .values({
+                    id: randomUUID(),
+                    organizationId: currentOrganizationId(),
+                    name: write.project,
+                    description: write.diff.projectWrite?.description ?? null,
+                    baseDomain: write.diff.projectWrite?.baseDomain ?? null,
+                    ownerId: write.ownerId,
+                    metadata: projectMetadata,
+                })
+                .returning()
+            projectId = inserted[0]?.id ?? randomUUID()
             appliedChanges.push({
                 entity: 'project',
                 name: write.project,
-                action: 'update',
+                action: 'create',
             })
-        }
-    }
-
-    // Groups: created/updated in parent order BEFORE services, because a
-    // service write names its group. The project's own group is implicit in the
-    // file, so it is ensured here and never renamed by a plan.
-    const ownedGroups = await db
-        .select()
-        .from(groups)
-        .where(
-            and(
-                eq(groups.ownerId, write.ownerId),
-                eq(groups.organizationId, currentOrganizationId())
-            )
-        )
-    let projectGroup = ownedGroups.find((row) => row.projectId === projectId)
-    if (!projectGroup) {
-        let root = ownedGroups.find((row) => row.parentId === null)
-        if (!root) {
-            const inserted = await db
-                .insert(groups)
-                .values({
-                    ownerId: write.ownerId,
-                    organizationId: currentOrganizationId(),
-                    name: 'Company',
-                    slug: 'company',
-                    parentId: null,
-                    description: 'The whole company.',
+        } else {
+            yield* db
+                .update(projects)
+                .set({
+                    ...(write.diff.projectWrite ?? {}),
+                    metadata: {
+                        ...(existing.metadata ?? {}),
+                        ...projectMetadata,
+                    },
+                    updatedAt: new Date(),
                 })
-                .returning()
-            root = inserted[0]
-            if (root) ownedGroups.push(root)
-        }
-        if (root) {
-            const siblingSlugs = ownedGroups
-                .filter((row) => row.parentId === root.id)
-                .map((row) => row.slug)
-            const [created] = await db
-                .insert(groups)
-                .values({
-                    ownerId: write.ownerId,
-                    organizationId: currentOrganizationId(),
-                    parentId: root.id,
-                    projectId,
+                .where(eq(projects.id, existing.id))
+            projectId = existing.id
+            if (write.diff.projectWrite) {
+                appliedChanges.push({
+                    entity: 'project',
                     name: write.project,
-                    slug: uniqueSlug(
-                        slugOf(write.project) || 'project',
-                        siblingSlugs
-                    ),
+                    action: 'update',
                 })
-                .returning()
-            if (created) {
-                projectGroup = created
-                ownedGroups.push(created)
             }
         }
-    }
-    const projectGroupId = projectGroup?.id ?? null
-    const groupIdByName = new Map(
-        write.diff.groupWrites.existing.map(
-            (entry) => [entry.name, entry.id] as const
-        )
-    )
-    for (const group of [...write.diff.groupWrites.create].sort(
-        (a, b) => a.depth - b.depth
-    )) {
-        const parentId =
-            group.parent === null
-                ? projectGroupId
-                : (groupIdByName.get(group.parent) ?? null)
-        if (parentId === null) continue
-        const siblingSlugs = ownedGroups
-            .filter((row) => row.parentId === parentId)
-            .map((row) => row.slug)
-        const [created] = await db
-            .insert(groups)
-            .values({
-                ownerId: write.ownerId,
-                organizationId: currentOrganizationId(),
-                parentId,
-                name: group.name,
-                slug: uniqueSlug(slugOf(group.name), siblingSlugs),
-                description: group.description,
-            })
-            .returning()
-        if (!created) continue
-        groupIdByName.set(group.name, created.id)
-        ownedGroups.push(created)
-        appliedChanges.push({
-            entity: 'group',
-            name: group.name,
-            action: 'create',
-        })
-    }
-    for (const group of write.diff.groupWrites.update) {
-        const parentId =
-            group.parent === null
-                ? projectGroupId
-                : (groupIdByName.get(group.parent) ?? null)
-        await db
-            .update(groups)
-            .set({
-                ...(parentId !== null ? { parentId } : {}),
-                description: group.description,
-                updatedAt: new Date(),
-            })
+
+        // Groups: created/updated in parent order BEFORE services, because a
+        // service write names its group. The project's own group is implicit in the
+        // file, so it is ensured here and never renamed by a plan.
+        const ownedGroups = yield* db
+            .select()
+            .from(groups)
             .where(
                 and(
-                    eq(groups.id, group.id),
+                    eq(groups.ownerId, write.ownerId),
                     eq(groups.organizationId, currentOrganizationId())
                 )
             )
-        groupIdByName.set(group.name, group.id)
-        appliedChanges.push({
-            entity: 'group',
-            name: group.name,
-            action: 'update',
-        })
-    }
-    const resolveGroupId = (name: string | null): string | null =>
-        name === null ? projectGroupId : (groupIdByName.get(name) ?? null)
-
-    for (const environment of write.diff.environmentWrites.create) {
-        await db
-            .insert(environments)
-            .values({
-                id: randomUUID(),
-                organizationId: currentOrganizationId(),
-                projectId,
-                name: environment.name,
-                slug: environment.name,
-                // The legacy `type` column is NOT NULL; a custom env name falls
-                // back to `development` (kind is what the platform reads).
-                type: legacyEnvironmentType(environment.name) ?? 'development',
-                kind: environment.kind as 'stable' | 'preview' | 'ephemeral',
-                description: environment.description,
-                rules: defaultEnvironmentRules,
-                status: 'pending',
-                isActive: true,
-                createdBy: write.ownerId,
-            })
-            .onConflictDoNothing()
-        appliedChanges.push({
-            entity: 'environment',
-            name: environment.name,
-            action: 'create',
-        })
-    }
-    for (const environment of write.diff.environmentWrites.update) {
-        await db
-            .update(environments)
-            .set({
-                ...(environment.kind !== undefined
-                    ? {
-                          kind: environment.kind as
-                              'stable' | 'preview' | 'ephemeral',
-                      }
-                    : {}),
-                ...(environment.description !== undefined
-                    ? { description: environment.description }
-                    : {}),
-                updatedAt: new Date(),
-            })
-            .where(
-                and(
-                    eq(environments.projectId, projectId),
-                    eq(environments.organizationId, currentOrganizationId()),
-                    eq(environments.name, environment.name)
-                )
+        let projectGroup = ownedGroups.find((row) => row.projectId === projectId)
+        if (!projectGroup) {
+            let root = ownedGroups.find((row) => row.parentId === null)
+            if (!root) {
+                const inserted = yield* db
+                    .insert(groups)
+                    .values({
+                        ownerId: write.ownerId,
+                        organizationId: currentOrganizationId(),
+                        name: 'Company',
+                        slug: 'company',
+                        parentId: null,
+                        description: 'The whole company.',
+                    })
+                    .returning()
+                root = inserted[0]
+                if (root) ownedGroups.push(root)
+            }
+            if (root) {
+                const siblingSlugs = ownedGroups
+                    .filter((row) => row.parentId === root.id)
+                    .map((row) => row.slug)
+                const [created] = yield* db
+                    .insert(groups)
+                    .values({
+                        ownerId: write.ownerId,
+                        organizationId: currentOrganizationId(),
+                        parentId: root.id,
+                        projectId,
+                        name: write.project,
+                        slug: uniqueSlug(
+                            slugOf(write.project) || 'project',
+                            siblingSlugs
+                        ),
+                    })
+                    .returning()
+                if (created) {
+                    projectGroup = created
+                    ownedGroups.push(created)
+                }
+            }
+        }
+        const projectGroupId = projectGroup?.id ?? null
+        const groupIdByName = new Map(
+            write.diff.groupWrites.existing.map(
+                (entry) => [entry.name, entry.id] as const
             )
-        appliedChanges.push({
-            entity: 'environment',
-            name: environment.name,
-            action: 'update',
-        })
-    }
-
-    for (const service of write.diff.serviceWrites) {
-        const current = (
-            await db
-                .select()
-                .from(services)
+        )
+        for (const group of [...write.diff.groupWrites.create].sort(
+            (a, b) => a.depth - b.depth
+        )) {
+            const parentId =
+                group.parent === null
+                    ? projectGroupId
+                    : (groupIdByName.get(group.parent) ?? null)
+            if (parentId === null) continue
+            const siblingSlugs = ownedGroups
+                .filter((row) => row.parentId === parentId)
+                .map((row) => row.slug)
+            const [created] = yield* db
+                .insert(groups)
+                .values({
+                    ownerId: write.ownerId,
+                    organizationId: currentOrganizationId(),
+                    parentId,
+                    name: group.name,
+                    slug: uniqueSlug(slugOf(group.name), siblingSlugs),
+                    description: group.description,
+                })
+                .returning()
+            if (!created) continue
+            groupIdByName.set(group.name, created.id)
+            ownedGroups.push(created)
+            appliedChanges.push({
+                entity: 'group',
+                name: group.name,
+                action: 'create',
+            })
+        }
+        for (const group of write.diff.groupWrites.update) {
+            const parentId =
+                group.parent === null
+                    ? projectGroupId
+                    : (groupIdByName.get(group.parent) ?? null)
+            yield* db
+                .update(groups)
+                .set({
+                    ...(parentId !== null ? { parentId } : {}),
+                    description: group.description,
+                    updatedAt: new Date(),
+                })
                 .where(
                     and(
-                        eq(services.projectId, projectId),
-                        eq(services.organizationId, currentOrganizationId()),
-                        eq(services.name, service.name)
+                        eq(groups.id, group.id),
+                        eq(groups.organizationId, currentOrganizationId())
                     )
                 )
-                .limit(1)
-        )[0]
-
-        if (!current) {
-            const create = service.create
-            if (!create) continue
-            await db.insert(services).values({
-                id: randomUUID(),
-                organizationId: currentOrganizationId(),
-                projectId,
-                name: create.name,
-                type: create.type as typeof services.$inferInsert.type,
-                description: create.description,
-                providerId:
-                    create.providerId as typeof services.$inferInsert.providerId,
-                providerConfig: {
-                    ...defaultProviderConfig(
-                        create.providerId as Parameters<
-                            typeof defaultProviderConfig
-                        >[0]
-                    ),
-                    ...create.providerConfig,
-                },
-                builderId:
-                    create.builderId as typeof services.$inferInsert.builderId,
-                builderConfig: {
-                    ...defaultRunnerConfig(
-                        create.builderId as Parameters<
-                            typeof defaultRunnerConfig
-                        >[0]
-                    ),
-                    ...create.builderConfig,
-                },
-                port: create.port,
-                environmentVariables: create.environmentVariables,
-                resourceLimits: create.resourceLimits,
-                healthCheckPath: create.healthCheckPath,
-                healthCheckInterval: create.healthCheckInterval,
-                healthCheckTimeout: create.healthCheckTimeout,
-                healthCheckRetries: create.healthCheckRetries,
-                customDomains: create.customDomains,
-                preview: create.preview as never,
-                metadata: service.metadata,
-                groupId: resolveGroupId(service.group ?? null),
-                isActive: true,
+            groupIdByName.set(group.name, group.id)
+            appliedChanges.push({
+                entity: 'group',
+                name: group.name,
+                action: 'update',
             })
+        }
+        const resolveGroupId = (name: string | null): string | null =>
+            name === null ? projectGroupId : (groupIdByName.get(name) ?? null)
+
+        for (const environment of write.diff.environmentWrites.create) {
+            yield* db
+                .insert(environments)
+                .values({
+                    id: randomUUID(),
+                    organizationId: currentOrganizationId(),
+                    projectId,
+                    name: environment.name,
+                    slug: environment.name,
+                    // The legacy `type` column is NOT NULL; a custom env name falls
+                    // back to `development` (kind is what the platform reads).
+                    type: legacyEnvironmentType(environment.name) ?? 'development',
+                    kind: environment.kind as 'stable' | 'preview' | 'ephemeral',
+                    description: environment.description,
+                    rules: defaultEnvironmentRules,
+                    status: 'pending',
+                    isActive: true,
+                    createdBy: write.ownerId,
+                })
+                .onConflictDoNothing()
+            appliedChanges.push({
+                entity: 'environment',
+                name: environment.name,
+                action: 'create',
+            })
+        }
+        for (const environment of write.diff.environmentWrites.update) {
+            yield* db
+                .update(environments)
+                .set({
+                    ...(environment.kind !== undefined
+                        ? {
+                              kind: environment.kind as
+                                  'stable' | 'preview' | 'ephemeral',
+                          }
+                        : {}),
+                    ...(environment.description !== undefined
+                        ? { description: environment.description }
+                        : {}),
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(environments.projectId, projectId),
+                        eq(environments.organizationId, currentOrganizationId()),
+                        eq(environments.name, environment.name)
+                    )
+                )
+            appliedChanges.push({
+                entity: 'environment',
+                name: environment.name,
+                action: 'update',
+            })
+        }
+
+        for (const service of write.diff.serviceWrites) {
+            const current = (
+                yield* db
+                    .select()
+                    .from(services)
+                    .where(
+                        and(
+                            eq(services.projectId, projectId),
+                            eq(services.organizationId, currentOrganizationId()),
+                            eq(services.name, service.name)
+                        )
+                    )
+                    .limit(1)
+            )[0]
+
+            if (!current) {
+                const create = service.create
+                if (!create) continue
+                yield* db.insert(services).values({
+                    id: randomUUID(),
+                    organizationId: currentOrganizationId(),
+                    projectId,
+                    name: create.name,
+                    type: create.type as typeof services.$inferInsert.type,
+                    description: create.description,
+                    providerId:
+                        create.providerId as typeof services.$inferInsert.providerId,
+                    providerConfig: {
+                        ...defaultProviderConfig(
+                            create.providerId as Parameters<
+                                typeof defaultProviderConfig
+                            >[0]
+                        ),
+                        ...create.providerConfig,
+                    },
+                    builderId:
+                        create.builderId as typeof services.$inferInsert.builderId,
+                    builderConfig: {
+                        ...defaultRunnerConfig(
+                            create.builderId as Parameters<
+                                typeof defaultRunnerConfig
+                            >[0]
+                        ),
+                        ...create.builderConfig,
+                    },
+                    port: create.port,
+                    environmentVariables: create.environmentVariables,
+                    resourceLimits: create.resourceLimits,
+                    healthCheckPath: create.healthCheckPath,
+                    healthCheckInterval: create.healthCheckInterval,
+                    healthCheckTimeout: create.healthCheckTimeout,
+                    healthCheckRetries: create.healthCheckRetries,
+                    customDomains: create.customDomains,
+                    preview: create.preview as never,
+                    metadata: service.metadata,
+                    groupId: resolveGroupId(service.group ?? null),
+                    isActive: true,
+                })
+                appliedChanges.push({
+                    entity: 'service',
+                    name: service.name,
+                    action: 'create',
+                })
+                continue
+            }
+
+            yield* db
+                .update(services)
+                .set({
+                    ...service.update,
+                    ...(service.group !== undefined
+                        ? { groupId: resolveGroupId(service.group) }
+                        : {}),
+                    metadata: service.metadata,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(services.id, current.id),
+                        eq(services.organizationId, currentOrganizationId())
+                    )
+                )
             appliedChanges.push({
                 entity: 'service',
                 name: service.name,
-                action: 'create',
+                action: 'update',
             })
-            continue
         }
 
-        await db
-            .update(services)
-            .set({
-                ...service.update,
-                ...(service.group !== undefined
-                    ? { groupId: resolveGroupId(service.group) }
-                    : {}),
-                metadata: service.metadata,
-                updatedAt: new Date(),
-            })
+        // Dependency edges are names in the manifest; the rows need ids.
+        const serviceRows = yield* db
+            .select({ id: services.id, name: services.name })
+            .from(services)
             .where(
                 and(
-                    eq(services.id, current.id),
+                    eq(services.projectId, projectId),
                     eq(services.organizationId, currentOrganizationId())
                 )
             )
-        appliedChanges.push({
-            entity: 'service',
-            name: service.name,
-            action: 'update',
-        })
-    }
-
-    // Dependency edges are names in the manifest; the rows need ids.
-    const serviceRows = await db
-        .select({ id: services.id, name: services.name })
-        .from(services)
-        .where(
-            and(
-                eq(services.projectId, projectId),
-                eq(services.organizationId, currentOrganizationId())
-            )
+        const idByName = new Map(
+            serviceRows.map((row) => [row.name, row.id] as const)
         )
-    const idByName = new Map(
-        serviceRows.map((row) => [row.name, row.id] as const)
-    )
 
-    // Release policies are their own rows plus a mirror onto the service's
-    // provider/builder config and service_settings. A release-only edit emits
-    // no service write, so this must run after the names resolve and before
-    // the edges — the policy only needs its service row, and the whole apply
-    // shares this transaction.
-    for (const release of write.diff.releaseWrites) {
-        const serviceId = idByName.get(release.service)
-        if (!serviceId) continue
-        await upsertReleasePolicy(db, serviceId, release.policy, {
-            updatedBy: write.appliedBy,
-        })
-        appliedChanges.push({
-            entity: 'release',
-            name: release.service,
-            action: release.action,
-        })
-    }
+        // Release policies are their own rows plus a mirror onto the service's
+        // provider/builder config and service_settings. A release-only edit emits
+        // no service write, so this must run after the names resolve and before
+        // the edges — the policy only needs its service row, and the whole apply
+        // shares this transaction.
+        for (const release of write.diff.releaseWrites) {
+            const serviceId = idByName.get(release.service)
+            if (!serviceId) continue
+            yield* upsertReleasePolicy(db, serviceId, release.policy, {
+                updatedBy: write.appliedBy,
+            })
+            appliedChanges.push({
+                entity: 'release',
+                name: release.service,
+                action: release.action,
+            })
+        }
 
-    const serviceIds = serviceRows.map((row) => row.id)
-    const existingEdges =
-        serviceIds.length === 0
-            ? []
-            : await db
-                  .select()
-                  .from(serviceDependencies)
-                  .where(
-                      and(
-                          ...serviceIds.map((id) =>
-                              eq(serviceDependencies.serviceId, id)
+        const serviceIds = serviceRows.map((row) => row.id)
+        const existingEdges =
+            serviceIds.length === 0
+                ? []
+                : yield* db
+                      .select()
+                      .from(serviceDependencies)
+                      .where(
+                          and(
+                              ...serviceIds.map((id) =>
+                                  eq(serviceDependencies.serviceId, id)
+                              )
                           )
                       )
-                  )
-    const edgeKeys = new Set(
-        existingEdges.map(
-            (edge) => `${edge.serviceId}\u0000${edge.dependsOnServiceId}`
+        const edgeKeys = new Set(
+            existingEdges.map(
+                (edge) => `${edge.serviceId}\u0000${edge.dependsOnServiceId}`
+            )
         )
-    )
 
-    for (const edge of write.diff.dependencyWrites.add) {
-        const serviceId = idByName.get(edge.service)
-        const dependsOnServiceId = idByName.get(edge.dependsOn)
-        if (!serviceId || !dependsOnServiceId) continue
-        if (edgeKeys.has(`${serviceId}\u0000${dependsOnServiceId}`)) continue
-        await db.insert(serviceDependencies).values({
-            id: randomUUID(),
-            serviceId,
-            dependsOnServiceId,
-            targetConfig: edge.targetConfig,
-        })
-        appliedChanges.push({
-            entity: 'dependency',
-            name: `${edge.service} -> ${edge.dependsOn}`,
-            action: 'create',
-        })
-    }
-    for (const edge of write.diff.dependencyWrites.update) {
-        await db
-            .update(serviceDependencies)
-            .set({ targetConfig: edge.targetConfig })
-            .where(eq(serviceDependencies.id, edge.dependencyId))
-        appliedChanges.push({
-            entity: 'dependency',
-            name: `${edge.service} -> ${edge.dependsOn}`,
-            action: 'update',
-        })
-    }
-    for (const edge of write.diff.dependencyWrites.remove) {
-        await db
-            .delete(serviceDependencies)
-            .where(eq(serviceDependencies.id, edge.dependencyId))
-        appliedChanges.push({
-            entity: 'dependency',
-            name: `${edge.service} -> ${edge.dependsOn}`,
-            action: 'update',
-        })
-    }
+        for (const edge of write.diff.dependencyWrites.add) {
+            const serviceId = idByName.get(edge.service)
+            const dependsOnServiceId = idByName.get(edge.dependsOn)
+            if (!serviceId || !dependsOnServiceId) continue
+            if (edgeKeys.has(`${serviceId}\u0000${dependsOnServiceId}`)) continue
+            yield* db.insert(serviceDependencies).values({
+                id: randomUUID(),
+                serviceId,
+                dependsOnServiceId,
+                targetConfig: edge.targetConfig,
+            })
+            appliedChanges.push({
+                entity: 'dependency',
+                name: `${edge.service} -> ${edge.dependsOn}`,
+                action: 'create',
+            })
+        }
+        for (const edge of write.diff.dependencyWrites.update) {
+            yield* db
+                .update(serviceDependencies)
+                .set({ targetConfig: edge.targetConfig })
+                .where(eq(serviceDependencies.id, edge.dependencyId))
+            appliedChanges.push({
+                entity: 'dependency',
+                name: `${edge.service} -> ${edge.dependsOn}`,
+                action: 'update',
+            })
+        }
+        for (const edge of write.diff.dependencyWrites.remove) {
+            yield* db
+                .delete(serviceDependencies)
+                .where(eq(serviceDependencies.id, edge.dependencyId))
+            appliedChanges.push({
+                entity: 'dependency',
+                name: `${edge.service} -> ${edge.dependsOn}`,
+                action: 'update',
+            })
+        }
 
-    // Removal never deletes (IDEA-064): report what the file no longer declares
-    // instead of deleting a live resource behind the operator.
-    for (const change of write.diff.view.changes) {
-        if (change.action !== 'remove') continue
-        skipped.push({
-            name: `${change.entity}:${change.name}`,
-            reason: 'removal never deletes; remove it here and archive it from the dashboard',
-        })
-    }
+        // Removal never deletes (IDEA-064): report what the file no longer declares
+        // instead of deleting a live resource behind the operator.
+        for (const change of write.diff.view.changes) {
+            if (change.action !== 'remove') continue
+            skipped.push({
+                name: `${change.entity}:${change.name}`,
+                reason: 'removal never deletes; remove it here and archive it from the dashboard',
+            })
+        }
 
-    appliedChanges.push({
-        entity: 'lock',
-        name: 'project',
-        action: existing ? 'update' : 'create',
+        appliedChanges.push({
+            entity: 'lock',
+            name: 'project',
+            action: existing ? 'update' : 'create',
+        })
+
+        applied.push({
+            project: write.project,
+            projectId,
+            applied: appliedChanges,
+            skipped,
+        })
+        return projectId
     })
-
-    applied.push({
-        project: write.project,
-        projectId,
-        applied: appliedChanges,
-        skipped,
-    })
-    return projectId
 }
 
 export type ConfigRepoStoreShape = ConfigRepoStoreImpl

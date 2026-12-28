@@ -5,19 +5,9 @@ import type {
     AlertSilenceCreate,
     AlertSilenceUpdate,
 } from '@deployer/bff-contracts/modules/alerts'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
-import {
-    AlertRuleRepository,
-    alertSilenceProblems,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    AlertSilenceDefinition,
-    AlertSilenceRow,
-    AlertSilenceWrite,
-} from '@deployer/shared/core/modules/notifications/index'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import { alertSilenceProblems } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
+import type { AlertSilenceDefinition } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
@@ -27,6 +17,8 @@ import {
     AlertRuleInvalidError,
 } from '../alerts.errors'
 import { toAlertSilenceView } from '../alerts.model'
+import { AlertRuleRepository } from '../remote/alert-rule.repository'
+import type { AlertSilenceRow, AlertSilenceWrite } from '../remote/types'
 
 import type { NotificationSettingsActor } from '../../notifications/services/notification-settings.service'
 
@@ -37,10 +29,7 @@ export type AlertSilencesServiceShape = {
     ) => Effect.Effect<
         AlertSilence,
         StorageFailure | AlertRuleInvalidError,
-        | AlertRuleRepository
-        | PlatformAuditService
-        | PlatformAuditRepository
-        | DatabasePort
+        AlertRuleRepository | PlatformAuditService | PlatformAuditRepository
     >
     readonly update: (
         actor: NotificationSettingsActor,
@@ -49,10 +38,7 @@ export type AlertSilencesServiceShape = {
     ) => Effect.Effect<
         AlertSilence,
         StorageFailure | AlertRuleInvalidError | AlertSilenceNotFoundError,
-        | AlertRuleRepository
-        | PlatformAuditService
-        | PlatformAuditRepository
-        | DatabasePort
+        AlertRuleRepository | PlatformAuditService | PlatformAuditRepository
     >
     readonly remove: (
         actor: NotificationSettingsActor,
@@ -60,10 +46,7 @@ export type AlertSilencesServiceShape = {
     ) => Effect.Effect<
         { readonly deleted: true },
         StorageFailure | AlertSilenceNotFoundError,
-        | AlertRuleRepository
-        | PlatformAuditService
-        | PlatformAuditRepository
-        | DatabasePort
+        AlertRuleRepository | PlatformAuditService | PlatformAuditRepository
     >
 }
 

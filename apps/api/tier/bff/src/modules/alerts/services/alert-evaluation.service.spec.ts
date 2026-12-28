@@ -2,21 +2,19 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { PlatformOperationalSummary } from '@deployer/bff-contracts'
-import {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
-import {
-    AlertRuleRepository,
-    NotificationDispatcher,
-} from '@deployer/shared/core/modules/notifications/index'
-import type { AlertRuleRow } from '@deployer/shared/core/modules/notifications/index'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import { ServiceClients } from '@deployer/shared/server'
 
+import { NotificationDispatcher } from '../../notifications/remote/dispatcher'
 import { PlatformMetricsClientsPort } from '../../platform-metrics/domain/platform-metrics.clients.port'
+import { MetricStoreRepository } from '../../platform-metrics/repositories/metric-store.repository'
 import { PlatformMetricsRepository } from '../../platform-metrics/repositories/platform-metrics.repository'
 import { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
-
+import { AlertRuleRepository } from '../remote/alert-rule.repository'
+import type { AlertRuleRow } from '../remote/types'
 import { AlertEvaluatorRepository } from '../repositories/alert-evaluator.repository'
+
 import { AlertEvaluationService } from './alert-evaluation.service'
 
 import type {
@@ -168,23 +166,20 @@ async function runOnce(input: Harness = {}) {
         staleAfterMs: 300_000,
     })
     const outcome = await Effect.runPromise(
-        service
-            .evaluateOnce(NOW)
-            .pipe(
-                Effect.provideService(
-                    AlertEvaluatorRepository,
-                    evaluator as never
-                ),
-                Effect.provideService(AlertRuleRepository, rules as never),
-                Effect.provideService(
-                    NotificationDispatcher,
-                    dispatcher as never
-                ),
-                Effect.provideService(PlatformMetricsService, metrics as never),
-                Effect.provideService(PlatformMetricsClientsPort, {} as never),
-                Effect.provideService(PlatformMetricsRepository, {} as never),
-                Effect.provideService(DatabasePort, {} as never)
-            )
+        service.evaluateOnce(NOW).pipe(
+            Effect.provideService(AlertEvaluatorRepository, evaluator as never),
+            Effect.provideService(AlertRuleRepository, rules as never),
+            Effect.provideService(NotificationDispatcher, dispatcher as never),
+            Effect.provideService(PlatformMetricsService, metrics as never),
+            Effect.provideService(PlatformMetricsClientsPort, {} as never),
+            Effect.provideService(PlatformMetricsRepository, {} as never),
+            Effect.provideService(MetricStoreRepository, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never),
+            Effect.provideService(ServiceClients, {} as never)
+        )
     )
 
     return {
@@ -348,7 +343,12 @@ describe('AlertEvaluationService.evaluateOnce', () => {
                 } as never),
                 Effect.provideService(PlatformMetricsClientsPort, {} as never),
                 Effect.provideService(PlatformMetricsRepository, {} as never),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(MetricStoreRepository, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never),
+                Effect.provideService(ServiceClients, {} as never)
             )
         )
 
@@ -374,7 +374,11 @@ describe('AlertEvaluationService.status', () => {
                 Effect.provideService(PlatformMetricsService, {} as never),
                 Effect.provideService(PlatformMetricsClientsPort, {} as never),
                 Effect.provideService(PlatformMetricsRepository, {} as never),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
             )
         )
 

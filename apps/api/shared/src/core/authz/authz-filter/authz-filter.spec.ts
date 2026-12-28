@@ -79,19 +79,21 @@ describe('filterOf: the pushed-down list filter (SEC-058)', () => {
 
 const storeOf = (permissions: readonly string[]): PermissionStore => ({
     capabilities: () =>
-        Promise.resolve({
+        Effect.succeed({
             permissions: [...permissions] as readonly Permission[],
             sources: [],
         }),
-    snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
+    snapshot: () => Effect.succeed({ epoch: 0, roles: [] }),
 })
 
 describe('AuthzFilter service', () => {
     it('decides from one platform capability read, never a per-row query', async () => {
-        const capabilities = vi.fn().mockResolvedValue({
-            permissions: ['project:read'],
-            sources: ['role member'],
-        })
+        const capabilities = vi.fn(() =>
+            Effect.succeed({
+                permissions: ['project:read'] as readonly Permission[],
+                sources: ['role member'],
+            })
+        )
         const service = new AuthzFilter.live({ ...storeOf([]), capabilities })
 
         const filter = await Effect.runPromise(

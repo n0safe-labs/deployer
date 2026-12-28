@@ -18,7 +18,7 @@ function setup() {
     const removeService = vi.fn(() => Effect.void)
     const repository = {
         // Only `known` still has a row; `gone` does not.
-        findExistingDeploymentIds: vi.fn(() => Promise.resolve(['known'])),
+        findExistingDeploymentIds: vi.fn(() => Effect.succeed(['known'])),
     }
     const docker = {
         containers: {

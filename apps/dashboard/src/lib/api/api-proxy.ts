@@ -89,7 +89,8 @@ export interface ForwardedHeadersInput {
 }
 
 /**
- * Add the forwarding headers Next's rewrite proxy supplied automatically.
+ * Add the forwarding headers a reverse proxy supplies automatically, which this
+ * Route Handler must supply itself now that `/api/*` no longer uses Next's rewrite.
  *
  * `x-forwarded-host` and `x-forwarded-proto` describe the request as the browser
  * made it, which is what trusted-origin and cookie logic reads. `x-forwarded-for`

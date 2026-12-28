@@ -7,6 +7,7 @@ import type {
 } from '@deployer/node-state'
 import type { DeployedReleaseRow } from '@deployer/schema/local'
 
+import type { NodeConfigBackfillOutcome } from '../node-config-backfill/node-config-backfill.service'
 import {
     ServiceReleaseError,
     type ServiceDatabaseProvisionerShape,
@@ -50,12 +51,20 @@ type MakeOptions = {
     readonly saveFails?: boolean
     readonly selected?: readonly 'health'[]
     readonly bootstrapFailure?: ServiceReleaseError
+    readonly backfill?: {
+        readonly run: () => Effect.Effect<NodeConfigBackfillOutcome>
+    }
+    readonly upsertFails?: boolean
+    readonly onUpsert?: () => void
 }
 
 function make(stored: NodeConfigRow | null, options: MakeOptions = {}) {
-    const upsert = vi.fn((data: unknown) =>
-        Effect.succeed({ ...row, ...(data as object) })
-    )
+    const upsert = vi.fn((data: unknown) => {
+        options.onUpsert?.()
+        if (options.upsertFails === true)
+            return Effect.fail(new Error('local write failed'))
+        return Effect.succeed({ ...row, ...(data as object) })
+    })
     const saved: SaveDeployedReleaseInput[] = []
     const calls = { bootstrap: 0 }
     const nodeRepository = {
@@ -69,11 +78,11 @@ function make(stored: NodeConfigRow | null, options: MakeOptions = {}) {
             return Effect.succeed(
                 options.saveFails === true
                     ? null
-                    : ({
+                    : {
                           ...existingRelease,
                           releaseVersion: value.releaseVersion,
                           servicesJson: [...value.services],
-                      })
+                      }
             )
         },
     } as unknown as UpgradeRepository['Service']
@@ -82,7 +91,6 @@ function make(stored: NodeConfigRow | null, options: MakeOptions = {}) {
         adminDatabaseUrl: () => Effect.succeed(null),
         ensure: () => Effect.void,
         migrate: () => Effect.void,
-        foreignTables: () => Effect.void,
         bootstrap: (): ReturnType<
             ServiceDatabaseProvisionerShape['bootstrap']
         > => {
@@ -99,7 +107,8 @@ function make(stored: NodeConfigRow | null, options: MakeOptions = {}) {
         service: new SetupCompletionService.live(
             nodeRepository,
             repository,
-            provisioner
+            provisioner,
+            options.backfill
         ),
         upsert,
         saved,
@@ -155,6 +164,56 @@ describe('SetupCompletionService', () => {
             meshUrlsSnapshot: [],
             configuredAt: '2026-12-03T10:00:00.000Z',
         })
+    })
+
+    it('triggers node config backfill after the completion row is written', async () => {
+        const order: string[] = []
+        const backfillRun = vi.fn(
+            (): Effect.Effect<NodeConfigBackfillOutcome> => {
+                order.push('backfill')
+                return Effect.succeed({ status: 'noop', fields: [] } as const)
+            }
+        )
+        const { service } = make(row, {
+            onUpsert: () => order.push('upsert'),
+            backfill: { run: backfillRun },
+        })
+
+        await run(service.markDone())
+
+        expect(order).toEqual(['upsert', 'backfill'])
+        expect(backfillRun).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not trigger backfill when there is no row or the local write fails', async () => {
+        const backfillRun = vi.fn(
+            (): Effect.Effect<NodeConfigBackfillOutcome> =>
+                Effect.succeed({ status: 'noop', fields: [] } as const)
+        )
+        const noRow = make(null, { backfill: { run: backfillRun } })
+        await run(noRow.service.markDone()).catch(() => undefined)
+        expect(backfillRun).not.toHaveBeenCalled()
+
+        const failedWrite = make(row, {
+            upsertFails: true,
+            backfill: { run: backfillRun },
+        })
+        const error: unknown = await run(failedWrite.service.markDone()).catch(
+            (failure: unknown) => failure
+        )
+        expect(error).toBeInstanceOf(SetupStateNotPersisted)
+        expect(backfillRun).not.toHaveBeenCalled()
+    })
+
+    it('still resolves when the best-effort backfill fails', async () => {
+        const backfillRun = vi.fn(
+            (): Effect.Effect<NodeConfigBackfillOutcome> =>
+                Effect.die(new Error('agent unavailable'))
+        )
+        const { service } = make(row, { backfill: { run: backfillRun } })
+
+        await expect(run(service.markDone())).resolves.toBeUndefined()
+        expect(backfillRun).toHaveBeenCalledTimes(1)
     })
 
     it('does not overwrite an earlier configuredAt', async () => {
@@ -216,8 +275,7 @@ describe('SetupCompletionService', () => {
             {
                 DEPLOYER_RELEASE_VERSION: undefined,
                 DEPLOYER_VERSION: undefined,
-                DEPLOYER_SVC_HEALTH_IMAGE:
-                    'registry.example/health:1.2.3',
+                DEPLOYER_SVC_HEALTH_IMAGE: 'registry.example/health:1.2.3',
             },
             async () => {
                 const { service, saved } = make(row)

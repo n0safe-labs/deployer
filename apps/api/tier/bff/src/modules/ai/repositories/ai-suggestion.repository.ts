@@ -1,36 +1,22 @@
-import { and, count, desc, eq, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    aiSuggestions,
-    type AiSuggestionEvidence,
-    type AiSuggestionInputKind,
-    type AiSuggestionInputRef,
-    type AiSuggestionKind,
-    type AiSuggestionRow,
-    type AiSuggestionStatus,
-} from '@deployer/schema/global/platform/ai-suggestion'
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type {
+    IdentityAiSuggestionEvidence as AiSuggestionEvidence,
+    IdentityAiSuggestionInputKind as AiSuggestionInputKind,
+    IdentityAiSuggestionInputRef as AiSuggestionInputRef,
+    IdentityAiSuggestionKind as AiSuggestionKind,
+    IdentityAiSuggestionRow as AiSuggestionRow,
+    IdentityAiSuggestionStatus as AiSuggestionStatus,
+} from '@deployer/identity-contracts'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
+
+import { callIdentityInternal } from '../../platform-audit/repositories/platform-internal.client'
 
 /**
- * The suggestion store.
- *
- * ── WHY EVERY READ TAKES THE ACTOR ────────────────────────────────────────
- * A suggestion quotes an incident's evidence, so it belongs to the person who
- * asked. There is no cross-person list and no "platform admin sees all": an
- * incident is already operator-scoped, and a support engineer's pasted log
- * excerpt must not become another tenant's data because it was stored. The
- * actor id is a required argument on every method, not a filter a caller may
- * forget.
- *
- * ── WHY THE INPUT FILTER IS IN SQL ────────────────────────────────────────
- * `input_ref` is jsonb because the three request shapes differ. Filtering by
- * `->>'releaseId'` keeps the page bounded in the database instead of loading a
- * person's history and discarding most of it in memory.
+ * The suggestion store, owned by identity and reached through its peer-only
+ * internal contract. Every read still names the acting person.
  */
 
 export type NewAiSuggestion = {
@@ -73,33 +59,26 @@ export type AiSuggestionPage = {
 export type AiSuggestionRepositoryShape = {
     readonly create: (
         input: NewAiSuggestion
-    ) => Effect.Effect<AiSuggestionRow, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        AiSuggestionRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findForActor: (
         actorId: string,
         id: string
-    ) => Effect.Effect<AiSuggestionRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        AiSuggestionRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly list: (
         filter: AiSuggestionFilter
-    ) => Effect.Effect<AiSuggestionPage, StorageFailure, DatabasePort>
-}
-
-/** The conditions a page shares between its rows and its count. */
-function whereOf(filter: AiSuggestionFilter) {
-    return and(
-        eq(aiSuggestions.actorId, filter.actorId),
-        filter.kind === undefined
-            ? undefined
-            : eq(aiSuggestions.kind, filter.kind),
-        filter.inputKind === undefined
-            ? undefined
-            : eq(aiSuggestions.inputKind, filter.inputKind),
-        filter.releaseId === undefined
-            ? undefined
-            : sql`${aiSuggestions.inputRef}->>'releaseId' = ${filter.releaseId}`,
-        filter.incidentId === undefined
-            ? undefined
-            : sql`${aiSuggestions.inputRef}->>'incidentId' = ${filter.incidentId}`
-    )
+    ) => Effect.Effect<
+        AiSuggestionPage,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
 }
 
 export class AiSuggestionRepository extends Context.Service<
@@ -110,64 +89,65 @@ export class AiSuggestionRepository extends Context.Service<
         create(
             input: NewAiSuggestion
         ): ReturnType<AiSuggestionRepositoryShape['create']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const [row] = await db
-                        .insert(aiSuggestions)
-                        .values(input)
-                        .returning()
-                    if (row === undefined) {
-                        throw new Error('the suggestion insert returned no row')
-                    }
-                    return row
+            return callIdentityInternal((client) =>
+                client.createAiSuggestion({
+                    kind: input.kind,
+                    inputKind: input.inputKind,
+                    inputRef: { ...input.inputRef },
+                    inputHash: input.inputHash,
+                    actorId: input.actorId,
+                    provider: input.provider,
+                    model: input.model,
+                    status: input.status,
+                    refusalCode: input.refusalCode,
+                    suggestion: input.suggestion,
+                    evidence:
+                        input.evidence === null
+                            ? null
+                            : input.evidence.map((entry) => ({ ...entry })),
+                    promptChars: input.promptChars,
+                    redactionCount: input.redactionCount,
+                    truncated: input.truncated,
+                    promptHash: input.promptHash,
+                    promptTokens: input.promptTokens,
+                    completionTokens: input.completionTokens,
+                    latencyMs: input.latencyMs,
+                    costUsd: input.costUsd,
                 })
-            })
+            )
         }
 
         findForActor(
             actorId: string,
             id: string
         ): ReturnType<AiSuggestionRepositoryShape['findForActor']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(aiSuggestions)
-                        .where(
-                            and(
-                                eq(aiSuggestions.actorId, actorId),
-                                eq(aiSuggestions.id, id)
-                            )
-                        )
-                        .limit(1)
-                    return row ?? null
-                })
-            })
+            return callIdentityInternal((client) =>
+                client.findAiSuggestionForActor({ actorId, id })
+            )
         }
 
         list(
             filter: AiSuggestionFilter
         ): ReturnType<AiSuggestionRepositoryShape['list']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                const where = whereOf(filter)
-                return yield* storage(database, async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(aiSuggestions)
-                        .where(where)
-                        .orderBy(desc(aiSuggestions.createdAt))
-                        .limit(filter.limit)
-                        .offset(filter.offset)
-                    const [totals] = await db
-                        .select({ value: count() })
-                        .from(aiSuggestions)
-                        .where(where)
-                    return { rows, total: totals?.value ?? 0 }
+            return callIdentityInternal((client) =>
+                client.listAiSuggestions({
+                    actorId: filter.actorId,
+                    ...(filter.kind === undefined
+                        ? {}
+                        : { kind: filter.kind }),
+                    ...(filter.inputKind === undefined
+                        ? {}
+                        : { inputKind: filter.inputKind }),
+                    ...(filter.releaseId === undefined
+                        ? {}
+                        : { releaseId: filter.releaseId }),
+                    ...(filter.incidentId === undefined
+                        ? {}
+                        : { incidentId: filter.incidentId }),
+                    limit: filter.limit,
+                    offset: filter.offset,
                 })
-            })
+            )
         }
     }
 }

@@ -17,9 +17,9 @@ import type {
     projectVariableUpdateInputSchema,
 } from '@deployer/bff-contracts'
 import { runtimeImpactContract } from '@deployer/runtime-contracts'
+import { ServiceClients } from '@deployer/shared/server'
 
 import type { ProjectClient } from '@/clients/project/project.client'
-import { ServiceClients } from '@/clients/service-clients'
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
 
 import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
@@ -130,7 +130,7 @@ class ProjectsWriteServiceImpl {
             })
 
             const clients = yield* ServiceClients
-            const runtime = clients.effectFor('runtime', runtimeImpactContract)
+            const runtime = clients.bindEffect('runtime', runtimeImpactContract)
             const workload = yield* runtime
                 .settingsImpact({
                     serviceId,

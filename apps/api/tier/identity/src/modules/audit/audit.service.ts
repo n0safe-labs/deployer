@@ -10,7 +10,10 @@ import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
 
 import {
@@ -19,6 +22,7 @@ import {
     type AuditQuery,
     type AuditRow,
     type NewAuditEvent,
+    type NewExactAuditEvent,
 } from './audit.repository'
 
 export type AuditExport = {
@@ -37,6 +41,15 @@ export type AuditServiceShape = {
     readonly record: (
         event: NewAuditEvent
     ) => Effect.Effect<void, never, DatabasePort | HttpRequest>
+    /**
+     * Append one exact peer audit row and return its id.
+     *
+     * Unlike `record`, this neither enriches nor swallows: the row is stored
+     * exactly as supplied and a storage failure propagates to the peer.
+     */
+    readonly appendExact: (
+        event: NewExactAuditEvent
+    ) => Effect.Effect<{ readonly id: number }, StorageFailure, DatabasePort>
     readonly list: (
         query: AuditQuery
     ) => Effect.Effect<
@@ -194,6 +207,16 @@ export class AuditService extends Context.Service<
                         )
                     )
                 )
+            })
+        }
+
+        appendExact(
+            event: NewExactAuditEvent
+        ): ReturnType<AuditServiceShape['appendExact']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const id = yield* repository.appendExact(event)
+                return { id }
             })
         }
 

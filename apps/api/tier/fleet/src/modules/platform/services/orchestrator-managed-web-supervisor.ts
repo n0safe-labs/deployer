@@ -4,7 +4,7 @@ import {
     orchestratorContract,
     type ManagedWebSupervisorState,
 } from '@deployer/orchestrator-contracts'
-import type { ServiceClientShape } from '@deployer/shared/server'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 import type { ManagedWebSupervisorShape } from '../platform.ports'
 
@@ -17,10 +17,10 @@ import type { ManagedWebSupervisorShape } from '../platform.ports'
  * supervisor host.
  */
 export class OrchestratorManagedWebSupervisor implements ManagedWebSupervisorShape {
-    constructor(private readonly clients: ServiceClientShape) {}
+    constructor(private readonly clients: ServiceClientRegistry) {}
 
     private client() {
-        return this.clients.effectClientFor(
+        return this.clients.bindEffect(
             'orchestrator',
             orchestratorContract
         )

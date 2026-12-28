@@ -9,8 +9,7 @@ import {
     type ProjectTransferMoveGroupInput,
     type ProjectTransferMoveServiceInput,
 } from '@deployer/project-contracts/modules/project-transfer/index'
-
-import { ServiceClients } from '@/clients/service-clients'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { ProjectTransferOversizeError } from '../projects.errors'
 
@@ -26,7 +25,7 @@ class ProjectsTransferServiceImpl {
     exportProject(projectId: string, format: ProjectTransferFormat) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceClients
-            const project = clients.effectFor(
+            const project = clients.bindEffect(
                 'project',
                 projectServiceTransferContract
             )
@@ -41,7 +40,7 @@ class ProjectsTransferServiceImpl {
         return Effect.gen({ self: this }, function* () {
             yield* assertUploadSize(input.content)
             const clients = yield* ServiceClients
-            const project = clients.effectFor(
+            const project = clients.bindEffect(
                 'project',
                 projectServiceTransferContract
             )
@@ -53,7 +52,7 @@ class ProjectsTransferServiceImpl {
         return Effect.gen({ self: this }, function* () {
             yield* assertUploadSize(input.content)
             const clients = yield* ServiceClients
-            const project = clients.effectFor(
+            const project = clients.bindEffect(
                 'project',
                 projectServiceTransferContract
             )
@@ -64,7 +63,7 @@ class ProjectsTransferServiceImpl {
     cloneProject(projectId: string, input: ProjectTransferCloneInput) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceClients
-            const project = clients.effectFor(
+            const project = clients.bindEffect(
                 'project',
                 projectServiceTransferContract
             )
@@ -78,7 +77,7 @@ class ProjectsTransferServiceImpl {
     moveService(serviceId: string, input: ProjectTransferMoveServiceInput) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceClients
-            const project = clients.effectFor(
+            const project = clients.bindEffect(
                 'project',
                 projectServiceTransferContract
             )
@@ -92,7 +91,7 @@ class ProjectsTransferServiceImpl {
     moveGroup(groupId: string, input: ProjectTransferMoveGroupInput) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceClients
-            const project = clients.effectFor(
+            const project = clients.bindEffect(
                 'project',
                 projectServiceTransferContract
             )

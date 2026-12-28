@@ -1,6 +1,9 @@
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
+import type {
+    PlatformDatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import type {
     BuildServerConfigView,
     BuildServerStatus,
@@ -22,33 +25,26 @@ import { BuildServerSelector } from './build-server.selector'
 import { BuildServerConfigStore } from './build-server.store'
 import { RemoteBuildEngineCache } from './remote-build-engine-cache'
 
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../core/database/runtime-db'
-
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
-
 export type BuildServersRequirements =
     | BuildServerConfigStore
     | BuildServerProbe
     | BuildServerSelector
     | RemoteBuildEngineCache
-    | DbRequirements
+    | PlatformDatabasePort
 
 export type BuildServersShape = {
     readonly get: () => Effect.Effect<
         BuildServerConfigView,
         never,
-        BuildServerConfigStore | DbRequirements
+        BuildServerConfigStore | PlatformDatabasePort
     >
     readonly update: (
         input: BuildServerUpdate,
         actorId: string | null
     ) => Effect.Effect<
         BuildServerConfigView,
-        RuntimeInvalid | DbError,
-        BuildServerConfigStore | RemoteBuildEngineCache | DbRequirements
+        RuntimeInvalid | StorageFailure,
+        BuildServerConfigStore | RemoteBuildEngineCache | PlatformDatabasePort
     >
     readonly test: () => Effect.Effect<
         BuildServerTestResult,
@@ -56,7 +52,7 @@ export type BuildServersShape = {
         | BuildServerConfigStore
         | BuildServerProbe
         | RemoteBuildEngineCache
-        | DbRequirements
+        | PlatformDatabasePort
     >
     readonly status: () => Effect.Effect<
         BuildServerStatus,

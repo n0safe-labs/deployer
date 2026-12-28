@@ -1,4 +1,5 @@
 import type {
+    DeploymentStatus,
     projectRoleSchema,
     ProjectPlan,
 } from '@deployer/contracts-entities'
@@ -11,7 +12,6 @@ import type {
     environments,
     variableTemplates,
 } from '@deployer/schema/global/project/environment'
-import type { deployments } from '@deployer/schema/global/runtime/deployment'
 
 import type { z } from 'zod/v4'
 
@@ -43,7 +43,7 @@ export interface ProjectStats {
     }
     latestDeployment: {
         id: string
-        status: (typeof deployments.$inferSelect)['status']
+        status: DeploymentStatus
         createdAt: string
     } | null
     /** The plan row joined in the stats read. */

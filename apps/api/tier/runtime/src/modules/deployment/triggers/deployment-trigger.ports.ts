@@ -4,10 +4,9 @@ import type { DeploymentRepository } from '../repositories/deployment.repository
 import type { DeploymentServiceShape } from '../services/deployment/deployment.service'
 
 /**
- * What the trigger sources and event-triggered deployments depend on, as Effect ports over
- * Promise-based Nest providers (registered in the deployment module with `useExisting`): the
- * repository that links a repository URL to its service(s), and the 2,500-line queue writer that
- * has not moved yet.
+ * What the trigger sources and event-triggered deployments depend on: the repository that links a
+ * repository URL to its service(s) and the deployment service's system trigger path, both reached
+ * as Effect ports (registered in the deployment module with `useExisting`).
  */
 export class TriggerServiceLinkPort extends Context.Service<
     TriggerServiceLinkPort,

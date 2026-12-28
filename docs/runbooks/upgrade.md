@@ -17,7 +17,7 @@ time, and rolls back a failed replacement.
    `<project>-setup-prod:latest` before `up`; no tracked Compose file is edited.
 3. **Health-gated, ordered tier replacement.** The tier is updated after the
    orchestrator/setup pair, in dependency order: `svc-health` → `svc-identity` →
-   `svc-project` → `svc-fleet` → `svc-runtime` → `svc-bff` → managed web. Each
+   `svc-project` → `svc-fleet` → `svc-runtime` → `svc-agent` → `svc-bff` → managed web. Each
    step is `docker service update --image <tag> --wait`, so a task that never
    reaches `running` fails the step.
 4. **Automatic cross-service rollback.** On a failed tier step, every tier
@@ -49,6 +49,7 @@ DEPLOYER_SVC_IDENTITY_IMAGE
 DEPLOYER_SVC_PROJECT_IMAGE
 DEPLOYER_SVC_FLEET_IMAGE
 DEPLOYER_SVC_RUNTIME_IMAGE
+DEPLOYER_SVC_AGENT_IMAGE
 DEPLOYER_WEB_IMAGE        # optional; skipped when the node has no managed web
 ```
 

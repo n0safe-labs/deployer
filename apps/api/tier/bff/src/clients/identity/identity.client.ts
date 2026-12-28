@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-declaration-merging -- the interface/class merge below is how the flattened procedures get their types */
 
 import { identityContract } from '@deployer/identity-contracts'
-import { BaseClient, type FlatLeaves } from '@deployer/service-client'
-
-import { ServiceClientRegistry } from '../service-registry'
-
-import type { ContractRouterClient } from '@orpc/contract'
+import {
+    BaseClient,
+    type EffectServiceClient,
+    type FlatLeaves,
+} from '@deployer/service-client'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 /**
  * The identity service, with every procedure callable at the ROOT.
@@ -18,10 +19,10 @@ import type { ContractRouterClient } from '@orpc/contract'
  *     this.identity.getApiUsage({ query })      // routes to analytics.getApiUsage
  *
  * ── WHY A CLASS PER SERVICE AND NOT A REGISTRY LOOKUP ───────────────────────
- * `registry.for("identity", identityContract)` works, but it repeats the service
- * name AND the contract at every call site — two facts to keep in step, in every
- * service that reaches identity. Binding them once here means a caller injects
- * `IdentityClient` and cannot pair the wrong contract with the service.
+ * `registry.bindEffect("identity", identityContract)` works, but it repeats the
+ * service name AND the contract at every call site — two facts to keep in step, in
+ * every service that reaches identity. Binding them once here means a caller
+ * injects `IdentityClient` and cannot pair the wrong contract with the service.
  */
 /**
  * The client's TYPE: the class below supplies `service`/`contract`/`raw` and the
@@ -40,10 +41,10 @@ import type { ContractRouterClient } from '@orpc/contract'
 // breaks with `Duplicate identifier`.
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface IdentityClient extends FlatLeaves<
-    ContractRouterClient<typeof identityContract>
+    EffectServiceClient<typeof identityContract>['raw']
 > {}
 
-export class IdentityClient extends BaseClient<typeof identityContract> {
+export class IdentityClient extends BaseClient<typeof identityContract, 'identity'> {
     constructor(binder: ServiceClientRegistry) {
         super(binder, { service: 'identity', contract: identityContract })
     }

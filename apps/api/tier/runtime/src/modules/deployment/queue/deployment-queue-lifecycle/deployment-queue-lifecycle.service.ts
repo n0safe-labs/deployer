@@ -16,10 +16,13 @@ import type {
     DeploymentQueueJob,
     DeploymentQueueTransitionResult,
 } from '@deployer/contracts-entities'
-import type { DbError } from '@deployer/effect-infra'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeConflict, RuntimeNotFound } from '../../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeNotFound,
+} from '../../../../core/runtime.errors'
 import {
     maskDeadLetterForRead,
     maskQueueJobForRead,
@@ -71,8 +74,22 @@ export type DeploymentQueueLifecycleOptions = {
     readonly jobLedger?: DeploymentJobLedgerShape
 }
 
-/** Interval between lease reaps and claimable-job announcements. */
-const SWEEP_INTERVAL = '15 seconds'
+/**
+ * Interval between lease reaps and claimable-job announcements.
+ *
+ * The API process stores a deployment job and announces it only to its own
+ * in-memory bus; the standalone runtime worker learns about it from this sweep.
+ * The default is therefore short (2 s) so enqueue-to-start latency stays low
+ * across processes. `DEPLOYMENT_QUEUE_SWEEP_MS` tunes it without a code change.
+ */
+const DEFAULT_SWEEP_INTERVAL_MS = 2_000
+
+function resolveSweepIntervalMs(): number {
+    const parsed = Number(process.env.DEPLOYMENT_QUEUE_SWEEP_MS)
+    return Number.isFinite(parsed) && parsed >= 250
+        ? parsed
+        : DEFAULT_SWEEP_INTERVAL_MS
+}
 /** How many claimable jobs one sweep announces. */
 const SWEEP_BATCH = 100
 /**
@@ -99,7 +116,7 @@ function resolveQueueJobRetentionMs(): number {
  * `jobQueued` Stream the worker reads. Jobs survive a restart: a sweep at boot and then on a
  * cadence (`run`) returns expired leases to the pool and re-announces every job that is claimable.
  *
- * A method fails with `DbError` when the table refuses, with `RuntimeNotFound` when a dead letter is
+ * A method fails with `StorageFailure` when the table refuses, with `RuntimeNotFound` when a dead letter is
  * unknown, an enqueue with `RuntimeConflict` when its project is already at its deployment limit, and
  * a completion that arrives after the lease is gone with `DeploymentJobConflict` (`stale_job_result`).
  */
@@ -115,7 +132,7 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     readonly sweep: () => Effect.Effect<void>
     readonly hasLiveJobForDeployment: (
         deploymentId: string
-    ) => Effect.Effect<boolean, DbError>
+    ) => Effect.Effect<boolean, StorageFailure>
     /**
      * The reusable capacity gate, for a caller that is about to CREATE a deployment row and wants
      * the refusal before it writes anything (the deployment service calls this ahead of the row).
@@ -127,7 +144,7 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
         projectId: string
         serviceId?: string
         excludeIdempotencyKey?: string
-    }) => Effect.Effect<void, DbError | RuntimeConflict>
+    }) => Effect.Effect<void, StorageFailure | RuntimeConflict>
     /**
      * Announces a job the caller already stored. The rollback path writes the deployment row, its
      * ledger entry and the queue job in one transaction, then calls this instead of a second
@@ -142,23 +159,26 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
      */
     readonly enqueueQueueJob: (
         input: DeploymentQueueEnqueueInput
-    ) => Effect.Effect<DeploymentQueueEnqueueResult, DbError | RuntimeConflict>
+    ) => Effect.Effect<
+        DeploymentQueueEnqueueResult,
+        StorageFailure | RuntimeConflict
+    >
     /** The live-count snapshot the read surface renders: the process cap and every live project. */
     readonly projectConcurrencySnapshot: () => Effect.Effect<
         ProjectConcurrencySnapshot,
-        DbError
+        StorageFailure
     >
     readonly claimQueueJobs: (
         input: DeploymentQueueClaimInput
-    ) => Effect.Effect<DeploymentQueueClaimResult, DbError>
+    ) => Effect.Effect<DeploymentQueueClaimResult, StorageFailure>
     readonly claimQueueJobByIdempotencyKey: (
         idempotencyKey: string,
         input: DeploymentQueueClaimInput
-    ) => Effect.Effect<DeploymentQueueJob | null, DbError>
+    ) => Effect.Effect<DeploymentQueueJob | null, StorageFailure>
     readonly heartbeatQueueJob: (
         jobId: string,
         input: DeploymentQueueHeartbeatInput
-    ) => Effect.Effect<DeploymentQueueHeartbeatResult | null, DbError>
+    ) => Effect.Effect<DeploymentQueueHeartbeatResult | null, StorageFailure>
     readonly completeQueueJob: (
         jobId: string,
         workerId: string,
@@ -166,7 +186,7 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
         result: Record<string, unknown> | undefined
     ) => Effect.Effect<
         DeploymentQueueTransitionResult | null,
-        DbError | DeploymentJobConflict
+        StorageFailure | DeploymentJobConflict
     >
     readonly failQueueJob: (
         jobId: string,
@@ -177,13 +197,13 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
             failedJob: DeploymentQueueJob
             movedToDeadLetter: boolean
         } | null,
-        DbError
+        StorageFailure
     >
     /** Cancels a job that has not finished. Null when it is unknown or already terminal. */
     readonly cancelQueueJob: (
         jobId: string,
         reason: string
-    ) => Effect.Effect<DeploymentQueueJob | null, DbError>
+    ) => Effect.Effect<DeploymentQueueJob | null, StorageFailure>
     /**
      * PROJ-089: release a job parked for a production approval and announce it, so the
      * worker claims it now (or at `notBefore` when a scheduled release names a future
@@ -192,24 +212,24 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     readonly releaseQueueJobHold: (
         deploymentId: string,
         notBefore?: string | null
-    ) => Effect.Effect<DeploymentQueueJob | null, DbError>
+    ) => Effect.Effect<DeploymentQueueJob | null, StorageFailure>
     /** Cancels every live job of a deployment; the worker stops whichever one is executing. */
     readonly cancelJobsForDeployment: (
         deploymentId: string,
         reason: string
-    ) => Effect.Effect<DeploymentQueueJob[], DbError>
+    ) => Effect.Effect<DeploymentQueueJob[], StorageFailure>
     readonly findQueueJobById: (
         jobId: string
-    ) => Effect.Effect<DeploymentQueueJob | null, DbError>
+    ) => Effect.Effect<DeploymentQueueJob | null, StorageFailure>
     readonly listQueueJobs: (
         input: QueueListFilters
-    ) => Effect.Effect<QueueListOutput, DbError>
+    ) => Effect.Effect<QueueListOutput, StorageFailure>
     readonly listDeadLetterJobs: (
         input: DeploymentDeadLetterListInput
-    ) => Effect.Effect<DeploymentDeadLetterListResult, DbError>
+    ) => Effect.Effect<DeploymentDeadLetterListResult, StorageFailure>
     readonly findDeadLetterJobById: (
         deadLetterJobId: string
-    ) => Effect.Effect<DeploymentDeadLetterJob | null, DbError>
+    ) => Effect.Effect<DeploymentDeadLetterJob | null, StorageFailure>
     /**
      * Replays a dead letter as a fresh job. A `deploy`/`rollback`/`retry` replay is refused with
      * `RuntimeConflict` while its project is at the limit; the dead letter stays untouched.
@@ -218,13 +238,15 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
         input: DeploymentDeadLetterReplayInput
     ) => Effect.Effect<
         DeploymentDeadLetterReplayResult,
-        DbError | RuntimeNotFound | RuntimeConflict
+        StorageFailure | RuntimeNotFound | RuntimeConflict
     >
     /**
      * Returns claims whose lease expired (the worker died without heartbeating) to the claimable pool.
      * `attempts` are untouched: an interrupted execution is not a failure.
      */
-    readonly reapExpiredLeases: (now?: Date) => Effect.Effect<number, DbError>
+    readonly reapExpiredLeases: (
+        now?: Date
+    ) => Effect.Effect<number, StorageFailure>
 }
 
 /**
@@ -293,7 +315,9 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
      * without a deployment (housekeeping) has no ledger row — the schema makes
      * `deployment_id` mandatory, so that is a named skip, never a silent one.
      */
-    private recordClaim(job: DeploymentQueueJob): Effect.Effect<void, DbError> {
+    private recordClaim(
+        job: DeploymentQueueJob
+    ): Effect.Effect<void, StorageFailure> {
         return Effect.suspend(() => {
             const deploymentId = job.payload.deploymentId
             const lockToken = job.lockToken
@@ -536,7 +560,7 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
     // what is claimable (including jobs enqueued before a restart).
     run(): Effect.Effect<void, unknown> {
         return this.sweep().pipe(
-            Effect.repeat(Schedule.spaced(SWEEP_INTERVAL)),
+            Effect.repeat(Schedule.spaced(resolveSweepIntervalMs())),
             Effect.asVoid
         )
     }

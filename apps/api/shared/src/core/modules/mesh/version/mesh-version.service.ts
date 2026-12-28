@@ -101,13 +101,8 @@ const pingVersion = (
         mesh.connectToMesh(url, {
             peerServiceToken: peerServiceToken ?? undefined,
         }),
-        (session) =>
-            Effect.tryPromise({
-                try: () => session.client.ping({}),
-                catch: (cause) => cause,
-            }),
-        (session) =>
-            Effect.promise(() => session.close().catch(() => undefined))
+        (session) => session.client.ping({}),
+        (session) => session.close()
     )
 
 const messageOf = (err: unknown): string =>

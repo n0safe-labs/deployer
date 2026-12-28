@@ -25,11 +25,11 @@ class WebhooksServiceImpl {
     list() {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor(
+            const github = clients.bindEffect(
                 'fleet',
                 githubCodeProviderContract
             )
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const sections: Section[] = []
 
             const [probe, channels, apps] = yield* Effect.all(

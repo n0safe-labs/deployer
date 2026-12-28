@@ -1,9 +1,105 @@
-import { migrate as migratePg } from 'drizzle-orm/node-postgres/migrator'
+import { sql } from 'drizzle-orm'
+import { migrate as migrateEffect } from 'drizzle-orm/effect-postgres/migrator'
+import { Cause, Effect } from 'effect'
 
 import { AppError } from '@n0safe-labs/errors'
 import { isRecord } from '@n0safe-labs/type-guards'
 
-import type { GlobalDatabase } from '../global/global-database/global-database.service'
+import { splitSqlStatements } from './sql-statements'
+
+import type { EffectPgDatabase } from 'drizzle-orm/effect-postgres'
+
+/**
+ * The database handle a migration can run against: the global database or the
+ * transaction handle opened around it. Both are an `EffectPgDatabase` at runtime.
+ */
+export type MigrationDatabase = EffectPgDatabase<any>
+
+/** Raw SQL text of a `sql.raw(text)` statement, if the query is exactly that shape. */
+const rawSqlText = (query: unknown): string | null => {
+    if (typeof query !== 'object' || query === null) return null
+    const chunks = (query as { readonly queryChunks?: unknown }).queryChunks
+    if (!Array.isArray(chunks) || chunks.length !== 1) return null
+    const chunk: unknown = chunks[0]
+    if (typeof chunk !== 'object' || chunk === null) return null
+    const value = (chunk as { readonly value?: unknown }).value
+    return typeof value === 'string' ? value : null
+}
+
+type SplitStatementSource = {
+    readonly execute: (query: unknown) => Effect.Effect<unknown, unknown>
+    readonly transaction: (
+        work: (tx: SplitStatementSource) => Effect.Effect<unknown, unknown>,
+        config?: unknown
+    ) => Effect.Effect<unknown, unknown>
+}
+
+/**
+ * Wrap an execute/transaction surface so raw migration scripts containing multiple SQL
+ * commands run one command per execute call. The node-postgres driver sends a
+ * multi-command script in one simple-query round trip, but the Effect driver always uses
+ * the extended protocol, which rejects `CREATE …; ALTER …;` with
+ * `cannot insert multiple commands into a prepared statement`. Migration files without a
+ * `--> statement-breakpoint` separator between commands are split here.
+ */
+const splitStatementsOn = <T extends SplitStatementSource>(target: T): T => {
+    const originalExecute = target.execute.bind(target)
+    const originalTransaction = target.transaction.bind(target)
+
+    const wrapped: SplitStatementSource = {
+        execute: (query: unknown) => {
+            const text = rawSqlText(query)
+            if (text !== null && text.includes(';')) {
+                const parts = splitSqlStatements(text)
+                if (parts.length > 1) {
+                    return Effect.forEach(
+                        parts,
+                        (part) => originalExecute(sql.raw(part)),
+                        { discard: true }
+                    )
+                }
+            }
+            return originalExecute(query)
+        },
+        transaction: (work, config) =>
+            originalTransaction((tx) => work(splitStatementsOn(tx)), config),
+    }
+
+    return new Proxy(target, {
+        get(obj, property, receiver) {
+            if (property === 'execute') return wrapped.execute
+            if (property === 'transaction') return wrapped.transaction
+            const value = Reflect.get(obj, property, receiver)
+            return typeof value === 'function' ? value.bind(obj) : value
+        },
+    })
+}
+
+/** Wrap a migration database/session so multi-statement migration scripts are split. */
+const splitMultiStatementMigrations = (
+    db: MigrationDatabase
+): MigrationDatabase => {
+    const source = (db as unknown as { readonly session?: unknown }).session
+    if (
+        typeof source !== 'object' ||
+        source === null ||
+        typeof (source as { readonly execute?: unknown }).execute !==
+            'function' ||
+        typeof (source as { readonly transaction?: unknown }).transaction !==
+            'function'
+    ) {
+        return db
+    }
+    const session = splitStatementsOn(source as SplitStatementSource)
+    return new Proxy(db, {
+        get(target, property, receiver) {
+            if (property === 'session') return session
+            const value = Reflect.get(target, property, receiver)
+            return typeof value === 'function' ? value.bind(target) : value
+        },
+    }) as MigrationDatabase
+}
+
 
 /**
  * What a migration run did.
@@ -45,7 +141,7 @@ const ALREADY_APPLIED_SQLSTATES: ReadonlySet<string> = new Set([
 export class MigrationFailedError extends AppError {
     constructor(
         readonly sqlState: string | null,
-        cause: unknown,
+        readonly cause: unknown,
         /** What was being migrated, for the message: `Global` (the default) or `Service (<name>)`. */
         label = 'Global'
     ) {
@@ -60,53 +156,90 @@ export class MigrationFailedError extends AppError {
 }
 
 /**
- * How far down a wrapped error's `cause` chain to look for the SQLSTATE.
+ * How far down a wrapped error's graph to look for the SQLSTATE.
  *
- * drizzle-orm 1.0 wraps a pg driver error in `DrizzleQueryError`, which exposes
- * no `code` of its own: the SQLSTATE lives on `error.cause.code`. A bounded walk
- * keeps a hostile/cyclic `cause` graph from looping forever.
+ * drizzle-orm 1.0's Effect driver wraps a query failure in `EffectDrizzleQueryError`,
+ * whose `cause` is an Effect `Cause` holding a `SqlError`; the `SqlError`'s reason
+ * holds the pg error fields (including `code`) in its `cause`. A bounded walk
+ * keeps a hostile/cyclic graph from looping forever.
  */
-const MAX_CAUSE_HOPS = 5
+const MAX_CAUSE_HOPS = 10
 
 /** The SQLSTATE of a driver error, walking wrapped causes. Direct `code` wins. */
-function sqlStateOf(error: unknown): string | null {
+export function sqlStateOf(error: unknown): string | null {
     const seen = new Set<object>()
-    let current: unknown = error
-    for (let hop = 0; hop <= MAX_CAUSE_HOPS && isRecord(current); hop++) {
-        if (typeof current.code === 'string') return current.code
-        if (seen.has(current)) return null
-        seen.add(current)
-        current = current.cause
+    const queue: Array<{ readonly value: unknown; readonly hops: number }> = [
+        { value: error, hops: 0 },
+    ]
+
+    for (let head = 0; head < queue.length; head++) {
+        const { value, hops } = queue[head]!
+        if (!isRecord(value) || seen.has(value)) continue
+        seen.add(value)
+
+        if (typeof value.code === 'string') return value.code
+        if (hops >= MAX_CAUSE_HOPS) continue
+
+        const enqueue = (next: unknown) => {
+            if (isRecord(next)) queue.push({ value: next, hops: hops + 1 })
+        }
+
+        if (Cause.isCause(value)) {
+            for (const reason of value.reasons) {
+                if (Cause.isFailReason(reason)) enqueue(reason.error)
+                else if (Cause.isDieReason(reason)) enqueue(reason.defect)
+            }
+            continue
+        }
+
+        if ('cause' in value) enqueue(value.cause)
+        if ('reason' in value) enqueue(value.reason)
     }
+
     return null
 }
 
 /**
  * Apply pending global migrations.
  *
- * Throws {@link MigrationFailedError} on a real failure — the boot path is
+ * Fails with {@link MigrationFailedError} on a real failure — the boot path is
  * expected to let it out so the process exits non-zero. `migrate` is injectable
  * only so a spec can drive both outcomes without a database.
  */
-export async function applyGlobalMigrations(
-    db: GlobalDatabase,
+export function applyGlobalMigrations(
+    db: MigrationDatabase,
     options: {
         migrationsFolder: string
-        migrate?: typeof migratePg
+        migrate?: typeof migrateEffect
         /** Names what is being migrated in a failure message; `applyServiceMigrations` passes the service. */
         label?: string
     }
-): Promise<GlobalMigrationOutcome> {
-    const migrate = options.migrate ?? migratePg
+): Effect.Effect<GlobalMigrationOutcome, MigrationFailedError> {
+    const migrate = options.migrate ?? migrateEffect
 
-    try {
-        await migrate(db, { migrationsFolder: options.migrationsFolder })
-        return 'applied'
-    } catch (error: unknown) {
-        const sqlState = sqlStateOf(error)
-        if (sqlState !== null && ALREADY_APPLIED_SQLSTATES.has(sqlState)) {
-            return 'already-applied'
-        }
-        throw new MigrationFailedError(sqlState, error, options.label)
-    }
+    return Effect.gen(function* () {
+        // `readMigrationFiles` runs synchronously inside `migrate()`, so a
+        // missing/broken folder throws during construction rather than failing
+        // the returned Effect. `Effect.try` turns that throw into a typed error
+        // caught below like any other migration failure.
+        const run = yield* Effect.try({
+            try: () =>
+                migrate(splitMultiStatementMigrations(db), {
+                    migrationsFolder: options.migrationsFolder,
+                }),
+            catch: (error) => error,
+        })
+        yield* run
+        return 'applied' as const
+    }).pipe(
+        Effect.catch((error: unknown) => {
+            const sqlState = sqlStateOf(error)
+            if (sqlState !== null && ALREADY_APPLIED_SQLSTATES.has(sqlState)) {
+                return Effect.succeed<GlobalMigrationOutcome>('already-applied')
+            }
+            return Effect.fail(
+                new MigrationFailedError(sqlState, error, options.label)
+            )
+        })
+    )
 }

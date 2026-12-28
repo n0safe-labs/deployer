@@ -1,10 +1,8 @@
-import { readdirSync } from 'node:fs'
-import path from 'node:path'
-
 import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
+    buildsContract,
     buildServerContract,
     databaseContract,
     deploymentContract,
@@ -17,7 +15,13 @@ import {
     platformDbBackupContract,
     previewGatewayStateContract,
     previewGatewayWakeContract,
+    projectRegistryContract,
+    projectRegistryImagesContract,
     runtimeImpactContract,
+    runtimeInternalContract,
+    runtimeInternalReadsContract,
+    runtimeFlagsContract,
+    runtimeWorkloadContract,
     runbookContract,
     secretRotationContract,
     edgeFunctionContract,
@@ -46,6 +50,7 @@ import {
  * composed here and why the gap list shrinks in both directions.
  */
 const contract = oc.router({
+    builds: buildsContract,
     buildServers: buildServerContract,
     deployment: deploymentContract,
     metering: meteringContract,
@@ -57,6 +62,8 @@ const contract = oc.router({
     observability: observabilityContract,
     schedules: scheduleContract,
     registry: embeddedRegistryContract,
+    projectRegistry: projectRegistryContract,
+    projectRegistryImages: projectRegistryImagesContract,
     kubernetesClusters: kubernetesClusterContract,
     runbooks: runbookContract,
     secretRotation: secretRotationContract,
@@ -73,22 +80,19 @@ const contract = oc.router({
     secretsProviders: secretsProviderContract,
     storageBuckets: storageBucketContract,
     storageProducts: storageProductContract,
+    workload: runtimeWorkloadContract,
+    flags: runtimeFlagsContract,
+    runtimeInternal: runtimeInternalContract,
+    runtimeInternalReads: runtimeInternalReadsContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */
 const KNOWN_GAPS: readonly string[] = []
 
-const controllerFiles = (
-    readdirSync(import.meta.dirname, { recursive: true }) as string[]
-).filter((file) => file.endsWith('.controller.ts'))
-
-// `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
-const controllers = (
-    await Promise.all(
-        controllerFiles.map(
-            (file) => import(path.join(import.meta.dirname, file))
-        )
-    )
+const controllers = Object.values(
+    import.meta.glob<Record<string, unknown>>('./**/*.controller.ts', {
+        eager: true,
+    })
 )
     .flatMap((module) => Object.values(module))
     .filter(

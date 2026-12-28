@@ -20,6 +20,7 @@ import {
     type BackupEncryptionStatus,
     type BackupRemoteState,
 } from '@deployer/runtime-contracts'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 
 import {
     safeBackupRemoteError,
@@ -165,6 +166,7 @@ export type VolumeBackupShape = {
         | ServiceVolumeAccessPort
         | BackupDestination
         | BackupEncryption
+        | ProjectAccessRepository
     >
     /** Backups recorded for this service, newest first. */
     readonly listBackups: (
@@ -177,6 +179,7 @@ export type VolumeBackupShape = {
         | BackupDestination
         | BackupEncryption
         | VolumeBackupConfigPort
+        | ProjectAccessRepository
     >
     /** Compress one owned volume into the platform backup volume. */
     readonly createBackup: (
@@ -189,6 +192,7 @@ export type VolumeBackupShape = {
         | BackupDestination
         | BackupEncryption
         | VolumeBackupConfigPort
+        | ProjectAccessRepository
     >
     /** The archive as base64, for the dashboard's download. */
     readonly downloadBackup: (
@@ -200,6 +204,7 @@ export type VolumeBackupShape = {
         | ServiceVolumeAccessPort
         | BackupDestination
         | BackupEncryption
+        | ProjectAccessRepository
     >
     /** Extract a backup back into its volume; refuses without `confirm: true`. */
     readonly restoreBackup: (
@@ -211,6 +216,7 @@ export type VolumeBackupShape = {
         | ServiceVolumeAccessPort
         | BackupDestination
         | BackupEncryption
+        | ProjectAccessRepository
     >
     readonly deleteBackup: (
         input: DeleteServiceVolumeBackupInput
@@ -221,6 +227,7 @@ export type VolumeBackupShape = {
         | ServiceVolumeAccessPort
         | BackupDestination
         | BackupEncryption
+        | ProjectAccessRepository
     >
     /** Copy a local-only archive to the configured destination. */
     readonly copyToDestination: (
@@ -232,6 +239,7 @@ export type VolumeBackupShape = {
         | ServiceVolumeAccessPort
         | BackupDestination
         | BackupEncryption
+        | ProjectAccessRepository
     >
     /**
      * Restore into a generated scratch volume, verify the tar extraction and
@@ -246,6 +254,7 @@ export type VolumeBackupShape = {
         | ServiceVolumeAccessPort
         | BackupDestination
         | BackupEncryption
+        | ProjectAccessRepository
     >
 }
 

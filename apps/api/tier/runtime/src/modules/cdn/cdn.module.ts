@@ -1,8 +1,16 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
-
-import { RuntimeDb } from '../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import { RuntimeProjectAccessModule } from '../../core/project-access/runtime-project-access.module'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { CdnPurgeProviderPort } from './cdn.provider'
 import { CdnController } from './controllers/cdn.controller'
@@ -19,13 +27,30 @@ import { CdnService } from './services/cdn.service'
  *
  * Register in `apps/api/tier/runtime/src/app.module.ts` beside `AutomationModule`.
  */
-export class CdnModule extends createModuleContext({
-    imports: [DatabaseModule, ProjectCoreModule],
-    controllers: [CdnController],
-    providers: [
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
-        { provide: CdnRepository, useClass: CdnRepository.live },
-        { provide: CdnPurgeProviderPort, useClass: CdnPurgeProviderPort.live },
-        { provide: CdnService, useClass: CdnService.live },
-    ],
-}) {}
+export class CdnModule extends createModuleContext(
+    {
+        imports: [DatabaseModule, RuntimeProjectAccessModule],
+        controllers: [CdnController],
+        providers: [
+            // The repository yields the shared `DatabasePort` when a method
+            // runs; `DatabaseModule` exports it, and it is extra context here.
+            {
+                provide: CdnRepository,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new CdnRepository.live(
+                        new PeerReads(services, secrets, 'svc-runtime')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+            {
+                provide: CdnPurgeProviderPort,
+                useClass: CdnPurgeProviderPort.live,
+            },
+            { provide: CdnService, useClass: CdnService.live },
+        ],
+    },
+    DatabasePort
+) {}

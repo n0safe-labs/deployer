@@ -23,7 +23,7 @@ type CredentialRevokeInput = Parameters<
 function storageProductClient() {
     return Effect.gen(function* () {
         const clients = yield* StorageBucketClientsPort
-        return clients.effectFor('runtime', storageContract)
+        return clients.bindEffect('runtime', storageContract)
     })
 }
 

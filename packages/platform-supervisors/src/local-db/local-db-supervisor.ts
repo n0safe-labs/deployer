@@ -20,6 +20,8 @@ import { Effect } from 'effect'
 
 import type { SupervisorSpec } from '@deployer/supervision'
 
+import { sanitizeFailureCause } from '../errors'
+
 import {
     LOCAL_DB_SUPERVISOR_ID,
     localDbProcessInfoSchema,
@@ -37,7 +39,13 @@ export type LocalSqlite = {
     readonly get: (sql: string) => Effect.Effect<unknown, unknown>
 }
 
-export type LocalDbDeps = { readonly sqlite: LocalSqlite }
+export type LocalDbDeps = {
+    readonly sqlite: LocalSqlite
+    readonly logger?: {
+        readonly warn?: (message: string) => void
+        readonly log?: (message: string) => void
+    }
+}
 
 export type LocalDbSupervisor = {
     readonly spec: SupervisorSpec<
@@ -65,18 +73,59 @@ const field = (row: unknown, key: string): unknown =>
 
 export function makeLocalDbSupervisor({
     sqlite,
+    logger,
 }: LocalDbDeps): LocalDbSupervisor {
+    const lastFailures = new Map<string, string>()
+
+    const writeWarning = (message: string): Effect.Effect<void> => {
+        if (logger?.warn !== undefined)
+            return Effect.sync(() => {
+                logger?.warn?.(message)
+            })
+        if (logger?.log !== undefined)
+            return Effect.sync(() => {
+                logger?.log?.(message)
+            })
+        return Effect.logWarning(message)
+    }
+
+    const recordFailure = (
+        key: string,
+        label: string,
+        error: unknown
+    ): Effect.Effect<void> =>
+        Effect.gen(function* () {
+            const cause = sanitizeFailureCause(error)
+            const message = `local-db ${label} failed: ${cause}`
+            if (lastFailures.get(key) === message) return
+            lastFailures.set(key, message)
+            yield* writeWarning(message)
+        })
+
+    const clearFailure = (key: string): Effect.Effect<void> =>
+        Effect.sync(() => {
+            lastFailures.delete(key)
+        })
+
     /** A measurement that cannot be taken keeps its fallback: the probe reports what it could read. */
     const attempt = <A>(
+        key: string,
         effect: Effect.Effect<A, unknown>,
         fallback: A
-    ): Effect.Effect<A> => effect.pipe(Effect.orElseSucceed(() => fallback))
+    ): Effect.Effect<A> =>
+        effect.pipe(
+            Effect.tap(() => clearFailure(key)),
+            Effect.catch((error) =>
+                recordFailure(key, key, error).pipe(Effect.as(fallback))
+            )
+        )
 
     /** The real on-disk and engine measurements of the file, shared by the probe and the process info. */
     const measure: Effect.Effect<Measurements, unknown> = Effect.gen(
         function* () {
             // The real path comes from sqlite itself (works for file and :memory: databases).
             const dbPath = yield* attempt(
+                'database path',
                 sqlite.all('PRAGMA database_list').pipe(
                     Effect.map((rows) => {
                         const file = field(rows[0], 'file')
@@ -88,6 +137,7 @@ export function makeLocalDbSupervisor({
                 'unknown'
             )
             const journalMode = yield* attempt(
+                'journal mode',
                 sqlite.get('PRAGMA journal_mode').pipe(
                     Effect.map((row) => {
                         const mode = field(row, 'journal_mode')
@@ -97,6 +147,7 @@ export function makeLocalDbSupervisor({
                 'unknown'
             )
             const databaseSizeBytes = yield* attempt(
+                'database size',
                 Effect.all([
                     sqlite.get('PRAGMA page_count'),
                     sqlite.get('PRAGMA page_size'),
@@ -109,14 +160,22 @@ export function makeLocalDbSupervisor({
                 ),
                 0
             )
-            const fileSizeBytes = yield* Effect.tryPromise(
-                async () => (await stat(dbPath)).size
-            ).pipe(Effect.orElseSucceed(() => null))
+            const fileSizeBytes =
+                dbPath === 'unknown'
+                    ? null
+                    : yield* attempt(
+                          'file size',
+                          Effect.tryPromise(
+                              async () => (await stat(dbPath)).size
+                          ),
+                          null
+                      )
 
             const tables = (yield* sqlite.all(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
             )).map((row) => field(row, 'name') as string)
             const migrationsApplied = yield* attempt(
+                'migrations count',
                 sqlite
                     .get('SELECT COUNT(*) AS count FROM local_migrations')
                     .pipe(
@@ -150,17 +209,20 @@ export function makeLocalDbSupervisor({
         probe: Effect.gen(function* () {
             const startedAt = Date.now()
             const alive = yield* sqlite.ping.pipe(
+                Effect.tap(() => clearFailure('ping')),
                 Effect.as(null),
                 Effect.catch((error) =>
-                    Effect.succeed(
-                        error instanceof Error ? error.message : String(error)
-                    )
+                    Effect.gen(function* () {
+                        const detail = `SELECT 1 failed: ${sanitizeFailureCause(error)}`
+                        yield* recordFailure('ping', 'probe', error)
+                        return detail
+                    })
                 )
             )
             if (alive !== null) {
                 return {
                     healthy: false,
-                    detail: `SELECT 1 failed: ${alive}`,
+                    detail: alive,
                     payload: {
                         checkedAt: new Date().toISOString(),
                         latencyMs: Date.now() - startedAt,

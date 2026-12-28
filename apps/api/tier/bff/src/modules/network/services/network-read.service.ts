@@ -82,7 +82,7 @@ class NetworkReadServiceImpl {
     overview(): Effect.Effect<NetworkOverview, never, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -103,12 +103,12 @@ class NetworkReadServiceImpl {
     tunnels(): Effect.Effect<NetworkTunnels, never, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const dns = clients.effectFor('fleet', dnsProviderAppContract)
-            const cloudflare = clients.effectFor(
+            const dns = clients.bindEffect('fleet', dnsProviderAppContract)
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -188,7 +188,7 @@ class NetworkReadServiceImpl {
     > {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const dns = clients.bindEffect('fleet', dnsProviderAppContract)
             const sections: Section[] = []
             const listed = yield* optional(
                 sections,
@@ -208,7 +208,7 @@ class NetworkReadServiceImpl {
     ): Effect.Effect<NetworkDomainState, unknown, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -225,7 +225,7 @@ class NetworkReadServiceImpl {
     ): Effect.Effect<NetworkDnsZones, never, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -271,7 +271,7 @@ class NetworkReadServiceImpl {
         const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -327,7 +327,7 @@ class NetworkReadServiceImpl {
     ): Effect.Effect<NetworkDnsRecordCheck, never, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -378,7 +378,7 @@ class NetworkReadServiceImpl {
     publicIp(): Effect.Effect<NetworkPublicIp, never, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -423,7 +423,7 @@ class NetworkReadServiceImpl {
     ): Effect.Effect<NetworkReachability, never, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -487,7 +487,7 @@ class NetworkReadServiceImpl {
     > {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const runtime = clients.effectFor('runtime', dockerContract)
+            const runtime = clients.bindEffect('runtime', dockerContract)
             const sections: Section[] = []
             const [secrets, configs] = yield* Effect.all(
                 [
@@ -530,7 +530,7 @@ class NetworkReadServiceImpl {
     > {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )

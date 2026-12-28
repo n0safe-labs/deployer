@@ -111,7 +111,7 @@ class NotificationsServiceImpl {
     channels() {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const sections: Section[] = []
 
             const [list, ledger] = yield* Effect.all(
@@ -176,7 +176,7 @@ class NotificationsServiceImpl {
         return Effect.gen(function* () {
             const eventTypes = yield* storedFilter(input.events)
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const created = yield* push.channels.create({
                 // Platform channels see every project; a project's own channels are not offered here.
                 scope: 'platform',
@@ -241,7 +241,7 @@ class NotificationsServiceImpl {
                     ? undefined
                     : yield* storedFilter(input.events)
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const updated = yield* push.channels.update({
                 params: { id },
                 body: {
@@ -289,7 +289,7 @@ class NotificationsServiceImpl {
     deleteChannel(id: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             yield* push.channels.delete({ params: { id } })
             return { id }
         })
@@ -302,7 +302,7 @@ class NotificationsServiceImpl {
     testChannel(id: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             // The service's test procedure is typed with the channel as its body (it ignores
             // it and sends a test), so the stored channel is read and passed along.
             const list = yield* push.channels.list({})
@@ -331,7 +331,7 @@ class NotificationsServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const page = yield* push.channels.deliveries({
                 limit: LOG_PAGE,
                 ...(input.channelId === undefined
@@ -351,7 +351,7 @@ class NotificationsServiceImpl {
     pushDevices() {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const sections: Section[] = []
 
             const [key, subscriptions] = yield* Effect.all(
@@ -389,7 +389,7 @@ class NotificationsServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const subscribed = yield* push.subscribe({
                 endpoint: input.endpoint,
                 keys: { p256dh: input.p256dh, auth: input.auth },
@@ -407,7 +407,7 @@ class NotificationsServiceImpl {
     unsubscribePush(endpoint: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const done = yield* push.unsubscribe({ endpoint })
             return { removed: done.success }
         })
@@ -416,7 +416,7 @@ class NotificationsServiceImpl {
     testPush() {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const push = clients.effectFor('identity', pushContract)
+            const push = clients.bindEffect('identity', pushContract)
             const result = yield* push.sendTestNotification({})
             const view: IntegrationPushTest = {
                 configured: result.configured,

@@ -68,7 +68,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .plan(input)
         })
     }
@@ -80,7 +80,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .apply(input)
         })
     }
@@ -95,7 +95,7 @@ class DeclarativeServiceImpl {
             // project service; it is supplied here to satisfy the client
             // type until the project contract passes `idFieldName` explicitly.
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .drift({
                     params: {
                         projectId: input.params.projectId,
@@ -112,7 +112,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .history(input)
         })
     }
@@ -121,7 +121,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .secrets.list(input)
         })
     }
@@ -133,7 +133,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .secrets.create(input)
         })
     }
@@ -145,7 +145,7 @@ class DeclarativeServiceImpl {
             // the binding schema); the secret `name` is the identifier this
             // operation removes, and `id` is not a path placeholder.
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .secrets.remove({
                     params: {
                         projectId: input.params.projectId,
@@ -161,7 +161,7 @@ class DeclarativeServiceImpl {
             const clients = yield* DeclarativeClientsPort
             // Phantom builder `id` param, as in `drift` above.
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .matrix.read({
                     params: {
                         projectId: input.params.projectId,
@@ -178,7 +178,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .matrix.preview(input)
         })
     }
@@ -192,7 +192,7 @@ class DeclarativeServiceImpl {
             // Phantom builder `id` param, as in `drift` above; the body
             // (including its required `expectedHash`) forwards unchanged.
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .matrix.save({
                     params: {
                         projectId: input.params.projectId,
@@ -210,7 +210,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .matrix.copy(input)
         })
     }
@@ -231,7 +231,7 @@ class DeclarativeServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
-            const projectsClient = clients.effectFor('project', projectContract)
+            const projectsClient = clients.bindEffect('project', projectContract)
             const sections: Section[] = []
 
             const wantedProjectId = input.query?.projectId
@@ -336,7 +336,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .environments.clone(input)
         })
     }
@@ -348,7 +348,7 @@ class DeclarativeServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
             return yield* clients
-                .effectFor('project', projectDeclarativeContract)
+                .bindEffect('project', projectDeclarativeContract)
                 .environments.pause({
                     // Phantom builder `id` param, as in `drift` above; the
                     // environment being paused is the update target.
@@ -376,7 +376,7 @@ class DeclarativeServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* DeclarativeClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             return yield* deployments.promote({
                 params: { id: input.body.deploymentId },
                 body: {

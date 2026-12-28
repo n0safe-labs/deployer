@@ -146,7 +146,7 @@ function makeService(options?: {
         })
     )
     const port = {
-        effectFor: (name: string) =>
+        bindEffect: (name: string) =>
             name === 'runtime'
                 ? { get: runtimeGet }
                 : name === 'identity'

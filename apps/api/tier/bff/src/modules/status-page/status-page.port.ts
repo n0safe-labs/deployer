@@ -6,12 +6,12 @@ import type {
     StatusCheckService,
     StatusCheckView,
 } from '@deployer/fleet-contracts'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
 import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
-
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+    ServiceClientRegistry,
+    ServiceClients,
+} from '@deployer/shared/server'
 
 /** The root group's published configuration, as stored. */
 export type StatusPageSettingsView = {
@@ -48,7 +48,7 @@ export type StatusPageProjectReads = {
     ) => Effect.Effect<
         StatusPageProjectView | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     /**
      * Is `slug` already claimed by a DIFFERENT published root?
@@ -61,19 +61,17 @@ export type StatusPageProjectReads = {
     readonly slugTaken: (
         slug: string,
         excludeRootId: string
-    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
+    ) => Effect.Effect<boolean, StorageFailure, ServiceClients | PlatformSecret>
 }
 
 /**
  * The published tree, read at request time.
  *
- * ── WHY THIS IS A PORT OVER THE PROJECT TABLES ─────────────────────────────
+ * ── WHY THIS IS A PORT OVER PROJECT'S INTERNAL READS ─────────────────────────
  * `group.tree` is the project service's authenticated read: it requires a user and
- * filters by that user's id. A published status page has no user, so the BFF cannot
- * fan that call out anonymously. The rows the screen needs are the same ones the tree
- * exposes to its owner, so this read-only port names exactly those columns and nothing
- * else. It is deliberately narrow: no group ids, no settings other than `statusPage.*`,
- * no hosts, no variables.
+ * filters by that user's id. A published status page has no user, so the BFF calls
+ * project's system-actor internal reads instead. The view names only the fields the
+ * screen needs: no hosts, no variables.
  */
 export class StatusPageProjectPort extends Context.Service<
     StatusPageProjectPort,
@@ -89,7 +87,7 @@ export class StatusPageProjectPort extends Context.Service<
  */
 export class StatusPageClientsPort extends Context.Service<
     StatusPageClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/StatusPageClientsPort') {}
 
 /**
@@ -253,12 +251,16 @@ export type StatusPageStoreReads = {
             readonly components: readonly StatusPageComponentRecord[]
         } | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     /** The canonical page of one root group, published or not. */
     readonly findByRootGroupId: (
         rootGroupId: string
-    ) => Effect.Effect<StatusPageRecord | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        StatusPageRecord | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /**
      * The canonical page of a root, created (draft, `is_enabled=false`) when the
      * root has none yet — incident writes on a legacy-published page land here.
@@ -269,14 +271,18 @@ export type StatusPageStoreReads = {
         readonly slug: string
         readonly title: string
         readonly message: string
-    }) => Effect.Effect<StatusPageRecord, StorageFailure, DatabasePort>
+    }) => Effect.Effect<
+        StatusPageRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /** Open persisted incidents of a page, oldest first. */
     readonly listOpenIncidents: (
         statusPageId: string
     ) => Effect.Effect<
         readonly StatusPageIncidentRecord[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     /** Every persisted incident of a page, newest first, with its updates. */
     readonly listIncidents: (statusPageId: string) => Effect.Effect<
@@ -284,17 +290,21 @@ export type StatusPageStoreReads = {
             readonly updates: readonly StatusPageIncidentUpdateRecord[]
         })[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly createIncident: (
         input: NewStatusPageIncident
-    ) => Effect.Effect<StatusPageIncidentRecord, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        StatusPageIncidentRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findIncidentById: (
         id: string
     ) => Effect.Effect<
         StatusPageIncidentRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findIncidentByKey: (
         statusPageId: string,
@@ -302,14 +312,14 @@ export type StatusPageStoreReads = {
     ) => Effect.Effect<
         StatusPageIncidentRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly addIncidentUpdate: (
         input: NewStatusPageIncidentUpdate
     ) => Effect.Effect<
         StatusPageIncidentUpdateRecord,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     /** The updates of one page's incidents, oldest first. */
     readonly listIncidentUpdates: (
@@ -317,24 +327,28 @@ export type StatusPageStoreReads = {
     ) => Effect.Effect<
         readonly StatusPageIncidentUpdateRecord[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly createSubscriber: (
         input: NewStatusPageSubscriber
-    ) => Effect.Effect<StatusPageSubscriberRecord, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        StatusPageSubscriberRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findSubscriberByConfirmHash: (
         confirmTokenHash: string
     ) => Effect.Effect<
         StatusPageSubscriberRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findSubscriberByUnsubscribeHash: (
         unsubscribeTokenHash: string
     ) => Effect.Effect<
         StatusPageSubscriberRecord | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly setSubscriberStatus: (
         id: string,
@@ -343,23 +357,31 @@ export type StatusPageStoreReads = {
             readonly confirmedAt?: Date | null
             readonly unsubscribedAt?: Date | null
         }
-    ) => Effect.Effect<StatusPageSubscriberRecord, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        StatusPageSubscriberRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /** Confirmed subscribers of a page — the delivery list for an update. */
     readonly listConfirmedSubscribers: (
         statusPageId: string
     ) => Effect.Effect<
         readonly StatusPageSubscriberRecord[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly recordDelivery: (
         input: NewStatusPageDelivery
-    ) => Effect.Effect<StatusPageDeliveryRecord, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        StatusPageDeliveryRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /** How many attempts were already recorded for one subscriber + update. */
     readonly countDeliveries: (
         subscriberId: string,
         incidentUpdateId: string | null
-    ) => Effect.Effect<number, StorageFailure, DatabasePort>
+    ) => Effect.Effect<number, StorageFailure, ServiceClients | PlatformSecret>
 }
 
 export class StatusPageStorePort extends Context.Service<

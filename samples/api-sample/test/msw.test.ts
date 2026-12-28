@@ -1,7 +1,8 @@
 import { isDefinedError, safe } from '@orpc/client'
-import { setupServer } from 'msw/node'
+import { FetchInterceptor } from '@mswjs/interceptors/fetch/web'
+import { defineNetwork, InterceptorSource } from 'msw/experimental'
 import { firstValueFrom, of, toArray } from 'rxjs'
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createClient } from '../src/client'
 import type { Planet } from '../src/contracts'
 import { mock } from '../src/mock'
@@ -13,17 +14,29 @@ const earth: Planet = {
     discoveredAt: new Date(0).toISOString(),
 }
 
-const server = setupServer(
-    mock.planet.list.handler(() => [earth]),
-    mock.planet.findById.error('NOT_FOUND', { data: { id: 'nope' } }),
-    mock.logs.stream.handler(() =>
-        of({ seq: 1, at: new Date(0).toISOString(), message: 'mocked' })
-    )
-)
+// msw/node intercepts Node's sockets; Bun's native fetch never reaches them. The web
+// FetchInterceptor patches global fetch instead, so the same handlers work in both runtimes.
+const network = defineNetwork({
+    sources: [
+        new InterceptorSource({
+            // msw's InterceptorSource type has a private brand that the web FetchInterceptor
+            // type doesn't satisfy, although the runtime contract is the same.
+            // @ts-expect-error see above
+            interceptors: [new FetchInterceptor()],
+        }),
+    ],
+    onUnhandledFrame: 'error',
+    handlers: [
+        mock.planet.list.handler(() => [earth]),
+        mock.planet.findById.error('NOT_FOUND', { data: { id: 'nope' } }),
+        mock.logs.stream.handler(() =>
+            of({ seq: 1, at: new Date(0).toISOString(), message: 'mocked' })
+        ),
+    ],
+})
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
+beforeAll(() => network.enable())
+afterAll(() => network.disable())
 
 /** No Nest, no port, no auth: only the contract and the real OpenAPI handler. */
 const client = createClient({ url: 'http://localhost:4000' })

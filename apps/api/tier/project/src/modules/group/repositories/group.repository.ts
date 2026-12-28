@@ -45,7 +45,10 @@ import type {
 } from '@deployer/schema/global/project/group'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 
 import {
     ProjectInvalid as GroupInvalid,
@@ -199,27 +202,23 @@ const blueprintView = (row: GroupBlueprintRow): GroupBlueprintView => ({
 /** Drizzle implementation of the tree. Every method yields the database at call time. */
 class GroupStoreImpl {
     private rows(ownerId: string) {
-        return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
-            return yield* Effect.promise(() =>
-                db
-                    .select()
-                    .from(groups)
-                    .where(
-                        and(
-                            eq(groups.ownerId, ownerId),
-                            eq(groups.organizationId, currentOrganizationId())
-                        )
+        return projectStorage((db) =>
+            db
+                .select()
+                .from(groups)
+                .where(
+                    and(
+                        eq(groups.ownerId, ownerId),
+                        eq(groups.organizationId, currentOrganizationId())
                     )
-                    .orderBy(asc(groups.createdAt))
-            )
-        })
+                )
+                .orderBy(asc(groups.createdAt))
+        )
     }
 
     private owned(ownerId: string, groupId: string) {
-        return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+        return Effect.gen(function* () {
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -243,14 +242,13 @@ class GroupStoreImpl {
 
     tree(ownerId: string) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             const rows = yield* this.rows(ownerId)
             const byId = new Map(rows.map((row) => [row.id, row]))
             const ids = rows.map((row) => row.id)
             const serviceRows =
                 ids.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select({
                                   id: services.id,
@@ -311,7 +309,7 @@ class GroupStoreImpl {
             const settings =
                 ids.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupSettings)
@@ -321,7 +319,7 @@ class GroupStoreImpl {
             const allows =
                 ids.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupSettingAllows)
@@ -331,7 +329,7 @@ class GroupStoreImpl {
             const environments =
                 ids.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupEnvironments)
@@ -344,7 +342,7 @@ class GroupStoreImpl {
             const blueprints =
                 ids.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupBlueprints)
@@ -353,7 +351,7 @@ class GroupStoreImpl {
             const serviceEnvironments =
                 serviceRows.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupServiceEnvironments)
@@ -374,7 +372,7 @@ class GroupStoreImpl {
             const portRows =
                 serviceIds.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(servicePorts)
@@ -385,7 +383,7 @@ class GroupStoreImpl {
             const bindingRows =
                 serviceIds.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(serviceBindings)
@@ -399,7 +397,7 @@ class GroupStoreImpl {
             const policyRows =
                 ids.length === 0
                     ? []
-                    : yield* Effect.promise(() =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(networkPolicies)
@@ -443,11 +441,10 @@ class GroupStoreImpl {
     /** Create the root, `_internal`, one group per legacy project, and attach services to them. Idempotent. */
     sync(ownerId: string) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             const existing = yield* this.rows(ownerId)
             let root = existing.find((row) => row.parentId === null)
             if (root === undefined) {
-                const inserted = yield* Effect.promise(() =>
+                const inserted = yield* projectStorage((db) =>
                     db
                         .insert(groups)
                         .values({
@@ -472,7 +469,7 @@ class GroupStoreImpl {
                         row.parentId === root.id && row.slug === '_internal'
                 )
             ) {
-                yield* Effect.promise(() =>
+                yield* projectStorage((db) =>
                     db
                         .insert(groups)
                         .values({
@@ -492,24 +489,24 @@ class GroupStoreImpl {
             // group is what makes that project appear in this account's tree. The
             // legacy collaborator rows are mirrored into grants by migration 0108
             // (and kept in sync while both models run), so this is the single read.
-            const granted = db
-                .select({ id: groups.projectId })
-                .from(groupGrants)
-                .innerJoin(
-                    groups,
-                    and(
-                        eq(groups.id, groupGrants.groupId),
-                        isNotNull(groups.projectId)
+            const projectRows = yield* projectStorage((db) => {
+                const granted = db
+                    .select({ id: groups.projectId })
+                    .from(groupGrants)
+                    .innerJoin(
+                        groups,
+                        and(
+                            eq(groups.id, groupGrants.groupId),
+                            isNotNull(groups.projectId)
+                        )
                     )
-                )
-                .where(
-                    and(
-                        eq(groupGrants.subjectType, 'user'),
-                        eq(groupGrants.subjectId, ownerId)
+                    .where(
+                        and(
+                            eq(groupGrants.subjectType, 'user'),
+                            eq(groupGrants.subjectId, ownerId)
+                        )
                     )
-                )
-            const projectRows = yield* Effect.promise(() =>
-                db
+                return db
                     .select({ id: projects.id, name: projects.name })
                     .from(projects)
                     .where(
@@ -524,7 +521,7 @@ class GroupStoreImpl {
                             )
                         )
                     )
-            )
+            })
             const current = yield* this.rows(ownerId)
             const siblings = current
                 .filter((row) => row.parentId === root.id)
@@ -537,7 +534,7 @@ class GroupStoreImpl {
                         siblings
                     )
                     siblings.push(slug)
-                    const inserted = yield* Effect.promise(() =>
+                    const inserted = yield* projectStorage((db) =>
                         db
                             .insert(groups)
                             .values({
@@ -555,10 +552,11 @@ class GroupStoreImpl {
                     current.push(group)
                 }
                 // A service created after the group existed has no group yet; attach it on every sync.
-                yield* Effect.promise(() =>
+                const groupId = group.id
+                yield* projectStorage((db) =>
                     db
                         .update(services)
-                        .set({ groupId: group.id })
+                        .set({ groupId })
                         .where(
                             and(
                                 eq(services.projectId, project.id),
@@ -576,7 +574,6 @@ class GroupStoreImpl {
         input: { parentId: string | null; name: string; description?: string }
     ) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             const slug = slugOf(input.name)
             if (!SLUG.test(slug))
                 return yield* new GroupInvalid({
@@ -610,7 +607,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'A group with that name already exists here.',
                 })
-            const inserted = yield* Effect.promise(() =>
+            const inserted = yield* projectStorage((db) =>
                 db
                     .insert(groups)
                     .values({
@@ -657,7 +654,6 @@ class GroupStoreImpl {
         }
     ) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             const row = yield* this.owned(ownerId, groupId)
             if (row.reserved)
                 return yield* new GroupInvalid({
@@ -721,7 +717,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'A group with that name already exists there.',
                 })
-            yield* Effect.promise(() =>
+            yield* projectStorage((db) =>
                 db
                     .update(groups)
                     .set({
@@ -742,7 +738,6 @@ class GroupStoreImpl {
 
     remove(ownerId: string, groupId: string) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             const row = yield* this.owned(ownerId, groupId)
             if (row.parentId === null)
                 return yield* new GroupInvalid({
@@ -752,14 +747,14 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'Reserved groups cannot be deleted.',
                 })
-            const [child] = yield* Effect.promise(() =>
+            const [child] = yield* projectStorage((db) =>
                 db
                     .select({ id: groups.id })
                     .from(groups)
                     .where(eq(groups.parentId, groupId))
                     .limit(1)
             )
-            const [service] = yield* Effect.promise(() =>
+            const [service] = yield* projectStorage((db) =>
                 db
                     .select({ id: services.id })
                     .from(services)
@@ -770,7 +765,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'Move or delete what is inside first.',
                 })
-            yield* Effect.promise(() =>
+            yield* projectStorage((db) =>
                 db.delete(groups).where(eq(groups.id, groupId))
             )
             return { ok: true as const }
@@ -793,7 +788,6 @@ class GroupStoreImpl {
                     reason: `'${input.key}' is not a group setting.`,
                 })
             }
-            const { db } = yield* DatabasePort
             const row = yield* this.owned(ownerId, input.groupId)
             const rows = yield* this.rows(ownerId)
             const byId = new Map(rows.map((entry) => [entry.id, entry]))
@@ -804,7 +798,7 @@ class GroupStoreImpl {
                 cursor = byId.get(cursor)?.parentId ?? null
             }
             if (ancestors.length > 0) {
-                const enforced = yield* Effect.promise(() =>
+                const enforced = yield* projectStorage((db) =>
                     db
                         .select()
                         .from(groupSettings)
@@ -829,7 +823,7 @@ class GroupStoreImpl {
                     }
                 }
             }
-            const existing = yield* Effect.promise(() =>
+            const existing = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groupSettings)
@@ -846,7 +840,7 @@ class GroupStoreImpl {
             )
             const current = existing[0]
             if (current !== undefined) {
-                const [updated] = yield* Effect.promise(() =>
+                const [updated] = yield* projectStorage((db) =>
                     db
                         .update(groupSettings)
                         .set({
@@ -863,7 +857,7 @@ class GroupStoreImpl {
                     })
                 return settingView(updated)
             }
-            const [created] = yield* Effect.promise(() =>
+            const [created] = yield* projectStorage((db) =>
                 db
                     .insert(groupSettings)
                     .values({
@@ -885,8 +879,7 @@ class GroupStoreImpl {
 
     resetSetting(ownerId: string, settingId: string) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groupSettings)
@@ -904,7 +897,7 @@ class GroupStoreImpl {
                     entity: 'Setting',
                     id: settingId,
                 })
-            yield* Effect.promise(() =>
+            yield* projectStorage((db) =>
                 db.delete(groupSettings).where(eq(groupSettings.id, settingId))
             )
             return { ok: true as const }
@@ -922,14 +915,13 @@ class GroupStoreImpl {
         }
     ) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             yield* this.owned(ownerId, input.groupId)
             const name = slugOf(input.name)
             if (!SLUG.test(name))
                 return yield* new GroupInvalid({
                     reason: 'Use lowercase letters, digits and dashes.',
                 })
-            const [clash] = yield* Effect.promise(() =>
+            const [clash] = yield* projectStorage((db) =>
                 db
                     .select({ id: groupEnvironments.id })
                     .from(groupEnvironments)
@@ -945,7 +937,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'This group already declares an environment with this name.',
                 })
-            const [created] = yield* Effect.promise(() =>
+            const [created] = yield* projectStorage((db) =>
                 db
                     .insert(groupEnvironments)
                     .values({
@@ -976,8 +968,7 @@ class GroupStoreImpl {
         }
     ) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groupEnvironments)
@@ -1002,7 +993,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'Use lowercase letters, digits and dashes.',
                 })
-            const [clash] = yield* Effect.promise(() =>
+            const [clash] = yield* projectStorage((db) =>
                 db
                     .select({ id: groupEnvironments.id })
                     .from(groupEnvironments)
@@ -1019,7 +1010,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'This group already declares an environment with this name.',
                 })
-            yield* Effect.promise(() =>
+            yield* projectStorage((db) =>
                 db
                     .update(groupEnvironments)
                     .set({
@@ -1036,8 +1027,7 @@ class GroupStoreImpl {
 
     removeEnvironment(ownerId: string, environmentId: string) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
-            const [row] = yield* Effect.promise(() =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select({ id: groupEnvironments.id })
                     .from(groupEnvironments)
@@ -1055,7 +1045,7 @@ class GroupStoreImpl {
                     entity: 'Environment',
                     id: environmentId,
                 })
-            yield* Effect.promise(() =>
+            yield* projectStorage((db) =>
                 db
                     .delete(groupEnvironments)
                     .where(eq(groupEnvironments.id, environmentId))
@@ -1066,7 +1056,6 @@ class GroupStoreImpl {
 
     setBlueprint(ownerId: string, input: GroupBlueprintView) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             yield* this.owned(ownerId, input.groupId)
             const empty = [
                 input.stack,
@@ -1077,14 +1066,14 @@ class GroupStoreImpl {
                 input.owner,
             ].every((value) => value === null)
             if (empty) {
-                yield* Effect.promise(() =>
+                yield* projectStorage((db) =>
                     db
                         .delete(groupBlueprints)
                         .where(eq(groupBlueprints.groupId, input.groupId))
                 )
                 return { ...input, groupId: input.groupId }
             }
-            const [saved] = yield* Effect.promise(() =>
+            const [saved] = yield* projectStorage((db) =>
                 db
                     .insert(groupBlueprints)
                     .values({
@@ -1126,7 +1115,6 @@ class GroupStoreImpl {
      */
     apply(ownerId: string, input: GroupApplyView) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             const existing = yield* this.rows(ownerId)
             const existingIds = new Set(existing.map((row) => row.id))
             const byId = new Map(existing.map((row) => [row.id, row]))
@@ -1217,7 +1205,7 @@ class GroupStoreImpl {
             }
 
             // Enforced settings from the current tree cannot be dropped or loosened by a replace.
-            const currentEnforced = yield* Effect.promise(() =>
+            const currentEnforced = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groupSettings)
@@ -1243,7 +1231,7 @@ class GroupStoreImpl {
                     })
             }
 
-            const serviceRows = yield* Effect.promise(() =>
+            const serviceRows = yield* projectStorage((db) =>
                 db
                     .select({ id: services.id, projectId: services.projectId })
                     .from(services)
@@ -1278,15 +1266,15 @@ class GroupStoreImpl {
                 }
             }
 
-            yield* Effect.promise(() =>
-                db.transaction(async (tx) => {
+            yield* projectTransaction((tx) =>
+                Effect.gen(function* () {
                     const ordered = [...input.groups].sort(
                         (a, b) =>
                             (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0)
                     )
                     for (const group of ordered) {
                         if (existingIds.has(group.id)) {
-                            await tx
+                            yield* tx
                                 .update(groups)
                                 .set({
                                     parentId: group.parentId,
@@ -1305,7 +1293,7 @@ class GroupStoreImpl {
                                     )
                                 )
                         } else {
-                            await tx.insert(groups).values({
+                            yield* tx.insert(groups).values({
                                 id: group.id,
                                 ownerId,
                                 organizationId: currentOrganizationId(),
@@ -1318,7 +1306,7 @@ class GroupStoreImpl {
                         }
                     }
                     if (ids.size > 0) {
-                        await tx
+                        yield* tx
                             .delete(groups)
                             .where(
                                 and(
@@ -1330,23 +1318,23 @@ class GroupStoreImpl {
                                     notInArray(groups.id, [...ids])
                                 )
                             )
-                        await tx
+                        yield* tx
                             .delete(groupSettings)
                             .where(inArray(groupSettings.groupId, [...ids]))
-                        await tx
+                        yield* tx
                             .delete(groupSettingAllows)
                             .where(
                                 inArray(groupSettingAllows.groupId, [...ids])
                             )
-                        await tx
+                        yield* tx
                             .delete(groupEnvironments)
                             .where(inArray(groupEnvironments.groupId, [...ids]))
-                        await tx
+                        yield* tx
                             .delete(groupBlueprints)
                             .where(inArray(groupBlueprints.groupId, [...ids]))
                     }
                     if (input.settings.length > 0) {
-                        await tx.insert(groupSettings).values(
+                        yield* tx.insert(groupSettings).values(
                             input.settings.map((setting) => ({
                                 id: setting.id,
                                 groupId: setting.groupId,
@@ -1358,7 +1346,7 @@ class GroupStoreImpl {
                         )
                     }
                     if (input.allows.length > 0) {
-                        await tx.insert(groupSettingAllows).values(
+                        yield* tx.insert(groupSettingAllows).values(
                             input.allows.map((entry) => ({
                                 id: entry.id,
                                 groupId: entry.groupId,
@@ -1369,7 +1357,7 @@ class GroupStoreImpl {
                         )
                     }
                     if (input.environments.length > 0) {
-                        await tx.insert(groupEnvironments).values(
+                        yield* tx.insert(groupEnvironments).values(
                             input.environments.map((environment) => ({
                                 id: environment.id,
                                 groupId: environment.groupId,
@@ -1391,7 +1379,7 @@ class GroupStoreImpl {
                         ].some((value) => value !== null)
                     )
                     if (blueprints.length > 0) {
-                        await tx.insert(groupBlueprints).values(
+                        yield* tx.insert(groupBlueprints).values(
                             blueprints.map((blueprint) => ({
                                 groupId: blueprint.groupId,
                                 stack: blueprint.stack,
@@ -1405,7 +1393,7 @@ class GroupStoreImpl {
                         )
                     }
                     for (const service of input.services) {
-                        await tx
+                        yield* tx
                             .update(services)
                             .set({ groupId: service.groupId })
                             .where(eq(services.id, service.id))
@@ -1414,7 +1402,7 @@ class GroupStoreImpl {
                         (service) => service.id
                     )
                     if (serviceIds.length > 0) {
-                        await tx
+                        yield* tx
                             .delete(groupServiceEnvironments)
                             .where(
                                 inArray(
@@ -1430,15 +1418,17 @@ class GroupStoreImpl {
                         }))
                     )
                     if (links.length > 0)
-                        await tx.insert(groupServiceEnvironments).values(links)
-                    await tx
+                        yield* tx
+                            .insert(groupServiceEnvironments)
+                            .values(links)
+                    yield* tx
                         .delete(serviceBindings)
                         .where(inArray(serviceBindings.consumerId, serviceIds))
-                    await tx
+                    yield* tx
                         .delete(servicePorts)
                         .where(inArray(servicePorts.serviceId, serviceIds))
                     if (input.ports.length > 0) {
-                        await tx.insert(servicePorts).values(
+                        yield* tx.insert(servicePorts).values(
                             input.ports.map((port) => ({
                                 id: port.id,
                                 serviceId: port.serviceId,
@@ -1455,7 +1445,7 @@ class GroupStoreImpl {
                         )
                     }
                     if (input.bindings.length > 0) {
-                        await tx.insert(serviceBindings).values(
+                        yield* tx.insert(serviceBindings).values(
                             input.bindings.map((binding) => ({
                                 id: binding.id,
                                 consumerId: binding.consumerId,
@@ -1467,11 +1457,11 @@ class GroupStoreImpl {
                             }))
                         )
                     }
-                    await tx
+                    yield* tx
                         .delete(networkPolicies)
                         .where(inArray(networkPolicies.groupId, [...ids]))
                     if (input.policies.length > 0) {
-                        await tx.insert(networkPolicies).values(
+                        yield* tx.insert(networkPolicies).values(
                             input.policies.map((policy) => ({
                                 id: policy.id,
                                 groupId: policy.groupId,
@@ -1490,9 +1480,8 @@ class GroupStoreImpl {
 
     moveService(ownerId: string, serviceId: string, groupId: string) {
         return Effect.gen({ self: this }, function* () {
-            const { db } = yield* DatabasePort
             const target = yield* this.owned(ownerId, groupId)
-            const [service] = yield* Effect.promise(() =>
+            const [service] = yield* projectStorage((db) =>
                 db
                     .select({ id: services.id, projectId: services.projectId })
                     .from(services)
@@ -1521,7 +1510,7 @@ class GroupStoreImpl {
                 return yield* new GroupInvalid({
                     reason: 'A service cannot move to another project.',
                 })
-            yield* Effect.promise(() =>
+            yield* projectStorage((db) =>
                 db
                     .update(services)
                     .set({ groupId, updatedAt: new Date() })

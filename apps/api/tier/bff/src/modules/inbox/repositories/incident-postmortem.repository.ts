@@ -1,4 +1,3 @@
-import { and, asc, eq, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
@@ -8,32 +7,24 @@ import type {
     InboxPostmortemTimelineEntry,
 } from '@deployer/bff-contracts'
 import {
-    incidentPostmortemActions,
-    incidentPostmortems,
-} from '@deployer/schema/global/platform/incident-postmortem'
-import {
-    DatabasePort,
-    storage,
-} from '@deployer/shared/core/modules/database/storage'
+    identityInternalContract,
+    type IdentityPostmortemActionRecord,
+    type IdentityPostmortemRecord,
+} from '@deployer/identity-contracts'
+import type { EffectServiceClient } from '@deployer/service-client'
+import { identityInternalToken } from '@deployer/shared/core/authz/identity-internal-token'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import { ServiceClients } from '@deployer/shared/server'
 
 import type {
     PostmortemActionRecord,
     PostmortemRecord,
 } from '../incident-postmortem/incident-postmortem.model'
 
-/**
- * The postmortem store.
- *
- * `incident_id` is the public incident id (`<resourceKey>@<openedAt ms>`), not a
- * ledger row: an incident is a generation folded from one row per channel, so no
- * single row can be referenced. The unique index on `incident_id` is the "one
- * document per incident" rule, and the resource key is stored beside it for the
- * read that wants to relate a document to a service without parsing the id.
- *
- * Every update names the `row_version` it read; a mismatch answers `null` and the
- * service turns that into a conflict instead of silently overwriting a colleague's
- * save.
- */
+type IdentityInternalClient = EffectServiceClient<
+    typeof identityInternalContract
+>['raw']
 
 /** The columns one document write may set. Lifecycle columns are added by the method. */
 export type PostmortemPatch = {
@@ -94,82 +85,87 @@ export type PostmortemActionPatch = {
     readonly completedAt?: Date | null
 }
 
-const iso = (value: Date | null): string | null =>
-    value === null ? null : value.toISOString()
-
-const toRecord = (
-    row: typeof incidentPostmortems.$inferSelect
-): PostmortemRecord => ({
-    id: row.id,
-    incidentId: row.incidentId,
-    resourceKey: row.resourceKey,
-    status: row.status,
-    title: row.title,
-    summary: row.summary,
-    rootCause: row.rootCause,
-    impact: row.impact,
-    detection: row.detection,
-    contributingFactors: row.contributingFactors,
-    lessons: row.lessons,
-    timeline: row.timeline,
-    createdBy: row.createdBy,
-    updatedBy: row.updatedBy,
-    approvedBy: row.approvedBy,
-    approvedAt: iso(row.approvedAt),
-    publishedAt: iso(row.publishedAt),
-    rowVersion: row.rowVersion,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-})
-
-const toActionRecord = (
-    row: typeof incidentPostmortemActions.$inferSelect
-): PostmortemActionRecord => ({
-    id: row.id,
-    postmortemId: row.postmortemId,
-    position: row.position,
-    title: row.title,
-    description: row.description,
-    ownerUserId: row.ownerUserId,
-    ownerLabel: row.ownerLabel,
-    priority: row.priority,
-    status: row.status,
-    dueAt: iso(row.dueAt),
-    completedAt: iso(row.completedAt),
-    createdBy: row.createdBy,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-})
+const withIdentity = <A>(
+    run: (client: IdentityInternalClient) => Effect.Effect<A, unknown>
+): Effect.Effect<A, StorageFailure, ServiceClients | PlatformSecret> =>
+    Effect.gen(function* () {
+        const clients = yield* ServiceClients
+        const token = yield* identityInternalToken({ source: 'svc-bff' })
+        const client = clients.systemActorEffectFor(
+            'identity',
+            identityInternalContract,
+            token
+        )
+        return yield* run(client)
+    }).pipe(
+        Effect.mapError((cause) =>
+            cause instanceof StorageFailure
+                ? cause
+                : new StorageFailure({ cause })
+        )
+    )
 
 export type IncidentPostmortemRepositoryShape = {
     readonly findByIncidentId: (
         incidentId: string
-    ) => Effect.Effect<PostmortemRecord | null, unknown, DatabasePort>
+    ) => Effect.Effect<
+        PostmortemRecord | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly insert: (
         input: NewPostmortemRecord
-    ) => Effect.Effect<PostmortemRecord, unknown, DatabasePort>
+    ) => Effect.Effect<
+        PostmortemRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /** Answers `null` when the stored version differs from `expectedRowVersion`. */
     readonly update: (
         id: string,
         patch: PostmortemPatch,
         expectedRowVersion: number
-    ) => Effect.Effect<PostmortemRecord | null, unknown, DatabasePort>
+    ) => Effect.Effect<
+        PostmortemRecord | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly listActions: (
         postmortemId: string
-    ) => Effect.Effect<PostmortemActionRecord[], unknown, DatabasePort>
+    ) => Effect.Effect<
+        PostmortemActionRecord[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly insertAction: (
         input: NewPostmortemAction
-    ) => Effect.Effect<PostmortemActionRecord, unknown, DatabasePort>
+    ) => Effect.Effect<
+        PostmortemActionRecord,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updateAction: (
         postmortemId: string,
         actionId: string,
         patch: PostmortemActionPatch
-    ) => Effect.Effect<PostmortemActionRecord | null, unknown, DatabasePort>
+    ) => Effect.Effect<
+        PostmortemActionRecord | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly deleteAction: (
         postmortemId: string,
         actionId: string
-    ) => Effect.Effect<boolean, unknown, DatabasePort>
+    ) => Effect.Effect<boolean, StorageFailure, ServiceClients | PlatformSecret>
 }
+
+const toPostmortem = (
+    row: IdentityPostmortemRecord
+): PostmortemRecord => row
+
+const toAction = (
+    row: IdentityPostmortemActionRecord
+): PostmortemActionRecord => row
 
 export class IncidentPostmortemRepository extends Context.Service<
     IncidentPostmortemRepository,
@@ -179,51 +175,54 @@ export class IncidentPostmortemRepository extends Context.Service<
         findByIncidentId(
             incidentId: string
         ): ReturnType<IncidentPostmortemRepositoryShape['findByIncidentId']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const [row] = await database.db
-                        .select()
-                        .from(incidentPostmortems)
-                        .where(eq(incidentPostmortems.incidentId, incidentId))
-                        .limit(1)
-                    return row === undefined ? null : toRecord(row)
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .findIncidentPostmortem({ incidentId })
+                    .pipe(Effect.map((row) => (row === null ? null : toPostmortem(row))))
+            )
         }
 
         insert(
             input: NewPostmortemRecord
         ): ReturnType<IncidentPostmortemRepositoryShape['insert']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const [row] = await database.db
-                        .insert(incidentPostmortems)
-                        .values({
-                            incidentId: input.incidentId,
-                            resourceKey: input.resourceKey,
-                            organizationId: input.organizationId ?? null,
-                            title: input.title,
-                            summary: input.summary ?? null,
-                            rootCause: input.rootCause ?? null,
-                            impact: input.impact ?? null,
-                            detection: input.detection ?? null,
-                            contributingFactors: [
-                                ...(input.contributingFactors ?? []),
-                            ],
-                            lessons: [...(input.lessons ?? [])],
-                            timeline: [...(input.timeline ?? [])],
-                            createdBy: input.createdBy,
-                            updatedBy: input.createdBy,
-                        })
-                        .returning()
-                    if (row === undefined) {
-                        throw new Error('postmortem insert returned no row')
-                    }
-                    return toRecord(row)
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .insertIncidentPostmortem({
+                        incidentId: input.incidentId,
+                        resourceKey: input.resourceKey,
+                        ...(input.organizationId === undefined
+                            ? {}
+                            : { organizationId: input.organizationId }),
+                        title: input.title,
+                        ...(input.summary === undefined
+                            ? {}
+                            : { summary: input.summary }),
+                        ...(input.rootCause === undefined
+                            ? {}
+                            : { rootCause: input.rootCause }),
+                        ...(input.impact === undefined
+                            ? {}
+                            : { impact: input.impact }),
+                        ...(input.detection === undefined
+                            ? {}
+                            : { detection: input.detection }),
+                        ...(input.contributingFactors === undefined
+                            ? {}
+                            : {
+                                  contributingFactors: [
+                                      ...input.contributingFactors,
+                                  ],
+                              }),
+                        ...(input.lessons === undefined
+                            ? {}
+                            : { lessons: [...input.lessons] }),
+                        ...(input.timeline === undefined
+                            ? {}
+                            : { timeline: [...input.timeline] }),
+                        createdBy: input.createdBy,
+                    })
+                    .pipe(Effect.map(toPostmortem))
+            )
         }
 
         update(
@@ -231,103 +230,105 @@ export class IncidentPostmortemRepository extends Context.Service<
             patch: PostmortemPatch,
             expectedRowVersion: number
         ): ReturnType<IncidentPostmortemRepositoryShape['update']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                const now = new Date()
-                return yield* storage(database, async () => {
-                    const [row] = await database.db
-                        .update(incidentPostmortems)
-                        .set({
-                            title: patch.title,
-                            summary: patch.summary,
-                            rootCause: patch.rootCause,
-                            impact: patch.impact,
-                            detection: patch.detection,
-                            contributingFactors:
-                                patch.contributingFactors === undefined
-                                    ? undefined
-                                    : [...patch.contributingFactors],
-                            lessons:
-                                patch.lessons === undefined
-                                    ? undefined
-                                    : [...patch.lessons],
-                            timeline:
-                                patch.timeline === undefined
-                                    ? undefined
-                                    : [...patch.timeline],
-                            status: patch.status,
-                            approvedBy: patch.approvedBy,
-                            approvedAt: patch.approvedAt,
-                            publishedAt: patch.publishedAt,
-                            updatedBy: patch.updatedBy,
-                            rowVersion: sql`${incidentPostmortems.rowVersion} + 1`,
-                            updatedAt: now,
-                        })
-                        .where(
-                            and(
-                                eq(incidentPostmortems.id, id),
-                                eq(
-                                    incidentPostmortems.rowVersion,
-                                    expectedRowVersion
-                                )
-                            )
+            return withIdentity((client) =>
+                client
+                    .updateIncidentPostmortem({
+                        id,
+                        expectedRowVersion,
+                        patch: {
+                            ...(patch.title === undefined
+                                ? {}
+                                : { title: patch.title }),
+                            ...(patch.summary === undefined
+                                ? {}
+                                : { summary: patch.summary }),
+                            ...(patch.rootCause === undefined
+                                ? {}
+                                : { rootCause: patch.rootCause }),
+                            ...(patch.impact === undefined
+                                ? {}
+                                : { impact: patch.impact }),
+                            ...(patch.detection === undefined
+                                ? {}
+                                : { detection: patch.detection }),
+                            ...(patch.contributingFactors === undefined
+                                ? {}
+                                : {
+                                      contributingFactors: [
+                                          ...patch.contributingFactors,
+                                      ],
+                                  }),
+                            ...(patch.lessons === undefined
+                                ? {}
+                                : { lessons: [...patch.lessons] }),
+                            ...(patch.timeline === undefined
+                                ? {}
+                                : { timeline: [...patch.timeline] }),
+                            ...(patch.status === undefined
+                                ? {}
+                                : { status: patch.status }),
+                            ...(patch.approvedBy === undefined
+                                ? {}
+                                : { approvedBy: patch.approvedBy }),
+                            ...(patch.approvedAt === undefined
+                                ? {}
+                                : { approvedAt: patch.approvedAt }),
+                            ...(patch.publishedAt === undefined
+                                ? {}
+                                : { publishedAt: patch.publishedAt }),
+                            ...(patch.updatedBy === undefined
+                                ? {}
+                                : { updatedBy: patch.updatedBy }),
+                        },
+                    })
+                    .pipe(
+                        Effect.map((row) =>
+                            row === null ? null : toPostmortem(row)
                         )
-                        .returning()
-                    return row === undefined ? null : toRecord(row)
-                })
-            })
+                    )
+            )
         }
 
         listActions(
             postmortemId: string
         ): ReturnType<IncidentPostmortemRepositoryShape['listActions']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const rows = await database.db
-                        .select()
-                        .from(incidentPostmortemActions)
-                        .where(
-                            eq(
-                                incidentPostmortemActions.postmortemId,
-                                postmortemId
-                            )
-                        )
-                        .orderBy(
-                            asc(incidentPostmortemActions.position),
-                            asc(incidentPostmortemActions.createdAt)
-                        )
-                    return rows.map(toActionRecord)
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .listIncidentPostmortemActions({ postmortemId })
+                    .pipe(Effect.map((result) => result.actions.map(toAction)))
+            )
         }
 
         insertAction(
             input: NewPostmortemAction
         ): ReturnType<IncidentPostmortemRepositoryShape['insertAction']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const [row] = await database.db
-                        .insert(incidentPostmortemActions)
-                        .values({
-                            postmortemId: input.postmortemId,
-                            position: input.position ?? 0,
-                            title: input.title,
-                            description: input.description ?? null,
-                            ownerUserId: input.ownerUserId ?? null,
-                            ownerLabel: input.ownerLabel ?? null,
-                            priority: input.priority ?? 'medium',
-                            dueAt: input.dueAt ?? null,
-                            createdBy: input.createdBy,
-                        })
-                        .returning()
-                    if (row === undefined) {
-                        throw new Error('action insert returned no row')
-                    }
-                    return toActionRecord(row)
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .insertIncidentPostmortemAction({
+                        postmortemId: input.postmortemId,
+                        ...(input.position === undefined
+                            ? {}
+                            : { position: input.position }),
+                        title: input.title,
+                        ...(input.description === undefined
+                            ? {}
+                            : { description: input.description }),
+                        ...(input.ownerUserId === undefined
+                            ? {}
+                            : { ownerUserId: input.ownerUserId }),
+                        ...(input.ownerLabel === undefined
+                            ? {}
+                            : { ownerLabel: input.ownerLabel }),
+                        ...(input.priority === undefined
+                            ? {}
+                            : { priority: input.priority }),
+                        ...(input.dueAt === undefined
+                            ? {}
+                            : { dueAt: input.dueAt }),
+                        createdBy: input.createdBy,
+                    })
+                    .pipe(Effect.map(toAction))
+            )
         }
 
         updateAction(
@@ -335,63 +336,61 @@ export class IncidentPostmortemRepository extends Context.Service<
             actionId: string,
             patch: PostmortemActionPatch
         ): ReturnType<IncidentPostmortemRepositoryShape['updateAction']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                const now = new Date()
-                return yield* storage(database, async () => {
-                    const [row] = await database.db
-                        .update(incidentPostmortemActions)
-                        .set({
-                            position: patch.position,
-                            title: patch.title,
-                            description: patch.description,
-                            ownerUserId: patch.ownerUserId,
-                            ownerLabel: patch.ownerLabel,
-                            priority: patch.priority,
-                            status: patch.status,
-                            dueAt: patch.dueAt,
-                            completedAt: patch.completedAt,
-                            updatedAt: now,
-                        })
-                        .where(
-                            and(
-                                eq(incidentPostmortemActions.id, actionId),
-                                eq(
-                                    incidentPostmortemActions.postmortemId,
-                                    postmortemId
-                                )
-                            )
+            return withIdentity((client) =>
+                client
+                    .updateIncidentPostmortemAction({
+                        postmortemId,
+                        actionId,
+                        patch: {
+                            ...(patch.position === undefined
+                                ? {}
+                                : { position: patch.position }),
+                            ...(patch.title === undefined
+                                ? {}
+                                : { title: patch.title }),
+                            ...(patch.description === undefined
+                                ? {}
+                                : { description: patch.description }),
+                            ...(patch.ownerUserId === undefined
+                                ? {}
+                                : { ownerUserId: patch.ownerUserId }),
+                            ...(patch.ownerLabel === undefined
+                                ? {}
+                                : { ownerLabel: patch.ownerLabel }),
+                            ...(patch.priority === undefined
+                                ? {}
+                                : { priority: patch.priority }),
+                            ...(patch.status === undefined
+                                ? {}
+                                : { status: patch.status }),
+                            ...(patch.dueAt === undefined
+                                ? {}
+                                : { dueAt: patch.dueAt }),
+                            ...(patch.completedAt === undefined
+                                ? {}
+                                : { completedAt: patch.completedAt }),
+                        },
+                    })
+                    .pipe(
+                        Effect.map((row) =>
+                            row === null ? null : toAction(row)
                         )
-                        .returning()
-                    return row === undefined ? null : toActionRecord(row)
-                })
-            })
+                    )
+            )
         }
 
         deleteAction(
             postmortemId: string,
             actionId: string
         ): ReturnType<IncidentPostmortemRepositoryShape['deleteAction']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const rows = await database.db
-                        .delete(incidentPostmortemActions)
-                        .where(
-                            and(
-                                eq(incidentPostmortemActions.id, actionId),
-                                eq(
-                                    incidentPostmortemActions.postmortemId,
-                                    postmortemId
-                                )
-                            )
-                        )
-                        .returning({
-                            id: incidentPostmortemActions.id,
-                        })
-                    return rows.length > 0
-                })
-            })
+            return withIdentity((client) =>
+                client
+                    .deleteIncidentPostmortemAction({
+                        postmortemId,
+                        actionId,
+                    })
+                    .pipe(Effect.map((result) => result.deleted))
+            )
         }
     }
 }

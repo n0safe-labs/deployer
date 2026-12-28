@@ -118,7 +118,7 @@ export const projectEnvironmentSchema = z.object({
         })
         .nullable(),
     metadata: z.record(z.string(), z.unknown()).nullable(),
-    createdBy: z.string(),
+    createdBy: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 })

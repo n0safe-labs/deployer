@@ -40,7 +40,10 @@ describe('NodeInventoryService', () => {
         markMissingNodeDown: ReturnType<typeof vi.fn>
         list: ReturnType<typeof vi.fn>
     }
-    let globalClusterNodes: { enrollLocalNode: ReturnType<typeof vi.fn> }
+    let globalClusterNodes: {
+        enrollLocalNode: ReturnType<typeof vi.fn>
+        recordLocalNodeSample: ReturnType<typeof vi.fn>
+    }
 
     beforeEach(() => {
         clusterService = {
@@ -66,6 +69,9 @@ describe('NodeInventoryService', () => {
         }
         globalClusterNodes = {
             enrollLocalNode: vi.fn().mockReturnValue(Effect.succeed(true)),
+            recordLocalNodeSample: vi
+                .fn()
+                .mockReturnValue(Effect.succeed(true)),
         }
         service = new NodeInventoryService.live(
             clusterService as never,
@@ -178,5 +184,51 @@ describe('NodeInventoryService', () => {
 
         expect(count).toBe(2)
         expect(repository.markMissingNodeDown).toHaveBeenCalled()
+    })
+
+    it('tick syncs and samples in one pass, returning the synced count', async () => {
+        const engine = {
+            info: vi
+                .fn()
+                .mockReturnValue(
+                    Effect.succeed({ NCPU: 2, MemTotal: 4 * 1024 ** 3 })
+                ),
+            containers: {
+                list: vi.fn().mockReturnValue(Effect.succeed([])),
+            },
+        }
+        const count = await Effect.runPromise(
+            service
+                .tick()
+                .pipe(Effect.provideService(DockerEngine, engine as never))
+        )
+
+        expect(count).toBe(2)
+        expect(repository.upsertFromEngine).toHaveBeenCalledTimes(2)
+        expect(globalClusterNodes.recordLocalNodeSample).toHaveBeenCalledTimes(
+            1
+        )
+    })
+
+    it('tick catches a sync failure, still samples, and returns 0', async () => {
+        clusterService.listSwarmNodes.mockReturnValue(
+            Effect.fail(new Error('engine unreachable'))
+        )
+        const engine = {
+            info: vi.fn().mockReturnValue(Effect.succeed({ NCPU: null })),
+            containers: {
+                list: vi.fn().mockReturnValue(Effect.succeed([])),
+            },
+        }
+
+        const count = await Effect.runPromise(
+            service
+                .tick()
+                .pipe(Effect.provideService(DockerEngine, engine as never))
+        )
+
+        expect(count).toBe(0)
+        expect(engine.containers.list).toHaveBeenCalledTimes(1)
+        expect(globalClusterNodes.recordLocalNodeSample).not.toHaveBeenCalled()
     })
 })

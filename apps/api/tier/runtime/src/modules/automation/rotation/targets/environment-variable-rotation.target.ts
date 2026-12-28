@@ -1,14 +1,12 @@
 import { Context, Effect } from 'effect'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
-import { ServiceClient } from '@deployer/shared/server'
+import { ServiceClients } from '@deployer/shared/server'
 
 import type { RotationTarget } from '../rotation.rules'
 
-import { peerRotationClient } from './rotation-peer-client'
 import { projectScheduledRotationContract } from './rotation-peer.contracts'
-import { rotationReason } from './rotation-target.types'
+import { peerRotationClient } from './rotation-peer-client'
 
 import type {
     RotationAttemptContext,
@@ -30,7 +28,7 @@ export type EnvironmentVariableRotationTargetShape = {
     ) => Effect.Effect<
         RotationTargetResult,
         never,
-        PlatformSecret | ServiceClient
+        PlatformSecret | ServiceClients
     >
 }
 
@@ -54,22 +52,20 @@ export class EnvironmentVariableRotationTarget extends Context.Service<
                     return { status: 'failed' as const, reason: peer.reason }
                 }
 
-                const rotated = yield* fromAbortable(
-                    () =>
-                        peer.client.rotateEnvironmentVariableScheduled({
-                            params: {
-                                id: context.target.projectId,
-                                environmentId: context.target.environmentId,
-                                variableId: context.target.variableId,
-                            },
-                            // A scheduled rotation is a full generation change: the
-                            // newest value must not leave the previous one valid.
-                            body: { retirePrevious: true },
-                            query: {},
-                            headers: {},
-                        }),
-                    (cause) => rotationReason(cause)
-                ).pipe(Effect.result)
+                const rotated = yield* peer.client
+                    .rotateEnvironmentVariableScheduled({
+                        params: {
+                            id: context.target.projectId,
+                            environmentId: context.target.environmentId,
+                            variableId: context.target.variableId,
+                        },
+                        // A scheduled rotation is a full generation change: the
+                        // newest value must not leave the previous one valid.
+                        body: { retirePrevious: true },
+                        query: {},
+                        headers: {},
+                    })
+                    .pipe(Effect.result)
 
                 if (rotated._tag === 'Failure') {
                     return {

@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { Pool } from 'pg'
 
-import { ensureServiceDatabase, quoteIdentifier } from '../service-database'
+import { Effect } from 'effect'
 
-import type { ServiceDatabaseSetup, SqlClient } from '../service-database'
+import {
+    ensureServiceDatabase,
+    quoteIdentifier,
+    sqlClientOf,
+} from '../service-database'
+
+import type { ServiceDatabaseSetup } from '../service-database'
+import { withEffectDatabase } from './effect-database'
 
 /**
  * A throwaway role + database created through the real `ensureServiceDatabase`
@@ -33,13 +39,6 @@ const redactSecrets = (text: string, password: string): string => {
         password.length === 0 ? text : text.split(password).join('***')
     return withoutPassword.replace(/(:\/\/[^:/@\s]+:)[^@\s]+(@)/gu, '$1***$2')
 }
-
-const sqlClientOf = (pool: Pool): SqlClient => ({
-    query: (sql, params) =>
-        pool
-            .query(sql, params === undefined ? undefined : [...params])
-            .then((result) => ({ rows: result.rows })),
-})
 
 /**
  * Create a uniquely named role + database on `adminUrl` via `ensureServiceDatabase`.
@@ -71,37 +70,44 @@ export const createScratchServiceDatabase = async (
     serviceUrl.password = setup.password
 
     const drop = async (): Promise<void> => {
-        const pool = new Pool({ connectionString: adminUrl })
         try {
-            await pool.query(
-                'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
-                [setup.database]
-            )
-            await pool.query(
-                `DROP DATABASE IF EXISTS ${quoteIdentifier(setup.database)}`
-            )
-            await pool.query(
-                `DROP ROLE IF EXISTS ${quoteIdentifier(setup.role)}`
+            await Effect.runPromise(
+                withEffectDatabase('scratch-database-drop', adminUrl, (database) => {
+                    const client = sqlClientOf(database)
+                    return Effect.gen(function* () {
+                        yield* client.query(
+                            'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+                            [setup.database]
+                        )
+                        yield* client.query(
+                            `DROP DATABASE IF EXISTS ${quoteIdentifier(setup.database)}`
+                        )
+                        yield* client.query(
+                            `DROP ROLE IF EXISTS ${quoteIdentifier(setup.role)}`
+                        )
+                    })
+                })
             )
         } catch (error: unknown) {
             throw new Error(
-                `Could not drop scratch database "${setup.database}": ${redactSecrets(messageOf(error), setup.password)}`
+                `Could not drop scratch database "${setup.database}": ${redactSecrets(messageOf(error), setup.password)}`,
+                { cause: error }
             )
-        } finally {
-            await pool.end()
         }
     }
 
-    const pool = new Pool({ connectionString: adminUrl })
     try {
-        await ensureServiceDatabase(sqlClientOf(pool), setup)
+        await Effect.runPromise(
+            withEffectDatabase('scratch-database-create', adminUrl, (database) =>
+                ensureServiceDatabase(sqlClientOf(database), setup)
+            )
+        )
     } catch (error: unknown) {
         await drop().catch(() => undefined)
         throw new Error(
-            `Could not create scratch database "${setup.database}" as role "${setup.role}": ${redactSecrets(messageOf(error), setup.password)}`
+            `Could not create scratch database "${setup.database}" as role "${setup.role}": ${redactSecrets(messageOf(error), setup.password)}`,
+            { cause: error }
         )
-    } finally {
-        await pool.end()
     }
 
     return {

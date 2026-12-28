@@ -27,7 +27,7 @@ function run(
     findService: ReturnType<typeof vi.fn> = vi.fn(() => Effect.succeed(null))
 ) {
     const clients = {
-        effectFor: vi.fn(() => ({ explore })),
+        bindEffect: vi.fn(() => ({ explore })),
     } as unknown as never
     const reads = {
         listServices: vi.fn(() =>

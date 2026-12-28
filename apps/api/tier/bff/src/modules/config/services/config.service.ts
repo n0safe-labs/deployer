@@ -13,8 +13,7 @@ import type {
 import { DEFAULT_PRIVATE_DOMAIN } from '@deployer/contracts-entities'
 import { clusterContract } from '@deployer/fleet-contracts'
 import { standardErrorActions } from '@deployer/orpc-utils'
-
-import { ServiceClients } from '@/clients/service-clients'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { NetworkReadService } from '../../network/services/network-read.service'
 import { NodeService } from '../../settings/services/node.service'
@@ -167,7 +166,7 @@ class ConfigServiceImpl {
                     settings.overview(),
                     networkReads.overview(),
                     clients
-                        .effectFor('fleet', clusterContract)
+                        .bindEffect('fleet', clusterContract)
                         .getSwarmConfig({})
                         .pipe(Effect.catch(() => Effect.succeed(null))),
                 ] as const,

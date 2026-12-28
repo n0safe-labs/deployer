@@ -44,7 +44,7 @@ class BitbucketIntegrationsServiceImpl {
     createAccount(input: CreateAccountInput) {
         return Effect.gen(function* () {
             const clients = yield* BitbucketIntegrationsClientsPort
-            const bitbucket = clients.effectFor(
+            const bitbucket = clients.bindEffect(
                 'fleet',
                 bitbucketCodeProviderContract
             )
@@ -55,7 +55,7 @@ class BitbucketIntegrationsServiceImpl {
     updateAccount(id: string, input: UpdateAccountInput) {
         return Effect.gen(function* () {
             const clients = yield* BitbucketIntegrationsClientsPort
-            const bitbucket = clients.effectFor(
+            const bitbucket = clients.bindEffect(
                 'fleet',
                 bitbucketCodeProviderContract
             )
@@ -66,7 +66,7 @@ class BitbucketIntegrationsServiceImpl {
     deleteAccount(id: string) {
         return Effect.gen(function* () {
             const clients = yield* BitbucketIntegrationsClientsPort
-            const bitbucket = clients.effectFor(
+            const bitbucket = clients.bindEffect(
                 'fleet',
                 bitbucketCodeProviderContract
             )
@@ -78,7 +78,7 @@ class BitbucketIntegrationsServiceImpl {
     listWorkspaces(query: BitbucketPageQuery = {}) {
         return Effect.gen(function* () {
             const clients = yield* BitbucketIntegrationsClientsPort
-            const bitbucket = clients.effectFor(
+            const bitbucket = clients.bindEffect(
                 'fleet',
                 bitbucketCodeProviderContract
             )
@@ -89,7 +89,7 @@ class BitbucketIntegrationsServiceImpl {
     listRepos(query: BitbucketRepoQuery = {}) {
         return Effect.gen(function* () {
             const clients = yield* BitbucketIntegrationsClientsPort
-            const bitbucket = clients.effectFor(
+            const bitbucket = clients.bindEffect(
                 'fleet',
                 bitbucketCodeProviderContract
             )
@@ -104,7 +104,7 @@ class BitbucketIntegrationsServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* BitbucketIntegrationsClientsPort
-            const bitbucket = clients.effectFor(
+            const bitbucket = clients.bindEffect(
                 'fleet',
                 bitbucketCodeProviderContract
             )
@@ -118,7 +118,7 @@ class BitbucketIntegrationsServiceImpl {
     listTags(workspace: string, repo: string, query: BitbucketPageQuery = {}) {
         return Effect.gen(function* () {
             const clients = yield* BitbucketIntegrationsClientsPort
-            const bitbucket = clients.effectFor(
+            const bitbucket = clients.bindEffect(
                 'fleet',
                 bitbucketCodeProviderContract
             )

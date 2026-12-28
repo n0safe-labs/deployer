@@ -1,7 +1,8 @@
-import { Controller } from '@nestjs/common'
+import { Controller, UseInterceptors } from '@nestjs/common'
+import { ImplementInterceptor } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { declareProcedures, MeshController } from '@deployer/mesh-router'
 import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
@@ -18,6 +19,9 @@ const egress = nodeAgentContract.node.egress
  * `node.egress.apply`, `node.egress.status` and `node.egress.remove`. The door is `node`
  * (the local service socket), never the peer router.
  */
+const NODE_SERVICE_REASON =
+    'node/admin unix sockets only (mode 0600/0660): unix socket permissions and the service-door allowlist (SERVICE_DOOR_PROCEDURES includes node.egress) gate it; never reachable over HTTP or mesh'
+
 @Controller()
 export class EgressController extends MeshController {
     static readonly procedures = declareProcedures({
@@ -29,41 +33,39 @@ export class EgressController extends MeshController {
         },
     })
 
+    @UseInterceptors(ImplementInterceptor)
     egress() {
         return {
-            apply: procedure(egress.apply).effect(function* ({
-                input,
-                context,
-            }) {
-                return yield* serveMeshPeer(context)(
-                    Effect.gen(function* () {
-                        const executor = yield* EgressExecutor
-                        return yield* executor.apply(input)
-                    })
-                )
-            }),
-            status: procedure(egress.status).effect(function* ({
-                input,
-                context,
-            }) {
-                return yield* serveMeshPeer(context)(
-                    Effect.gen(function* () {
-                        const executor = yield* EgressExecutor
-                        return yield* executor.status(input)
-                    })
-                )
-            }),
-            remove: procedure(egress.remove).effect(function* ({
-                input,
-                context,
-            }) {
-                return yield* serveMeshPeer(context)(
-                    Effect.gen(function* () {
-                        const executor = yield* EgressExecutor
-                        return yield* executor.remove(input.chain)
-                    })
-                )
-            }),
+            apply: procedure(egress.apply)
+                .use(accessDelegated(NODE_SERVICE_REASON))
+                .effect(function* ({ input, context }) {
+                    return yield* serveMeshPeer(context)(
+                        Effect.gen(function* () {
+                            const executor = yield* EgressExecutor
+                            return yield* executor.apply(input)
+                        })
+                    )
+                }),
+            status: procedure(egress.status)
+                .use(accessDelegated(NODE_SERVICE_REASON))
+                .effect(function* ({ input, context }) {
+                    return yield* serveMeshPeer(context)(
+                        Effect.gen(function* () {
+                            const executor = yield* EgressExecutor
+                            return yield* executor.status(input)
+                        })
+                    )
+                }),
+            remove: procedure(egress.remove)
+                .use(accessDelegated(NODE_SERVICE_REASON))
+                .effect(function* ({ input, context }) {
+                    return yield* serveMeshPeer(context)(
+                        Effect.gen(function* () {
+                            const executor = yield* EgressExecutor
+                            return yield* executor.remove(input.chain)
+                        })
+                    )
+                }),
         }
     }
 }

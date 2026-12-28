@@ -31,18 +31,18 @@ function setup(
 ) {
     const repository = {
         findById: vi.fn(() =>
-            Promise.resolve(
+            Effect.succeed(
                 options.row === undefined ? deployment : options.row
             )
         ),
         findServiceRetention: vi.fn(() =>
-            Promise.resolve(
+            Effect.succeed(
                 options.retention === undefined
                     ? { keepArtifacts: true }
                     : options.retention
             )
         ),
-        updateStatus: vi.fn(() => Promise.resolve(null)),
+        updateStatus: vi.fn(() => Effect.succeed(null)),
     }
     const swarmRemove = vi.fn(() => Effect.void)
     const containerRemove = vi.fn(() => Effect.void)

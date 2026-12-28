@@ -1,12 +1,12 @@
 import { Context, Effect } from 'effect'
 
-import { giteaApps } from '@deployer/schema/global/fleet/gitea-provider'
 import type { GitCredential } from '@deployer/shared/core/modules/git/services/git-credential/git-credential'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    fleetInternalReadsContract,
+    PeerReads,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 
 /** The columns this resolver needs from a `gitea_apps` row; the token decrypts on read. */
@@ -37,11 +37,7 @@ export type GiteaCredentialsShape = {
      */
     readonly forRepository: (
         repositoryUrl: string
-    ) => Effect.Effect<
-        GitCredential | null,
-        RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort
-    >
+    ) => Effect.Effect<GitCredential | null, RuntimeInvalid>
 }
 
 /** The host of an http(s) URL, lowercased; null for anything else (an ssh remote authenticates by key). */
@@ -69,23 +65,23 @@ function isUnderInstance(repositoryUrl: string, accountUrl: string): boolean {
 }
 
 class GiteaCredentialsImpl implements GiteaCredentialsShape {
-    private rows(): Effect.Effect<
-        GiteaAccount[],
-        RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort
-    > {
+    constructor(private readonly peer?: PeerReads) {}
+
+    private rows(): Effect.Effect<GiteaAccount[], RuntimeInvalid> {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(async (db) =>
-                db
-                    .select({
-                        url: giteaApps.url,
-                        username: giteaApps.username,
-                        accessToken: giteaApps.accessToken,
-                        isActive: giteaApps.isActive,
-                    })
-                    .from(giteaApps)
+            const peer = yield* requirePeerReads(peerReads)
+            const { apps } = yield* peer.call(
+                'fleet',
+                fleetInternalReadsContract,
+                (client) => client.giteaApps({})
             )
+            return apps.map((row) => ({
+                url: row.url,
+                username: row.username,
+                accessToken: row.accessToken,
+                isActive: row.isActive,
+            }))
         }).pipe(
             Effect.catch((cause) =>
                 Effect.fail(

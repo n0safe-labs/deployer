@@ -1,16 +1,19 @@
-import { Effect } from 'effect'
+import { Effect, Logger } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { PlatformOperationalSummary } from '@deployer/bff-contracts'
-import {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { runWithServiceAuth } from '@deployer/shared/core/modules/auth/service-auth/service-auth-context'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { PlatformMetricsClientsPort } from '../../domain/platform-metrics.clients.port'
 import { PlatformMetricsRepository } from '../../repositories/platform-metrics.repository'
 
-import { PlatformMetricsService } from './platform-metrics.service'
+import {
+    PlatformMetricsService,
+    type PlatformMetricsServiceShape,
+} from './platform-metrics.service'
 
 import type {
     RawApiKey,
@@ -246,7 +249,7 @@ function clients(input: {
     readonly certificates?: unknown
     readonly keys?: unknown
 }) {
-    const effectFor = (service: string) => {
+    const bindEffect = (service: string) => {
         if (service === 'runtime') {
             return {
                 list: () =>
@@ -278,25 +281,44 @@ function clients(input: {
                     : Effect.fail(input.certificates),
         }
     }
-    return { effectFor } as never
+    return { bindEffect } as never
+}
+
+function warningLogger(warnings: string[]): Logger.Logger<unknown, undefined> {
+    return Logger.make<unknown, undefined>(({ logLevel, message }) => {
+        if (logLevel !== 'Warn') return
+        const parts = Array.isArray(message) ? message : [message]
+        warnings.push(parts.map(String).join(' '))
+    })
 }
 
 async function run(
     repo: PlatformMetricsRepositoryShape,
-    client: unknown
+    client: unknown,
+    logger?: Logger.Logger<unknown, void>,
+    service: PlatformMetricsServiceShape = new PlatformMetricsService.live()
 ): Promise<PlatformOperationalSummary> {
-    return Effect.runPromise(
-        new PlatformMetricsService.live()
-            .snapshot(NOW)
-            .pipe(
-                Effect.provideService(PlatformMetricsRepository, repo),
-                Effect.provideService(
-                    PlatformMetricsClientsPort,
-                    client as never
-                ),
-                Effect.provideService(DatabasePort, {} as never)
-            )
+    // A dashboard/metrics snapshot is a REQUEST, not a background fiber: the
+    // empty ALS store would make the background-key gate skip every client
+    // family, which is the behaviour the background spec covers instead.
+    const effect = service.snapshot(NOW).pipe(
+        Effect.provideService(PlatformMetricsRepository, repo),
+        Effect.provideService(PlatformMetricsClientsPort, client as never),
+        // The SLO read is health's answer; the fake repository above already
+        // supplies it, so these only satisfy the requirement the signature carries.
+        Effect.provideService(PlatformSecret, {
+            get: () => Effect.succeed('platform-secret'),
+            accepted: () => Effect.succeed([]),
+        } as never),
+        Effect.provideService(ServiceClients, {
+            systemActorEffectFor: () => ({}),
+        } as never)
     )
+    const withLogger =
+        logger === undefined
+            ? effect
+            : effect.pipe(Effect.provide(Logger.layer([logger])))
+    return runWithServiceAuth({}, () => Effect.runPromise(withLogger))
 }
 
 describe('the platform metrics composer', () => {
@@ -397,5 +419,30 @@ describe('the platform metrics composer', () => {
         )
         expect(result.notChecked).not.toContain('apiTokens')
         expect(result.notChecked).not.toContain('backups')
+    })
+
+    it('aggregates source failures into one warning across ticks', async () => {
+        const failure = new StorageFailure({ cause: 'database is down' })
+        const repo = repository({
+            deploymentsByStatus: () => Effect.fail(failure),
+            recentDeployments: () => Effect.fail(failure),
+            queueCounts: () => Effect.fail(failure),
+            inventoryCounts: () => Effect.fail(failure),
+            serviceProbeSlo: () => Effect.fail(failure),
+            projectDeploymentSlo: () => Effect.fail(failure),
+        })
+        const service = new PlatformMetricsService.live()
+        const warnings: string[] = []
+        const logger = warningLogger(warnings)
+
+        await run(repo, clients({}), logger, service)
+        await run(repo, clients({}), logger, service)
+
+        expect(warnings).toHaveLength(1)
+        expect(warnings[0]).toContain('deployments')
+        expect(warnings[0]).toContain('slo')
+        expect(warnings[0]).toContain(
+            'scripts/provision-observability-key.ts'
+        )
     })
 })

@@ -6,6 +6,7 @@ import {
     EventConsumerFailed,
     EventConsumerRegistry,
 } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import {
     registerWebhookEventConsumer,
@@ -25,20 +26,25 @@ const event = (): CoreDomainEventEnvelope => ({
 describe('webhook event consumer', () => {
     it('registers under the runtime name and forwards every envelope', async () => {
         const registry = new EventConsumerRegistry.live()
-        const record = vi.fn(() => Promise.resolve())
+        const record = vi.fn(() => Effect.void)
         Effect.runSync(registerWebhookEventConsumer(registry, { record }))
 
         expect(registry.names).toContain(WEBHOOK_EVENT_CONSUMER_NAME)
         const envelope = event()
         await Effect.runPromise(registry.publish(envelope))
-        expect(record).toHaveBeenCalledWith(envelope, expect.any(AbortSignal))
+        expect(record).toHaveBeenCalledWith(envelope)
     })
 
     it('fails the consumer when persisting the delivery row fails, so the outbox retries', async () => {
         const registry = new EventConsumerRegistry.live()
         Effect.runSync(
             registerWebhookEventConsumer(registry, {
-                record: () => Promise.reject(new Error('database down')),
+                record: () =>
+                    Effect.fail(
+                        new StorageFailure({
+                            cause: new Error('database down'),
+                        })
+                    ),
             })
         )
         await expect(

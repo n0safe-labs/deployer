@@ -1,36 +1,43 @@
 import { Logger } from '@nestjs/common'
-import { Effect, Schedule } from 'effect'
+import { Effect } from 'effect'
 
-import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
+import { describeFailure } from '@deployer/shared/core/utils/effects'
 
-import { STATUS_CHECK_INTERVAL_MS } from '../../status-checks.model'
-
+import { StatusCheckRepository } from '../../repositories/status-check.repository'
+import { StatusCheckProbe } from '../status-check-probe/status-check-probe.service'
+import { StatusCheckTargets } from '../status-check-targets.service'
 import { StatusChecksService } from '../status-checks/status-checks.service'
 
-/**
- * The scheduled sweep.
- *
- * ── WHY START IS IDEMPOTENT ────────────────────────────────────────────────
- * The scheduler is built by a Nest factory, and a module rebuilt in a test or a hot
- * reload must not leave a second loop probing the same services twice. `start()` keeps
- * the one stop handle; a second call returns it instead of forking again.
- *
- * ── WHY THE LOOP IS A REGISTRATION, NOT A SERVICE ──────────────────────────
- * The work outlives a request. The host owns the fiber, so application shutdown
- * interrupts and awaits it, exactly like the ingress reconciler and the mesh monitor.
- */
+const MAX_CAUSE_LENGTH = 300
 
-/** The context's ports are not populated while the module is being built; let the app start first. */
-const STARTUP_DELAY_MS = 15_000
+/** One bounded, readable line with DSN userinfo and credential assignments stripped. */
+function sanitizeCause(error: unknown): string {
+    const text = describeFailure(error)
+        .replace(/\s+/g, ' ')
+        .replace(
+            /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s/@]+(?::[^\s/@]*)?@)/g,
+            '$1***@'
+        )
+        .replace(
+            /\b(authorization)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+(?:\s+[^\s,;]+)?)/gi,
+            '$1=***'
+        )
+        .replace(
+            /\b([a-zA-Z0-9_.-]*(?:password|passwd|token|secret|api[_-]?key))\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi,
+            '$1=***'
+        )
+        .trim()
+    return text.length <= MAX_CAUSE_LENGTH
+        ? text
+        : `${text.slice(0, MAX_CAUSE_LENGTH - 3)}...`
+}
 
-export type StatusCheckSchedulerRun = () => Effect.Effect<
-    void,
-    unknown,
-    unknown
->
+/** Last lease-acquire failure logged by the sweep; repeated identical failures stay quiet until one succeeds. */
+let lastLeaseFailure: string | null = null
+const leaseLogger = new Logger('StatusCheckScheduler')
 
 /**
  * The lease name for the singleton sweep.
@@ -42,73 +49,47 @@ export type StatusCheckSchedulerRun = () => Effect.Effect<
 export const STATUS_CHECK_SWEEP_LEASE = 'fleet/status-check-scheduler'
 
 /**
- * The production step: acquire the fleet-wide sweep lease, then run one sweep.
+ * The one-shot sweep: acquire the fleet-wide sweep lease, then run one sweep.
  *
- * Every fleet replica forks this loop, but only the lease holder probes. A follower asks
- * for the lease on its next tick and starts sweeping if the previous leader is gone; the
- * work is never duplicated per replica. Kept separate from the loop so a spec can drive
- * the cadence and the gate without a database.
+ * The standalone worker task `status-checks-sweep` calls this once per run. Only the
+ * lease holder probes, so replicas cannot double-probe; a follower's failed acquire is
+ * a normal skip, not a sweep failure.
  */
-export function statusCheckSweep(): Effect.Effect<void, unknown, unknown> {
+export function statusCheckSweep(): Effect.Effect<
+    void,
+    unknown,
+    | ControlPlaneLeaderService
+    | StatusChecksService
+    | StatusCheckRepository
+    | StatusCheckTargets
+    | StatusCheckProbe
+    | DatabasePort
+> {
     return Effect.gen(function* () {
         const leader = yield* ControlPlaneLeaderService
         // `tryAcquire` also pings a held session, so a dead leader connection is
         // detected on the next tick instead of being trusted because a local flag says
         // "leader". A follower's failed attempt is a normal skip, not a sweep failure.
-        const leading = yield* leader
-            .tryAcquire(STATUS_CHECK_SWEEP_LEASE)
-            .pipe(Effect.orElseSucceed(() => false))
+        const leading = yield* leader.tryAcquire(STATUS_CHECK_SWEEP_LEASE).pipe(
+            Effect.tap(() =>
+                Effect.sync(() => {
+                    lastLeaseFailure = null
+                })
+            ),
+            Effect.catch((error) =>
+                Effect.sync(() => {
+                    const cause = sanitizeCause(error)
+                    const message = `Status check sweep lease acquire failed: ${cause}`
+                    if (message !== lastLeaseFailure) {
+                        leaseLogger.warn(message)
+                        lastLeaseFailure = message
+                    }
+                    return false
+                })
+            )
+        )
         if (!leading) return
         const service = yield* StatusChecksService
         yield* service.runOnce()
     })
-}
-
-export class StatusCheckScheduler {
-    static readonly live = class StatusCheckSchedulerImpl {
-        private stop: (() => Promise<void>) | null = null
-
-        constructor(
-            private readonly host: EffectHostShape,
-            private readonly intervalMs: number = STATUS_CHECK_INTERVAL_MS,
-            private readonly initialDelayMs: number = STARTUP_DELAY_MS,
-            private readonly run: StatusCheckSchedulerRun = statusCheckSweep
-        ) {
-            this.start()
-        }
-
-        /** Start once; every later call answers the same stop handle. */
-        start(): (() => Promise<void>) | undefined {
-            if (this.stop !== null) return this.stop
-            const logger = new Logger('StatusCheckScheduler')
-            this.stop = this.host.fork(
-                'fleet/status-check-scheduler',
-                Effect.sleep(this.initialDelayMs).pipe(
-                    Effect.andThen(
-                        Effect.repeat(
-                            // Deferred per tick: `run()` builds the sweep that sees
-                            // the data as it is now, not as it was at construction.
-                            recover(
-                                Effect.suspend(() => this.run()),
-                                (error) =>
-                                    Effect.sync(() => {
-                                        logger.warn(
-                                            `Status check sweep failed: ${describeFailure(error)}`
-                                        )
-                                    })
-                            ),
-                            Schedule.spaced(this.intervalMs)
-                        )
-                    )
-                )
-            )
-            return this.stop
-        }
-
-        async onApplicationShutdown(): Promise<void> {
-            const stop = this.stop
-            this.stop = null
-            if (stop !== null) await stop()
-        }
-    }
 }

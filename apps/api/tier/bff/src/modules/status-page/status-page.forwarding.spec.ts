@@ -139,7 +139,7 @@ describe('the status page forwards checks to fleet', () => {
         const result = await Effect.runPromise(
             repository.publicView([]).pipe(
                 Effect.provideService(StatusPageClientsPort, {
-                    effectFor: () => ({ public: publicRead }),
+                    bindEffect: () => ({ public: publicRead }),
                 } as never)
             ) as Effect.Effect<StatusCheckPublicView>
         )
@@ -149,12 +149,12 @@ describe('the status page forwards checks to fleet', () => {
 
     it('reads the redacted public projection for the anonymous page', async () => {
         const publicRead = vi.fn(() => Effect.succeed(publicViewResult))
-        const effectFor = vi.fn(() => ({ public: publicRead }))
+        const bindEffect = vi.fn(() => ({ public: publicRead }))
         const repository = new FleetStatusPageChecksRepository.live()
         const result = await Effect.runPromise(
             repository.publicView([SERVICE_ID]).pipe(
                 Effect.provideService(StatusPageClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as never)
             ) as Effect.Effect<StatusCheckPublicView>
         )

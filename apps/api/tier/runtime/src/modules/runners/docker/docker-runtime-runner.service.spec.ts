@@ -5,13 +5,9 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
-import { TraefikService } from '@deployer/shared/core/modules/traefik/services/traefik.service'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { WorkloadEgress } from '../egress/workload-egress.service'
@@ -39,11 +35,12 @@ describe('DockerRuntimeRunner', () => {
         mergeMetadata: ReturnType<typeof vi.fn>
         removeMetadataKey: ReturnType<typeof vi.fn>
     }
-    let traefikService: {
-        syncServiceConfiguration: ReturnType<typeof vi.fn>
-        getHealthStatus: ReturnType<typeof vi.fn>
-        createServiceConfiguration: ReturnType<typeof vi.fn>
+    let peerClient: {
+        ingressSyncServiceConfiguration: ReturnType<typeof vi.fn>
+        ingressHealthStatus: ReturnType<typeof vi.fn>
+        ingressCreateServiceConfiguration: ReturnType<typeof vi.fn>
     }
+    let peer: { call: ReturnType<typeof vi.fn> }
     let images: { inspect: ReturnType<typeof vi.fn> }
     /** What the fake `RegistryCredentials` answers, and which images it was asked about. */
     let registryAuth: {
@@ -133,33 +130,43 @@ describe('DockerRuntimeRunner', () => {
         }
         repository = {
             findById: vi.fn(() =>
-                Promise.resolve({
+                Effect.succeed({
                     id: 'deployment-1',
                     metadata: null,
                 })
             ),
-            mergeMetadata: vi.fn(() => Promise.resolve(null)),
-            removeMetadataKey: vi.fn(() => Promise.resolve(null)),
+            mergeMetadata: vi.fn(() => Effect.succeed(null)),
+            removeMetadataKey: vi.fn(() => Effect.succeed(null)),
         }
 
-        traefikService = {
-            syncServiceConfiguration: vi.fn(() =>
+        peerClient = {
+            ingressSyncServiceConfiguration: vi.fn(() =>
                 Effect.succeed({
                     success: true,
                     configId: 'cfg-1',
                     configName: 'service-route',
                     action: 'updated',
                     message: 'ok',
-                    syncedAt: new Date().toISOString(),
                 })
             ),
-            getHealthStatus: vi.fn(() => Effect.succeed({ healthy: true })),
-            createServiceConfiguration: vi.fn(() =>
-                Effect.succeed({ id: 'cfg-generated' })
+            ingressHealthStatus: vi.fn(() =>
+                Effect.succeed({ rows: [] })
+            ),
+            ingressCreateServiceConfiguration: vi.fn(() =>
+                Effect.succeed({ created: true })
+            ),
+        }
+        peer = {
+            call: vi.fn(
+                (
+                    _service: string,
+                    _contract: unknown,
+                    run: (client: typeof peerClient) => Effect.Effect<unknown>
+                ) => run(peerClient)
             ),
         }
 
-        service = provideTo(new DockerRuntimeRunner.live(), (effect) =>
+        service = provideTo(new DockerRuntimeRunner.live(peer as never), (effect) =>
             effect.pipe(
                 Effect.provideService(DockerEngine, {
                     containers,
@@ -172,7 +179,6 @@ describe('DockerRuntimeRunner', () => {
                     DeploymentRepositoryPort,
                     repository as never
                 ),
-                Effect.provideService(TraefikService, traefikService as never),
                 Effect.provideService(RunnerEnvPort, {
                     get: () => undefined,
                 } as never),
@@ -184,8 +190,7 @@ describe('DockerRuntimeRunner', () => {
                     },
                 } as never),
                 // The credential service yields these when it runs; this fake does not read them.
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never),
+                Effect.provideService(DatabasePort, {} as never),
                 Effect.provideService(WorkloadEgress, egress as never)
             )
         )
@@ -712,7 +717,7 @@ describe('DockerRuntimeRunner', () => {
     })
 
     it('retries Traefik sync on transient failure and succeeds', async () => {
-        traefikService.syncServiceConfiguration
+        peerClient.ingressSyncServiceConfiguration
             .mockReturnValueOnce(
                 Effect.succeed({
                     success: false,
@@ -720,7 +725,6 @@ describe('DockerRuntimeRunner', () => {
                     configName: 'service-route',
                     action: 'updated',
                     message: 'temporary traefik issue',
-                    syncedAt: new Date().toISOString(),
                 })
             )
             .mockReturnValueOnce(
@@ -730,7 +734,6 @@ describe('DockerRuntimeRunner', () => {
                     configName: 'service-route',
                     action: 'updated',
                     message: 'ok',
-                    syncedAt: new Date().toISOString(),
                 })
             )
 
@@ -758,7 +761,9 @@ describe('DockerRuntimeRunner', () => {
             })
         )
 
-        expect(traefikService.syncServiceConfiguration).toHaveBeenCalledTimes(2)
+        expect(
+            peerClient.ingressSyncServiceConfiguration
+        ).toHaveBeenCalledTimes(2)
         expect(result.routeVerification).toMatchObject({
             applied: true,
             attempts: 2,
@@ -766,7 +771,7 @@ describe('DockerRuntimeRunner', () => {
     })
 
     it('auto-creates Traefik service configuration when missing then retries sync', async () => {
-        traefikService.syncServiceConfiguration
+        peerClient.ingressSyncServiceConfiguration
             .mockReturnValueOnce(
                 Effect.fail(
                     new ConfigNotFoundError({
@@ -782,7 +787,6 @@ describe('DockerRuntimeRunner', () => {
                     configName: 'service-bootstrap-1',
                     action: 'created',
                     message: 'auto-bootstrap',
-                    syncedAt: new Date().toISOString(),
                 })
             )
 
@@ -814,15 +818,20 @@ describe('DockerRuntimeRunner', () => {
             })
         )
 
-        expect(traefikService.createServiceConfiguration).toHaveBeenCalledWith(
-            'service-bootstrap-1',
+        expect(
+            peerClient.ingressCreateServiceConfiguration
+        ).toHaveBeenCalledWith(
             expect.objectContaining({
+                serviceId: 'service-bootstrap-1',
                 domain: 'localhost',
                 port: 80,
                 pathPrefix: '/',
+                isActive: true,
             })
         )
-        expect(traefikService.syncServiceConfiguration).toHaveBeenCalledTimes(2)
+        expect(
+            peerClient.ingressSyncServiceConfiguration
+        ).toHaveBeenCalledTimes(2)
         expect(result.routeVerification).toMatchObject({
             applied: true,
             attempts: 2,
@@ -830,14 +839,13 @@ describe('DockerRuntimeRunner', () => {
     })
 
     it('respects typed convergence max attempts for Traefik sync failure', async () => {
-        traefikService.syncServiceConfiguration.mockReturnValue(
+        peerClient.ingressSyncServiceConfiguration.mockReturnValue(
             Effect.succeed({
                 success: false,
                 configId: 'cfg-failed',
                 configName: 'service-route',
                 action: 'updated',
                 message: 'still unavailable',
-                syncedAt: new Date().toISOString(),
             })
         )
 
@@ -873,7 +881,9 @@ describe('DockerRuntimeRunner', () => {
             'Traefik route apply/verification failed after 2 attempts'
         )
 
-        expect(traefikService.syncServiceConfiguration).toHaveBeenCalledTimes(2)
+        expect(
+            peerClient.ingressSyncServiceConfiguration
+        ).toHaveBeenCalledTimes(2)
     })
 
     it('fails loudly instead of running nginx when the build produced no image', async () => {
@@ -903,7 +913,9 @@ describe('DockerRuntimeRunner', () => {
         ).rejects.toThrow(/No container image was produced/)
 
         expect(containers.create).not.toHaveBeenCalled()
-        expect(traefikService.syncServiceConfiguration).not.toHaveBeenCalled()
+        expect(
+            peerClient.ingressSyncServiceConfiguration
+        ).not.toHaveBeenCalled()
     })
 
     it('treats the stored `bridge` default as the platform network, not the node bridge', async () => {
@@ -1221,15 +1233,17 @@ describe('DockerRuntimeRunner', () => {
         })
 
         it('aborts on the operator control and leaves the old container serving', async () => {
-            repository.findById.mockResolvedValue({
-                id: 'deployment-1',
-                metadata: {
-                    canaryControl: {
-                        action: 'abort',
-                        requestedAt: new Date().toISOString(),
+            repository.findById.mockReturnValue(
+                Effect.succeed({
+                    id: 'deployment-1',
+                    metadata: {
+                        canaryControl: {
+                            action: 'abort',
+                            requestedAt: new Date().toISOString(),
+                        },
                     },
-                },
-            })
+                })
+            )
 
             await expect(
                 run(service.executeRuntime(canaryInput))

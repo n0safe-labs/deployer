@@ -1,7 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
 import { BillingClientsPort } from './billing.clients.port'
 import { BillingAccountController } from './controllers/billing-account.controller'
@@ -20,18 +19,17 @@ import { InvoiceService } from './services/invoice/invoice.service'
 /**
  * Billing — the tenant's FinOps and monetization surface (`B08`).
  *
- * ── WHY THE BFF OWNS THESE TABLES ───────────────────────────────────────────
- * Price sheets, cost centres, budgets, invoices and the account are edge
- * commercial state: no domain service owns what a period was billed at or what
- * a reviewer decided to charge. The runtime still owns the measurements and the
- * project service still owns projects; this module reads both through the typed
- * clients and composes the money the screen shows.
+ * ── WHY IDENTITY OWNS THESE TABLES ──────────────────────────────────────────
+ * Price sheets, cost centres, budgets, invoices and the account are commercial
+ * state owned by identity and reached through its peer-only internal contract.
+ * The runtime still owns the measurements and the project service still owns
+ * projects; this module reads both through the typed clients and composes the
+ * money the screen shows.
  *
  * ── WHY THE CLIENT PORT IS DECLARED IN NEST AND IN THE CONTEXT ─────────────
  * `ServiceClientRegistry` is provided globally by `ServiceClientModule`; the
  * tag still has to appear in this module's Effect context so the controllers'
- * `.effect()` handlers and the services can `yield*` it. `DatabasePort` is
- * `@Global()`'s database module, so it is only declared here, never imported.
+ * `.effect()` handlers and the services can `yield*` it.
  */
 export class BillingModule extends createModuleContext(
     {
@@ -80,7 +78,8 @@ export class BillingModule extends createModuleContext(
             },
         ],
     },
-    DatabasePort,
+    ServiceClients,
+    PlatformSecret,
     BillingClientsPort,
     CostAllocationRepository,
     BillingAccountRepository,

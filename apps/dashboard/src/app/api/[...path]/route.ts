@@ -10,24 +10,51 @@ import {
     isEventStream,
 } from '@/lib/api/api-proxy'
 import type { GatewayErrorCode } from '@/lib/api/api-proxy'
+import { createLogger } from '@/lib/system/logger'
 import { Route } from './route.info'
 import z from 'zod/v4'
 
 /**
- * The browser's `/api` door, implemented as a Route Handler instead of the `rewrites()`
- * entry in `next.config.ts`.
- *
- * The rewrite was invisible to the app: a BFF that accepted the connection but never sent
- * headers left the request hanging until the browser gave up, and no code could bound it.
- * Route Handlers take precedence over afterFiles rewrites, so this answers `/api/*` first
- * and gives the hop a deadline, a correlation id and a JSON error the client can read.
+ * The browser's `/api` door. There is no `/api/:path*` rewrite in `next.config.ts`:
+ * every `/api/*` request reaches this Route Handler, which owns the upstream hop,
+ * deadline, correlation id and JSON error contract.
  *
  * The timeout covers response HEADERS only. Once they arrive the body is streamed as-is:
  * an SSE connection (live logs, health) legitimately stays open for hours.
  */
 
+const log = createLogger('api-proxy')
+
+let consecutiveProxyFailures = 0
+
+/** Test hook: reset the module-level recovery transition state. */
+export function resetProxyLogState(): void {
+    consecutiveProxyFailures = 0
+}
+
 interface RouteContext {
     params: Promise<z.infer<typeof Route['params']>>
+}
+
+interface ProxyFailureMeta {
+    errorName: string
+    errorCode?: string
+}
+
+function errorMetaOf(error: unknown): ProxyFailureMeta {
+    if (!(error instanceof Error)) {
+        return { errorName: typeof error }
+    }
+    const cause = (error as Error & { cause?: unknown }).cause
+    const codeOf = (value: unknown): string | undefined => {
+        if (typeof value !== 'object' || value === null) return undefined
+        const code = (value as { code?: unknown }).code
+        return typeof code === 'string' && code !== '' ? code : undefined
+    }
+    const errorCode = codeOf(error) ?? codeOf(cause)
+    return errorCode === undefined
+        ? { errorName: error.name }
+        : { errorName: error.name, errorCode }
 }
 
 function hasNullBody(request: Request, status: number): boolean {
@@ -61,11 +88,68 @@ async function proxy(
     request: Request,
     context: RouteContext
 ): Promise<Response> {
+    const startedAt = Date.now()
     const requestUrl = new URL(request.url)
+    const pathname = requestUrl.pathname
     const correlationId = correlationIdFor(request.headers.get('x-request-id'))
+
+    const logFailure = (
+        code: GatewayErrorCode,
+        meta: ProxyFailureMeta
+    ): Response => {
+        const status = gatewayErrorStatus(code)
+        const durationMs = Date.now() - startedAt
+        consecutiveProxyFailures += 1
+        log.error('api proxy failure', {
+            method: request.method,
+            pathname,
+            status,
+            durationMs,
+            correlationId,
+            upstreamStatus: null,
+            errorName: meta.errorName,
+            errorCode: meta.errorCode,
+        })
+        log.info('api proxy access', {
+            method: request.method,
+            pathname,
+            status,
+            durationMs,
+            correlationId,
+            upstreamStatus: null,
+            errorName: meta.errorName,
+            errorCode: meta.errorCode,
+        })
+        return errorResponse(code, correlationId)
+    }
+
+    const logSuccess = (upstreamStatus: number, durationMs: number) => {
+        const recoveredAfter = consecutiveProxyFailures
+        consecutiveProxyFailures = 0
+        if (recoveredAfter > 0) {
+            log.info('api proxy recovered', {
+                method: request.method,
+                pathname,
+                status: upstreamStatus,
+                durationMs,
+                correlationId,
+                upstreamStatus,
+                recoveredAfterFailures: recoveredAfter,
+            })
+        }
+        log.info('api proxy access', {
+            method: request.method,
+            pathname,
+            status: upstreamStatus,
+            durationMs,
+            correlationId,
+            upstreamStatus,
+        })
+    }
+
     const apiUrl = process.env.API_URL
     if (apiUrl === undefined || apiUrl.trim() === '') {
-        return errorResponse('BAD_GATEWAY', correlationId)
+        return logFailure('BAD_GATEWAY', { errorName: 'MissingApiUrl' })
     }
 
     let url: URL
@@ -75,8 +159,8 @@ async function proxy(
             (await context.params).path,
             requestUrl.search
         )
-    } catch {
-        return errorResponse('BAD_GATEWAY', correlationId)
+    } catch (error) {
+        return logFailure('BAD_GATEWAY', errorMetaOf(error))
     }
 
     // A route handler has no socket peer to read. Next itself seeds
@@ -90,11 +174,24 @@ async function proxy(
             clientAddress: request.headers.get('x-real-ip'),
         }
     )
+    requestHeaders.set('x-request-id', correlationId)
 
     const controller = new AbortController()
+    let timedOut = false
     const timer = setTimeout(() => {
+        timedOut = true
         controller.abort()
     }, API_PROXY_TIMEOUT_MS)
+    const abortFromRequest = () => {
+        controller.abort()
+    }
+    if (request.signal.aborted) {
+        controller.abort()
+    } else {
+        request.signal.addEventListener('abort', abortFromRequest, {
+            once: true,
+        })
+    }
 
     let upstream: Response
     try {
@@ -111,17 +208,27 @@ async function proxy(
         // an empty one, so it is only set when a body actually exists.
         if (body !== null) init.duplex = 'half'
         upstream = await fetch(url, init)
-    } catch {
+    } catch (error) {
+        request.signal.removeEventListener('abort', abortFromRequest)
         // The controller is the only reason this fetch is aborted, so it decides whether
         // the hop timed out or the connection failed before any answer arrived.
-        return controller.signal.aborted
-            ? errorResponse('GATEWAY_TIMEOUT', correlationId)
-            : errorResponse('BAD_GATEWAY', correlationId)
+        if (timedOut) {
+            return logFailure('GATEWAY_TIMEOUT', errorMetaOf(error))
+        }
+        if (request.signal.aborted) {
+            return logFailure('BAD_GATEWAY', { errorName: 'ClientAbortError' })
+        }
+        return logFailure('BAD_GATEWAY', errorMetaOf(error))
     } finally {
         clearTimeout(timer)
+        request.signal.removeEventListener('abort', abortFromRequest)
     }
 
+    const durationMs = Date.now() - startedAt
+    logSuccess(upstream.status, durationMs)
+
     const headers = copyResponseHeaders(upstream.headers)
+    headers.set('x-request-id', correlationId)
     if (isEventStream(upstream.headers.get('content-type'))) {
         // No compression/rewriting past this point, and an nginx-style proxy must not
         // wait for a buffer to fill before flushing an event.

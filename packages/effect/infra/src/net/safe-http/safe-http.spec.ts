@@ -255,6 +255,52 @@ describe('SafeHttp (live, Bun fetch + Bun.dns)', () => {
         if (Exit.isSuccess(exit)) expect(exit.value.url).toBe(`${base}/ok`)
     })
 
+    it('routes requests through one keep-alive FetchSession per layer', async () => {
+        const OriginalSession = Bun.FetchSession
+        type SessionFetch = InstanceType<typeof OriginalSession>['fetch']
+        let sessions = 0
+        let fetches = 0
+        class CountingSession extends OriginalSession {
+            constructor(init?: Bun.FetchSessionInit) {
+                super(init)
+                sessions++
+                const nativeFetch = this.fetch
+                const counted: SessionFetch = (input, init) => {
+                    fetches++
+                    return nativeFetch(input, init)
+                }
+                Object.defineProperty(this, 'fetch', { value: counted })
+            }
+        }
+        Bun.FetchSession = CountingSession
+        try {
+            const layer = SafeHttp.layerWith({
+                keepAlive: { idleTimeout: 30, maxIdleSockets: 2 },
+            })
+            const { redirected, direct } = await Effect.runPromise(
+                Effect.gen(function* () {
+                    const http = yield* SafeHttp
+                    const redirected = yield* http.request(
+                        { url: `${base}/to-ok` },
+                        allowLoopback
+                    )
+                    const direct = yield* http.request(
+                        { url: `${base}/ok` },
+                        allowLoopback
+                    )
+                    return { redirected, direct }
+                }).pipe(Effect.provide(layer))
+            )
+            expect(new TextDecoder().decode(redirected.body)).toBe('hello')
+            expect(redirected.url).toBe(`${base}/ok`)
+            expect(new TextDecoder().decode(direct.body)).toBe('hello')
+            expect(sessions).toBe(1)
+            expect(fetches).toBe(3)
+        } finally {
+            Bun.FetchSession = OriginalSession
+        }
+    })
+
     it('refuses to follow when redirects are disabled and when they loop', async () => {
         expect(
             tag(

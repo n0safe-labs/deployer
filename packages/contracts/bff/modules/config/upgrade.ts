@@ -148,10 +148,28 @@ export const upgradePreflightSchema = z.object({
 })
 export type UpgradePreflight = z.output<typeof upgradePreflightSchema>
 
+/**
+ * One service the coordinator reports as deployed. An old orchestrator omits
+ * the list entirely, so `deployedServices` below defaults to empty rather than
+ * failing the read.
+ */
+export const upgradeDeployedServiceSchema = z.object({
+    name: z.string(),
+    version: z.string(),
+    image: z.string(),
+})
+export type UpgradeDeployedService = z.output<
+    typeof upgradeDeployedServiceSchema
+>
+
 export const upgradeStatusSchema = z.object({
     status: upgradeRunStatusSchema,
     currentVersion: z.string().nullable(),
     targetVersion: z.string().nullable(),
+    /** The version the coordinator reports deployed; null on an old orchestrator. */
+    deployedReleaseVersion: z.string().nullable().default(null),
+    /** Deployed services, as the coordinator reports them; empty is a real answer. */
+    deployedServices: z.array(upgradeDeployedServiceSchema).default([]),
     operationId: z.string().nullable(),
     detail: z.string().nullable(),
     steps: z.array(upgradeStepSchema),
@@ -169,8 +187,24 @@ export type UpgradeStatus = z.output<typeof upgradeStatusSchema>
 export const upgradeImageSchema = z.object({
     key: z.string(),
     ref: z.string(),
+    /** The image's own version when the orchestrator reports one; null when it does not. */
+    version: z.string().nullable().default(null),
 })
 export type UpgradeImage = z.output<typeof upgradeImageSchema>
+
+/**
+ * One service in the coordinator's resolved plan. `currentVersion` and
+ * `migration` are nullable because the coordinator may not know a running
+ * version and has no migration for most services.
+ */
+export const upgradePlanServiceSchema = z.object({
+    name: z.string(),
+    currentVersion: z.string().nullable(),
+    targetVersion: z.string(),
+    image: z.string(),
+    migration: z.string().nullable(),
+})
+export type UpgradePlanService = z.output<typeof upgradePlanServiceSchema>
 
 export const upgradePlanSchema = z.object({
     planId: z.string(),
@@ -179,6 +213,8 @@ export const upgradePlanSchema = z.object({
     imageSource: z.enum(['registry', 'local-build']),
     /** The map the orchestrator resolved. Empty is a real answer, not an error. */
     images: z.array(upgradeImageSchema),
+    /** Resolved per-service plan; empty is a real answer, and an old orchestrator omits it. */
+    services: z.array(upgradePlanServiceSchema).default([]),
     steps: z.array(upgradeStepSchema),
     /** The preflight persisted with this plan, or null when it could not be computed. */
     preflight: upgradePreflightSchema.nullable(),

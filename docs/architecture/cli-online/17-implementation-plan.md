@@ -103,7 +103,7 @@ apps/api/tier/orchestrator/src/modules/setup-engine/repositories/setup-run.repos
 - Gate writes `setup_in_progress`.
 - `SetupPhase.isReady()` is a latch; a failure after open does not close it.
 - `retryHandover` becomes phase-aware (`failedPhase`).
-- Install job emits `completed` only after `markDone` + ingress swap.
+- In-process provisioning emits `completed` only after `markDone` + ingress swap.
 - `managedWeb` is persisted, not read from the in-memory payload.
 
 #### 0.4 Add orchestrator lifecycle procedures
@@ -131,7 +131,7 @@ New `packages/config/env/src/deployer.ts`:
 - `DEPLOYER_CONTROL_TOKEN_FILE`, `DEPLOYER_STATE_DIR`
 - `DEPLOYER_API_URL`, `DEPLOYER_TOKEN_FILE`
 
-Spread the shared mode keys into `apiEnvSchema`; keep CLI-only keys in
+Spread the shared deployment-mode keys into `apiEnvSchema`; keep CLI-only keys in
 `deployerEnvSchema`.
 
 #### 0.6 Extract the generic WebSocket gateway
@@ -422,7 +422,7 @@ apps/setup/ui/
 - `SetupRunService.apply` re-validates, persists all choices, writes
   `setup_in_progress`, calls `SetupGateService.open`.
 - Gate at `installing`/`launching`; latch.
-- Install job remains canonical; `LocalInitializationService` becomes legacy.
+- In-process provisioning (`InstallJobService.runLocalProvisioning`) remains canonical; `LocalInitializationService` becomes legacy.
 - `RemoteInitializationService` enrollment writes move to the orchestrator.
 
 ### Tests

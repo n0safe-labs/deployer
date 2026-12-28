@@ -2,9 +2,16 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 import { eventIterator, oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
+import { Cause, Effect, Exit, Fiber } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { ServiceUnreachable } from '../errors'
+
 import { ServiceClientRegistry } from './service-client.registry'
+
+type EffectProcedureClient = {
+    alpha: (input: unknown) => Effect.Effect<unknown, unknown>
+}
 
 /**
  * A minimal Standard-Schema object, so the fixture needs no validator dependency.
@@ -402,6 +409,355 @@ describe('ServiceClientRegistry — contract-scoped client cache', () => {
             })
             expect(decorated).toHaveBeenCalledWith(streamed)
             expect(call).toHaveBeenCalledTimes(1)
+        })
+    })
+
+    describe('Effect clients', () => {
+        it('returns lazy Effects: no fetch until run, then returns the result', async () => {
+            const { registry, requested, restore } = makeRegistry()
+            try {
+                const client = registry.bindEffect(
+                    'project',
+                    oneRoutineRouter('alpha')
+                ) as unknown as EffectProcedureClient
+
+                const effect = client.alpha({})
+                expect(requested).toEqual([])
+
+                await expect(Effect.runPromise(effect)).resolves.toEqual({})
+                expect(requested).toEqual(['http://svc.test/alpha/alpha'])
+            } finally {
+                restore()
+            }
+        })
+
+        it('interrupting the Effect aborts the underlying request signal', async () => {
+            let seen: AbortSignal | undefined
+            const original = globalThis.fetch
+            globalThis.fetch = ((
+                _request: RequestInfo | URL,
+                init?: RequestInit
+            ) => {
+                const signal = init?.signal ?? undefined
+                seen = signal
+                return new Promise<Response>((_resolve, reject) => {
+                    const onAbort = () => {
+                        reject(new DOMException('Aborted', 'AbortError'))
+                    }
+                    if (signal?.aborted === true) onAbort()
+                    else
+                        signal?.addEventListener('abort', onAbort, {
+                            once: true,
+                        })
+                })
+            }) as typeof fetch
+
+            try {
+                const registry = new ServiceClientRegistry({
+                    resolveOrigin: () => 'http://svc.test',
+                })
+                const client = registry.bindEffect(
+                    'project',
+                    oneRoutineRouter('alpha')
+                ) as unknown as EffectProcedureClient
+
+                const fiber = Effect.runFork(client.alpha({}))
+                await vi.waitFor(() => {
+                    expect(seen).toBeDefined()
+                })
+                expect(seen?.aborted).toBe(false)
+
+                await Effect.runPromise(Fiber.interrupt(fiber))
+                expect(seen?.aborted).toBe(true)
+            } finally {
+                globalThis.fetch = original
+            }
+        })
+
+        it('reads the synchronous header provider per call on one cached Effect client', async () => {
+            let current = 'alice'
+            const services: string[] = []
+            const authorizations: string[] = []
+            const original = globalThis.fetch
+            globalThis.fetch = (async (
+                _request: RequestInfo | URL,
+                init?: RequestInit
+            ) => {
+                authorizations.push(
+                    new Headers(init?.headers ?? {}).get('authorization') ??
+                        'anonymous'
+                )
+                return new Response('{}', {
+                    headers: { 'content-type': 'application/json' },
+                })
+            }) as typeof fetch
+
+            try {
+                const registry = new ServiceClientRegistry({
+                    resolveOrigin: () => 'http://svc.test',
+                    headers: (service) => {
+                        services.push(service)
+                        return { authorization: current }
+                    },
+                })
+                const client = registry.bindEffect(
+                    'project',
+                    oneRoutineRouter('alpha')
+                ) as unknown as EffectProcedureClient
+
+                await Effect.runPromise(client.alpha({}))
+                current = 'bob'
+                await Effect.runPromise(client.alpha({}))
+
+                expect(authorizations).toEqual(['alice', 'bob'])
+                expect(services).toEqual(['project', 'project'])
+            } finally {
+                globalThis.fetch = original
+            }
+        })
+
+        it('caches one Effect client per (service, contract), separating contracts and services', () => {
+            const registry = new ServiceClientRegistry({
+                resolveOrigin: () => 'http://svc.test',
+            })
+            const alphaContract = oneRoutineRouter('alpha')
+            const bravoContract = oneRoutineRouter('bravo')
+
+            const first = registry.bindEffect('project', alphaContract)
+            const second = registry.bindEffect('project', alphaContract)
+            const otherContract = registry.bindEffect(
+                'project',
+                bravoContract
+            )
+            const otherService = registry.bindEffect('fleet', alphaContract)
+
+            expect(second).toBe(first)
+            expect(otherContract).not.toBe(first)
+            expect(otherService).not.toBe(first)
+        })
+
+        it('builds a fresh, non-cached Effect client per bindEffectWithHeaders call', () => {
+            const registry = new ServiceClientRegistry({
+                resolveOrigin: () => 'http://svc.test',
+            })
+            const contract = oneRoutineRouter('alpha')
+
+            const first = registry.bindEffectWithHeaders(
+                'project',
+                contract,
+                () => ({})
+            )
+            const second = registry.bindEffectWithHeaders(
+                'project',
+                contract,
+                () => ({})
+            )
+            const cached = registry.bindEffect('project', contract)
+
+            expect(second).not.toBe(first)
+            expect(first).not.toBe(cached)
+            expect(second).not.toBe(cached)
+            // bindEffect's cache is untouched by the fresh variant.
+            expect(registry.bindEffect('project', contract)).toBe(cached)
+        })
+
+        it('merges base and override headers per request, override wins, and leaves cached clients untouched', async () => {
+            const seen: Record<string, string>[] = []
+            const original = globalThis.fetch
+            globalThis.fetch = (async (
+                _request: RequestInfo | URL,
+                init?: RequestInit
+            ) => {
+                const headers = new Headers(init?.headers ?? {})
+                seen.push({
+                    authorization: headers.get('authorization') ?? '',
+                    base: headers.get('x-base') ?? '',
+                    override: headers.get('x-override') ?? '',
+                })
+                return new Response('{}', {
+                    headers: { 'content-type': 'application/json' },
+                })
+            }) as typeof fetch
+
+            try {
+                const baseServices: string[] = []
+                const overrideServices: string[] = []
+                const registry = new ServiceClientRegistry({
+                    resolveOrigin: () => 'http://svc.test',
+                    headers: (service) => {
+                        baseServices.push(service)
+                        return {
+                            authorization: 'base',
+                            'x-base': service,
+                        }
+                    },
+                })
+                const contract = oneRoutineRouter('alpha')
+                const cached = registry.bindEffect(
+                    'project',
+                    contract
+                ) as unknown as EffectProcedureClient
+
+                await Effect.runPromise(cached.alpha({}))
+
+                const fresh = registry.bindEffectWithHeaders(
+                    'project',
+                    contract,
+                    (service) => {
+                        overrideServices.push(service)
+                        return {
+                            authorization: 'override',
+                            'x-override': service,
+                        }
+                    }
+                ) as unknown as EffectProcedureClient
+                await Effect.runPromise(fresh.alpha({}))
+                await Effect.runPromise(fresh.alpha({}))
+
+                // Cached Effect and deprecated bind clients still send base headers only.
+                await Effect.runPromise(cached.alpha({}))
+                const legacy = registry.bind('project', contract) as unknown as {
+                    alpha: (i: unknown) => Promise<unknown>
+                }
+                await legacy.alpha({})
+
+                expect(seen).toEqual([
+                    {
+                        authorization: 'base',
+                        base: 'project',
+                        override: '',
+                    },
+                    {
+                        authorization: 'override',
+                        base: 'project',
+                        override: 'project',
+                    },
+                    {
+                        authorization: 'override',
+                        base: 'project',
+                        override: 'project',
+                    },
+                    {
+                        authorization: 'base',
+                        base: 'project',
+                        override: '',
+                    },
+                    {
+                        authorization: 'base',
+                        base: 'project',
+                        override: '',
+                    },
+                ])
+                expect(baseServices).toEqual([
+                    'project',
+                    'project',
+                    'project',
+                    'project',
+                    'project',
+                ])
+                expect(overrideServices).toEqual(['project', 'project'])
+                expect(registry.bindEffect('project', contract)).toBe(cached)
+            } finally {
+                globalThis.fetch = original
+            }
+        })
+
+        it('merges base and override headers over the mesh transport on fresh clients', async () => {
+            const linkHeaders: Record<string, string>[] = []
+            const builtServices: string[] = []
+            let decorated = 0
+            const registry = new ServiceClientRegistry({
+                resolveOrigin: () => 'http://never-called',
+                headers: (service) => ({
+                    authorization: 'base',
+                    'x-base': service,
+                }),
+                link: (service, _contract, headers) => {
+                    builtServices.push(service)
+                    return {
+                        call: async () => {
+                            linkHeaders.push(headers())
+                            return {}
+                        },
+                    }
+                },
+                decorateLink: (link) => {
+                    decorated += 1
+                    return link
+                },
+            })
+            const contract = oneRoutineRouter('alpha')
+            const override = (service: string) => ({
+                authorization: 'override',
+                'x-override': service,
+            })
+            const first = registry.bindEffectWithHeaders(
+                'project',
+                contract,
+                override
+            ) as unknown as EffectProcedureClient
+            const second = registry.bindEffectWithHeaders(
+                'project',
+                contract,
+                override
+            ) as unknown as EffectProcedureClient
+
+            await expect(
+                Effect.runPromise(first.alpha({}))
+            ).resolves.toEqual({})
+            await expect(
+                Effect.runPromise(second.alpha({}))
+            ).resolves.toEqual({})
+
+            expect(first).not.toBe(second)
+            expect(builtServices).toEqual(['project', 'project'])
+            expect(decorated).toBe(2)
+            expect(linkHeaders).toEqual([
+                {
+                    authorization: 'override',
+                    'x-base': 'project',
+                    'x-override': 'project',
+                },
+                {
+                    authorization: 'override',
+                    'x-base': 'project',
+                    'x-override': 'project',
+                },
+            ])
+        })
+
+        it('fails the Effect as ServiceUnreachable when the header provider throws', async () => {
+            const original = globalThis.fetch
+            const fetchMock = vi.fn()
+            globalThis.fetch = fetchMock as unknown as typeof fetch
+
+            try {
+                const registry = new ServiceClientRegistry({
+                    resolveOrigin: () => 'http://svc.test',
+                    headers: () => {
+                        throw new Error('vault locked')
+                    },
+                })
+                const client = registry.bindEffect(
+                    'project',
+                    oneRoutineRouter('alpha')
+                ) as unknown as EffectProcedureClient
+
+                const exit = await Effect.runPromiseExit(client.alpha({}))
+                const failure = Exit.isFailure(exit)
+                    ? Cause.squash(exit.cause)
+                    : null
+
+                expect(failure).toBeInstanceOf(ServiceUnreachable)
+                expect(
+                    (failure as ServiceUnreachable).publicMessage()
+                ).toContain(
+                    'could not prepare the credentials: vault locked'
+                )
+                expect(fetchMock).not.toHaveBeenCalled()
+            } finally {
+                globalThis.fetch = original
+            }
         })
     })
 

@@ -1,14 +1,15 @@
+import { writeSync, fsyncSync } from 'node:fs'
+
 import 'reflect-metadata'
 
 import { CommandFactory } from 'nest-commander'
 
 import {
     hasProperty,
-    isError,
     isObjectWithMessage,
 } from '@n0safe-labs/type-guards'
 
-import { scopedLogger } from './core/logger'
+import { formatFatalError } from './core/errors'
 import { DependencyBuilderModule } from './modules/dependency-builder.module'
 
 /**
@@ -31,7 +32,6 @@ import { DependencyBuilderModule } from './modules/dependency-builder.module'
  * Turbo runner) that are easier to reason about as injected providers than as
  * free functions, and the repo already standardises on that shape.
  */
-const logger = scopedLogger('Bootstrap')
 
 /** Was this thrown by commander to report `--help`? Not a failure. */
 function isHelpDisplayed(err: unknown): boolean {
@@ -40,6 +40,59 @@ function isHelpDisplayed(err: unknown): boolean {
         hasProperty(err, 'code') &&
         err.code === 'commander.helpDisplayed'
     )
+}
+
+/**
+ * Write the whole buffer to `fd`, looping over partial writes.
+ *
+ * `process.exit` does not flush async streams, and a logger that drops its last
+ * bytes leaves the fatal line concatenated with the next process line. Writing
+ * synchronously to the fd and fsyncing stdout/stderr before exiting guarantees a
+ * complete newline-terminated diagnostic.
+ */
+function writeAllSync(fd: number, data: Buffer): void {
+    let offset = 0
+    while (offset < data.length) {
+        const written = writeSync(fd, data, offset, data.length - offset)
+        if (written <= 0) {
+            throw new Error(`writeSync(${String(fd)}) made no progress`)
+        }
+        offset += written
+    }
+}
+
+/** Emit a complete fatal diagnostic synchronously, then exit non-zero. */
+function fatal(err: unknown): never {
+    const text = formatFatalError(err)
+    try {
+        const bytes = Buffer.from(text, 'utf8')
+        try {
+            writeAllSync(2, bytes)
+        } catch {
+            // Fallback: try stdout directly, then async stream as a last resort.
+            try {
+                writeAllSync(1, bytes)
+            } catch {
+                try {
+                    process.stderr.write(text)
+                } catch {
+                    // Nothing left to report to.
+                }
+            }
+        }
+        try {
+            fsyncSync(1)
+        } catch {
+            // stdout may be a pipe/closed; best effort only.
+        }
+        try {
+            fsyncSync(2)
+        } catch {
+            // stderr may be a pipe/closed; best effort only.
+        }
+    } finally {
+        process.exit(1)
+    }
 }
 
 async function bootstrap(): Promise<void> {
@@ -53,13 +106,21 @@ async function bootstrap(): Promise<void> {
                     process.exit(0)
                 }
 
-                logger.error(isError(err) ? err : new Error(String(err)))
-                process.exit(1)
+                fatal(err)
+            },
+            // nest-commander sends command-runner rejections here (not through
+            // `errorHandler`), and its default merely does an async
+            // `stderr.write(err.toString())` — no newline, exit code 0. Use the
+            // same synchronous complete-line fatal path for both.
+            serviceErrorHandler: (err: unknown) => {
+                if (isHelpDisplayed(err)) {
+                    process.exit(0)
+                }
+                fatal(err)
             },
         })
     } catch (err: unknown) {
-        logger.error(isError(err) ? err : new Error(String(err)))
-        process.exit(1)
+        fatal(err)
     }
 }
 

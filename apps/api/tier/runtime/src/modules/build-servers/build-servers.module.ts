@@ -1,7 +1,9 @@
 import { createModuleContext } from '@deployer/nest-effect'
-
-import { RuntimeDatabaseModule } from '../../core/database/database.module'
-import { RuntimeDb } from '../../core/database/runtime-db'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { BuildServerProbe } from './build-server.probe'
 import { BuildServerSelector } from './build-server.selector'
@@ -21,12 +23,9 @@ import { RemoteBuildEngineCache } from './remote-build-engine-cache'
  * where a dockerfile/static build runs.
  */
 export class BuildServersModule extends createModuleContext({
-    imports: [RuntimeDatabaseModule],
+    imports: [DatabaseModule],
     controllers: [BuildServersController],
     providers: [
-        // The store yields this tag when a method runs, so the module binds it in
-        // its own scope. `RuntimeDatabaseModule` supplies the global port behind it.
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         {
             provide: BuildServerConfigStore,
             useClass: BuildServerConfigStore.live,
@@ -49,4 +48,4 @@ export class BuildServersModule extends createModuleContext({
         BuildServers,
         RemoteBuildEngineCache,
     ],
-}) {}
+}, DatabasePort, PlatformDatabasePort) {}

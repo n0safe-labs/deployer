@@ -1,4 +1,4 @@
-import { Effect, PubSub, Stream } from 'effect'
+import { Effect, Exit, PubSub, Scope, Stream } from 'effect'
 
 import type { DockerRuntimeEvent } from '@deployer/contracts-entities'
 import type { DockerError } from '@deployer/docker'
@@ -41,11 +41,8 @@ export class DockerRuntimeMeshRelayService {
     /**
      * This node's events: the engine's, merged with the hand-announced ones.
      *
-     * ── WHY THE SHARING MOVED OUT OF THIS FIELD ─────────────────────────────
-     * `share({ resetOnRefCountZero: true })` was the RxJS way to follow the engine once for
-     * however many subscribers there are. A Stream is a DESCRIPTION, so building it here is
-     * free and per-subscriber by nature; the sharing that must happen is the caller's, and
-     * `localEvents()` is where the fan-out is defined now.
+     * Built once in the constructor and wrapped in `Stream.share`, so every
+     * local subscriber shares one engine connection.
      */
     private mergeLocalSources() {
         // The engine's stream is the one that can FAIL, so it goes first: `Stream.merge`
@@ -58,19 +55,44 @@ export class DockerRuntimeMeshRelayService {
         )
     }
 
+    private readonly sharedScope = Effect.runSync(Scope.make())
+    private readonly localEventsStream: Stream.Stream<
+        DockerRuntimeEvent,
+        DockerError
+    >
+
     constructor(
         private readonly source: Pick<
             DockerRuntimeEventsSourceService,
             'stream'
         >,
         private readonly peers: RuntimeEventsPeers
-    ) {}
+    ) {
+        // One shared upstream for every local subscriber (persistence, auto-scan,
+        // mesh peers): `Stream.share` subscribes on the first consumer, multicasts
+        // each event once to every active consumer, and finalizes the engine
+        // connection when the last one leaves; a later subscriber starts it again.
+        // No replay keeps late subscribers from receiving old events.
+        this.localEventsStream = Effect.runSync(
+            Stream.share(
+                this.mergeLocalSources().pipe(
+                    Stream.map((event) => this.withNodeId(event))
+                ),
+                { capacity: 'unbounded', replay: 0 }
+            ).pipe(
+                Effect.provideService(Scope.Scope, this.sharedScope)
+            )
+        )
+    }
 
     /** This node's events only: what other nodes follow when they ask this one. */
     localEvents() {
-        return this.mergeLocalSources().pipe(
-            Stream.map((event) => this.withNodeId(event))
-        )
+        return this.localEventsStream
+    }
+
+    /** Close the shared stream scope and release any active engine connection. */
+    onModuleDestroy(): Promise<void> {
+        return Effect.runPromise(Scope.close(this.sharedScope, Exit.void))
     }
 
     /** Every node's events, this one's included. */

@@ -225,7 +225,7 @@ One schema, four apps, no shared runtime token:
 | Consumer                    | Schema                                                           | Service                                                                 | Reads                                                                                                                                                                                                                        |
 | --------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **CLI**                     | `deployerEnvSchema` (new, `packages/config/env/src/deployer.ts`) | `DeployerEnv` (new `EnvService` for the CLI)                            | Mode, artifact source, all endpoint URLs, auth, TLS, protocol/UI versions, config dir.                                                                                                                                       |
-| **Orchestrator / API tier** | `apiEnvSchema` (extended with the shared mode/artifact keys)     | existing `EnvService` (`apps/api/shared/src/config/env/env.service.ts`) | `DEPLOYER_ENV`, `DEPLOYER_IMAGE_SOURCE`, `DEPLOYER_REGISTRY_URL`, `DEPLOYER_RELEASE_VERSION`, the `DEPLOYER_*_IMAGE` tags, `NODE_AGENT_IMAGE`, `MANAGED_WEB_APP_IMAGE`, `DEPLOYER_INSTALL_IMAGE`. **Not** the CLI endpoints. |
+| **Orchestrator / API tier** | `apiEnvSchema` (extended with the shared deployment-mode/artifact keys) | existing `EnvService` (`apps/api/shared/src/config/env/env.service.ts`) | `DEPLOYER_ENV`, `DEPLOYER_IMAGE_SOURCE`, `DEPLOYER_REGISTRY_URL`, `DEPLOYER_RELEASE_VERSION`, the `DEPLOYER_*_IMAGE` tags, `NODE_AGENT_IMAGE`, `MANAGED_WEB_APP_IMAGE`. **Not** the CLI endpoints. |
 | **Setup UI**                | `setupEnvSchema` (extended with `DEPLOYER_ENV`)                  | `readSetupEnv()` (`apps/setup/src/lib/env.ts`)                          | `DEPLOYER_ENV` + the existing six keys. It must not read image tags (`apps/setup/AGENTS.md`).                                                                                                                                |
 | **Relay**                   | `relayEnvSchema` (new, report 07 owns the shape)                 | relay bootstrap                                                         | Its own listen/public URLs, session store, signing key, UI origin. Not the platform's mode.                                                                                                                                  |
 
@@ -386,8 +386,7 @@ image, tags, digest, pinned } } }`, the shape the disabled workflow already
 DEPLOYER_SVC_ORCHESTRATOR_IMAGE`, `svc-health/identity/project/fleet/runtime
 → DEPLOYER_SVC_*_IMAGE`, `setup → DEPLOYER_SETUP_IMAGE`, `svc-node-agent →
 NODE_AGENT_IMAGE`, `web → MANAGED_WEB_APP_IMAGE`, `doc →
-DEPLOYER_DOC_IMAGE`, `install → DEPLOYER_INSTALL_IMAGE` (defaults to the
-   identity image, matching `docker-compose.prod.yml:296`).
+DEPLOYER_DOC_IMAGE`. In-process provisioning needs no install image.
 4. Prefer the `pinned` digest. A tag without a digest is accepted only when it
    is a version tag; `latest`/`dev` is refused by `imagePinProblem`.
 5. `pull: true`, `build: false`; run `DockerImages.ensurePresent(ref, 'Always')`
@@ -858,7 +857,6 @@ export const apiEnvSchema = zod.object({
     DEPLOYER_SVC_PROJECT_IMAGE: zod.string().optional(),
     DEPLOYER_SVC_FLEET_IMAGE: zod.string().optional(),
     DEPLOYER_SVC_RUNTIME_IMAGE: zod.string().optional(),
-    DEPLOYER_INSTALL_IMAGE: zod.string().optional(), // the orchestrator reads it
     NODE_AGENT_IMAGE: zod.string().optional(), // existing
     MANAGED_WEB_APP_IMAGE: zod.string().optional(), // existing
 
@@ -1133,7 +1131,7 @@ rule.
 | Path                                                                                       | What                                                                                                                                                                                                                                                       | Phase |
 | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | `packages/config/env/src/deployer.ts`                                                      | `deployerModeEnv` + `deployerEnvSchema` + `DeployerEnv` type. The single source of the mode/artifact keys.                                                                                                                                                 | 1     |
-| `packages/config/env/src/index.ts`                                                         | Spread `...deployerModeEnv` into `apiEnvSchema`; export `deployerEnvSchema`; add `DEPLOYER_INSTALL_IMAGE` to `apiEnvSchema` (the orchestrator reads it via a plain record today). `DEPLOYER_SETUP_IMAGE`/`DEPLOYER_DOC_IMAGE` stay in `deployerEnvSchema`. | 1     |
+| `packages/config/env/src/index.ts`                                                         | Spread `...deployerModeEnv` into `apiEnvSchema`; export `deployerEnvSchema`; `DEPLOYER_SETUP_IMAGE`/`DEPLOYER_DOC_IMAGE` stay in `deployerEnvSchema`. In-process provisioning needs no install image. | 1     |
 | `packages/config/env/src/relay.ts`                                                         | `relayEnvSchema` (report 07 owns the keys).                                                                                                                                                                                                                | 2     |
 | `apps/cli/src/config/env.ts`                                                               | `DeployerEnvService` (`Context.Service` with `static readonly live`), `Environment.validate(deployerEnvSchema, source)`; no direct `process.env` elsewhere.                                                                                                | 1     |
 | `apps/cli/src/config/profile.ts`                                                           | Read/write `$XDG_CONFIG_HOME/deployer/config.json` (`0600`); no secrets.                                                                                                                                                                                   | 1     |
@@ -1196,7 +1194,6 @@ Legend: **owner** `CLI` / `API` (orchestrator+tier) / `SETUP` / `RELAY` /
 | `NODE_AGENT_IMAGE`                | `<registry>/svc-node-agent@sha256:…`           | `deployer-svc-node-agent:local`                            | API/agent                  | yes                    | no     | `apiEnvSchema`                                        |
 | `MANAGED_WEB_APP_IMAGE`           | `<registry>/web@sha256:…`                      | `deployer-web:local`                                       | API                        | no                     | no     | `apiEnvSchema`                                        |
 | `DEPLOYER_DOC_IMAGE`              | `<registry>/doc@sha256:…`                      | `deployer-doc:local`                                       | COMPOSE                    | no                     | no     | `deployerEnvSchema` + Compose                         |
-| `DEPLOYER_INSTALL_IMAGE`          | `<registry>/svc-identity@sha256:…`             | `deployer-svc-identity:local`                              | API                        | no (defaults identity) | no     | `deployerEnvSchema` + `apiEnvSchema`                  |
 | `DEPLOYER_TRAEFIK_IMAGE`          | `traefik:v3.6.10`                              | same                                                       | API                        | no*                    | no     | `deployerEnvSchema` + `apiEnvSchema`                  |
 | `DEPLOYER_REDIS_IMAGE`            | `redis:7-alpine`                               | same                                                       | API                        | no*                    | no     | `deployerEnvSchema` + `apiEnvSchema`                  |
 | `DEPLOYER_DOOR_IMAGE`             | `nginx:1.27-alpine`                            | same                                                       | API/agent                  | no*                    | no     | `deployerEnvSchema` + `apiEnvSchema`                  |
@@ -1561,7 +1558,7 @@ relay sees ciphertext. `DEPLOYER_TOKEN` is never sent to the relay.
 
 | Phase                      | Change                                                                                                                                                                                                                                                                                       | Proof                                                                                                                                                                                                                                        |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0 — contract only**      | Add `deployerModeEnv`/`deployerEnvSchema`; spread the shared subset into `apiEnvSchema`; add `DEPLOYER_INSTALL_IMAGE`. No behaviour change: existing Compose still works, `DEPLOYER_*_IMAGE` still wins.                                                                                     | `bun check` on `packages/config/env`; `apiEnvSchema.safeParse` with the existing `.env.example` still passes; no command reads an env var outside the schema.                                                                                |
+| **0 — contract only**      | Add `deployerModeEnv`/`deployerEnvSchema`; spread the shared subset into `apiEnvSchema`; no install-job image variable is needed (provisioning runs in-process). No behaviour change: existing Compose still works, `DEPLOYER_*_IMAGE` still wins.                                                                                     | `bun check` on `packages/config/env`; `apiEnvSchema.safeParse` with the existing `.env.example` still passes; no command reads an env var outside the schema.                                                                                |
 | **1 — CLI env + resolver** | `DeployerEnv`, `resolveDeployerConfig`, `ArtifactResolver`, `doctor`, the four upstream transports, the control token, and the downstream bridge (`3010`/UDS). `deployer start` uses the plan; `local`/`production` are explicit.                                                            | `deployer doctor` in both modes; `deployer start --env local --local-stack compose-dev` reaches the setup UI and the orchestrator over one of the four transports; `deployer start --env production` fails cleanly without a registry/relay. |
 | **2 — registry online**    | Release workflow adds `svc-orchestrator` + `DEPLOYER_SETUP_IMAGE`; CLI pulls by digest, retags setup, starts `--no-build`.                                                                                                                                                                   | A clean host with only Docker + the manifest boots the prod stack with no source build; `docker image inspect` shows the digest.                                                                                                             |
 | **3 — hosted relay/UI**    | Hosted UI/relay URLs come from the manifest; `DEPLOYER_RELAY_URL` required in production; local remains direct.                                                                                                                                                                              | First-run online through the hosted UI; relay loss/reconnect; no secret in relay logs.                                                                                                                                                       |
@@ -1681,9 +1678,64 @@ The four upstream transports are in §3.5.
 - `packages/docker/src/engine/images/images.ts` — `ensurePresent`, `exists`, `tag`, `pull`.
 - `infra/docker/compose/docker-compose.prod.yml` — prod topology, image tags, setup.
 - `infra/docker/compose/docker-compose.dev.yml` — dev topology, BFF `:3007`, setup.
-- `infra/docker/compose/docker-compose.services.dev.yml` — orchestrator, managed DB, install job, `DEPLOYER_API_URL`.
+- `infra/docker/compose/docker-compose.services.dev.yml` — orchestrator, managed DB, in-process provisioning, `DEPLOYER_API_URL`.
 - `infra/docker/compose/common/**` — service definitions, Traefik, setup, node agent.
 - `scripts/install.sh` — secrets, image pull/build, claim URL.
 - `scripts/upgrade.sh` — target image list, backup gate, rollout.
 - `.github/workflows-disabled/deploy.yml.disabled` — image matrix and release manifest shape.
 - `.env.example`, `.env.prod.example`, `.env.template` — current bootstrap examples (stale in places; see C12).
+
+---
+
+## 14. R1.5 configuration contract notes (2026-12-18)
+
+The R1.5 compose/env contract resolves DL-053, DL-055, DL-058 and DL-059 (watch-path
+portion) without changing the image or source topology:
+
+- **Canonical ports.**
+  - **Dev:** `BFF_PORT=3007` is the single source. `bff` sets
+    `APP_PORT=${BFF_PORT:-3007}`, `BFF_PORT=${BFF_PORT:-3007}` and
+    `API_PORT=${BFF_PORT:-3007}`; `dashboard-dev` uses `http://bff:${BFF_PORT:-3007}`
+    for `API_URL`; `setup-dev` uses
+    `SETUP_API_URL=http://${DEPLOYER_SETUP_API_HOST:-bff}:${DEPLOYER_SETUP_API_PORT:-${BFF_PORT:-3007}}`;
+    `svc-orchestrator` uses the same `BFF_PORT` derivation for `SETUP_API_URL`,
+    `SETUP_API_PORT` and `API_PORT`; `svc-fleet` uses
+    `DEPLOYER_API_URL=${DEPLOYER_API_URL:-http://bff:${BFF_PORT:-3007}}`.
+    Overriding `BFF_PORT` (e.g. `BFF_PORT=3009`) moves all of those together.
+  - **Prod:** `API_PORT=3005` (and `SETUP_API_PORT=${SETUP_API_PORT:-${API_PORT:-3005}}`)
+    is the single prod contract. `build-svc-bff` builds with
+    `APP_PORT=${API_PORT:-3005}`; `svc-orchestrator` sets matching
+    `SETUP_API_URL`, `SETUP_API_PORT` and `API_PORT`; `setup-prod` derives
+    `SETUP_API_URL` from the same `SETUP_API_PORT`/`API_PORT` fallback. With no
+    `.env`, prod still renders 3005, matching `Dockerfile.api.prod`'
+    `EXPOSE ${APP_PORT}`/healthcheck environment.
+- **Required manual `.env` edit (not committed):** the existing local `.env` line
+  44 still has `API_PORT=3001`; change it to `API_PORT=3005` (or remove the line)
+  so prod-parity runs do not override the 3005 default. Dev compose ignores
+  `API_PORT` in favor of `BFF_PORT=3007`. After editing, recreate the affected
+  containers (e.g. `docker compose ... up -d --force-recreate svc-orchestrator setup-prod`
+  for prod, or `up -d --force-recreate` for dev). `.env.example` and
+  `.env.prod.example` now carry `API_PORT=3005`; `.env.example` also documents
+  the dev dashboard port `NEXT_PUBLIC_APP_PORT=3100`.
+- **Dev dashboard mode (`dashboard-dev`):** production-build standalone mode, no
+  HMR. `NODE_ENV=production` for both build and runtime; the container always runs
+  declarative routing + `next build`, copies `.next/static` and `public` into
+  `.next/standalone/apps/dashboard/` (mirroring `Dockerfile.dashboard.prod`), and
+  starts `bun .next/standalone/apps/dashboard/server.js` with
+  `HOSTNAME=0.0.0.0` and `PORT=${DASHBOARD_PORT:-3100}`. It uses
+  `restart: on-failure`. Source edits are synced into the container but are not
+  hot-reloaded: restart `dashboard-dev` to rerun the build
+  (`docker compose -f infra/docker/compose/docker-compose.dev.yml restart dashboard-dev`).
+  There is no Turbopack/Webpack dev-server or HMR env in this mode.
+- **`DEPLOYER_WEB_TARGET` default:** the shared API anchor and the dev
+  orchestrator/fleet overrides all use `${DEPLOYER_WEB_TARGET-dashboard-dev}`
+  (hyphen, no colon): unset resolves to the existing `dashboard-dev` service;
+  an explicit empty value stays empty and disables the `web.<host>` route. No
+  container renders `DEPLOYER_WEB_TARGET=web-dev`.
+- **Watch hygiene:** API tier and BFF contract sync rules use
+  `initial_sync: false` (the image already carries workspace source) and ignore
+  generated/dependency output (`dist`, `build`, `.turbo`, `*.tsbuildinfo`,
+  `dep-output`, `coverage`, `.next`, `*.log`) while still syncing source and
+  contract source. The nonexistent `docker-compose.dashboard.dev.yml` restart
+  watch include was replaced by the real `docker-compose.dev.yml` in the dashboard
+  and setup dev configs.

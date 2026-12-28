@@ -1,16 +1,14 @@
-import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { githubApps } from '@deployer/schema/global/fleet/github-provider'
-import { services } from '@deployer/schema/global/project/deployment'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 import type { GitCredential } from '@deployer/shared/core/modules/git/services/git-credential/git-credential'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    fleetInternalReadsContract,
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 
 /**
@@ -50,7 +48,7 @@ export type GithubCredentialsShape = {
     ) => Effect.Effect<
         GitCredential | null,
         RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort | GitHubService
+        GitHubService
     >
 }
 
@@ -76,13 +74,16 @@ const mintFailure = (serviceId: string) =>
     )
 
 class GithubCredentialsImpl implements GithubCredentialsShape {
-    private read<A>(
+    constructor(private readonly peer?: PeerReads) {}
+
+    private read<A, E>(
         what: string,
-        run: (db: GlobalDatabase) => Promise<A>
-    ): Effect.Effect<A, RuntimeInvalid, RuntimeDb | RuntimeDatabasePort> {
+        run: (peer: PeerReads) => Effect.Effect<A, E>
+    ): Effect.Effect<A, RuntimeInvalid> {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(run)
+            const peer = yield* requirePeerReads(peerReads)
+            return yield* run(peer)
         }).pipe(
             Effect.catch((cause) =>
                 Effect.fail(
@@ -104,15 +105,14 @@ class GithubCredentialsImpl implements GithubCredentialsShape {
         return Effect.gen({ self: this }, function* () {
             if (serviceId.length === 0) return null
 
-            const rows = yield* this.read('service source', async (db) =>
-                db
-                    .select({
-                        providerId: services.providerId,
-                        providerConfig: services.providerConfig,
-                    })
-                    .from(services)
-                    .where(eq(services.id, serviceId))
-                    .limit(1)
+            const { services: rows } = yield* this.read(
+                'service source',
+                (peer) =>
+                    peer.call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) => client.serviceRefs({ ids: [serviceId] })
+                    )
             )
             const service = rows[0]
             if (service?.providerId !== 'github') {
@@ -132,23 +132,15 @@ class GithubCredentialsImpl implements GithubCredentialsShape {
             const providerAppId = stringField(providerConfig, 'providerAppId')
             if (providerAppId === null) return null
 
-            const apps = yield* this.read(
+            const { apps } = yield* this.read(
                 'GitHub app credentials',
-                async (db) =>
-                    db
-                        .select({
-                            id: githubApps.id,
-                            appId: githubApps.appId,
-                            privateKey: githubApps.privateKey,
-                            clientId: githubApps.clientId,
-                            clientSecret: githubApps.clientSecret,
-                            webhookSecret: githubApps.webhookSecret,
-                            installationId: githubApps.installationId,
-                            isActive: githubApps.isActive,
-                        })
-                        .from(githubApps)
-                        .where(eq(githubApps.id, providerAppId))
-                        .limit(1)
+                (peer) =>
+                    peer.call(
+                        'fleet',
+                        fleetInternalReadsContract,
+                        (client) =>
+                            client.githubApps({ providerAppId })
+                    )
             )
             const app = apps[0]
             if (!app?.isActive) return null

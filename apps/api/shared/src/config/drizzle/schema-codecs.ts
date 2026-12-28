@@ -1,11 +1,22 @@
-import { scryptSync } from 'crypto'
+import {
+    createCipheriv,
+    createDecipheriv,
+    randomBytes,
+    scryptSync,
+} from 'node:crypto'
 
 import { Logger } from '@nestjs/common'
-import { Redacted } from 'effect'
 
-import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
-
-import { makeSyncSecretBox, validateRootSecret } from '@deployer/effect-infra'
+import {
+    b64,
+    COLUMN_CODEC_AAD,
+    encodeAad,
+    NONCE_BYTES,
+    parseSealedText,
+    sealedToText,
+    TAG_BYTES,
+    unb64,
+} from '@deployer/effect-infra'
 import { validateApiEnvPath } from '@deployer/env'
 import {
     configureSchemaCodecs,
@@ -14,7 +25,22 @@ import {
     type TraefikConfigCodec,
 } from '@deployer/schema/codecs/codec-registry'
 
+import type { PurposeKeyRing } from '../../core/modules/node-state/purpose-keys'
 import { TraefikConfigBuilder } from '../../core/modules/traefik/config-builder/builders'
+
+import {
+    deriveColumnKeyRing,
+    missingRootError,
+    type RootSource,
+} from './sealing'
+
+export {
+    deriveColumnKeyRing,
+    legacyRootFrom,
+    type LegacyRootEnv,
+    type RootSource,
+    type SealingRing,
+} from './sealing'
 
 const logger = new Logger('SchemaCodecs')
 
@@ -74,47 +100,127 @@ const legacyKeyProvider: EncryptedTextKeyProvider = {
     },
 }
 
-/** The platform secret as the codecs need it: the generation new values are sealed under, and the earlier ones still opened. */
-export type SealingRing = {
-    readonly generation: number
-    readonly value: string
-    readonly previous: readonly {
-        readonly generation: number
-        readonly value: string
-    }[]
+/**
+ * The direct AES-256-GCM sealer for column codecs over an already-derived purpose ring.
+ *
+ * Byte-format compatible with `makeSyncSecretBox`: kid `column:<gen>`, AAD from the shared
+ * `encodeAad(kid, COLUMN_CODEC_AAD)`, and `sealedToText({ v: 1, kid, nonce, ct })` with
+ * ciphertext||tag in `ct`. Keys are 64 lowercase hex characters (32 bytes).
+ */
+function directColumnSealer(ring: PurposeKeyRing): EncryptedTextSealer {
+    if (!Number.isInteger(ring.generation) || ring.generation < 1) {
+        throw new Error('Invalid column key ring generation')
+    }
+    const keys = new Map<string, Buffer>()
+    const addKey = (generation: number, key: string): void => {
+        if (!Number.isInteger(generation) || generation < 1) {
+            throw new Error('Invalid column key generation')
+        }
+        const kid = `column:${String(generation)}`
+        if (keys.has(kid)) {
+            throw new Error('Duplicate column key generation')
+        }
+        if (!/^[0-9a-f]{64}$/.test(key)) {
+            throw new Error(
+                'Invalid column key: expected 64 lowercase hexadecimal characters'
+            )
+        }
+        keys.set(kid, Buffer.from(key, 'hex'))
+    }
+    addKey(ring.generation, ring.current)
+    for (const entry of ring.previous) addKey(entry.generation, entry.key)
+
+    const currentKid = `column:${String(ring.generation)}`
+    const currentKey = keys.get(currentKid)
+    if (currentKey === undefined) {
+        throw new Error('Column key ring has no current key')
+    }
+
+    return {
+        seal: (plaintext: string): string => {
+            const nonce = randomBytes(NONCE_BYTES)
+            const cipher = createCipheriv('aes-256-gcm', currentKey, nonce)
+            cipher.setAAD(encodeAad(currentKid, COLUMN_CODEC_AAD))
+            const body = Buffer.concat([
+                cipher.update(plaintext, 'utf8'),
+                cipher.final(),
+            ])
+            // Same layout as WebCrypto AES-GCM: ciphertext followed by the 16-byte tag.
+            const ct = Buffer.concat([body, cipher.getAuthTag()])
+            return sealedToText({
+                v: 1,
+                kid: currentKid,
+                nonce: b64(nonce),
+                ct: b64(ct),
+            })
+        },
+        open: (stored: string): string => {
+            const box = parseSealedText(stored)
+            if (box === undefined) {
+                throw new Error('Invalid sealed column value')
+            }
+            const key = keys.get(box.kid)
+            if (key === undefined) {
+                throw new Error(`Unknown column key id: ${box.kid}`)
+            }
+            const nonce = unb64(box.nonce)
+            const ct = unb64(box.ct)
+            if (
+                nonce === undefined ||
+                ct === undefined ||
+                nonce.length !== NONCE_BYTES ||
+                ct.length < TAG_BYTES
+            ) {
+                throw new Error('Invalid sealed column value')
+            }
+            // GCM cannot tell a wrong AAD from tampering or a wrong key: one error, no detail.
+            try {
+                const decipher = createDecipheriv('aes-256-gcm', key, nonce)
+                decipher.setAAD(encodeAad(box.kid, COLUMN_CODEC_AAD))
+                decipher.setAuthTag(
+                    Buffer.from(ct.subarray(ct.length - TAG_BYTES))
+                )
+                return Buffer.concat([
+                    decipher.update(ct.subarray(0, ct.length - TAG_BYTES)),
+                    decipher.final(),
+                ]).toString('utf8')
+            } catch {
+                throw new Error('Failed to open sealed column value')
+            }
+        },
+    }
 }
 
-/** Where the sealing ring comes from, read at USE time: null means this node has no platform secret yet. */
-export type RootSource = () => SealingRing | null
-
 /**
- * Build the sealing codec: the root that protects NEW writes (SEC-016) is the node's platform secret (`node_config`), read
- * when a value is sealed or opened rather than when the codecs are registered. Registration runs at module load, before
- * the node's config can be read; a drizzle column codec is synchronous, so the source is a synchronous reader of the
- * snapshot the node keeps.
+ * Build the sealing codec over final column keys: the key ring that protects NEW writes is the
+ * node's per-purpose `column` ring, read when a value is sealed or opened rather than when the codecs
+ * are registered. Registration runs at module load, before the node's config can be read; a drizzle
+ * column codec is synchronous, so the source is a synchronous reader of the snapshot/projection the
+ * node keeps.
  *
- * The secret is a ring (SEC-101): new values are sealed under the current generation (`column:N`), and a value sealed under
- * an earlier generation still opens while that generation is accepted, derived from its own root. Retiring a generation
- * is what makes its rows unreadable, so it is an operator's act, after the reseal.
+ * The ring is a ring of generations: new values are sealed under the current generation (`column:N`),
+ * and a value sealed under an earlier generation still opens while that generation is accepted.
+ * Retiring a generation is what makes its rows unreadable, so it is an operator's act, after the reseal.
  *
- * There is no fallback key, in any environment: a node with no platform secret cannot seal or open anything, and says so
- * (an in-source or public key would make every ciphertext readable by whoever has the repository). A weak root is refused
- * the same way (`WeakRootSecret`), including one adopted from an old environment variable.
+ * There is no fallback key, in any environment: a node with no column key cannot seal or open anything,
+ * and says so. Root-source callers validate weak roots before deriving keys.
  */
-export function resolveSealer(source: RootSource): EncryptedTextSealer {
+export function resolveColumnSealer(
+    source: () => PurposeKeyRing | null
+): EncryptedTextSealer {
     let current: {
         readonly key: string
         readonly sealer: EncryptedTextSealer
     } | null = null
     const sealer = (): EncryptedTextSealer => {
         const ring = source()
-        if (ring === null || ring.value === '') {
-            throw new Error(
-                'Encryption root unavailable: this node has no platform secret yet (its node_config is not set up, or not read yet)'
-            )
+        if (ring === null || ring.current === '') {
+            throw missingRootError()
         }
         const key = JSON.stringify(ring)
-        if (current?.key !== key) current = { key, sealer: sealerFor(ring) }
+        if (current?.key !== key) {
+            current = { key, sealer: directColumnSealer(ring) }
+        }
         return current.sealer
     }
     return {
@@ -123,64 +229,35 @@ export function resolveSealer(source: RootSource): EncryptedTextSealer {
     }
 }
 
-function sealerFor(ring: SealingRing): EncryptedTextSealer {
-    const roots: Record<number, Redacted.Redacted> = {
-        [ring.generation]: Redacted.make(ring.value),
-    }
-    for (const entry of ring.previous)
-        roots[entry.generation] = Redacted.make(entry.value)
-    const box = runSyncUnwrapped(
-        makeSyncSecretBox({
-            rootSecret: Redacted.make(ring.value),
-            rootsByGeneration: roots,
-            generations: {
-                column: {
-                    current: ring.generation,
-                    accepted: Object.keys(roots).map(Number),
-                },
-            },
-        })
-    )
-    // A drizzle column codec is synchronous, so the Effects run here, at the codec boundary.
-    return {
-        seal: (plaintext) => runSyncUnwrapped(box.seal(plaintext)),
-        open: (stored) => runSyncUnwrapped(box.open(stored)),
-    }
+/**
+ * Compatibility root-ring entry point: derives the `column` purpose keys from the root ring (same
+ * HKDF salt/info as the legacy sync secret box) and seals directly with them. Weak roots are refused.
+ */
+export function resolveSealer(source: RootSource): EncryptedTextSealer {
+    return resolveColumnSealer(() => {
+        const ring = source()
+        if (ring === null || ring.value === '') return null
+        return deriveColumnKeyRing(ring)
+    })
 }
 
-/** The slice of the environment an upgrade may import its old encryption root from. */
-export type LegacyRootEnv = {
-    readonly DEPLOYER_ROOT_SECRET?: string | undefined
-    readonly AUTH_SECRET?: string | undefined
-}
+let boundColumnSource: () => PurposeKeyRing | null = () => null
 
 /**
- * The root an install used BEFORE the platform secret existed, if it was a usable one.
- *
- * shortcut: a one-time import so an upgraded install keeps reading what it already stored (and keeps its sessions valid):
- * the node adopts it as its platform secret the first time one is generated, instead of minting a new one that no existing
- * ciphertext opens under. Weak or placeholder values are NOT adopted (they would be refused as a root anyway). Delete once
- * no install predates the platform secret.
+ * Legacy binding: tells the codecs where the node's platform ROOT ring is. The column keys are derived
+ * from it (`column` purpose) at use time, so existing root-backed callers keep working.
  */
-export function legacyRootFrom(env: LegacyRootEnv): string | null {
-    for (const candidate of [env.DEPLOYER_ROOT_SECRET, env.AUTH_SECRET]) {
-        const value = candidate?.trim()
-        if (
-            value !== undefined &&
-            value !== '' &&
-            validateRootSecret(value) === undefined
-        ) {
-            return value
-        }
+export function bindEncryptionRoot(source: RootSource): void {
+    boundColumnSource = () => {
+        const ring = source()
+        if (ring === null || ring.value === '') return null
+        return deriveColumnKeyRing(ring)
     }
-    return null
 }
 
-let boundRoot: RootSource = () => null
-
-/** Tells the codecs where the node's platform secret is. Called once the node can read it (see `NodeStateModule`). */
-export function bindEncryptionRoot(source: RootSource): void {
-    boundRoot = source
+/** Tells the codecs where the node's final `column` purpose key ring is (projection v2 path). */
+export function bindColumnKeySource(source: () => PurposeKeyRing | null): void {
+    boundColumnSource = source
 }
 
 /**
@@ -208,8 +285,8 @@ export function registerSchemaCodecs(): void {
     configureSchemaCodecs({
         // Reads of rows written by the old codec.
         encryption: legacyKeyProvider,
-        // Every write, and every read of a sealed value, under the node's platform secret (bound once it can be read).
-        sealing: resolveSealer(() => boundRoot()),
+        // Every write, and every read of a sealed value, under the node's column key ring (bound once it can be read).
+        sealing: resolveColumnSealer(() => boundColumnSource()),
         traefik: traefikConfigCodec,
     })
 }

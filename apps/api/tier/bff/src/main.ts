@@ -6,18 +6,31 @@ import 'reflect-metadata'
 // handlers typed against an un-augmented context.
 import '@/core/orpc/context'
 
+import { logger } from '@n0safe-labs/logger'
+
 import { waitForGate } from '@deployer/orchestrator'
+import { serviceAuthContextEdge } from '@deployer/shared/core/modules/auth/service-auth/service-auth-context.edge'
 import { tenantEdge } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
     bootstrapApiServer,
+    createGateWaitLog,
     DependencyNotReadyError,
     DEPENDENCIES,
+    getBootId,
 } from '@deployer/shared/server'
 
 import { BffModule } from './bff.module'
 import { previewWakePageHandler } from './clients/preview-wake.edge'
-import { serviceAuthContextEdge } from './clients/service-auth-context.edge'
 import { webhookProxyHandler } from './clients/webhook-proxy.edge'
+
+if (
+    process.env.DEPLOYER_PROCESS_ROLE === 'worker' ||
+    process.env.DEPLOYER_WORKER_SCOPE !== undefined
+) {
+    throw new Error(
+        'svc-bff main.ts is API-only; run the standalone platform worker (@deployer/worker-maintenance) instead.'
+    )
+}
 
 /**
  * bff's process entry point.
@@ -28,6 +41,9 @@ import { webhookProxyHandler } from './clients/webhook-proxy.edge'
 const PORT = Number(process.env.BFF_PORT ?? 3007)
 
 const gateUrl = process.env.ORCHESTRATOR_URL
+const bootId = getBootId()
+const bffLog = logger.scope('bff')
+const gateLog = createGateWaitLog('bff', { bootId })
 
 const start = () =>
     bootstrapApiServer({
@@ -48,14 +64,30 @@ const start = () =>
 void (
     gateUrl === undefined
         ? start()
-        : waitForGate({ baseUrl: gateUrl, service: 'bff' }).then(start)
+        : waitForGate({ baseUrl: gateUrl, service: 'bff', log: gateLog }).then(
+              start
+          )
 ).catch((error: unknown) => {
     // A missing dependency is a KNOWN, reportable condition — exit 5 (the documented
     // "dependency unavailable" code) so the orchestrator branches on it without parsing a stack.
+    const errorName = error instanceof Error ? error.name : typeof error
+    const errorMessage = (
+        error instanceof Error ? error.message : String(error)
+    ).slice(0, 500)
     if (error instanceof DependencyNotReadyError) {
-        console.error(error.message)
+        bffLog.error(errorMessage, {
+            app: 'bff',
+            bootId,
+            errorName,
+            errorMessage,
+        })
         process.exit(5)
     }
-    console.error(error)
+    bffLog.error('boot failed', {
+        app: 'bff',
+        bootId,
+        errorName,
+        errorMessage,
+    })
     process.exit(1)
 })

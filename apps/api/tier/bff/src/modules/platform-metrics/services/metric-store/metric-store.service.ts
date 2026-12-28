@@ -7,10 +7,9 @@ import type {
     MetricSeriesQuery,
     MetricStoreStatus,
 } from '@deployer/bff-contracts/modules/platform-metrics'
-import {
-    DatabasePort,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import {
     readObservabilityEnv,
@@ -282,31 +281,31 @@ export type MetricStoreServiceShape = {
     ) => Effect.Effect<
         MetricSeries,
         StorageFailure,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
     readonly catalog: () => Effect.Effect<
         MetricCatalog,
         StorageFailure,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
     readonly status: () => Effect.Effect<
         MetricStoreStatus,
         StorageFailure,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
     readonly recordSamples: (
         rows: readonly MetricSampleWrite[]
     ) => Effect.Effect<
         number,
         StorageFailure,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
     readonly maintain: (
         now: Date
     ) => Effect.Effect<
         void,
         StorageFailure,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
 }
 

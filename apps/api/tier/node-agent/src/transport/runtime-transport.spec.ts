@@ -4,17 +4,39 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { Effect } from 'effect'
+import {
+    afterAll,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from 'vitest'
 
+import { unixFetch } from '@deployer/effect-unix/testing'
 import { RuntimeClient, RuntimeHttpError } from '@deployer/runtime-sdk'
+
+import { RuntimeGatewayError } from '../modules/runtime/services/runtime-gateway.service'
 
 import type { UnixTransportShape } from '@deployer/effect-unix'
 import type { EffectHostShape } from '@deployer/nest-effect'
-
+import type {
+    RuntimeAppJob,
+    RuntimeConfigSnapshot,
+    RuntimeFlagsEvaluations,
+    RuntimeJobRun,
+    RuntimeJobSchedule,
+    RuntimeLogsPage,
+} from '@deployer/runtime-app-contracts'
 import type { AgentStore } from '../local/agent-store/agent-store'
 import type { MeshDirectoryShape } from '../modules/mesh/services/directory/directory.service'
 import type { NodeIdentity } from '../modules/mesh/services/node-identity.service'
 import type { NodeState } from '../modules/node/services/node-state/node-state.service'
+import type { RuntimeGatewayShape } from '../modules/runtime/services/runtime-gateway.service'
+import type { DockerEngineShape } from '../network/doors/docker-engine/docker-engine'
+import type { LogFrame } from '../network/doors/log-frames/log-frames'
 
 import type { INestApplication } from '@nestjs/common'
 import type { TestingModule } from '@nestjs/testing'
@@ -65,7 +87,15 @@ const fullToken = mint({
     deploymentId: 'dep-api-1',
     projectId: 'proj-1',
     environment: 'production',
-    scopes: ['identity', 'discovery'],
+    scopes: [
+        'identity',
+        'discovery',
+        'config.read',
+        'flags.read',
+        'jobs.read',
+        'jobs.run',
+        'metrics.read',
+    ],
 })
 
 const limitedToken = mint({
@@ -75,6 +105,21 @@ const limitedToken = mint({
     environment: 'production',
     scopes: ['identity'],
 })
+
+/** The one principal allowed to follow `dep-api-1`'s log stream. */
+const logsToken = mint({
+    serviceId: 'api',
+    deploymentId: 'dep-api-1',
+    projectId: 'proj-1',
+    environment: 'production',
+    scopes: ['identity', 'logs.read'],
+})
+
+/**
+ * Engine list calls across boots, so a gated metrics read can prove it never
+ * reached Docker and a served one proves it did.
+ */
+let dockerListCalls = 0
 
 /**
  * Every env key this spec touches, saved before the first boot and restored
@@ -89,6 +134,7 @@ const ENV_KEYS = [
     'NODE_AGENT_RUNTIME_ENABLED',
     'NODE_AGENT_RUNTIME_SOCKET',
     'NODE_AGENT_DATA_DIR',
+    'NODE_AGENT_SECRETS_DIR',
     'MESH_NODE_ID',
     'NODE_AGENT_SOCKET_UID',
     'NODE_AGENT_SOCKET_GID',
@@ -130,6 +176,8 @@ const setCommonEnv = (paths: {
 }): void => {
     setEnv('NODE_AGENT_RUNTIME_SOCKET', paths.socketPath)
     setEnv('NODE_AGENT_DATA_DIR', paths.dataDir)
+    // The projection volume is deployment state; keep spec writes inside the temp root.
+    setEnv('NODE_AGENT_SECRETS_DIR', join(paths.dataDir, '..', 'node-secrets'))
     // The pin seeds a fresh store's identity (`AgentLocalModule`'s factory
     // calls `store.identity(pin)`), so the booted node is `node-a` — the
     // node every verified principal names.
@@ -144,6 +192,61 @@ type BootedRuntime = {
     readonly directory: MeshDirectoryShape
     readonly host: EffectHostShape
     readonly moduleRef: TestingModule
+}
+
+const frame = (stream: LogFrame['stream'], line: string): LogFrame => ({
+    stream,
+    line,
+})
+
+/** The engine's frames, yielded in order; each call serves a fresh iterator. */
+async function* framesOf(
+    ...values: readonly LogFrame[]
+): AsyncGenerator<LogFrame> {
+    // Async to match the engine's streamed iterator.
+    await Promise.resolve()
+    for (const value of values) yield value
+}
+
+/**
+ * The engine the enabled boot serves: one container of `dep-api-1` and a
+ * followed two-line stream. `containerStats` answers an unreadable sample, so
+ * the metrics boot test still sees the container omitted and one list call.
+ */
+const enabledEngine: DockerEngineShape = {
+    inspectContainer: () => Effect.succeed(null),
+    listContainers: () => {
+        dockerListCalls += 1
+        return Effect.succeed([
+            {
+                id: 'c1',
+                names: ['api.1'],
+                labels: { 'deployer.deployment_id': 'dep-api-1' },
+                running: true,
+            },
+        ])
+    },
+    containerLogs: () =>
+        Effect.succeed(
+            framesOf(
+                frame('stdout', 'first line'),
+                frame('stderr', 'WARN second line')
+            )
+        ),
+    containerStats: () => Effect.succeed({}),
+    execInContainer: () =>
+        Effect.succeed({ exitCode: 0, output: '', timedOut: false }),
+    swarmNodeId: () => Effect.succeed(null),
+    listNetworks: () => Effect.succeed([]),
+    listServices: () => Effect.succeed([]),
+    listTasks: () => Effect.succeed([]),
+    createContainer: () => Effect.succeed(''),
+    startContainer: () => Effect.void,
+    removeContainer: () => Effect.void,
+    imageExists: () => Effect.succeed(false),
+    pullImage: () => Effect.void,
+    networkExists: () => Effect.succeed(false),
+    findPortHolder: () => Effect.succeed(null),
 }
 
 /**
@@ -171,8 +274,16 @@ type BootedRuntime = {
  *   runtime transport's own `effectHostProvider()` is module-scoped and
  *   unexported, so it cannot satisfy them — the global host module the
  *   real root imports is what can.
+ * - With `engine`, `DockerEngine` is overridden with that in-memory engine, so
+ *   reads answer without a daemon and every list call is counted in
+ *   `dockerListCalls`.
  */
-async function bootRuntimeTransport(): Promise<BootedRuntime> {
+async function bootRuntimeTransport(
+    options: {
+        readonly engine?: DockerEngineShape
+        readonly gateway?: RuntimeGatewayShape
+    } = {}
+): Promise<BootedRuntime> {
     vi.resetModules()
     await import('@orpc/effect/extensions/effect')
     await import('@deployer/shared/core/orpc/context')
@@ -186,13 +297,27 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
     const { RuntimeTransportModule } =
         await import('./runtime-transport.module')
 
-    const moduleRef: TestingModule = await Test.createTestingModule({
+    const builder = Test.createTestingModule({
         imports: [
             EffectRuntimeModule,
             EffectHostModule,
             RuntimeTransportModule,
         ],
-    }).compile()
+    })
+
+    if (options.engine !== undefined) {
+        const { DockerEngine } =
+            await import('../network/doors/docker-engine/docker-engine')
+        builder.overrideProvider(DockerEngine).useValue(options.engine)
+    }
+
+    if (options.gateway !== undefined) {
+        const { RuntimeGateway } =
+            await import('../modules/runtime/services/runtime-gateway.service')
+        builder.overrideProvider(RuntimeGateway).useValue(options.gateway)
+    }
+
+    const moduleRef: TestingModule = await builder.compile()
     const app = moduleRef.createNestApplication()
     // `init()` runs the lifecycle that binds the Unix socket; there is no
     // TCP `listen()` — the transport is the only server here.
@@ -224,7 +349,9 @@ async function bootRuntimeTransport(): Promise<BootedRuntime> {
  * more, so this is the whole seeding the door needs.
  */
 async function seedPlatformSecret(moduleRef: TestingModule): Promise<void> {
-    const { Effect } = await import('effect')
+    // Aliased so the fresh import does not shadow the spec's static `Effect`
+    // (this helper stays on the graph's own module generation).
+    const { Effect: EffectApi } = await import('effect')
     const { AgentStore: AgentStoreTag } =
         await import('../local/agent-store/agent-store')
     const { NodeIdentity: NodeIdentityTag } =
@@ -245,14 +372,178 @@ async function seedPlatformSecret(moduleRef: TestingModule): Promise<void> {
     // Only the secret: the stored `nodeId` must be a UUID and this graph's
     // identity is the `MESH_NODE_ID` pin ('node-a'), so leaving it null is the
     // valid record here. The verifier reads the secret and nothing else.
-    await Effect.runPromise(
+    await EffectApi.runPromise(
         nodeState
             .configure({ platformSecret: PLATFORM_SECRET })
             .pipe(
-                Effect.provideService(AgentStoreTag, store),
-                Effect.provideService(NodeIdentityTag, identity)
+                EffectApi.provideService(AgentStoreTag, store),
+                EffectApi.provideService(NodeIdentityTag, identity)
             )
     )
+}
+
+const CONFIG_SNAPSHOT: RuntimeConfigSnapshot = {
+    deploymentId: 'dep-api-1',
+    serviceId: 'api',
+    projectId: 'proj-1',
+    environment: 'production',
+    environmentId: 'env-1',
+    environmentName: 'Production',
+    environmentKind: 'production',
+    variables: [
+        {
+            key: 'FEATURE',
+            source: 'project',
+            scope: 'runtime',
+            secret: false,
+            value: 'on',
+        },
+    ],
+    generatedAt: '2026-01-01T00:00:00.000Z',
+}
+
+const FLAGS_EVALUATIONS: RuntimeFlagsEvaluations = {
+    evaluations: [
+        {
+            key: 'new-ui',
+            value: true,
+            kind: 'boolean',
+            source: 'flag',
+            reason: 'matched',
+            flagId: 'flag-1',
+            scopeKind: 'project',
+        },
+    ],
+    generatedAt: '2026-01-01T00:00:00.000Z',
+}
+
+const JOB_SCHEDULE: RuntimeJobSchedule = {
+    id: 'job-1',
+    serviceId: 'api',
+    name: 'nightly',
+    enabled: true,
+    kind: 'cron',
+    expression: '0 3 * * *',
+    timezone: 'UTC',
+    overlap: 'skip',
+    command: 'bun run nightly',
+    steps: null,
+    retries: 0,
+    pausedAt: null,
+    pausedBy: null,
+    missedRunPolicy: 'skip',
+    retryBackoffSeconds: 30,
+    timeoutSeconds: 600,
+    ttlSeconds: 3600,
+    rowVersion: 1,
+    refusal: null,
+    nextRunAt: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+}
+
+const JOB_RUN: RuntimeJobRun = {
+    id: 'run-1',
+    scheduleId: 'job-1',
+    status: 'success',
+    trigger: 'clock',
+    actor: null,
+    scheduledFor: null,
+    attempt: 1,
+    hasLogs: false,
+    startedAt: null,
+    finishedAt: null,
+    exitCode: 0,
+    containerId: null,
+    error: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+}
+
+const APP_JOB: RuntimeAppJob = {
+    id: 'job-9',
+    serviceId: 'api',
+    deploymentId: 'dep-api-1',
+    status: 'queued',
+    command: 'bun run backup',
+    result: null,
+    error: null,
+    attempt: 1,
+    maxAttempts: 1,
+    timeoutSeconds: 60,
+    ttlSeconds: 120,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    startedAt: null,
+    finishedAt: null,
+    expiresAt: '2026-01-01T00:02:00.000Z',
+}
+
+type GatewayCall =
+    | { readonly method: 'config'; readonly token: string }
+    | {
+          readonly method: 'flags'
+          readonly token: string
+          readonly input: {
+              readonly keys?: string
+              readonly subjectId?: string
+          }
+      }
+    | { readonly method: 'jobs'; readonly token: string }
+    | {
+          readonly method: 'jobRuns'
+          readonly token: string
+          readonly input: { readonly id: string; readonly limit: number }
+      }
+    | {
+          readonly method: 'jobEnqueue'
+          readonly token: string
+          readonly input: {
+              readonly command: string
+              readonly payload: Record<string, unknown>
+              readonly idempotencyKey?: string
+              readonly timeoutSeconds?: number
+          }
+      }
+    | {
+          readonly method: 'jobGet'
+          readonly token: string
+          readonly input: string
+      }
+
+let gatewayCalls: GatewayCall[] = []
+let gatewayFailure: RuntimeGatewayError | undefined
+
+const fakeGatewayResult = <A>(
+    value: A
+): Effect.Effect<A, RuntimeGatewayError> =>
+    gatewayFailure === undefined
+        ? Effect.succeed(value)
+        : Effect.fail(gatewayFailure)
+
+const fakeGateway: RuntimeGatewayShape = {
+    config: (token) => {
+        gatewayCalls.push({ method: 'config', token })
+        return fakeGatewayResult(CONFIG_SNAPSHOT)
+    },
+    flags: (token, input) => {
+        gatewayCalls.push({ method: 'flags', token, input })
+        return fakeGatewayResult(FLAGS_EVALUATIONS)
+    },
+    jobs: (token) => {
+        gatewayCalls.push({ method: 'jobs', token })
+        return fakeGatewayResult({ jobs: [JOB_SCHEDULE] })
+    },
+    jobRuns: (token, input) => {
+        gatewayCalls.push({ method: 'jobRuns', token, input })
+        return fakeGatewayResult({ runs: [JOB_RUN] })
+    },
+    jobEnqueue: (token, input) => {
+        gatewayCalls.push({ method: 'jobEnqueue', token, input })
+        return fakeGatewayResult(APP_JOB)
+    },
+    jobGet: (token, input) => {
+        gatewayCalls.push({ method: 'jobGet', token, input })
+        return fakeGatewayResult(APP_JOB)
+    },
 }
 
 const httpStatusOf = async (call: Promise<unknown>): Promise<number> => {
@@ -261,6 +552,27 @@ const httpStatusOf = async (call: Promise<unknown>): Promise<number> => {
     if (error instanceof RuntimeHttpError) {
         return error.status
     }
+    return -1
+}
+
+/**
+ * The status of a stream call's first `next()`. Event-iterator requests start
+ * lazily, so a gated stream rejects at the first pull, not at the call.
+ */
+const streamStatusOf = async (
+    stream: AsyncIterable<unknown>
+): Promise<number> => {
+    const iterator = stream[Symbol.asyncIterator]()
+    const outcome: unknown = await iterator
+        .next()
+        .catch((caught: unknown) => caught)
+    if (outcome instanceof RuntimeHttpError) {
+        return outcome.status
+    }
+    // It yielded when it was expected to fail: close the request before the
+    // assertion so nothing is left running.
+    await iterator.return?.()
+    expect(outcome).toBeInstanceOf(RuntimeHttpError)
     return -1
 }
 
@@ -291,7 +603,34 @@ describe('runtime transport', () => {
         let client: RuntimeClient
         let wrongTokenClient: RuntimeClient
         let limitedClient: RuntimeClient
+        let logsClient: RuntimeClient
         let booted = false
+
+        const rawGet = (path: string, token?: string) =>
+            unixFetch(enabledSocketPath, path, {
+                headers:
+                    token === undefined
+                        ? { accept: 'application/json' }
+                        : {
+                              authorization: `Bearer ${token}`,
+                              accept: 'application/json',
+                          },
+            })
+
+        const rawPost = (
+            path: string,
+            token: string,
+            body: Record<string, unknown>
+        ) =>
+            unixFetch(enabledSocketPath, path, {
+                method: 'POST',
+                headers: {
+                    authorization: `Bearer ${token}`,
+                    accept: 'application/json',
+                    'content-type': 'application/json',
+                },
+                body: JSON.stringify(body),
+            })
 
         beforeAll(async () => {
             setEnv('NODE_AGENT_RUNTIME_ENABLED', 'true')
@@ -300,7 +639,10 @@ describe('runtime transport', () => {
                 dataDir,
             })
 
-            const bootedRuntime = await bootRuntimeTransport()
+            const bootedRuntime = await bootRuntimeTransport({
+                engine: enabledEngine,
+                gateway: fakeGateway,
+            })
             app = bootedRuntime.app
             transport = bootedRuntime.transport
 
@@ -334,8 +676,17 @@ describe('runtime transport', () => {
                 socketPath: enabledSocketPath,
                 token: limitedToken,
             })
+            logsClient = new RuntimeClient({
+                socketPath: enabledSocketPath,
+                token: logsToken,
+            })
             booted = true
         }, 30_000)
+
+        beforeEach(() => {
+            gatewayCalls = []
+            gatewayFailure = undefined
+        })
 
         afterAll(async () => {
             // Guarded so a failed boot is reported as itself, not masked by
@@ -344,6 +695,7 @@ describe('runtime transport', () => {
                 await client.close()
                 await wrongTokenClient.close()
                 await limitedClient.close()
+                await logsClient.close()
                 await app.close()
             }
         }, 30_000)
@@ -360,7 +712,15 @@ describe('runtime transport', () => {
                 protocolVersion: 1,
                 minProtocolVersion: 1,
                 maxProtocolVersion: 1,
-                features: ['identity', 'discovery', 'logs'],
+                features: [
+                    'identity',
+                    'discovery',
+                    'config',
+                    'flags',
+                    'logs',
+                    'metrics',
+                    'jobs',
+                ],
             })
         })
 
@@ -372,7 +732,15 @@ describe('runtime transport', () => {
                 projectId: 'proj-1',
                 environment: 'production',
                 node: 'node-a',
-                scopes: ['identity', 'discovery'],
+                scopes: [
+                    'identity',
+                    'discovery',
+                    'config.read',
+                    'flags.read',
+                    'jobs.read',
+                    'jobs.run',
+                    'metrics.read',
+                ],
                 protocolVersion: 1,
             })
         })
@@ -426,13 +794,213 @@ describe('runtime transport', () => {
             )
         })
 
-        // The successful read is covered at the service level: this boot has
-        // no Docker daemon, so the scope gate must refuse before any engine
-        // call is attempted. `fullToken` deliberately lacks `logs.read`.
+        // The successful read is covered at the service level: the scope gate
+        // must refuse before any engine call is attempted. `fullToken`
+        // deliberately lacks `logs.read`.
         it('rejects logs for the full token with 403 RuntimeHttpError before any Docker call', async () => {
             expect(
                 await httpStatusOf(client.logs.query({ query: { limit: 10 } }))
             ).toBe(403)
+        })
+
+        it('rejects the log stream for the identity-only token with 403 before any Docker call', async () => {
+            dockerListCalls = 0
+            expect(
+                await streamStatusOf(
+                    limitedClient.logs.stream({ query: { tail: 10 } })
+                )
+            ).toBe(403)
+            expect(dockerListCalls).toBe(0)
+        })
+
+        it('streams both frames of the scoped deployment and closes', async () => {
+            dockerListCalls = 0
+            const lines: RuntimeLogsPage['lines'] = []
+            for await (const line of logsClient.logs.stream({
+                query: { tail: 10 },
+            })) {
+                lines.push(line)
+            }
+
+            expect(lines.map((line) => line.text)).toEqual([
+                'first line',
+                'WARN second line',
+            ])
+            expect(lines.map((line) => line.containerId)).toEqual(['c1', 'c1'])
+            expect(lines.map((line) => line.containerName)).toEqual([
+                'api.1',
+                'api.1',
+            ])
+            expect(lines.map((line) => line.level)).toEqual(['info', 'warn'])
+            expect(lines.map((line) => line.stream)).toEqual([
+                'stdout',
+                'stderr',
+            ])
+            // The loop above ending IS the proof the server closed the
+            // response; one list call proves the gate let the read through.
+            expect(dockerListCalls).toBe(1)
+        })
+
+        it('rejects metrics for the identity-only token with 403 RuntimeHttpError before any Docker call', async () => {
+            dockerListCalls = 0
+            expect(await httpStatusOf(limitedClient.metrics.snapshot({}))).toBe(
+                403
+            )
+            expect(dockerListCalls).toBe(0)
+        })
+
+        it('answers an empty metrics snapshot for a deployment with no containers on this node', async () => {
+            dockerListCalls = 0
+            const snapshot = await client.metrics.snapshot({})
+            expect(snapshot.containers).toEqual([])
+            expect(Number.isNaN(Date.parse(snapshot.at))).toBe(false)
+            expect(dockerListCalls).toBe(1)
+        })
+
+        it('rejects config, flags, jobs, job runs and app jobs without scopes before calling the gateway', async () => {
+            const responses = await Promise.all([
+                rawGet('/api/v1/config', limitedToken),
+                rawGet('/api/v1/flags', limitedToken),
+                rawGet('/api/v1/jobs', limitedToken),
+                rawGet('/api/v1/jobs/job-1/runs', limitedToken),
+                rawGet('/api/v1/jobs/job-9', limitedToken),
+                rawPost('/api/v1/jobs', limitedToken, {
+                    command: 'echo hi',
+                    payload: {},
+                }),
+            ])
+
+            expect(responses.map((response) => response.status)).toEqual([
+                403, 403, 403, 403, 403, 403,
+            ])
+            expect(gatewayCalls).toEqual([])
+        })
+
+        it('forwards config with the caller token and returns the owner snapshot', async () => {
+            const response = await rawGet('/api/v1/config', fullToken)
+
+            expect(response.status).toBe(200)
+            expect(response.json()).toEqual(CONFIG_SNAPSHOT)
+            expect(gatewayCalls).toEqual([
+                { method: 'config', token: fullToken },
+            ])
+        })
+
+        it('forwards flags query values, and normalises a missing query', async () => {
+            const filtered = await rawGet(
+                '/api/v1/flags?keys=new-ui&subjectId=user-1',
+                fullToken
+            )
+            expect(filtered.status).toBe(200)
+            expect(filtered.json()).toEqual(FLAGS_EVALUATIONS)
+
+            const bare = await rawGet('/api/v1/flags', fullToken)
+            expect(bare.status).toBe(200)
+            expect(gatewayCalls).toEqual([
+                {
+                    method: 'flags',
+                    token: fullToken,
+                    input: { keys: 'new-ui', subjectId: 'user-1' },
+                },
+                { method: 'flags', token: fullToken, input: {} },
+            ])
+        })
+
+        it('forwards jobs and job runs, defaulting the runs limit to 50', async () => {
+            const jobs = await rawGet('/api/v1/jobs', fullToken)
+            expect(jobs.status).toBe(200)
+            expect(jobs.json()).toEqual({ jobs: [JOB_SCHEDULE] })
+
+            const bounded = await rawGet(
+                '/api/v1/jobs/job-1/runs?limit=10',
+                fullToken
+            )
+            expect(bounded.status).toBe(200)
+            expect(bounded.json()).toEqual({ runs: [JOB_RUN] })
+
+            const defaulted = await rawGet('/api/v1/jobs/job-1/runs', fullToken)
+            expect(defaulted.status).toBe(200)
+
+            expect(gatewayCalls).toEqual([
+                { method: 'jobs', token: fullToken },
+                {
+                    method: 'jobRuns',
+                    token: fullToken,
+                    input: { id: 'job-1', limit: 10 },
+                },
+                {
+                    method: 'jobRuns',
+                    token: fullToken,
+                    input: { id: 'job-1', limit: 50 },
+                },
+            ])
+        })
+
+        it('forwards job enqueue and get with the caller token and returns the job', async () => {
+            const body = {
+                command: 'bun run backup',
+                payload: { dryRun: false },
+                idempotencyKey: 'backup-1',
+                timeoutSeconds: 60,
+            }
+            const enqueued = await rawPost('/api/v1/jobs', fullToken, body)
+
+            expect(enqueued.status).toBe(200)
+            expect(enqueued.json()).toEqual(APP_JOB)
+
+            const fetched = await rawGet('/api/v1/jobs/job-9', fullToken)
+            expect(fetched.status).toBe(200)
+            expect(fetched.json()).toEqual(APP_JOB)
+
+            expect(gatewayCalls).toEqual([
+                {
+                    method: 'jobEnqueue',
+                    token: fullToken,
+                    input: body,
+                },
+                {
+                    method: 'jobGet',
+                    token: fullToken,
+                    input: 'job-9',
+                },
+            ])
+        })
+
+        it('maps an unavailable owner to 502 without echoing the caller token', async () => {
+            gatewayFailure = new RuntimeGatewayError('unavailable')
+
+            const response = await rawGet('/api/v1/config', fullToken)
+
+            expect(response.status).toBe(502)
+            expect(response.body).not.toContain(fullToken)
+        })
+
+        it('preserves owner forbidden and unauthorized as 403 and 401', async () => {
+            gatewayFailure = new RuntimeGatewayError('forbidden')
+            const forbidden = await rawGet('/api/v1/config', fullToken)
+            expect(forbidden.status).toBe(403)
+
+            gatewayFailure = new RuntimeGatewayError('unauthorized')
+            const unauthorized = await rawGet('/api/v1/config', fullToken)
+            expect(unauthorized.status).toBe(401)
+        })
+
+        it('rejects a missing or malformed bearer credential with 401', async () => {
+            const missing = await rawGet('/api/v1/config')
+            expect(missing.status).toBe(401)
+
+            const malformed = await unixFetch(
+                enabledSocketPath,
+                '/api/v1/config',
+                {
+                    headers: {
+                        authorization: 'Basic abc',
+                        accept: 'application/json',
+                    },
+                }
+            )
+            expect(malformed.status).toBe(401)
+            expect(gatewayCalls).toEqual([])
         })
     })
 

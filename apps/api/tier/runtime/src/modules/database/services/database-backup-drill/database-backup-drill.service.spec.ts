@@ -8,14 +8,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import { DockerEngine, type ExecResult } from '@deployer/docker'
 import type { DatabaseBackupExecutionDetail } from '@deployer/runtime-contracts'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { PurposeSecrets } from '@deployer/shared/core/modules/node-state/purpose-secrets'
 
 import { provideTo } from '../../../runners/testing'
 import { backupChecksum, sealBackup } from '../../backup/backup.rules'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 import { DatabaseBackupDrillService } from './database-backup-drill.service'
-import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 const SECRET = 'a-restore-drill-secret-long-enough'
 const NOW = new Date('2026-12-08T12:00:00.000Z')
@@ -139,9 +139,21 @@ function makeService(input: {
                     })
                 ),
             } as never),
-            Effect.provideService(PlatformSecret, {
-                get: () => Effect.succeed(SECRET),
-                accepted: () => Effect.succeed([SECRET]),
+            Effect.provideService(PurposeSecrets, {
+                get: (purpose: string) =>
+                    Effect.succeed(purpose === 'backup' ? SECRET : null),
+                accepted: (purpose: string) =>
+                    Effect.succeed(purpose === 'backup' ? [SECRET] : []),
+                ring: (purpose: string) =>
+                    Effect.succeed(
+                        purpose === 'backup'
+                            ? {
+                                  generation: 1,
+                                  current: SECRET,
+                                  previous: [],
+                              }
+                            : null
+                    ),
             } as never)
         )
     )

@@ -1,6 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { LogDrainsController } from './controllers/log-drains.controller'
 import { LogDrainsClientsPort } from './log-drains.clients.port'

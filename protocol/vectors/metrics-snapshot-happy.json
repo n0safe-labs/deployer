@@ -1,0 +1,27 @@
+{
+  "name": "metrics-snapshot-happy",
+  "description": "metrics.snapshot returns the container metrics array and snapshot time.",
+  "procedure": "metrics.snapshot",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/metrics",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-metrics-snapshot.schema.json"
+  }
+}

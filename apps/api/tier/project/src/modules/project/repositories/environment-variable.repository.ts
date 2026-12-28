@@ -18,7 +18,10 @@ import {
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { ProjectDb } from '@project/core/database/project-db'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 
 import type { DynamicVariableReference } from '../domain/dynamic-variable-template/dynamic-variable-template'
 
@@ -147,8 +150,7 @@ export class EnvironmentVariableStoreImpl {
      */
     findByEnvironment(environmentId: string, serviceId?: string | null) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environmentVariables)
@@ -183,8 +185,7 @@ export class EnvironmentVariableStoreImpl {
     /** Rows for exactly one scope: the environment layer or one service. */
     findByScope(environmentId: string, serviceId: string | null) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environmentVariables)
@@ -212,8 +213,7 @@ export class EnvironmentVariableStoreImpl {
     /** One row of THIS environment: a guessed id cannot cross environments. */
     findById(environmentId: string, variableId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environmentVariables)
@@ -244,9 +244,8 @@ export class EnvironmentVariableStoreImpl {
         serviceId: string | null = null
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
             const isDynamic = variable.isDynamic ?? false
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .insert(environmentVariables)
                     .values({
@@ -292,8 +291,7 @@ export class EnvironmentVariableStoreImpl {
         patch: EnvironmentVariablePatch
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [current] = yield* database.use((db) =>
+            const [current] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environmentVariables)
@@ -342,7 +340,7 @@ export class EnvironmentVariableStoreImpl {
                 updates.lastResolved = null
             }
 
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .update(environmentVariables)
                     .set(updates)
@@ -379,8 +377,7 @@ export class EnvironmentVariableStoreImpl {
         }
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [current] = yield* database.use((db) =>
+            const [current] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environmentVariables)
@@ -402,7 +399,7 @@ export class EnvironmentVariableStoreImpl {
             if (!current) return null
 
             const version = current.secretVersion
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .update(environmentVariables)
                     .set({
@@ -440,8 +437,7 @@ export class EnvironmentVariableStoreImpl {
      */
     clearPreviousGeneration(environmentId: string, variableId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .update(environmentVariables)
                     .set({
@@ -485,8 +481,7 @@ export class EnvironmentVariableStoreImpl {
     ) {
         return Effect.gen(function* () {
             if (findings.length === 0) return
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db.insert(secretScanFindings).values(
                     findings.map((finding) => ({
                         id: randomUUID(),
@@ -510,8 +505,7 @@ export class EnvironmentVariableStoreImpl {
     /** Remove one row, scoped to its environment. */
     delete(environmentId: string, variableId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .delete(environmentVariables)
                     .where(
@@ -550,9 +544,8 @@ export class EnvironmentVariableStoreImpl {
         }
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
             const now = new Date()
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .update(environmentVariables)
                     .set({
@@ -593,30 +586,27 @@ export class EnvironmentVariableStoreImpl {
         actorId: string
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.transaction(
+            const rows = yield* projectTransaction((tx) =>
                 Effect.gen(function* () {
-                    const existing = yield* database.use((tx) =>
-                        tx
-                            .select()
-                            .from(environmentVariables)
-                            .where(
-                                and(
-                                    eq(
-                                        environmentVariables.environmentId,
-                                        environmentId
-                                    ),
-                                    eq(
-                                        environmentVariables.organizationId,
-                                        currentOrganizationId()
-                                    ),
-                                    // A bulk replace is the ENVIRONMENT editor's
-                                    // operation; service-scoped rows are not its
-                                    // to delete.
-                                    isNull(environmentVariables.serviceId)
-                                )
+                    const existing = yield* tx
+                        .select()
+                        .from(environmentVariables)
+                        .where(
+                            and(
+                                eq(
+                                    environmentVariables.environmentId,
+                                    environmentId
+                                ),
+                                eq(
+                                    environmentVariables.organizationId,
+                                    currentOrganizationId()
+                                ),
+                                // A bulk replace is the ENVIRONMENT editor's
+                                // operation; service-scoped rows are not its
+                                // to delete.
+                                isNull(environmentVariables.serviceId)
                             )
-                    )
+                        )
                     const byKey = new Map(existing.map((row) => [row.key, row]))
 
                     for (const variable of variables) {
@@ -636,81 +626,71 @@ export class EnvironmentVariableStoreImpl {
                             lastResolved: null,
                         }
                         if (current) {
-                            yield* database.use((tx) =>
-                                tx
-                                    .update(environmentVariables)
-                                    .set({
-                                        value: variable.value,
-                                        isSecret: variable.isSecret,
-                                        previewValue:
-                                            variable.previewValue ?? null,
-                                        isPreview: variable.isPreview ?? false,
-                                        description:
-                                            variable.description ?? null,
-                                        isDynamic,
-                                        template,
-                                        ...(staleResolution
-                                            ? resolutionReset
-                                            : {}),
-                                        updatedAt: new Date(),
-                                    })
-                                    .where(
-                                        eq(environmentVariables.id, current.id)
-                                    )
-                            )
+                            yield* tx
+                                .update(environmentVariables)
+                                .set({
+                                    value: variable.value,
+                                    isSecret: variable.isSecret,
+                                    previewValue: variable.previewValue ?? null,
+                                    isPreview: variable.isPreview ?? false,
+                                    description: variable.description ?? null,
+                                    isDynamic,
+                                    template,
+                                    ...(staleResolution
+                                        ? resolutionReset
+                                        : {}),
+                                    updatedAt: new Date(),
+                                })
+                                .where(
+                                    eq(environmentVariables.id, current.id)
+                                )
                             byKey.delete(variable.key)
                             continue
                         }
-                        yield* database.use((tx) =>
-                            tx.insert(environmentVariables).values({
-                                id: randomUUID(),
-                                organizationId: currentOrganizationId(),
-                                environmentId,
-                                serviceId: null,
-                                key: variable.key,
-                                value: variable.value,
-                                isSecret: variable.isSecret,
-                                previewValue: variable.previewValue ?? null,
-                                isPreview: variable.isPreview ?? false,
-                                description: variable.description ?? null,
-                                isDynamic,
-                                template,
-                                ...(isDynamic ? resolutionReset : {}),
-                                createdBy: actorId,
-                                createdAt: new Date(),
-                                updatedAt: new Date(),
-                            })
-                        )
+                        yield* tx.insert(environmentVariables).values({
+                            id: randomUUID(),
+                            organizationId: currentOrganizationId(),
+                            environmentId,
+                            serviceId: null,
+                            key: variable.key,
+                            value: variable.value,
+                            isSecret: variable.isSecret,
+                            previewValue: variable.previewValue ?? null,
+                            isPreview: variable.isPreview ?? false,
+                            description: variable.description ?? null,
+                            isDynamic,
+                            template,
+                            ...(isDynamic ? resolutionReset : {}),
+                            createdBy: actorId,
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
                     }
 
                     // A replace removes keys omitted from the payload.
                     const stale = [...byKey.values()].map((row) => row.id)
                     if (stale.length > 0) {
-                        yield* database.use((tx) =>
-                            tx
-                                .delete(environmentVariables)
-                                .where(inArray(environmentVariables.id, stale))
-                        )
+                        yield* tx
+                            .delete(environmentVariables)
+                            .where(inArray(environmentVariables.id, stale))
                     }
 
-                    return yield* database.use((tx) =>
-                        tx
-                            .select()
-                            .from(environmentVariables)
-                            .where(
-                                and(
-                                    eq(
-                                        environmentVariables.environmentId,
-                                        environmentId
-                                    ),
-                                    eq(
-                                        environmentVariables.organizationId,
-                                        currentOrganizationId()
-                                    )
+                    return yield* tx
+                        .select()
+                        .from(environmentVariables)
+                        .where(
+                            and(
+                                eq(
+                                    environmentVariables.environmentId,
+                                    environmentId
+                                ),
+                                eq(
+                                    environmentVariables.organizationId,
+                                    currentOrganizationId()
                                 )
                             )
-                            .orderBy(asc(environmentVariables.key))
-                    )
+                        )
+                        .orderBy(asc(environmentVariables.key))
                 })
             )
             return rows.map(toRecord)
@@ -720,8 +700,7 @@ export class EnvironmentVariableStoreImpl {
     /** One service, for the resolver's dependency links. */
     findService(serviceId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select({
                         id: services.id,
@@ -755,8 +734,7 @@ export class EnvironmentVariableStoreImpl {
     /** The service's dependency edges, with the PROJ-164 per-edge policy. */
     findDependencyEdges(serviceId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select({
                         dependsOnServiceId:

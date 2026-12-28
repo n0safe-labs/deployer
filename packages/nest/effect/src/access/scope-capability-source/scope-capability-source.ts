@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import type { CapabilitySet, Scope } from '@deployer/auth/authz'
 import type { PermissionStore } from '@deployer/auth/permissions'
 
@@ -19,7 +21,7 @@ export type ScopeCapabilityQuery = {
 export interface ScopeCapabilitySource {
     readonly capabilities: (
         query: ScopeCapabilityQuery
-    ) => Promise<CapabilitySet | null>
+    ) => Effect.Effect<CapabilitySet | null, unknown>
 }
 
 /**
@@ -36,37 +38,41 @@ export function scopeCapabilityStore(
 ): PermissionStore {
     const snapshot = base.snapshot
     return {
-        capabilities: async (actor, scope) => {
-            const platform = await base.capabilities(actor, {
-                kind: 'platform',
-            })
-            if (scope.kind === 'platform') return platform
+        capabilities: (actor, scope) =>
+            Effect.gen(function* () {
+                const platform = yield* base.capabilities(actor, {
+                    kind: 'platform',
+                })
+                if (scope.kind === 'platform') return platform
 
-            // The base store may still contribute at a resource scope: the role snapshot answers
-            // the caller's custom assignments there (`FEAT-112`). Union it with the owning
-            // service's answer instead of replacing one with the other.
-            const scopedBase = await base.capabilities(actor, scope)
-            const query: ScopeCapabilityQuery = { actorId: actor.id, scope }
-            const resolved: CapabilitySet[] = []
-            for (const source of sources()) {
-                const answer = await source.capabilities(query)
-                if (answer !== null) resolved.push(answer)
-            }
-            return {
-                permissions: [
-                    ...new Set([
-                        ...platform.permissions,
-                        ...scopedBase.permissions,
-                        ...resolved.flatMap((answer) => answer.permissions),
-                    ]),
-                ] as CapabilitySet['permissions'],
-                sources: [
-                    ...platform.sources,
-                    ...scopedBase.sources,
-                    ...resolved.flatMap((answer) => answer.sources),
-                ],
-            }
-        },
+                // The base store may still contribute at a resource scope: the role snapshot answers
+                // the caller's custom assignments there (`FEAT-112`). Union it with the owning
+                // service's answer instead of replacing one with the other.
+                const scopedBase = yield* base.capabilities(actor, scope)
+                const query: ScopeCapabilityQuery = {
+                    actorId: actor.id,
+                    scope,
+                }
+                const resolved: CapabilitySet[] = []
+                for (const source of sources()) {
+                    const answer = yield* source.capabilities(query)
+                    if (answer !== null) resolved.push(answer)
+                }
+                return {
+                    permissions: [
+                        ...new Set([
+                            ...platform.permissions,
+                            ...scopedBase.permissions,
+                            ...resolved.flatMap((answer) => answer.permissions),
+                        ]),
+                    ] as CapabilitySet['permissions'],
+                    sources: [
+                        ...platform.sources,
+                        ...scopedBase.sources,
+                        ...resolved.flatMap((answer) => answer.sources),
+                    ],
+                }
+            }),
         // The port's snapshot is optional; forwarding it must stay optional too.
         // Capture the narrowed value: the closure loses the outer narrowing.
         ...(snapshot === undefined
@@ -74,7 +80,7 @@ export function scopeCapabilityStore(
             : {
                   snapshot: (() => {
                       const captured = snapshot
-                      return () => captured()
+                      return () => captured.call(base)
                   })(),
               }),
     }

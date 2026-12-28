@@ -8,7 +8,8 @@ import type {
     UpgradePreflight,
     UpgradeRunRecord,
 } from '@deployer/bff-contracts'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { UpgradeRunRepository } from '../repositories/upgrade-run.repository'
 import { UpgradeConfirmationRequired } from '../domain/upgrade.errors'
@@ -322,7 +323,7 @@ function makeService(
         ),
         ...orchestrator,
     }
-    const effectFor = vi.fn(() => fake)
+    const bindEffect = vi.fn(() => fake)
     const source = {
         urls: options.releaseSource?.urls ?? [],
         read:
@@ -348,10 +349,10 @@ function makeService(
     const service = provideTo(new UpgradeService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(UpgradeClientsPort, {
-                effectFor,
+                bindEffect,
             } as never),
             Effect.provideService(UpgradeBackupClientsPort, {
-                effectFor: backupEffectFor,
+                bindEffect: backupEffectFor,
             } as never),
             Effect.provideService(UpgradeReleaseSourcePort, source),
             Effect.provideService(UpgradeEnvPort, {
@@ -359,15 +360,16 @@ function makeService(
             }),
             Effect.provideService(UpgradeRunRepository, repository as never),
             Effect.provideService(UpgradePreflightService, preflightService),
-            // The repository's declared methods carry the database
-            // requirement even when the fake does no I/O; the tag only has to
-            // be satisfied for the type.
-            Effect.provideService(DatabasePort, {} as never)
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         )
     )
     return {
         service,
-        effectFor,
+        bindEffect,
         fake,
         backupEffectFor,
         createBackup,
@@ -382,7 +384,7 @@ const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> =>
 
 describe('the upgrade screen', () => {
     it('renders the coordinator status as ordered steps and keeps its facts', async () => {
-        const { service, effectFor } = makeService({
+        const { service, bindEffect } = makeService({
             orchestrator: {
                 upgradeStatus: vi.fn(() =>
                     Effect.succeed(
@@ -397,7 +399,7 @@ describe('the upgrade screen', () => {
 
         const result = await run(service.status())
 
-        expect(effectFor).toHaveBeenCalledWith(
+        expect(bindEffect).toHaveBeenCalledWith(
             'orchestrator',
             expect.anything()
         )

@@ -24,14 +24,16 @@ import {
     EffectHost,
     type EffectHostShape,
 } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
-import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { DeploymentCoreModule } from '@deployer/shared/core/modules/deployment/deployment-core.module'
 import { PreviewCleanupPolicyService } from '@deployer/shared/core/modules/deployment/services/preview-cleanup-policy.service'
 import { PreviewNamingService } from '@deployer/shared/core/modules/deployment/services/preview-naming.service'
-import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import {
     EdgeProviderRegistry,
     type EdgeProviderRegistryShape,
@@ -47,11 +49,15 @@ import { GithubDeploymentRulesRepository } from '@deployer/shared/core/modules/g
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { GitModule, GitService } from '@deployer/shared/core/modules/git/index'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 import { PublicAccessPointService } from '@deployer/shared/core/modules/reachability/services/public-access-point.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
-import { ServiceClient } from '@deployer/shared/server'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
@@ -76,40 +82,50 @@ import { CustomSourceProviderService } from './code/custom/services/custom-sourc
 import { GiteaAppsController } from './code/gitea/controllers/gitea-account.controller'
 import { GiteaRepositoriesController } from './code/gitea/controllers/gitea-repositories.controller'
 import { GiteaWebhooksController } from './code/gitea/controllers/gitea.webhooks.controller'
-import { GiteaAppsStore } from './code/gitea/repositories/gitea-apps.repository'
+import {
+    GiteaAppsStore,
+    GiteaAppsStoreImpl,
+} from './code/gitea/repositories/gitea-apps.repository'
 import { GiteaApi } from './code/gitea/services/gitea-api/gitea-api.service'
 import { GiteaPreviewReporter } from './code/gitea/services/gitea-preview-reporter/gitea-preview-reporter.service'
 import { GiteaSourceProviderService } from './code/gitea/services/gitea-source-provider.service'
 import { GiteaWebhookDispatchService } from './code/gitea/services/gitea-webhook-dispatch/gitea-webhook-dispatch.service'
 import { GitHubAppsController } from './code/github/controllers/github-account.controller'
 import { GithubDeploymentRulesController } from './code/github/controllers/github-deployment-rules.controller'
+import { GithubDeploymentRulesInternalController } from './code/github/controllers/github-deployment-rules.internal.controller'
 import { GithubWebhooksController } from './code/github/controllers/github.webhooks.controller'
 import { PreviewController } from './code/github/controllers/preview.controller'
 import {
     PreviewLifecycleEventService,
     PreviewLifecycleEventServiceImpl,
 } from './code/github/events/preview-lifecycle-event.service'
-import { GithubAppsStore } from './code/github/repositories/github-apps.repository'
-import { PreviewEnvironmentStore } from './code/github/repositories/preview-environment.repository'
+import {
+    GithubAppsStore,
+    GithubAppsStoreImpl,
+} from './code/github/repositories/github-apps.repository'
+import {
+    PreviewEnvironmentStore,
+    PreviewEnvironmentStoreImpl,
+} from './code/github/repositories/preview-environment.repository'
 import { DeploymentTriggerGateway } from './code/github/services/deployment-trigger/deployment-trigger.gateway'
 import { GithubDeploymentRuleService } from './code/github/services/github-deployment-rule/github-deployment-rule.service'
 import { GithubPreviewReporter } from './code/github/services/github-preview-reporter.service'
 import { GithubSourceProviderService } from './code/github/services/github-source-provider.service'
 import { GithubWebhookDispatchService } from './code/github/services/github-webhook-dispatch/github-webhook-dispatch.service'
 import { PreviewProvisioningService } from './code/github/services/preview-provisioning/preview-provisioning.service'
-import {
-    PREVIEW_TTL_CLEANUP,
-    PreviewTtlCleanupService,
-    startPreviewTtlCleanup,
-} from './code/github/services/preview-ttl-cleanup/preview-ttl-cleanup.service'
+import { PreviewTtlCleanupService } from './code/github/services/preview-ttl-cleanup/preview-ttl-cleanup.service'
 import { WebhookIdempotencyService } from './code/github/services/webhook-idempotency/webhook-idempotency.service'
 import { GitlabAppsController } from './code/gitlab/controllers/gitlab-account.controller'
 import { GitlabWebhooksController } from './code/gitlab/controllers/gitlab.webhooks.controller'
-import { GitlabAppsStore } from './code/gitlab/repositories/gitlab-apps.repository'
+import {
+    GitlabAppsStore,
+    GitlabAppsStoreImpl,
+} from './code/gitlab/repositories/gitlab-apps.repository'
 import { GitlabPreviewReporter } from './code/gitlab/services/gitlab-preview-reporter/gitlab-preview-reporter.service'
 import { GitlabSourceProviderService } from './code/gitlab/services/gitlab-source-provider.service'
 import { GitlabWebhookDispatchService } from './code/gitlab/services/gitlab-webhook-dispatch/gitlab-webhook-dispatch.service'
 import { CodeProviderRegistryService } from './code/shared/code-provider-registry.service'
+import { FleetDomainRoutingService } from './code/domain-routing/fleet-domain-routing.service'
 import { UploadBundleRegistryService } from './code/upload/services/upload-bundle-registry.service'
 import { UploadSourceProviderService } from './code/upload/services/upload-source-provider.service'
 import { CloudflareController } from './dns/cloudflare/controllers/cloudflare.controller'
@@ -130,8 +146,8 @@ import { RegistriesController } from './registry/controllers/registries.controll
 import { RegistriesStore } from './registry/repositories/registries.repository'
 import { RegistriesService } from './registry/services/registries.service'
 
-// `GithubWebhookDispatchService` injects `DomainRoutingService`, which
-// `CoreDomainModule` owns — without this import the module cannot be constructed.
+// `GithubWebhookDispatchService` reads the `DomainRouting` port, provided
+// fleet-locally from project's peer contract and fleet's Traefik tables.
 
 // GitHub webhook / preview stack (absorbed from the former modules/github)
 
@@ -143,7 +159,7 @@ const CLOUDFLARE_TUNNEL_EDGE_REGISTRATION = Symbol(
 export class ProvidersModule extends createModuleContext(
     {
         imports: [
-            GlobalDatabaseModule,
+            DatabaseModule,
             GitHubModule,
             GitModule,
             CoreReachabilityModule,
@@ -152,7 +168,6 @@ export class ProvidersModule extends createModuleContext(
             EventsModule,
             TraefikCoreModule,
             CoreEdgeModule,
-            CoreDomainModule,
             CorePlatformIngressModule,
             EnvModule,
         ],
@@ -166,6 +181,7 @@ export class ProvidersModule extends createModuleContext(
             GiteaWebhooksController,
             ...BITBUCKET_CONTROLLERS,
             GithubDeploymentRulesController,
+            GithubDeploymentRulesInternalController,
             PreviewController,
             DnsProvidersController,
             CloudflareController,
@@ -208,7 +224,7 @@ export class ProvidersModule extends createModuleContext(
             },
             // DNS providers — Effect services over the fleet database and two shared platform services.
             // Each is a class whose methods yield their collaborators, so Nest builds one instance.
-            { provide: FleetDb, useValue: FleetDb.live },
+            { provide: FleetDb, useExisting: DatabasePort },
             { provide: IngressLanes, useExisting: IngressLanesService },
             { provide: EdgeProviders, useExisting: EdgeProviderRegistry },
             { provide: DnsProvidersStore, useValue: DnsProvidersStore.live },
@@ -274,14 +290,51 @@ export class ProvidersModule extends createModuleContext(
                 inject: [EdgeProviderRegistry, EffectHost],
             },
             // GitHub webhook / preview stack — stores and use cases are constants; the lifecycle bus is built over the stream pool.
-            { provide: GithubAppsStore, useValue: GithubAppsStore.live },
-            { provide: GitlabAppsStore, useValue: GitlabAppsStore.live },
-            { provide: GiteaAppsStore, useValue: GiteaAppsStore.live },
+            {
+                provide: GithubAppsStore,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new GithubAppsStoreImpl(
+                        new PeerReads(services, secrets, 'svc-fleet')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+            {
+                provide: GitlabAppsStore,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new GitlabAppsStoreImpl(
+                        new PeerReads(services, secrets, 'svc-fleet')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+            {
+                provide: GiteaAppsStore,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new GiteaAppsStoreImpl(
+                        new PeerReads(services, secrets, 'svc-fleet')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
             // The Gitea HTTP client: account validation and repository browsing.
             { provide: GiteaApi, useClass: GiteaApi.live },
             {
                 provide: PreviewEnvironmentStore,
-                useValue: PreviewEnvironmentStore.live,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new PreviewEnvironmentStoreImpl(
+                        new PeerReads(services, secrets, 'svc-fleet')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
             },
             {
                 provide: GithubDeploymentRules,
@@ -292,13 +345,23 @@ export class ProvidersModule extends createModuleContext(
                 provide: PublicAccessPoint,
                 useExisting: PublicAccessPointService,
             },
-            { provide: DomainRouting, useExisting: DomainRoutingService },
+            {
+                provide: DomainRouting,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new FleetDomainRoutingService.live(
+                        new PeerReads(services, secrets, 'svc-fleet')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
             { provide: PreviewNaming, useExisting: PreviewNamingService },
             {
                 provide: PreviewCleanupPolicy,
                 useExisting: PreviewCleanupPolicyService,
             },
-            { provide: SystemActorClients, useExisting: ServiceClient },
+            { provide: SystemActorClients, useExisting: ServiceClients },
             {
                 provide: GithubDeploymentRuleService,
                 useClass: GithubDeploymentRuleService.live,
@@ -349,12 +412,6 @@ export class ProvidersModule extends createModuleContext(
                     new PreviewLifecycleEventServiceImpl(pool),
                 inject: [CoreEventStreamPoolService],
             },
-            // Schedules the expired-preview cleanup when the module is built; stopped with the application.
-            {
-                provide: PREVIEW_TTL_CLEANUP,
-                useFactory: startPreviewTtlCleanup,
-                inject: [EffectHost],
-            },
         ],
         exports: [
             CodeProviderRegistryService,
@@ -362,6 +419,8 @@ export class ProvidersModule extends createModuleContext(
             GithubWebhookDispatchService,
             PreviewProvisioningService,
             PreviewLifecycleEventService,
+            // Driven by the one-shot `preview-cleanup-sweep` / `preview-orphan-gc` worker tasks.
+            PreviewTtlCleanupService,
             // Consumed by `ReachabilityModule`'s `IngressEdgeService` and `PlatformModule`'s
             // `PlatformManagedWebService`; a module's scoped request context sees only what its
             // imports export.

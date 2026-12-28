@@ -287,8 +287,8 @@ function run<A, E, R>(
         readonly credentials?: BucketCredentialIssuer
     }
 ): Promise<A> {
-    // The fake repository's methods carry the real tag's RuntimeDb requirement in
-    // their types even though the fake never touches a database; the context
+    // The fake repository's methods carry the real tag's DatabasePort requirement
+    // in their types even though the fake never touches a database; the context
     // below provides every collaborator the service actually yields.
     return runPromiseUnwrapped(
         effect.pipe(

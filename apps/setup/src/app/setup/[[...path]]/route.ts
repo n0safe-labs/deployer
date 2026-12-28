@@ -1,6 +1,8 @@
 import { readSetupEnv } from '@/lib/env'
-import { markTriggerOutcome } from '@/lib/server/claim/claim'
-import { getClaimRuntime } from '@/lib/server/claim/claim-runtime'
+import {
+    getClaimRuntime,
+    recordTriggerOutcome,
+} from '@/lib/server/claim/claim-runtime'
 import { buildUpstreamUrl, forward } from '@/lib/server/forward/forward'
 
 import type { NextRequest } from 'next/server'
@@ -32,7 +34,7 @@ async function handle(request: NextRequest): Promise<Response> {
             unreachable: (host) =>
                 `The setup server is not reachable yet (${host}). Check ORCHESTRATOR_URL and that the orchestrator is running.`,
             onStatus: (status) => {
-                markTriggerOutcome(pathname, status, claim.state)
+                recordTriggerOutcome(pathname, status, claim)
             },
         }
     )

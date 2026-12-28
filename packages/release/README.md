@@ -37,12 +37,15 @@ const program = Effect.gen(function* () {
 - **Canonical bytes.** Signatures cover RFC 8785-style canonical JSON with the `signature`
   field removed, not the pretty-printed file. Detached `.sig` files are read next to a
   manifest that has no embedded signature.
-- **Closed image map.** All twelve platform keys are required: orchestrator, setup, bff,
-  health, identity, project, fleet, runtime, web, doc, nodeAgent and scannerRunner.
+- **Closed image map.** All eighteen platform keys are required: orchestrator, setup, bff,
+  health, identity, project, fleet, runtime, jobs, agent, workerExecution, workerDelivery,
+  workerMaintenance, workerReconciliation, web, doc, nodeAgent and scannerRunner. The four
+  `worker*` keys are standalone purpose worker images (never base tier images in worker
+  role).
 - **No Compose edits.** `toComposeRelease` projects the map onto the existing
-  `DEPLOYER_*_IMAGE`, `MANAGED_WEB_APP_IMAGE`, `NODE_AGENT_IMAGE` and
-  `DEPLOYER_INSTALL_IMAGE` variables. Setup has no `image:` in Compose, so its registry
-  ref is pulled and retagged; the scanner runner is outside Compose.
+  `DEPLOYER_*_IMAGE`, `MANAGED_WEB_APP_IMAGE` and `NODE_AGENT_IMAGE` variables.
+  Setup has no `image:` in Compose, so its registry ref is pulled and retagged;
+  the scanner runner is outside Compose.
 
 ## Modules
 

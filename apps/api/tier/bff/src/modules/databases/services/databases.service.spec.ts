@@ -13,7 +13,7 @@ const DATABASE_ID = '11111111-1111-4111-8111-111111111111'
 function makeService(runtime: Record<string, unknown>) {
     // The reveal now asks identity for a critical step-up first; every other
     // screen method talks to runtime. Keep the fake shaped per service.
-    const effectFor = vi.fn((name: string) =>
+    const bindEffect = vi.fn((name: string) =>
         name === 'identity'
             ? { status: () => Effect.succeed({ critical: true }) }
             : runtime
@@ -21,11 +21,11 @@ function makeService(runtime: Record<string, unknown>) {
     const service = provideTo(new DatabasesService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(DatabasesClientsPort, {
-                effectFor,
+                bindEffect,
             } as never)
         )
     )
-    return { service, effectFor, runtime }
+    return { service, bindEffect, runtime }
 }
 
 describe('the managed-database forwarding surface', () => {
@@ -37,7 +37,7 @@ describe('the managed-database forwarding surface', () => {
             limit: 20,
         }
         const list = vi.fn(() => Effect.succeed(page))
-        const { service, effectFor } = makeService({ list })
+        const { service, bindEffect } = makeService({ list })
 
         const input = {
             query: {
@@ -53,7 +53,7 @@ describe('the managed-database forwarding surface', () => {
         }
         const result = await Effect.runPromise(service.list(input))
 
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
         expect(list).toHaveBeenCalledWith(input)
         expect(result).toBe(page)
     })
@@ -174,7 +174,7 @@ describe('the managed-database forwarding surface', () => {
             importExecutionList: vi.fn(() => Effect.succeed(history)),
             connectionHelper: vi.fn(() => Effect.succeed(helper)),
         }
-        const { service, effectFor } = makeService(runtime)
+        const { service, bindEffect } = makeService(runtime)
 
         const body = {
             filename: 'orders.sql',
@@ -206,7 +206,7 @@ describe('the managed-database forwarding surface', () => {
             )
         ).resolves.toBe(helper)
 
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
         expect(runtime.importDump).toHaveBeenCalledWith({
             params: { id: DATABASE_ID },
             body,

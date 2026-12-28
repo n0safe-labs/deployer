@@ -12,8 +12,8 @@ import type {
     AiUsageQuery,
 } from '@deployer/bff-contracts/modules/ai'
 import { standardErrorActions } from '@deployer/orpc-utils'
-import type { AiSuggestionInputRef } from '@deployer/schema/global/platform/ai-suggestion'
-import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import type { IdentityAiSuggestionInputRef as AiSuggestionInputRef } from '@deployer/identity-contracts'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
 
 import { IncidentService } from '../../inbox/services/incident/incident.service'
 import { ReleasesService } from '../../releases/services/releases.service'

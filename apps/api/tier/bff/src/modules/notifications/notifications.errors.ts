@@ -1,5 +1,35 @@
 import { domainError } from '@n0safe-labs/effect-core'
 
+/**
+ * The channel does not exist (or was deleted between listing and acting).
+ * Mirrors identity's error tag/kind so a remote refusal reads the same to callers.
+ */
+export class NotificationChannelNotFound extends domainError(
+    'NotificationChannelNotFound',
+    'not_found'
+)<{ readonly channelId: string }>() {
+    override publicMessage() {
+        return 'notification channel was not found'
+    }
+}
+
+/**
+ * A channel refused or could not be reached while dispatching.
+ * Mirrors identity's error tag/kind for remote dispatch failures.
+ */
+export class NotificationDispatchFailed extends domainError(
+    'NotificationDispatchFailed',
+    'dependency_missing'
+)<{
+    readonly channelId: string
+    readonly eventId: string
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
 /** A notification preference or maintenance window breaks a rule about what a row may mean. */
 export class NotificationSettingsInvalidError extends domainError(
     'NotificationSettingsInvalidError',

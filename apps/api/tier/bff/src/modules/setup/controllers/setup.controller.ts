@@ -1,16 +1,15 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { Effect } from 'effect'
+import { Duration, Effect, Schedule, Stream } from 'effect'
 
-import { setupContract } from '@deployer/bff-contracts'
+import { setupAppContract, setupContract } from '@deployer/bff-contracts'
 import { accessPublic, inBoundary, procedure } from '@deployer/nest-effect'
-import { NodeConfigRepository } from '@deployer/node-state'
-import { DatabaseProbeService } from '@deployer/shared/core/modules/database/services/database-probe.service'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
+import { ServiceClients } from '@deployer/shared/server'
+
+import { callOrchestratorPlatform } from '../../platform-audit/repositories/platform-internal.client'
 
 import { publicAccess } from '@/core/modules/auth/orpc/middlewares/middlewares'
-import { InitializationService } from '@/core/modules/setup/services/initialization/initialization.service'
-import { NodeConfigNotFound } from '@/core/modules/setup/setup.errors'
 
 import { PostSetupDestinationService } from '../services/post-setup-destination.service'
 import { PostSetupVerificationService } from '../services/post-setup-verification.service'
@@ -18,6 +17,7 @@ import {
     SetupEnvPort,
     SetupHostnamePort,
     SetupPlatformConfigPort,
+    SetupStatePort,
     SetupTransportPort,
 } from '../setup.ports'
 
@@ -26,6 +26,9 @@ import {
  * wizard used to poll at while the ingress is being replaced.
  */
 const POST_SETUP_VERIFICATION_STREAM_INTERVAL_MS = 2_000
+
+/** How often the BFF's setup stream proves it is alive while the orchestrator provisions. */
+const SETUP_STREAM_HEARTBEAT_INTERVAL_MS = 3_000
 
 /**
  * Setup wizard surface — intentionally PRE-AUTH by design (the wizard runs
@@ -45,8 +48,10 @@ export class SetupController {
                 accessPublic('the setup wizard runs before any account exists')
             )
             .effect(function* () {
-                const initialization = yield* InitializationService
-                return yield* initialization.getSetupState()
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .bindEffect('orchestrator', setupAppContract)
+                    .getState({})
             })
     }
 
@@ -58,8 +63,10 @@ export class SetupController {
                 accessPublic('the setup wizard runs before any account exists')
             )
             .effect(function* () {
-                const initialization = yield* InitializationService
-                return yield* initialization.getNodeStatus()
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .bindEffect('orchestrator', setupAppContract)
+                    .getNodeStatus({})
             })
     }
 
@@ -77,15 +84,14 @@ export class SetupController {
                 accessPublic('the setup wizard runs before any account exists')
             )
             .effect(function* ({ input }) {
-                const initialization = yield* InitializationService
-                yield* initialization.assertSetupMutable()
-                yield* initialization.assertDatabaseProbeAllowed(
-                    input.databaseUrl.trim()
-                )
-                // The probe opens a throwaway connection: its outcome (reachable or not) is the answer, never a failure.
-                // `DatabaseProbeService` is the shared one-`SELECT 1` probe (this tier does not depend on `pg` itself).
-                const result = yield* new DatabaseProbeService.live().probe(
-                    input.databaseUrl.trim()
+                const state = yield* SetupStatePort
+                const databaseUrl = input.databaseUrl.trim()
+                yield* state.assertSetupMutable()
+                yield* state.assertDatabaseProbeAllowed(databaseUrl)
+                // The probe opens a throwaway connection on the orchestrator
+                // platform host; its outcome (reachable or not) is the answer.
+                const result = yield* callOrchestratorPlatform((client) =>
+                    client.probeDatabase({ url: databaseUrl })
                 )
                 return {
                     status: 201 as const,
@@ -111,12 +117,20 @@ export class SetupController {
             .use(
                 accessPublic('the setup wizard runs before any account exists')
             )
-            .effect(function* ({ input }) {
-                const initialization = yield* InitializationService
-                yield* initialization.assertSetupMutable()
-                // Credentials are stored inside initializationService.triggerInitialize()
-                const result = yield* initialization.triggerInitialize(input)
-                return { status: 201 as const, headers: {}, body: result }
+            .effect(function* () {
+                const state = yield* SetupStatePort
+                yield* state.assertSetupMutable()
+                // The orchestrator owns setup initialization and node_config writes.
+                // Accept the trigger so the handover sees a 2xx, without attempting
+                // a local write or bouncing the request back to the orchestrator.
+                yield* Effect.logInfo(
+                    'Setup trigger accepted in projection mode — the orchestrator owns setup initialization'
+                )
+                return {
+                    status: 201 as const,
+                    headers: {},
+                    body: { accepted: true, delivered: false },
+                }
             })
     }
 
@@ -135,8 +149,21 @@ export class SetupController {
                 accessPublic('the setup wizard runs before any account exists')
             )
             .effect(function* () {
-                const initialization = yield* InitializationService
-                return initialization.getInitializeStream()
+                // This process runs no local setup initialization (the orchestrator
+                // owns it and serves its orchestration stream directly to the
+                // wizard). The API stream is only a heartbeat so the handover's
+                // upstream attachment cannot create a setup stream loop.
+                yield* Effect.void
+                return Stream.fromEffectSchedule(
+                    Effect.sync(() => ({
+                        type: 'heartbeat' as const,
+                        seq: 0,
+                        ts: new Date().toISOString(),
+                    })),
+                    Schedule.spaced(
+                        Duration.millis(SETUP_STREAM_HEARTBEAT_INTERVAL_MS)
+                    )
+                )
             })
     }
 
@@ -154,9 +181,9 @@ export class SetupController {
                 accessPublic('the setup wizard runs before any account exists')
             )
             .effect(function* () {
-                // A constant, but still an Effect: `.effect()` is the ONE handler form, so
-                // a reader never has to ask which kind a procedure is. The `yield*` is what
-                // makes the body a generator — `.effect()` takes no non-generator form.
+                // Answered locally: the setup app's forwarding path for this
+                // procedure ends at the API, so delegating it back to the
+                // orchestrator would bounce.
                 yield* Effect.void
                 return {
                     hintIds: ['scanning' as const, 'notifications' as const],
@@ -165,7 +192,8 @@ export class SetupController {
     }
 
     /**
-     * Dismiss a post-setup hint. Persisted so the hint never appears again.
+     * Dismiss a post-setup hint. The orchestrator is the setup writer and owns
+     * the node-state update, so the BFF delegates the state change to it.
      */
     @Implement(setupContract.dismissPostSetupHint)
     setupDismissPostSetupHint() {
@@ -175,29 +203,10 @@ export class SetupController {
                 accessPublic('the setup wizard runs before any account exists')
             )
             .effect(function* ({ input }) {
-                const initialization = yield* InitializationService
-                const nodeConfig = yield* NodeConfigRepository
-                yield* initialization.assertSetupMutable()
-                yield* Effect.logInfo(`Hint dismissed: ${input.hintId}`)
-                const config = yield* nodeConfig.find()
-                if (!config) return yield* new NodeConfigNotFound({})
-                const flags = config.postSetupFlags ?? {}
-                yield* nodeConfig.upsert({
-                    nodeId: config.nodeId,
-                    strategy: config.strategy,
-                    setupState: config.setupState,
-                    deployerVersion: config.deployerVersion,
-                    databaseUrl: config.databaseUrl,
-                    databaseProvisioning: config.databaseProvisioning ?? null,
-                    configuredAt: config.configuredAt,
-                    meshUrlsSnapshot: config.meshUrlsSnapshot ?? [],
-                    peerServiceToken: config.peerServiceToken,
-                    peerServiceTokenExpiresAt: config.peerServiceTokenExpiresAt,
-                    upgradedAtVersion: config.upgradedAtVersion,
-                    postSetupFlags: { ...flags, [input.hintId]: 'dismissed' },
-                    updatedAt: new Date().toISOString(),
-                })
-                return { status: 201 as const, headers: {}, body: { ok: true } }
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .bindEffect('orchestrator', setupAppContract)
+                    .dismissPostSetupHint({ hintId: input.hintId })
             })
     }
 
@@ -206,12 +215,8 @@ export class SetupController {
     /**
      * The destination for the wizard's final "continue to dashboard" click.
      *
-     * Answered by the API because it owns the one fact the client cannot see:
-     * whether a dashboard is actually running. With the managed web app enabled
-     * the destination is its hostname; without it, this API's own console page —
-     * which is answerable and offers to enable one. The client no longer derives
-     * this from its own hostname, which could only ever guess and produced a 404
-     * on the last click of a successful "API only" setup.
+     * Answered locally from the orchestrator's platform config through the
+     * signed internal contract, so the setup app's forward does not bounce back.
      */
     @Implement(setupContract.getPostSetupDestination)
     getPostSetupDestination() {

@@ -8,8 +8,11 @@ import type {
     DatabaseBranchMode,
     DatabaseBranchStatus,
 } from '@deployer/runtime-contracts/modules/database/branching'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDb } from '../../../../core/database/runtime-db'
 import {
     RuntimeConflict,
     RuntimeNotFound,
@@ -74,32 +77,34 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to create the database branch',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(databaseBranches)
-                        .values({
-                            id: randomUUID(),
-                            projectId: input.projectId,
-                            sourceDatabaseId: input.sourceDatabaseId,
-                            name: input.name,
-                            databaseName: input.databaseName,
-                            mode: input.mode,
-                            status: input.status,
-                            sourceBackupExecutionId:
-                                input.sourceBackupExecutionId,
-                            pitrTargetAt: input.pitrTargetAt,
-                            expiresAt: input.expiresAt,
-                            sizeBytes: null,
-                            lastError: null,
-                            createdBy: input.createdBy,
-                            metadata: input.metadata,
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        .returning()
-                    return created ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(databaseBranches)
+                            .values({
+                                id: randomUUID(),
+                                projectId: input.projectId,
+                                sourceDatabaseId: input.sourceDatabaseId,
+                                name: input.name,
+                                databaseName: input.databaseName,
+                                mode: input.mode,
+                                status: input.status,
+                                sourceBackupExecutionId:
+                                    input.sourceBackupExecutionId,
+                                pitrTargetAt: input.pitrTargetAt,
+                                expiresAt: input.expiresAt,
+                                sizeBytes: null,
+                                lastError: null,
+                                createdBy: input.createdBy,
+                                metadata: input.metadata,
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                            .returning()
+                        return created ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -116,15 +121,17 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to read the database branch',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(databaseBranches)
-                        .where(eq(databaseBranches.id, id))
-                        .limit(1)
-                    return row ?? null
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(databaseBranches)
+                            .where(eq(databaseBranches.id, id))
+                            .limit(1)
+                        return row ?? null
+                    })
+                )
             })
         )
     }
@@ -133,24 +140,26 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to read the database branch',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(databaseBranches)
-                        .where(
-                            and(
-                                eq(
-                                    databaseBranches.sourceDatabaseId,
-                                    sourceDatabaseId
-                                ),
-                                eq(databaseBranches.name, name),
-                                isNull(databaseBranches.deletedAt)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(databaseBranches)
+                            .where(
+                                and(
+                                    eq(
+                                        databaseBranches.sourceDatabaseId,
+                                        sourceDatabaseId
+                                    ),
+                                    eq(databaseBranches.name, name),
+                                    isNull(databaseBranches.deletedAt)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return row ?? null
-                })
+                            .limit(1)
+                        return row ?? null
+                    })
+                )
             })
         )
     }
@@ -159,37 +168,42 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to list database branches',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseBranches)
-                        .where(
-                            and(
-                                input.projectId === undefined
-                                    ? undefined
-                                    : eq(
-                                          databaseBranches.projectId,
-                                          input.projectId
-                                      ),
-                                input.sourceDatabaseId === undefined
-                                    ? undefined
-                                    : eq(
-                                          databaseBranches.sourceDatabaseId,
-                                          input.sourceDatabaseId
-                                      ),
-                                input.status === undefined
-                                    ? undefined
-                                    : eq(databaseBranches.status, input.status),
-                                input.includeDeleted
-                                    ? undefined
-                                    : isNull(databaseBranches.deletedAt)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseBranches)
+                            .where(
+                                and(
+                                    input.projectId === undefined
+                                        ? undefined
+                                        : eq(
+                                              databaseBranches.projectId,
+                                              input.projectId
+                                          ),
+                                    input.sourceDatabaseId === undefined
+                                        ? undefined
+                                        : eq(
+                                              databaseBranches.sourceDatabaseId,
+                                              input.sourceDatabaseId
+                                          ),
+                                    input.status === undefined
+                                        ? undefined
+                                        : eq(
+                                              databaseBranches.status,
+                                              input.status
+                                          ),
+                                    input.includeDeleted
+                                        ? undefined
+                                        : isNull(databaseBranches.deletedAt)
+                                )
                             )
-                        )
-                        .orderBy(desc(databaseBranches.createdAt))
-                        .limit(input.limit)
-                    return rows
-                })
+                            .orderBy(desc(databaseBranches.createdAt))
+                            .limit(input.limit)
+                        return rows
+                    })
+                )
             })
         )
     }
@@ -199,22 +213,24 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to count database branches',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select({ id: databaseBranches.id })
-                        .from(databaseBranches)
-                        .where(
-                            and(
-                                eq(
-                                    databaseBranches.sourceDatabaseId,
-                                    sourceDatabaseId
-                                ),
-                                isNull(databaseBranches.deletedAt)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({ id: databaseBranches.id })
+                            .from(databaseBranches)
+                            .where(
+                                and(
+                                    eq(
+                                        databaseBranches.sourceDatabaseId,
+                                        sourceDatabaseId
+                                    ),
+                                    isNull(databaseBranches.deletedAt)
+                                )
                             )
-                        )
-                    return rows.length
-                })
+                        return rows.length
+                    })
+                )
             })
         )
     }
@@ -224,31 +240,33 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to read expiring database branches',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseBranches)
-                        .where(
-                            and(
-                                inArray(databaseBranches.status, [
-                                    'ready',
-                                    'expiring',
-                                ]),
-                                lte(databaseBranches.expiresAt, now),
-                                isNull(databaseBranches.deletedAt),
-                                sourceDatabaseId === undefined
-                                    ? undefined
-                                    : eq(
-                                          databaseBranches.sourceDatabaseId,
-                                          sourceDatabaseId
-                                      )
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseBranches)
+                            .where(
+                                and(
+                                    inArray(databaseBranches.status, [
+                                        'ready',
+                                        'expiring',
+                                    ]),
+                                    lte(databaseBranches.expiresAt, now),
+                                    isNull(databaseBranches.deletedAt),
+                                    sourceDatabaseId === undefined
+                                        ? undefined
+                                        : eq(
+                                              databaseBranches.sourceDatabaseId,
+                                              sourceDatabaseId
+                                          )
+                                )
                             )
-                        )
-                        .orderBy(databaseBranches.expiresAt)
-                        .limit(100)
-                    return rows
-                })
+                            .orderBy(databaseBranches.expiresAt)
+                            .limit(100)
+                        return rows
+                    })
+                )
             })
         )
     }
@@ -258,21 +276,23 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to read owned database branches',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseBranches)
-                        .where(
-                            and(
-                                sql`${databaseBranches.metadata}->>'owner' = ${owner}`,
-                                isNull(databaseBranches.deletedAt)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseBranches)
+                            .where(
+                                and(
+                                    sql`${databaseBranches.metadata}->>'owner' = ${owner}`,
+                                    isNull(databaseBranches.deletedAt)
+                                )
                             )
-                        )
-                        .orderBy(desc(databaseBranches.createdAt))
-                        .limit(limit)
-                    return rows
-                })
+                            .orderBy(desc(databaseBranches.createdAt))
+                            .limit(limit)
+                        return rows
+                    })
+                )
             })
         )
     }
@@ -291,24 +311,26 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to update the database branch',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .update(databaseBranches)
-                        .set({
-                            status: to,
-                            updatedAt: new Date(),
-                            ...patch,
-                        })
-                        .where(
-                            and(
-                                eq(databaseBranches.id, id),
-                                eq(databaseBranches.status, from)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .update(databaseBranches)
+                            .set({
+                                status: to,
+                                updatedAt: new Date(),
+                                ...patch,
+                            })
+                            .where(
+                                and(
+                                    eq(databaseBranches.id, id),
+                                    eq(databaseBranches.status, from)
+                                )
                             )
-                        )
-                        .returning()
-                    return row ?? null
-                })
+                            .returning()
+                        return row ?? null
+                    })
+                )
             })
         )
     }
@@ -322,19 +344,21 @@ export class DatabaseBranchStoreImpl {
         return wrap(
             'Failed to update the database branch',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseBranches)
-                        .set({
-                            status,
-                            updatedAt: new Date(),
-                            ...patch,
-                        })
-                        .where(eq(databaseBranches.id, id))
-                        .returning()
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseBranches)
+                            .set({
+                                status,
+                                updatedAt: new Date(),
+                                ...patch,
+                            })
+                            .where(eq(databaseBranches.id, id))
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeNotFound({

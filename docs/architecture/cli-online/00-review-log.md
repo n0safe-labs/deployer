@@ -3,6 +3,8 @@
 This file tracks report arrival, quality, and cross-report conflicts. It is not a
 report; the synthesis will consume it.
 
+> (Historical: superseded by in-process orchestrator provisioning; no one-shot install container.)
+
 ## Final documents
 
 - [`16-master-architecture.md`](./16-master-architecture.md) — proposed design.

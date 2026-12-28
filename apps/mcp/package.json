@@ -1,7 +1,7 @@
 {
     "name": "@deployer/mcp",
     "version": "0.3.0",
-    "description": "MCP server over the Deployer BFF: read-only projects, services, deployments, release sets, approvals, environments, metrics, groups, audit, databases and backups, plus plan/approve deployment actions.",
+    "description": "MCP server gateway over the Deployer Agent API: capability search/describe/invoke, read-only resources and guided prompts.",
     "private": true,
     "type": "module",
     "bin": {
@@ -25,9 +25,14 @@
     },
     "dependencies": {
         "@deployer/orpc-utils": "*",
-        "@deployer/sdk": "*",
-        "@deployer/shared-utils": "*",
-        "@n0safe-labs/type-guards": "^1.0.0"
+        "@deployer/agent-contracts": "*",
+        "@modelcontextprotocol/server": "2.6.0",
+        "@orpc/client": "catalog:orpc",
+        "@orpc/contract": "catalog:orpc",
+        "@orpc/mcp": "catalog:orpc",
+        "@orpc/openapi": "catalog:orpc",
+        "@orpc/server": "catalog:orpc",
+        "zod": "catalog:utils"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

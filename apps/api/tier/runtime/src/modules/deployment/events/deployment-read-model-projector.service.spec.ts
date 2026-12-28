@@ -57,7 +57,7 @@ describe('DeploymentReadModelProjectorService', () => {
         } as unknown as LocalEventOutboxRepositoryShape
 
         mockRepository = {
-            findLogs: vi.fn(() => Promise.resolve([])),
+            findLogs: vi.fn(() => Effect.succeed([])),
         } as unknown as DeploymentRepository
 
         service = new DeploymentReadModelProjectorService.live(
@@ -135,23 +135,25 @@ describe('DeploymentReadModelProjectorService', () => {
 
         await Effect.runPromise(service.processOutboxBatch(10))
 
-        vi.mocked(mockRepository.findLogs).mockResolvedValue([
-            {
-                id: 'log-2',
-                deploymentId: 'deploy-1',
-                level: 'info',
-                message: 'newer',
-                phase: 'deploying',
-                step: 'runtime_execute',
-                service: null,
-                stage: 'runtime',
-                correlationId: null,
-                traceId: null,
-                spanId: null,
-                metadata: null,
-                timestamp: '2026-03-21T20:03:00.000Z',
-            },
-        ])
+        vi.mocked(mockRepository.findLogs).mockReturnValue(
+            Effect.succeed([
+                {
+                    id: 'log-2',
+                    deploymentId: 'deploy-1',
+                    level: 'info' as const,
+                    message: 'newer',
+                    phase: 'deploying',
+                    step: 'runtime_execute',
+                    service: null,
+                    stage: 'runtime',
+                    correlationId: null,
+                    traceId: null,
+                    spanId: null,
+                    metadata: null,
+                    timestamp: '2026-03-21T20:03:00.000Z',
+                },
+            ])
+        )
 
         const report = await Effect.runPromise(service.detectDrift('deploy-1'))
 

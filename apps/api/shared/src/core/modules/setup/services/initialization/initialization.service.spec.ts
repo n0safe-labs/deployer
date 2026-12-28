@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Fiber } from 'effect'
 import { describe, beforeEach, it, expect, vi } from 'vitest'
 
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
@@ -26,6 +26,14 @@ describe('InitializationService', () => {
             host: {
                 runUnwrapped: (effect: Effect.Effect<unknown, unknown>) =>
                     Effect.runPromise(effect),
+                fork: (_label: string, effect: Effect.Effect<void>) => {
+                    const fiber = Effect.runFork(effect)
+                    return () =>
+                        Effect.runPromise(Fiber.interrupt(fiber)).then(
+                            () => undefined,
+                            () => undefined
+                        )
+                },
             } as never,
             setupEventService: {
                 emit: vi.fn(),

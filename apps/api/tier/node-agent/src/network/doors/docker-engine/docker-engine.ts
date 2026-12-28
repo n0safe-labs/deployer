@@ -116,6 +116,10 @@ export type DockerEngineShape = {
         ContainerLogSummary[],
         DockerEngineError
     >
+    /** One raw resource-usage sample for a container (the engine's `stats` payload). */
+    readonly containerStats: (
+        idOrName: string
+    ) => Effect.Effect<Record<string, unknown>, DockerEngineError>
     /**
      * One container's output as tagged lines. A failed call fails the Effect; a stream that ends closes the iterator. The
      * caller's `return` destroys the engine stream.
@@ -398,6 +402,17 @@ export const SocketDockerEngine = {
                             /* eslint-enable @typescript-eslint/no-unnecessary-condition */
                             running: container.State === 'running',
                         }))
+                ),
+
+            containerStats: (idOrName) =>
+                attempt(
+                    async () =>
+                        (await client
+                            .getContainer(idOrName)
+                            .stats({ stream: false })) as unknown as Record<
+                            string,
+                            unknown
+                        >
                 ),
 
             containerLogs: (idOrName, options = {}) =>

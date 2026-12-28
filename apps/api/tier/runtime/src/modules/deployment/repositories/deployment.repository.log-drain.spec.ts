@@ -1,16 +1,5 @@
 import { Effect } from 'effect'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-
-const tx = vi.hoisted((): { value: unknown } => ({ value: undefined }))
-
-vi.mock('../../../core/database/runtime-db', () => ({
-    runtimeDbOver: () => ({
-        use: (fn: (value: never) => Promise<unknown>) =>
-            Effect.promise(() => fn(tx.value as never)),
-        transaction: (effect: Effect.Effect<unknown, unknown, unknown>) =>
-            effect,
-    }),
-}))
+import { describe, expect, it, vi } from 'vitest'
 
 import { deploymentLogs } from '@deployer/schema/global/runtime/deployment'
 
@@ -30,13 +19,13 @@ const createdRow = {
 }
 
 function fakeDb() {
-    return {
+    const db = {
         insert(table: unknown) {
             if (table !== deploymentLogs)
-                return { values: () => Promise.resolve(undefined) }
+                return { values: () => Effect.succeed(undefined) }
             return {
                 values: () => ({
-                    returning: () => Promise.resolve([createdRow]),
+                    returning: () => Effect.succeed([createdRow]),
                 }),
             }
         },
@@ -46,7 +35,7 @@ function fakeDb() {
                 leftJoin: () => chain,
                 where: () => chain,
                 limit: () =>
-                    Promise.resolve([
+                    Effect.succeed([
                         {
                             serviceId: '33333333-3333-4333-8333-333333333333',
                             projectId: '44444444-4444-4444-8444-444444444444',
@@ -57,24 +46,43 @@ function fakeDb() {
             }
             return chain
         },
+        transaction(
+            run: (tx: never) => Effect.Effect<unknown, unknown, unknown>
+        ) {
+            return Effect.suspend(() => run(db as never))
+        },
     }
+    return db
 }
 
 describe('DeploymentRepository log-drain isolation', () => {
-    beforeEach(() => {
-        tx.value = undefined
-    })
-
     it('returns the persisted log even when the drain sink throws', async () => {
-        tx.value = fakeDb()
         const record = vi.fn(() => {
             throw new Error('drain queue is broken')
         })
-        const repository = new DeploymentRepository({ db: tx.value } as never, {
-            record,
-        })
+        const repository = new DeploymentRepository(
+            { db: fakeDb() } as never,
+            {
+                record,
+            },
+            undefined,
+            undefined,
+            {
+                call: () =>
+                    Effect.succeed({
+                        services: [
+                            {
+                                id: '33333333-3333-4333-8333-333333333333',
+                                projectId:
+                                    '44444444-4444-4444-8444-444444444444',
+                                name: 'api',
+                            },
+                        ],
+                    }),
+            } as never
+        )
 
-        await expect(
+        const log = await Effect.runPromise(
             repository.insertLog('22222222-2222-4222-8222-222222222222', {
                 message: 'build started',
                 phase: 'building',
@@ -82,7 +90,8 @@ describe('DeploymentRepository log-drain isolation', () => {
                 stage: 'build',
                 service: 'api',
             })
-        ).resolves.toMatchObject({
+        )
+        expect(log).toMatchObject({
             id: createdRow.id,
             message: 'build started',
         })
@@ -97,14 +106,14 @@ describe('DeploymentRepository log-drain isolation', () => {
     })
 
     it('works without a sink (the default construction)', async () => {
-        tx.value = fakeDb()
         const repository = new DeploymentRepository({
-            db: tx.value,
+            db: fakeDb(),
         } as never)
-        await expect(
+        const log = await Effect.runPromise(
             repository.insertLog('22222222-2222-4222-8222-222222222222', {
                 message: 'build started',
             })
-        ).resolves.toMatchObject({ message: 'build started' })
+        )
+        expect(log).toMatchObject({ message: 'build started' })
     })
 })

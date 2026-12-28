@@ -1,3 +1,5 @@
+import type { Effect } from 'effect'
+
 import { SYSTEM_ROLES_TABLE } from '../authz'
 
 import type { Actor, CapabilitySet, MfaPolicy, Scope } from '../authz'
@@ -69,13 +71,14 @@ export interface PermissionCatalogue {
  *
  * `capabilities` answers one decision; `snapshot` is what a process installs and refreshes — the epoch on it is how a
  * reader knows whether the snapshot it holds is still the catalogue's. The database-backed implementation lives in
- * `@deployer/shared/core/authz`; a process that has not reached identity yet uses `declaredCatalogue()`.
+ * `@deployer/shared/core/authz`; a process that has not reached identity yet uses `declaredCatalogue()`. Both reads are
+ * Effect-native end-to-end.
  */
 export interface PermissionStore {
     readonly capabilities: (
         actor: Actor,
         scope: Scope
-    ) => Promise<CapabilitySet>
+    ) => Effect.Effect<CapabilitySet, unknown>
     /**
      * The policy snapshot and the epoch it was read at.
      *
@@ -83,7 +86,7 @@ export interface PermissionStore {
      * production store MUST implement it — `RoleCatalogueRefresher` treats its absence as "not ready" and keeps the
      * previous snapshot.
      */
-    readonly snapshot?: () => Promise<PermissionCatalogue>
+    readonly snapshot?: () => Effect.Effect<PermissionCatalogue, unknown>
 }
 
 /** `service:deploy` -> `service`. A permission's area is its resource prefix; rollout flags are per area. */

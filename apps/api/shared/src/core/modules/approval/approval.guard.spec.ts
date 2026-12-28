@@ -10,18 +10,28 @@ import { verifySystemActorClaim } from '../auth/system-actor/system-actor'
 
 import { ApprovalGuard } from './approval.guard'
 
-import type { ServiceClientShape } from '../../../server/service-client/service-client'
+import type { ServiceClientRegistry } from '../../../server/service-client/service-client'
 
-/** A client that records the call and answers with whatever the case needs (resolve or throw). */
+/** A client that records the call and answers with whatever the case needs (success or failure). */
 function client(answer: () => unknown) {
-    const require = vi.fn(() => Promise.resolve().then(answer))
-    const systemActorClientFor = vi.fn(
+    const require = vi.fn(() =>
+        Effect.suspend(() => {
+            try {
+                return Effect.succeed(answer())
+            } catch (cause) {
+                return Effect.fail(cause)
+            }
+        })
+    )
+    const systemActorEffectFor = vi.fn(
         (_name: string, _contract: unknown, _token: string) => ({ require })
     )
     return {
-        services: { systemActorClientFor } as unknown as ServiceClientShape,
+        services: {
+            systemActorEffectFor,
+        } as unknown as Pick<ServiceClientRegistry, 'systemActorEffectFor'>,
         require,
-        systemActorClientFor,
+        systemActorEffectFor,
     }
 }
 
@@ -30,12 +40,14 @@ const secrets = (value: string | null = SECRET) => ({
     get: () => Effect.succeed(value),
     accepted: () => Effect.succeed(value === null ? [] : [value]),
 })
-const guardOf = (services: ServiceClientShape, value?: string | null) =>
-    new ApprovalGuard.live(services, secrets(value))
+const guardOf = (
+    services: Pick<ServiceClientRegistry, 'systemActorEffectFor'>,
+    value?: string | null
+) => new ApprovalGuard.live(services, secrets(value))
 
 describe('ApprovalGuard', () => {
     it('asks identity about the same digest the requester files', async () => {
-        const { services, require, systemActorClientFor } = client(() => ({
+        const { services, require, systemActorEffectFor } = client(() => ({
             allowed: true,
         }))
 
@@ -49,12 +61,12 @@ describe('ApprovalGuard', () => {
         )
 
         // The question is asked as the system: a claim for identity, signed with the platform secret, naming the requester.
-        expect(systemActorClientFor).toHaveBeenCalledWith(
+        expect(systemActorEffectFor).toHaveBeenCalledWith(
             'identity',
             approvalContract,
             expect.any(String)
         )
-        const token = systemActorClientFor.mock.calls[0]?.[2]
+        const token = systemActorEffectFor.mock.calls[0]?.[2]
         expect(token).toBeDefined()
         expect(
             verifySystemActorClaim(token ?? '', SECRET, 'identity')
@@ -113,10 +125,13 @@ describe('ApprovalGuard', () => {
         )
 
         expect(result._tag).toBe('Failure')
+        if (result._tag !== 'Failure') return
+        expect(result.failure).toBeInstanceOf(ForbiddenError)
+        expect(result.failure.message).toBe('fetch failed')
     })
 
     it('fails closed, without calling identity, when there is no platform secret to sign with', async () => {
-        const { services, require, systemActorClientFor } = client(() => ({
+        const { services, require, systemActorEffectFor } = client(() => ({
             allowed: true,
         }))
 
@@ -132,7 +147,12 @@ describe('ApprovalGuard', () => {
         )
 
         expect(result._tag).toBe('Failure')
-        expect(systemActorClientFor).not.toHaveBeenCalled()
+        if (result._tag !== 'Failure') return
+        expect(result.failure).toBeInstanceOf(ForbiddenError)
+        expect(result.failure.message).toContain(
+            'platform secret is not configured'
+        )
+        expect(systemActorEffectFor).not.toHaveBeenCalled()
         expect(require).not.toHaveBeenCalled()
     })
 })

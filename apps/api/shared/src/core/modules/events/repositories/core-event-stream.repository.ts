@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -6,16 +5,11 @@ import {
     type CoreEventStreamDefinition,
 } from '@deployer/contracts-entities'
 import type { CoreEventStreamListInput } from '@deployer/fleet-contracts'
-import { coreEventStreams } from '@deployer/schema/global/platform/events'
 
-import { listBuilder } from '../../../utils/drizzle-filter/drizzle-filter.utils'
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '../../database/storage'
+import { PlatformControlStore } from '../../platform-control/platform-control.store'
+import { type StorageFailure } from '../../database/storage'
 
-type CoreEventStreamRow = typeof coreEventStreams.$inferSelect
+import type { CoreEventStreamRow } from '../../platform-control/platform-control.store'
 
 function toDto(row: CoreEventStreamRow): CoreEventStreamDefinition {
     return coreEventStreamDefinitionSchema.parse({
@@ -52,64 +46,36 @@ export class CoreEventStreamRepository extends Context.Service<
     CoreEventStreamRepository,
     CoreEventStreamRepositoryShape
 >()('shared/CoreEventStreamRepository') {
-    /** The database is a constructor argument: the sync service exposes Streams, whose channel is fixed. */
+    /** Platform-control state is yielded from the Effect context; there is no direct-database path. */
     static readonly live = class CoreEventStreamRepositoryImpl implements CoreEventStreamRepositoryShape {
-        constructor(
-            private readonly database: Context.Service.Shape<
-                typeof DatabasePort
-            >
-        ) {}
-
         findMany(
             input: CoreEventStreamListInput | undefined
         ): ReturnType<CoreEventStreamRepositoryShape['findMany']> {
-            return storage(this.database, async (db) => {
-                const sort = input?.sortBy ?? 'createdAt'
-                const direction = input?.sortDirection ?? 'desc'
-
-                return listBuilder(input?.filter)
-                    .filter({
-                        name: coreEventStreams.name,
-                        namespace: coreEventStreams.namespace,
-                        isActive: coreEventStreams.isActive,
-                        scope: coreEventStreams.scope,
-                        scopeId: coreEventStreams.scopeId,
-                        createdBy: coreEventStreams.createdBy,
-                    })
-                    .order(
-                        sort,
-                        direction,
-                        {
-                            createdAt: coreEventStreams.createdAt,
-                            updatedAt: coreEventStreams.updatedAt,
-                            name: coreEventStreams.name,
-                            namespace: coreEventStreams.namespace,
-                        },
-                        coreEventStreams.createdAt
-                    )
-                    .pagination({
-                        limit: input?.limit ?? 20,
-                        offset: input?.offset ?? 0,
-                    })
-                    .execute(db, coreEventStreams)
-            }).pipe(
-                Effect.map((result) => ({
+            // The public shape keeps its original requirement channel so
+            // CoreEventSyncService's declared Effect/Stream signatures stay
+            // unchanged; PlatformControlStore is still required at runtime.
+            return Effect.gen(function* () {
+                const platform = yield* PlatformControlStore
+                const result = yield* platform.listCoreEventStreams(input)
+                return {
                     data: result.data.map(toDto),
                     meta: result.meta,
-                }))
-            )
+                }
+            }) as unknown as ReturnType<
+                CoreEventStreamRepositoryShape['findMany']
+            >
         }
 
         findById(
             id: string
         ): ReturnType<CoreEventStreamRepositoryShape['findById']> {
-            return storage(this.database, (db) =>
-                db
-                    .select()
-                    .from(coreEventStreams)
-                    .where(eq(coreEventStreams.id, id))
-                    .limit(1)
-            ).pipe(Effect.map(([row]) => (row ? toDto(row) : null)))
+            return Effect.gen(function* () {
+                const platform = yield* PlatformControlStore
+                const row = yield* platform.findCoreEventStreamById(id)
+                return row ? toDto(row) : null
+            }) as unknown as ReturnType<
+                CoreEventStreamRepositoryShape['findById']
+            >
         }
     }
 }

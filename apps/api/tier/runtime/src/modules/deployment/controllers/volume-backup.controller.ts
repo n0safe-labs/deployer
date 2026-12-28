@@ -1,11 +1,11 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { serviceVolumeContract } from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { VolumeBackupService } from '../services/volume-backup.service'
+import { VolumeBackupService } from '../services/volume-backup/volume-backup.service'
 
 import { callerId, platformRoleOf } from './requester'
 
@@ -22,7 +22,7 @@ export class VolumeBackupController {
     listVolumes() {
         return procedure(serviceVolumeContract.listVolumes)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const volumes = yield* VolumeBackupService
                 return yield* volumes.listVolumes({
@@ -37,7 +37,7 @@ export class VolumeBackupController {
     listBackups() {
         return procedure(serviceVolumeContract.listBackups)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const volumes = yield* VolumeBackupService
                 return yield* volumes.listBackups({
@@ -52,7 +52,7 @@ export class VolumeBackupController {
     createBackup() {
         return procedure(serviceVolumeContract.createBackup)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const volumes = yield* VolumeBackupService
                 return yield* volumes.createBackup({
@@ -68,7 +68,7 @@ export class VolumeBackupController {
     downloadBackup() {
         return procedure(serviceVolumeContract.downloadBackup)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const volumes = yield* VolumeBackupService
                 return yield* volumes.downloadBackup({
@@ -84,7 +84,7 @@ export class VolumeBackupController {
     restoreBackup() {
         return procedure(serviceVolumeContract.restoreBackup)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const volumes = yield* VolumeBackupService
                 return yield* volumes.restoreBackup({
@@ -101,7 +101,7 @@ export class VolumeBackupController {
     copyBackup() {
         return procedure(serviceVolumeContract.copyBackup)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const volumes = yield* VolumeBackupService
                 return yield* volumes.copyToDestination({
@@ -117,7 +117,7 @@ export class VolumeBackupController {
     drillBackup() {
         return procedure(serviceVolumeContract.drillBackup)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const volumes = yield* VolumeBackupService
                 return yield* volumes.drillBackup({
@@ -133,7 +133,7 @@ export class VolumeBackupController {
     deleteBackup() {
         return procedure(serviceVolumeContract.deleteBackup)
             .use(requireAuth())
-            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(accessDelegated(WRITE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const volumes = yield* VolumeBackupService
                 return yield* volumes.deleteBackup({

@@ -1,12 +1,15 @@
 # 05 — Service Anatomy
 
 > **Status:** canonical, **normative**
-> **Applies to:** `apps/api/tier/*` (BFF, services, node-agent, orchestrator)
+> **Applies to:** `apps/api/tier/*` (BFF, services, agent, node-agent, orchestrator)
 > **Answers:** the mandatory file structure and layering for every NestJS app in
 > this repo.
 
 Every app in `apps/api/` follows this structure. Deviating is a bug, not a style
-choice. The rules are derived from `.github/instructions/core-rules.instructions.md`
+choice. The Agent API (`apps/api/tier/agent`) follows the same anatomy as every
+other service; it owns no domain tables and has no repositories for domain data,
+calling domain services through typed clients instead. See
+[30a — Agent API](./30a-agent-api.md). The rules are derived from `.github/instructions/core-rules.instructions.md`
 and `docs/model-defined-api/04-backend-execution-model.md`.
 
 ## 5.1 Directory structure (mandatory)
@@ -195,8 +198,8 @@ Each app is a workspace package under `apps/api/tier/*`. Standard scripts:
 
 ```jsonc
 {
-  "build":     "bun --bun run type-check",          // validation, no dist
-  "dev":       "bun --bun --watch src/main.ts",
+  "build":     "bun --bun pkg-build",               // real ESM bundle in dist/esm (types: false)
+  "dev":       "bun --bun --watch src/main.ts",     // dev runs TS source
   "start":     "bun --bun src/main.ts",
   "prod":      "bun --bun src/main.ts",
   "type-check":"bun check --no-script",
@@ -205,14 +208,14 @@ Each app is a workspace package under `apps/api/tier/*`. Standard scripts:
 }
 ```
 
-**Run from source, never bundle.** Bun transpiles TypeScript at runtime and the
-app's tsconfig `paths` resolve `@/`. A bundled `dist/main.js` inlines shared code
-and needs every dependency of shared declared on every app; worse, Bun's bundler
-can emit classes through the TC39 decorator path, which writes no
-`design:paramtypes` and makes Nest resolve typed constructor parameters to
-`undefined`. Production images run `bun run start` on source; `build` is the
-type-check/validation gate, not an artifact step. Use `bun check --no-script` and
-`bun lint` — never raw `tsc` or `eslint`.
+Every tier and `shared` carries a `pkg-build.config.ts` with `formats: ['esm']`,
+`target: 'bun'`, `types: false`; `build` is a real artifact step, not just a type-check alias.
+Dev and prod run TypeScript from `src/` through Bun, and production images compile with
+`bun compile --no-script --trim` from the app directory (so the app's tsconfig decorator flags
+and `@/` aliases apply). Declarations stay off because Nest private members and BFF aliases into
+`shared/src` fail isolated declaration emit; `bun check --no-script` is the type gate. Use
+`bun check --no-script` and `bun lint` — never raw `tsc` or `eslint`. See
+[Standardization](./standardization.md) §3.
 
 ## 5.7 The tsconfig alias contract
 

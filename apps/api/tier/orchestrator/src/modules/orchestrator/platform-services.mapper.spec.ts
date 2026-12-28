@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { WORKER_SERVICES } from '@deployer/env'
+
 import {
     belongsTo,
     buildPlatformServices,
@@ -29,7 +31,9 @@ describe('platformCatalog', () => {
     const catalog = platformCatalog('', 3005)
     const byName = (name: string) => catalog.find((e) => e.name === name)
 
-    it('lists every catalog service plus the bff, once each', () => {
+    const WORKER_NAMES = Object.keys(WORKER_SERVICES)
+
+    it('lists every catalog service, the four workers and the bff, once each', () => {
         expect(catalog.map((e) => e.name)).toEqual([
             'orchestrator',
             'health',
@@ -38,8 +42,15 @@ describe('platformCatalog', () => {
             'fleet',
             'runtime',
             'node-agent',
+            'jobs',
+            'agent',
+            'execution-worker',
+            'delivery-worker',
+            'maintenance-worker',
+            'reconciliation-worker',
             'bff',
         ])
+        expect(catalog).toHaveLength(14)
     })
 
     it('takes address and port from the env helpers', () => {
@@ -50,6 +61,18 @@ describe('platformCatalog', () => {
             role: 'control-plane',
         })
         expect(byName('node-agent')).toMatchObject({ role: 'mesh', port: 3106 })
+        expect(byName('jobs')).toMatchObject({
+            engineName: 'svc-jobs',
+            address: 'http://svc-jobs:3107',
+            port: 3107,
+            role: 'control-plane',
+        })
+        expect(byName('agent')).toMatchObject({
+            engineName: 'svc-agent',
+            address: 'http://svc-agent:3114',
+            port: 3114,
+            role: 'control-plane',
+        })
         expect(byName('bff')).toMatchObject({
             engineName: 'svc-bff',
             address: 'http://svc-bff:3005',
@@ -57,11 +80,72 @@ describe('platformCatalog', () => {
         })
     })
 
-    it('applies the deployment prefix to the engine name only', () => {
+    it('lists each worker at its catalog port, description and role', () => {
+        expect(
+            WORKER_NAMES.map((name) => {
+                const entry = byName(name)
+                return {
+                    name,
+                    port: entry?.port,
+                    role: entry?.role,
+                    description: entry?.description,
+                    address: entry?.address,
+                }
+            })
+        ).toEqual([
+            {
+                name: 'execution-worker',
+                port: 3108,
+                role: 'control-plane',
+                description: WORKER_SERVICES['execution-worker'].description,
+                address: 'http://svc-execution-worker:3108',
+            },
+            {
+                name: 'delivery-worker',
+                port: 3109,
+                role: 'control-plane',
+                description: WORKER_SERVICES['delivery-worker'].description,
+                address: 'http://svc-delivery-worker:3109',
+            },
+            {
+                name: 'maintenance-worker',
+                port: 3110,
+                role: 'control-plane',
+                description: WORKER_SERVICES['maintenance-worker'].description,
+                address: 'http://svc-maintenance-worker:3110',
+            },
+            {
+                name: 'reconciliation-worker',
+                port: 3111,
+                role: 'control-plane',
+                description:
+                    WORKER_SERVICES['reconciliation-worker'].description,
+                address: 'http://svc-reconciliation-worker:3111',
+            },
+        ])
+    })
+
+    it('applies the deployment prefix to engine names and addresses, workers included', () => {
         const prefixed = platformCatalog('acme', 3005)
-        const fleet = prefixed.find((e) => e.name === 'fleet')
-        expect(fleet?.engineName).toBe('svc-fleet-acme')
-        expect(fleet?.address).toBe('http://svc-fleet:3104')
+        const find = (name: string) => prefixed.find((e) => e.name === name)
+        expect(find('fleet')).toMatchObject({
+            engineName: 'svc-fleet-acme',
+            address: 'http://svc-fleet-acme:3104',
+        })
+        expect(find('bff')).toMatchObject({
+            engineName: 'svc-bff-acme',
+            address: 'http://svc-bff-acme:3005',
+        })
+        expect(find('execution-worker')).toMatchObject({
+            engineName: 'svc-execution-worker-acme',
+            address: 'http://svc-execution-worker-acme:3108',
+            port: 3108,
+        })
+        expect(find('maintenance-worker')).toMatchObject({
+            engineName: 'svc-maintenance-worker-acme',
+            address: 'http://svc-maintenance-worker-acme:3110',
+            port: 3110,
+        })
     })
 
     it('encodes only the edges provisioning states', () => {
@@ -71,9 +155,30 @@ describe('platformCatalog', () => {
             'project',
             'fleet',
             'runtime',
+            'jobs',
+            'agent',
             'node-agent',
         ])
+        // Workers get the agent socket but are not BFF dial dependencies.
+        expect(byName('bff')?.dependsOn.map((d) => d.service)).not.toContain(
+            'execution-worker'
+        )
+        for (const name of WORKER_NAMES) {
+            expect(byName(name)?.dependsOn).toEqual([
+                {
+                    service: 'node-agent',
+                    label: 'agent socket',
+                    kind: 'socket',
+                },
+            ])
+        }
         expect(byName('fleet')?.dependsOn).toEqual([
+            { service: 'node-agent', label: 'agent socket', kind: 'socket' },
+        ])
+        expect(byName('jobs')?.dependsOn).toEqual([
+            { service: 'node-agent', label: 'agent socket', kind: 'socket' },
+        ])
+        expect(byName('agent')?.dependsOn).toEqual([
             { service: 'node-agent', label: 'agent socket', kind: 'socket' },
         ])
         // Not scheduled by the tier provisioner, so no edge is stated for them.
@@ -257,7 +362,7 @@ describe('buildPlatformServices', () => {
             inspects: new Map(),
             replicas: null,
         })
-        expect(services).toHaveLength(8)
+        expect(services).toHaveLength(14)
         expect(services.every((s) => s.processes.length === 0)).toBe(true)
         expect(services.every((s) => s.runningReplicas === null)).toBe(true)
     })

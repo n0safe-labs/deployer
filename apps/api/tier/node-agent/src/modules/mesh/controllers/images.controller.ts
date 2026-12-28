@@ -1,9 +1,10 @@
 import { Buffer } from 'node:buffer'
 
-import { Controller } from '@nestjs/common'
+import { Controller, UseInterceptors } from '@nestjs/common'
+import { ImplementInterceptor } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { declareProcedures, MeshController } from '@deployer/mesh-router'
 import { nodeAgentContract } from '@deployer/node-agent-contracts'
 
@@ -21,6 +22,9 @@ const images = nodeAgentContract.images
  * hashes them again before storing. Writing a blob is not here — it is `node.putImage` on the admin door, because
  * only this node's own runner builds images for this node.
  */
+const PEER_REASON =
+    'peer websocket validates the swarm credential at upgrade before this handler; mesh peer guard serves it'
+
 @Controller()
 export class ImagesController extends MeshController {
     static readonly procedures = declareProcedures({
@@ -29,34 +33,40 @@ export class ImagesController extends MeshController {
     })
 
     /** What this node can serve. */
+    @UseInterceptors(ImplementInterceptor)
     have() {
-        return procedure(images.have).effect(function* ({ context }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    const distribution = yield* ImageDistribution
-                    return yield* distribution.have()
-                })
-            )
-        })
+        return procedure(images.have)
+            .use(accessDelegated(PEER_REASON))
+            .effect(function* ({ context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        const distribution = yield* ImageDistribution
+                        return yield* distribution.have()
+                    })
+                )
+            })
     }
 
     /** One blob by digest. */
+    @UseInterceptors(ImplementInterceptor)
     blob() {
-        return procedure(images.blob).effect(function* ({ input, context }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    const blobs = yield* ImageBlobStore
-                    const blob = yield* blobs.get(input.digest)
-                    if (blob === null)
-                        return yield* new ImageBlobNotFound({
-                            digest: input.digest,
-                        })
-                    return {
-                        digest: blob.digest,
-                        data: Buffer.from(blob.data).toString('base64'),
-                    }
-                })
-            )
-        })
+        return procedure(images.blob)
+            .use(accessDelegated(PEER_REASON))
+            .effect(function* ({ input, context }) {
+                return yield* serveMeshPeer(context)(
+                    Effect.gen(function* () {
+                        const blobs = yield* ImageBlobStore
+                        const blob = yield* blobs.get(input.digest)
+                        if (blob === null)
+                            return yield* new ImageBlobNotFound({
+                                digest: input.digest,
+                            })
+                        return {
+                            digest: blob.digest,
+                            data: Buffer.from(blob.data).toString('base64'),
+                        }
+                    })
+                )
+            })
     }
 }

@@ -19,12 +19,12 @@ function setup(input: {
     const assertProjectAccess = vi.fn(() => Effect.void)
     const repository = {
         getServiceProjectId: vi.fn(() =>
-            Promise.resolve(
+            Effect.succeed(
                 input.projectId === undefined ? PROJECT_ID : input.projectId
             )
         ),
         getRuntimeConfigurationSeed: vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 projectId: PROJECT_ID,
                 projectSettings: null,
                 settings: input.settings ?? {},

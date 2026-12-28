@@ -83,7 +83,7 @@ function makeService(
     const service = provideTo(new ServiceRuntimeService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(ServiceRuntimeClientsPort, {
-                effectFor: () => ({
+                bindEffect: () => ({
                     list,
                     redeployStatus,
                     rollback,
@@ -599,7 +599,7 @@ function makePlacementService(options: {
         effect.pipe(
             Effect.provideService(ScreenReadService, reads),
             Effect.provideService(ServiceRuntimeClientsPort, {
-                effectFor: () => ({ listNodes }),
+                bindEffect: () => ({ listNodes }),
             } as unknown as ServiceRuntimeClientsPort['Service'])
         )
     ) as unknown as {
@@ -1125,7 +1125,7 @@ function makeCheckService(checkImageAutoUpdate: ReturnType<typeof vi.fn>) {
     const service = provideTo(new ServiceRuntimeService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(ServiceRuntimeClientsPort, {
-                effectFor: () => ({ checkImageAutoUpdate }),
+                bindEffect: () => ({ checkImageAutoUpdate }),
             } as unknown as ServiceRuntimeClientsPort['Service'])
         )
     ) as unknown as {
@@ -1174,7 +1174,7 @@ function makeVolumeService(runtime: Record<string, ReturnType<typeof vi.fn>>) {
     const service = provideTo(new ServiceRuntimeService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(ServiceRuntimeClientsPort, {
-                effectFor: () => runtime,
+                bindEffect: () => runtime,
             } as unknown as ServiceRuntimeClientsPort['Service'])
         )
     ) as unknown as {

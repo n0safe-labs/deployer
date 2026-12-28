@@ -1,14 +1,9 @@
-import { Effect, type Context } from 'effect'
+import { Effect } from 'effect'
 import z from 'zod/v4'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
-import {
-    TraefikRepository,
-    type TraefikRepositoryShape,
-} from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
 
 import type {
     ServiceTeardownShape,
@@ -63,9 +58,7 @@ function teardownScopeFromEvent(
 export function registerServiceDeletionConsumer(
     consumers: EventConsumerRegistryShape,
     teardown: ServiceTeardownShape,
-    docker: DockerEngineShape,
-    traefik: TraefikRepositoryShape,
-    database: Context.Service.Shape<typeof DatabasePort>
+    docker: DockerEngineShape
 ): Effect.Effect<void, unknown> {
     return consumers.register({
         name: SERVICE_DELETION_CONSUMER_NAME,
@@ -76,9 +69,7 @@ export function registerServiceDeletionConsumer(
                 .teardown(scope)
                 .pipe(
                     Effect.asVoid,
-                    Effect.provideService(DockerEngine, docker),
-                    Effect.provideService(TraefikRepository, traefik),
-                    Effect.provideService(DatabasePort, database)
+                    Effect.provideService(DockerEngine, docker)
                 )
         },
     })

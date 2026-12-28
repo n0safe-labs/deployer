@@ -10,9 +10,9 @@ import type {
 } from '@deployer/bff-contracts'
 import { dockerContract } from '@deployer/runtime-contracts'
 
+import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
-import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
 import { ServiceHealthHistoryRepository } from '../repositories/service-health-history.repository'
 import { ServiceHealthClientsPort } from '../service-health.clients.port'
 
@@ -137,7 +137,7 @@ class ServiceHealthServiceImpl {
                         'containers',
                         Effect.gen(function* () {
                             const clients = yield* ServiceHealthClientsPort
-                            const docker = clients.effectFor(
+                            const docker = clients.bindEffect(
                                 'runtime',
                                 dockerContract
                             )
@@ -237,7 +237,7 @@ class ServiceHealthServiceImpl {
                 'containers',
                 Effect.gen(function* () {
                     const clients = yield* ServiceHealthClientsPort
-                    const docker = clients.effectFor('runtime', dockerContract)
+                    const docker = clients.bindEffect('runtime', dockerContract)
                     return yield* docker.containers.list({
                         query: {
                             limit: CONTAINER_WINDOW,

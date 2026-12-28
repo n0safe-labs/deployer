@@ -1,0 +1,27 @@
+{
+  "name": "jobs-list-happy",
+  "description": "jobs.list returns the service's schedule definitions wrapper.",
+  "procedure": "jobs.list",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/jobs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-jobs-list.schema.json"
+  }
+}

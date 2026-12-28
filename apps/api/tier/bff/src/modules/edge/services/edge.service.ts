@@ -25,7 +25,7 @@ class EdgeServiceImpl {
     private runtime() {
         return Effect.gen(function* () {
             const clients = yield* EdgeClientsPort
-            return clients.effectFor('runtime', edgeFunctionContract)
+            return clients.bindEffect('runtime', edgeFunctionContract)
         })
     }
 

@@ -6,20 +6,17 @@ import {
     count,
     desc,
     eq,
-    gte,
     inArray,
     isNull,
     ne,
-    notInArray,
     or,
     sql,
 } from 'drizzle-orm'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import { projectPlanById } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
-import { user } from '@deployer/schema/global/identity/auth'
 import { platformPlans } from '@deployer/schema/global/platform/app-config'
 import {
     projectCollaborators,
@@ -31,8 +28,14 @@ import {
     variableTemplates,
     serviceEnvironments,
 } from '@deployer/schema/global/project/environment'
-import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    identityInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import { sealProjectSettingsSecrets } from '@deployer/shared/core/modules/secrets/project-settings-secrets'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
@@ -41,11 +44,17 @@ import {
     existsIn,
 } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import {
+    PlatformControlStore,
+    type PlatformPlanRow,
+} from '@deployer/shared/core/modules/platform-control/platform-control.store'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 
 import { ProjectConflict } from '../domain/project/project.errors'
-import { attempt, translateUniqueViolation } from '../project-effects'
+import { refuse } from '../project-effects'
 
 import {
     transformCollaborator,
@@ -74,6 +83,24 @@ import type {
  */
 export function environmentSlug(name: string): string {
     return name.toLowerCase().replace(/[^a-z0-9]/g, '-')
+}
+
+const PEER_READS_MAX_IDS = 500
+
+function chunksOf<T>(items: readonly T[]): T[][] {
+    const chunks: T[][] = []
+    for (let index = 0; index < items.length; index += PEER_READS_MAX_IDS) {
+        chunks.push(items.slice(index, index + PEER_READS_MAX_IDS))
+    }
+    return chunks
+}
+
+function asStorageFailure<A, E>(
+    effect: Effect.Effect<A, E | StorageFailure>
+): Effect.Effect<A, StorageFailure> {
+    return Effect.mapError(effect, (cause) =>
+        cause instanceof StorageFailure ? cause : new StorageFailure({ cause })
+    )
 }
 
 function buildDomainEventEnvelope(input: {
@@ -120,81 +147,77 @@ function outboxRow(
     }
 }
 
-/** Drizzle implementation of the projects aggregate. No constructor DI: every method yields `DatabasePort`. */
+/** Drizzle implementation of the projects aggregate. */
 export class ProjectStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     // ========================================
     // PROJECT CRUD
     // ========================================
 
     findMany(input: ProjectListInput = {} as ProjectListInput) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const sort = input.sortBy ?? 'createdAt'
-                const direction = input.sortDirection ?? 'desc'
-                const limit = input.limit
-                const offset = input.offset
+        return projectStorage((db) => {
+            const sort = input.sortBy ?? 'createdAt'
+            const direction = input.sortDirection ?? 'desc'
+            const limit = input.limit
+            const offset = input.offset
 
-                // The tenant condition is unconditional: a page can never mix
-                // organizations, whichever filter the caller sent.
-                const result = await listBuilder(input.filter)
-                    .where(
-                        and(
-                            eq(
-                                projects.organizationId,
-                                currentOrganizationId()
-                            ),
-                            buildFilterCondition(input.filter, {
-                                id: projects.id,
-                                name: projects.name,
-                                ownerId: projects.ownerId,
-                                memberId: ({ value }) =>
-                                    or(
-                                        eq(projects.ownerId, value),
-                                        existsIn(
-                                            db,
-                                            projectCollaborators,
-                                            and(
-                                                eq(
-                                                    projectCollaborators.projectId,
-                                                    projects.id
-                                                ),
-                                                eq(
-                                                    projectCollaborators.userId,
-                                                    value
-                                                )
+            // The tenant condition is unconditional: a page can never mix
+            // organizations, whichever filter the caller sent.
+            return listBuilder(input.filter)
+                .where(
+                    and(
+                        eq(projects.organizationId, currentOrganizationId()),
+                        buildFilterCondition(input.filter, {
+                            id: projects.id,
+                            name: projects.name,
+                            ownerId: projects.ownerId,
+                            memberId: ({ value }) =>
+                                or(
+                                    eq(projects.ownerId, value),
+                                    existsIn(
+                                        db,
+                                        projectCollaborators,
+                                        and(
+                                            eq(
+                                                projectCollaborators.projectId,
+                                                projects.id
+                                            ),
+                                            eq(
+                                                projectCollaborators.userId,
+                                                value
                                             )
                                         )
-                                    ),
-                            })
-                        )
+                                    )
+                                ),
+                        })
                     )
-                    .order(
-                        sort,
-                        direction,
-                        {
-                            name: projects.name,
-                            createdAt: projects.createdAt,
-                            updatedAt: projects.updatedAt,
-                        },
-                        projects.createdAt
-                    )
-                    .pagination({ limit, offset })
-                    .execute(db, projects)
-
-                return {
-                    data: result.data.map(transformProject),
-                    meta: result.meta,
-                }
-            })
+                )
+                .order(
+                    sort,
+                    direction,
+                    {
+                        name: projects.name,
+                        createdAt: projects.createdAt,
+                        updatedAt: projects.updatedAt,
+                    },
+                    projects.createdAt
+                )
+                .pagination({ limit, offset })
+                .execute(db, projects)
+                .pipe(
+                    Effect.map((result) => ({
+                        data: result.data.map(transformProject),
+                        meta: result.meta,
+                    }))
+                )
         })
     }
 
     findById(id: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(projects)
                     .where(
@@ -206,7 +229,7 @@ export class ProjectStoreImpl {
                     .limit(1)
                 return row ? transformProject(row) : null
             })
-        })
+        )
     }
 
     /**
@@ -215,48 +238,89 @@ export class ProjectStoreImpl {
      */
     findPlanById(planId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
-                    .select()
-                    .from(platformPlans)
-                    .where(eq(platformPlans.id, planId))
-                    .limit(1)
-                return row ? transformPlan(row) : null
-            })
+            const platformOption = yield* Effect.serviceOption(
+                PlatformControlStore
+            )
+            if (Option.isSome(platformOption)) {
+                const plan = yield* refuse(
+                    platformOption.value.getPlatformPlan(planId)
+                )
+                return plan ? transformPlan(plan) : null
+            }
+            return yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(platformPlans)
+                        .where(eq(platformPlans.id, planId))
+                        .limit(1)
+                    return row ? transformPlan(row) : null
+                })
+            )
         })
     }
 
     /** The plan a project currently points at. */
     findPlanForProject(projectId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
-                    .select({ plan: platformPlans })
-                    .from(projects)
-                    .innerJoin(
-                        platformPlans,
-                        eq(platformPlans.id, projects.planId)
-                    )
-                    .where(
-                        and(
-                            eq(projects.id, projectId),
-                            eq(projects.organizationId, currentOrganizationId())
+            const platformOption = yield* Effect.serviceOption(
+                PlatformControlStore
+            )
+            if (Option.isSome(platformOption)) {
+                const row = yield* projectStorage((db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({ planId: projects.planId })
+                            .from(projects)
+                            .where(
+                                and(
+                                    eq(projects.id, projectId),
+                                    eq(
+                                        projects.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
+                            .limit(1)
+                        return row ?? null
+                    })
+                )
+                if (!row) return null
+                const plan = yield* refuse(
+                    platformOption.value.getPlatformPlan(row.planId)
+                )
+                return plan ? transformPlan(plan) : null
+            }
+            return yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select({ plan: platformPlans })
+                        .from(projects)
+                        .innerJoin(
+                            platformPlans,
+                            eq(platformPlans.id, projects.planId)
                         )
-                    )
-                    .limit(1)
-                return row ? transformPlan(row.plan) : null
-            })
+                        .where(
+                            and(
+                                eq(projects.id, projectId),
+                                eq(
+                                    projects.organizationId,
+                                    currentOrganizationId()
+                                )
+                            )
+                        )
+                        .limit(1)
+                    return row ? transformPlan(row.plan) : null
+                })
+            )
         })
     }
 
     /** The plan of the owner's newest project; null when the owner has none. */
     findOwnerPlanId(ownerId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ planId: projects.planId })
                     .from(projects)
                     .where(
@@ -269,15 +333,14 @@ export class ProjectStoreImpl {
                     .limit(1)
                 return row?.planId ?? null
             })
-        })
+        )
     }
 
     /** Live (not archived) projects an owner holds; the plan's `projects` cap. */
     countOwnedLiveProjects(ownerId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ value: count() })
                     .from(projects)
                     .where(
@@ -292,15 +355,14 @@ export class ProjectStoreImpl {
                     )
                 return row?.value ?? 0
             })
-        })
+        )
     }
 
     /** Collaborator rows on a project, excluding the owner's own legacy row. */
     countCollaborators(projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ value: count() })
                     .from(projectCollaborators)
                     .innerJoin(
@@ -315,7 +377,7 @@ export class ProjectStoreImpl {
                     )
                 return row?.value ?? 0
             })
-        })
+        )
     }
 
     /** Move a project onto another plan. `update` emits the outbox event. */
@@ -331,10 +393,9 @@ export class ProjectStoreImpl {
      * pages in SQL.
      */
     findAccessibleProjectIds(userId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const owned = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const owned = yield* db
                     .select({ id: projects.id })
                     .from(projects)
                     .where(
@@ -343,7 +404,7 @@ export class ProjectStoreImpl {
                             eq(projects.organizationId, currentOrganizationId())
                         )
                     )
-                const shared = await db
+                const shared = yield* db
                     .select({ id: projectCollaborators.projectId })
                     .from(projectCollaborators)
                     .innerJoin(
@@ -358,47 +419,42 @@ export class ProjectStoreImpl {
                     )
                 return [...new Set([...owned, ...shared].map((row) => row.id))]
             })
-        })
+        )
     }
 
     create(data: ProjectCreateInput) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
             // The project and its `project.created` outbox row commit together or not at all.
-            const row = yield* database.transaction(
+            const row = yield* projectTransaction((tx) =>
                 Effect.gen(function* () {
-                    const [created] = yield* database.use((tx) =>
-                        tx
-                            .insert(projects)
-                            .values({
-                                id: randomUUID(),
-                                organizationId: currentOrganizationId(),
-                                name: data.name,
-                                description: data.description ?? null,
-                                baseDomain: data.baseDomain ?? null,
-                                network: data.network ?? null,
-                                ownerId: data.ownerId,
-                                planId: data.planId,
-                                // PROJ-022: the two secrets in settings are sealed at this seam.
-                                settings:
-                                    sealProjectSettingsSecrets(
-                                        data.settings ?? null
-                                    ) ?? null,
-                                createdAt: new Date(),
-                                updatedAt: new Date(),
-                            })
-                            .returning()
-                    )
+                    const [created] = yield* tx
+                        .insert(projects)
+                        .values({
+                            id: randomUUID(),
+                            organizationId: currentOrganizationId(),
+                            name: data.name,
+                            description: data.description ?? null,
+                            baseDomain: data.baseDomain ?? null,
+                            network: data.network ?? null,
+                            ownerId: data.ownerId,
+                            planId: data.planId,
+                            // PROJ-022: the two secrets in settings are sealed at this seam.
+                            settings:
+                                sealProjectSettingsSecrets(
+                                    data.settings ?? null
+                                ) ?? null,
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        .returning()
                     if (!created) return undefined
 
-                    yield* database.use((tx) =>
-                        tx.insert(localEventOutbox).values(
-                            outboxRow('project.created', created, {
-                                projectId: created.id,
-                                ownerId: created.ownerId,
-                                name: created.name,
-                            })
-                        )
+                    yield* tx.insert(localEventOutbox).values(
+                        outboxRow('project.created', created, {
+                            projectId: created.id,
+                            ownerId: created.ownerId,
+                            name: created.name,
+                        })
                     )
                     return created
                 })
@@ -413,7 +469,6 @@ export class ProjectStoreImpl {
 
     update(id: string, data: ProjectUpdateInput) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
             const updates: Partial<typeof projects.$inferInsert> = {
                 updatedAt: new Date(),
             }
@@ -451,32 +506,28 @@ export class ProjectStoreImpl {
                     archivedMetadata as (typeof projects.$inferInsert)['metadata']
             }
 
-            const row = yield* database.transaction(
+            const row = yield* projectTransaction((tx) =>
                 Effect.gen(function* () {
-                    const [updated] = yield* database.use((tx) =>
-                        tx
-                            .update(projects)
-                            .set(updates)
-                            .where(
-                                and(
-                                    eq(projects.id, id),
-                                    eq(
-                                        projects.organizationId,
-                                        currentOrganizationId()
-                                    )
+                    const [updated] = yield* tx
+                        .update(projects)
+                        .set(updates)
+                        .where(
+                            and(
+                                eq(projects.id, id),
+                                eq(
+                                    projects.organizationId,
+                                    currentOrganizationId()
                                 )
                             )
-                            .returning()
-                    )
+                        )
+                        .returning()
                     if (!updated) return undefined
 
-                    yield* database.use((tx) =>
-                        tx.insert(localEventOutbox).values(
-                            outboxRow('project.updated', updated, {
-                                projectId: updated.id,
-                                ownerId: updated.ownerId,
-                            })
-                        )
+                    yield* tx.insert(localEventOutbox).values(
+                        outboxRow('project.updated', updated, {
+                            projectId: updated.id,
+                            ownerId: updated.ownerId,
+                        })
                     )
                     return updated
                 })
@@ -502,10 +553,9 @@ export class ProjectStoreImpl {
             baseDomain?: string | null
         } = {}
     ) {
-        return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((tx) =>
-                tx
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .update(projects)
                     .set({
                         ...(columns.name === undefined
@@ -529,59 +579,50 @@ export class ProjectStoreImpl {
                         )
                     )
                     .returning()
-            )
-            return row ? transformProject(row) : null
-        })
+                return row ? transformProject(row) : null
+            })
+        )
     }
 
     delete(id: string) {
-        return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.transaction(
-                Effect.gen(function* () {
-                    const [existing] = yield* database.use((tx) =>
-                        tx
-                            .select()
-                            .from(projects)
-                            .where(
-                                and(
-                                    eq(projects.id, id),
-                                    eq(
-                                        projects.organizationId,
-                                        currentOrganizationId()
-                                    )
-                                )
+        return projectTransaction((tx) =>
+            Effect.gen(function* () {
+                const [existing] = yield* tx
+                    .select()
+                    .from(projects)
+                    .where(
+                        and(
+                            eq(projects.id, id),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
                             )
-                            .limit(1)
-                    )
-
-                    yield* database.use((tx) =>
-                        tx
-                            .delete(projects)
-                            .where(
-                                and(
-                                    eq(projects.id, id),
-                                    eq(
-                                        projects.organizationId,
-                                        currentOrganizationId()
-                                    )
-                                )
-                            )
-                    )
-
-                    if (!existing) return
-
-                    yield* database.use((tx) =>
-                        tx.insert(localEventOutbox).values(
-                            outboxRow('project.deleted', existing, {
-                                projectId: existing.id,
-                                ownerId: existing.ownerId,
-                            })
                         )
                     )
-                })
-            )
-        })
+                    .limit(1)
+
+                yield* tx
+                    .delete(projects)
+                    .where(
+                        and(
+                            eq(projects.id, id),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
+
+                if (!existing) return
+
+                yield* tx.insert(localEventOutbox).values(
+                    outboxRow('project.deleted', existing, {
+                        projectId: existing.id,
+                        ownerId: existing.ownerId,
+                    })
+                )
+            })
+        )
     }
 
     // ========================================
@@ -593,10 +634,9 @@ export class ProjectStoreImpl {
      * so the contract refuses the delete while this is non-zero.
      */
     countServices(projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ count: count() })
                     .from(services)
                     .where(
@@ -607,7 +647,7 @@ export class ProjectStoreImpl {
                     )
                 return row?.count ?? 0
             })
-        })
+        )
     }
 
     /**
@@ -619,62 +659,56 @@ export class ProjectStoreImpl {
      * row), so the team table can size itself from the same payload.
      */
     getProjectStatsMany(ids: readonly string[]) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(
-                async (): Promise<Map<string, ProjectStats>> => {
-                    const stats = new Map<string, ProjectStats>()
-                    for (const id of ids) {
-                        stats.set(id, {
-                            _count: {
-                                services: 0,
-                                environments: 0,
-                                members: 1,
-                            },
-                            latestDeployment: null,
-                            plan: projectPlanById('free'),
-                            usage: {
-                                deploymentsThisMonth: 0,
-                                liveDeployments: 0,
-                            },
-                        })
-                    }
-                    if (ids.length === 0) return stats
+            const platformOption = yield* Effect.serviceOption(
+                PlatformControlStore
+            )
+            const stats = new Map<string, ProjectStats>()
+            for (const id of ids) {
+                stats.set(id, {
+                    _count: {
+                        services: 0,
+                        environments: 0,
+                        members: 1,
+                    },
+                    latestDeployment: null,
+                    plan: projectPlanById('free'),
+                    usage: {
+                        deploymentsThisMonth: 0,
+                        liveDeployments: 0,
+                    },
+                })
+            }
+            if (ids.length === 0) return stats
 
-                    const now = new Date()
-                    const monthStart = new Date(
-                        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
-                    )
+            const now = new Date()
+            const monthStart = new Date(
+                Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+            )
 
-                    const [
-                        serviceRows,
-                        environmentRows,
-                        collaboratorRows,
-                        latestRows,
-                        planRows,
-                        monthlyDeploymentRows,
-                        liveDeploymentRows,
-                    ] = await Promise.all([
-                        db
+            const { serviceRows, environmentRows, collaboratorRows } =
+                yield* projectStorage((db) =>
+                    Effect.gen(function* () {
+                        const serviceRows = yield* db
                             .select({
+                                id: services.id,
                                 projectId: services.projectId,
-                                value: count(),
                             })
                             .from(services)
                             .where(inArray(services.projectId, [...ids]))
-                            .groupBy(services.projectId),
-                        db
+                        const environmentRows = yield* db
                             .select({
                                 projectId: environments.projectId,
                                 value: count(),
                             })
                             .from(environments)
                             .where(inArray(environments.projectId, [...ids]))
-                            .groupBy(environments.projectId),
+                            .groupBy(environments.projectId)
                         // Members = collaborators + the owner. The owner is the
                         // project row's `ownerId`, so an owner collaborator row
                         // (a transfer keeps one) is not counted twice.
-                        db
+                        const collaboratorRows = yield* db
                             .select({
                                 projectId: projectCollaborators.projectId,
                                 value: count(),
@@ -695,112 +729,118 @@ export class ProjectStoreImpl {
                                     )
                                 )
                             )
-                            .groupBy(projectCollaborators.projectId),
-                        db
-                            .selectDistinctOn([services.projectId], {
-                                projectId: services.projectId,
-                                id: deployments.id,
-                                status: deployments.status,
-                                createdAt: deployments.createdAt,
-                            })
-                            .from(deployments)
-                            .innerJoin(
-                                services,
-                                eq(services.id, deployments.serviceId)
-                            )
-                            .where(inArray(services.projectId, [...ids]))
-                            .orderBy(
-                                services.projectId,
-                                desc(deployments.createdAt)
-                            ),
-                        db
-                            .select({
-                                projectId: projects.id,
-                                plan: platformPlans,
-                            })
-                            .from(projects)
-                            .innerJoin(
-                                platformPlans,
-                                eq(platformPlans.id, projects.planId)
-                            )
-                            .where(inArray(projects.id, [...ids])),
-                        db
-                            .select({
-                                projectId: services.projectId,
-                                value: count(),
-                            })
-                            .from(deployments)
-                            .innerJoin(
-                                services,
-                                eq(services.id, deployments.serviceId)
-                            )
-                            .where(
-                                and(
-                                    inArray(services.projectId, [...ids]),
-                                    gte(deployments.createdAt, monthStart)
-                                )
-                            )
-                            .groupBy(services.projectId),
-                        db
-                            .select({
-                                projectId: services.projectId,
-                                value: count(),
-                            })
-                            .from(deployments)
-                            .innerJoin(
-                                services,
-                                eq(services.id, deployments.serviceId)
-                            )
-                            .where(
-                                and(
-                                    inArray(services.projectId, [...ids]),
-                                    notInArray(deployments.status, [
-                                        'success',
-                                        'failed',
-                                        'cancelled',
-                                    ])
-                                )
-                            )
-                            .groupBy(services.projectId),
-                    ])
+                            .groupBy(projectCollaborators.projectId)
+                        return {
+                            serviceRows,
+                            environmentRows,
+                            collaboratorRows,
+                        }
+                    })
+                )
 
-                    for (const row of serviceRows) {
-                        const entry = stats.get(row.projectId)
-                        if (entry) entry._count.services = row.value
-                    }
-                    for (const row of environmentRows) {
-                        const entry = stats.get(row.projectId)
-                        if (entry) entry._count.environments = row.value
-                    }
-                    for (const row of collaboratorRows) {
-                        const entry = stats.get(row.projectId)
-                        if (entry) entry._count.members = row.value + 1
-                    }
-                    for (const row of latestRows) {
-                        const entry = stats.get(row.projectId)
-                        if (entry) {
+            const serviceProjectById = new Map<string, string>()
+            for (const row of serviceRows) {
+                serviceProjectById.set(row.id, row.projectId)
+                const entry = stats.get(row.projectId)
+                if (entry) entry._count.services += 1
+            }
+            const serviceIds = serviceRows.map((row) => row.id)
+            if (serviceIds.length > 0) {
+                const peer = yield* requirePeerReads(peerReads)
+                const latestCreatedAt = new Map<string, number>()
+                for (const idsChunk of chunksOf(serviceIds)) {
+                    const { stats: deploymentStats } =
+                        yield* asStorageFailure(
+                            peer.call(
+                                'runtime',
+                                runtimeInternalReadsContract,
+                                (client) =>
+                                    client.deploymentStatsByService({
+                                        serviceIds: idsChunk,
+                                        monthStart,
+                                    })
+                            )
+                        )
+                    for (const stat of deploymentStats) {
+                        const projectId = serviceProjectById.get(stat.serviceId)
+                        const entry = projectId
+                            ? stats.get(projectId)
+                            : undefined
+                        if (projectId === undefined || entry === undefined)
+                            continue
+                        entry.usage.deploymentsThisMonth += stat.thisMonth
+                        entry.usage.liveDeployments += stat.live
+                        if (stat.latest === null) continue
+                        const createdAt = stat.latest.createdAt.getTime()
+                        if (
+                            entry.latestDeployment === null ||
+                            createdAt >
+                                (latestCreatedAt.get(projectId) ?? -Infinity)
+                        ) {
+                            latestCreatedAt.set(projectId, createdAt)
                             entry.latestDeployment = {
-                                id: row.id,
-                                status: row.status,
-                                createdAt: row.createdAt.toISOString(),
+                                id: stat.latest.id,
+                                status: stat.latest.status,
+                                createdAt: stat.latest.createdAt.toISOString(),
                             }
                         }
                     }
-                    for (const row of planRows) {
-                        const entry = stats.get(row.projectId)
-                        if (entry) entry.plan = transformPlan(row.plan)
-                    }
-                    for (const row of monthlyDeploymentRows) {
-                        const entry = stats.get(row.projectId)
-                        if (entry) entry.usage.deploymentsThisMonth = row.value
-                    }
-                    for (const row of liveDeploymentRows) {
-                        const entry = stats.get(row.projectId)
-                        if (entry) entry.usage.liveDeployments = row.value
-                    }
-                    return stats
                 }
-            )
+            }
+
+            let planRows: Array<{ projectId: string; plan: PlatformPlanRow }>
+            if (Option.isSome(platformOption)) {
+                const platform = platformOption.value
+                const rows = yield* projectStorage((db) =>
+                    db
+                        .select({
+                            projectId: projects.id,
+                            planId: projects.planId,
+                        })
+                        .from(projects)
+                        .where(inArray(projects.id, [...ids]))
+                )
+                const planIds = [...new Set(rows.map((row) => row.planId))]
+                const plans = new Map<string, PlatformPlanRow | null>()
+                for (const planId of planIds) {
+                    plans.set(
+                        planId,
+                        yield* refuse(platform.getPlatformPlan(planId))
+                    )
+                }
+                planRows = rows.flatMap((row) => {
+                    const plan = plans.get(row.planId)
+                    return plan ? [{ projectId: row.projectId, plan }] : []
+                })
+            } else {
+                planRows = yield* projectStorage((db) =>
+                    db
+                        .select({
+                            projectId: projects.id,
+                            plan: platformPlans,
+                        })
+                        .from(projects)
+                        .innerJoin(
+                            platformPlans,
+                            eq(platformPlans.id, projects.planId)
+                        )
+                        .where(inArray(projects.id, [...ids]))
+                )
+            }
+
+            for (const row of environmentRows) {
+                const entry = stats.get(row.projectId)
+                if (entry) entry._count.environments = row.value
+            }
+            for (const row of collaboratorRows) {
+                const entry = stats.get(row.projectId)
+                if (entry) entry._count.members = row.value + 1
+            }
+            for (const row of planRows) {
+                const entry = stats.get(row.projectId)
+                if (entry) entry.plan = transformPlan(row.plan)
+            }
+            return stats
         })
     }
 
@@ -825,24 +865,22 @@ export class ProjectStoreImpl {
     // ========================================
 
     findCollaboratorsByProject(projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
                     .select()
                     .from(projectCollaborators)
                     .where(eq(projectCollaborators.projectId, projectId))
                     .orderBy(asc(projectCollaborators.createdAt))
                 return rows.map(transformCollaborator)
             })
-        })
+        )
     }
 
     findCollaboratorByUserAndProject(userId: string, projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(projectCollaborators)
                     .where(
@@ -854,7 +892,7 @@ export class ProjectStoreImpl {
                     .limit(1)
                 return row ? transformCollaborator(row) : null
             })
-        })
+        )
     }
 
     /**
@@ -869,111 +907,93 @@ export class ProjectStoreImpl {
      * statement instead of surfacing as a driver error.
      */
     createCollaborator(data: CollaboratorCreateInput, limit: number) {
-        return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            return yield* database.transaction(
-                Effect.gen(function* () {
-                    const [project] = yield* database.use((tx) =>
-                        tx
-                            .select({ id: projects.id })
-                            .from(projects)
-                            .where(
-                                and(
-                                    eq(projects.id, data.projectId),
-                                    eq(
-                                        projects.organizationId,
-                                        currentOrganizationId()
-                                    )
-                                )
+        return projectTransaction((tx) =>
+            Effect.gen(function* () {
+                const [project] = yield* tx
+                    .select({ id: projects.id })
+                    .from(projects)
+                    .where(
+                        and(
+                            eq(projects.id, data.projectId),
+                            eq(
+                                projects.organizationId,
+                                currentOrganizationId()
                             )
-                            .for('update')
+                        )
                     )
-                    if (!project) {
-                        return {
-                            ok: false as const,
-                            reason: 'missing' as const,
-                        }
-                    }
-
-                    const existing = yield* database.use((tx) =>
-                        tx
-                            .select({ id: projectCollaborators.id })
-                            .from(projectCollaborators)
-                            .where(
-                                and(
-                                    eq(
-                                        projectCollaborators.projectId,
-                                        data.projectId
-                                    ),
-                                    eq(projectCollaborators.userId, data.userId)
-                                )
-                            )
-                            .limit(1)
-                    )
-                    if (existing.length > 0) {
-                        return {
-                            ok: false as const,
-                            reason: 'duplicate' as const,
-                        }
-                    }
-
-                    const [total] = yield* database.use((tx) =>
-                        tx
-                            .select({ value: count() })
-                            .from(projectCollaborators)
-                            .where(
-                                eq(
-                                    projectCollaborators.projectId,
-                                    data.projectId
-                                )
-                            )
-                    )
-                    if ((total?.value ?? 0) >= limit) {
-                        return { ok: false as const, reason: 'limit' as const }
-                    }
-
-                    const [row] = yield* database.use((tx) =>
-                        tx
-                            .insert(projectCollaborators)
-                            .values({
-                                id: randomUUID(),
-                                projectId: data.projectId,
-                                userId: data.userId,
-                                role: data.role,
-                                permissions: data.permissions ?? null,
-                                invitedBy: data.invitedBy,
-                                invitedAt: new Date(),
-                                acceptedAt: null,
-                                createdAt: new Date(),
-                                updatedAt: new Date(),
-                            })
-                            .onConflictDoNothing({
-                                target: [
-                                    projectCollaborators.projectId,
-                                    projectCollaborators.userId,
-                                ],
-                            })
-                            .returning()
-                    )
-                    if (!row) {
-                        return {
-                            ok: false as const,
-                            reason: 'duplicate' as const,
-                        }
-                    }
+                    .for('update')
+                if (!project) {
                     return {
-                        ok: true as const,
-                        collaborator: transformCollaborator(row),
+                        ok: false as const,
+                        reason: 'missing' as const,
                     }
-                })
-            )
-        })
+                }
+
+                const existing = yield* tx
+                    .select({ id: projectCollaborators.id })
+                    .from(projectCollaborators)
+                    .where(
+                        and(
+                            eq(projectCollaborators.projectId, data.projectId),
+                            eq(projectCollaborators.userId, data.userId)
+                        )
+                    )
+                    .limit(1)
+                if (existing.length > 0) {
+                    return {
+                        ok: false as const,
+                        reason: 'duplicate' as const,
+                    }
+                }
+
+                const [total] = yield* tx
+                    .select({ value: count() })
+                    .from(projectCollaborators)
+                    .where(
+                        eq(projectCollaborators.projectId, data.projectId)
+                    )
+                if ((total?.value ?? 0) >= limit) {
+                    return { ok: false as const, reason: 'limit' as const }
+                }
+
+                const [row] = yield* tx
+                    .insert(projectCollaborators)
+                    .values({
+                        id: randomUUID(),
+                        projectId: data.projectId,
+                        userId: data.userId,
+                        role: data.role,
+                        permissions: data.permissions ?? null,
+                        invitedBy: data.invitedBy,
+                        invitedAt: new Date(),
+                        acceptedAt: null,
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+                    .onConflictDoNothing({
+                        target: [
+                            projectCollaborators.projectId,
+                            projectCollaborators.userId,
+                        ],
+                    })
+                    .returning()
+                if (!row) {
+                    return {
+                        ok: false as const,
+                        reason: 'duplicate' as const,
+                    }
+                }
+                return {
+                    ok: true as const,
+                    collaborator: transformCollaborator(row),
+                }
+            })
+        )
     }
 
     updateCollaborator(collaboratorId: string, data: CollaboratorUpdateInput) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 const updates: Partial<
                     typeof projectCollaborators.$inferInsert
                 > = { updatedAt: new Date() }
@@ -981,21 +1001,20 @@ export class ProjectStoreImpl {
                 if (data.permissions !== undefined)
                     updates.permissions = data.permissions
 
-                const [row] = await db
+                const [row] = yield* db
                     .update(projectCollaborators)
                     .set(updates)
                     .where(eq(projectCollaborators.id, collaboratorId))
                     .returning()
                 return row ? transformCollaborator(row) : null
             })
-        })
+        )
     }
 
     deleteCollaboratorByUserAndProject(userId: string, projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            yield* attempt(async () => {
-                await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                yield* db
                     .delete(projectCollaborators)
                     .where(
                         and(
@@ -1004,7 +1023,7 @@ export class ProjectStoreImpl {
                         )
                     )
             })
-        })
+        )
     }
 
     /**
@@ -1018,25 +1037,22 @@ export class ProjectStoreImpl {
      */
     transferOwnership(projectId: string, fromUserId: string, toUserId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const row = yield* database.transaction(
+            const row = yield* projectTransaction((tx) =>
                 Effect.gen(function* () {
-                    const [updated] = yield* database.use((tx) =>
-                        tx
-                            .update(projects)
-                            .set({ ownerId: toUserId, updatedAt: new Date() })
-                            .where(
-                                and(
-                                    eq(projects.id, projectId),
-                                    eq(projects.ownerId, fromUserId),
-                                    eq(
-                                        projects.organizationId,
-                                        currentOrganizationId()
-                                    )
+                    const [updated] = yield* tx
+                        .update(projects)
+                        .set({ ownerId: toUserId, updatedAt: new Date() })
+                        .where(
+                            and(
+                                eq(projects.id, projectId),
+                                eq(projects.ownerId, fromUserId),
+                                eq(
+                                    projects.organizationId,
+                                    currentOrganizationId()
                                 )
                             )
-                            .returning()
-                    )
+                        )
+                        .returning()
                     // The WHERE carried the old owner: a concurrent transfer loses
                     // here instead of demoting the wrong person.
                     if (!updated) return null
@@ -1044,77 +1060,61 @@ export class ProjectStoreImpl {
                     // The previous owner becomes a maintainer. Delete anything
                     // they already had first: the table holds at most one row per
                     // (project, user), whatever role that row carried.
-                    yield* database.use((tx) =>
-                        tx
-                            .delete(projectCollaborators)
-                            .where(
-                                and(
-                                    eq(
-                                        projectCollaborators.projectId,
-                                        projectId
-                                    ),
-                                    eq(projectCollaborators.userId, fromUserId)
-                                )
+                    yield* tx
+                        .delete(projectCollaborators)
+                        .where(
+                            and(
+                                eq(projectCollaborators.projectId, projectId),
+                                eq(projectCollaborators.userId, fromUserId)
                             )
-                    )
-                    yield* database.use((tx) =>
-                        tx.insert(projectCollaborators).values({
+                        )
+                    yield* tx.insert(projectCollaborators).values({
+                        id: randomUUID(),
+                        projectId,
+                        userId: fromUserId,
+                        role: 'maintainer',
+                        permissions: null,
+                        invitedBy: toUserId,
+                        invitedAt: new Date(),
+                        acceptedAt: new Date(),
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+
+                    const promoted = yield* tx
+                        .update(projectCollaborators)
+                        .set({ role: 'owner', updatedAt: new Date() })
+                        .where(
+                            and(
+                                eq(projectCollaborators.projectId, projectId),
+                                eq(projectCollaborators.userId, toUserId)
+                            )
+                        )
+                        .returning({ id: projectCollaborators.id })
+                    // A legacy project may have no row for the target; insert one
+                    // so the owner is always listed (ownership is a project-row
+                    // fact, but the team table reads members).
+                    if (promoted.length === 0) {
+                        yield* tx.insert(projectCollaborators).values({
                             id: randomUUID(),
                             projectId,
-                            userId: fromUserId,
-                            role: 'maintainer',
+                            userId: toUserId,
+                            role: 'owner',
                             permissions: null,
-                            invitedBy: toUserId,
+                            invitedBy: fromUserId,
                             invitedAt: new Date(),
                             acceptedAt: new Date(),
                             createdAt: new Date(),
                             updatedAt: new Date(),
                         })
-                    )
-
-                    const promoted = yield* database.use((tx) =>
-                        tx
-                            .update(projectCollaborators)
-                            .set({ role: 'owner', updatedAt: new Date() })
-                            .where(
-                                and(
-                                    eq(
-                                        projectCollaborators.projectId,
-                                        projectId
-                                    ),
-                                    eq(projectCollaborators.userId, toUserId)
-                                )
-                            )
-                            .returning({ id: projectCollaborators.id })
-                    )
-                    // A legacy project may have no row for the target; insert one
-                    // so the owner is always listed (ownership is a project-row
-                    // fact, but the team table reads members).
-                    if (promoted.length === 0) {
-                        yield* database.use((tx) =>
-                            tx.insert(projectCollaborators).values({
-                                id: randomUUID(),
-                                projectId,
-                                userId: toUserId,
-                                role: 'owner',
-                                permissions: null,
-                                invitedBy: fromUserId,
-                                invitedAt: new Date(),
-                                acceptedAt: new Date(),
-                                createdAt: new Date(),
-                                updatedAt: new Date(),
-                            })
-                        )
                     }
 
-                    yield* database.use((tx) =>
-                        tx.insert(localEventOutbox).values(
-                            outboxRow('project.ownerTransferred', updated, {
-                                projectId,
-                                previousOwnerId: fromUserId,
-                                ownerId: toUserId,
-                            })
-                        )
+                    yield* tx.insert(localEventOutbox).values(
+                        outboxRow('project.ownerTransferred', updated, {
+                            projectId,
+                            previousOwnerId: fromUserId,
+                            ownerId: toUserId,
+                        })
                     )
                     return updated
                 })
@@ -1128,9 +1128,8 @@ export class ProjectStoreImpl {
     // ========================================
 
     findEnvironmentsByProject(projectId: string, kind?: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 const conditions = [
                     eq(environments.projectId, projectId),
                     eq(environments.organizationId, currentOrganizationId()),
@@ -1143,21 +1142,20 @@ export class ProjectStoreImpl {
                         )
                     )
                 }
-                const rows = await db
+                const rows = yield* db
                     .select()
                     .from(environments)
                     .where(and(...conditions))
                     .orderBy(desc(environments.createdAt))
                 return rows.map(transformEnvironment)
             })
-        })
+        )
     }
 
     findEnvironmentById(environmentId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(environments)
                     .where(
@@ -1172,7 +1170,7 @@ export class ProjectStoreImpl {
                     .limit(1)
                 return row ? transformEnvironment(row) : null
             })
-        })
+        )
     }
 
     /**
@@ -1187,10 +1185,9 @@ export class ProjectStoreImpl {
         slug: string,
         excludeId?: string
     ) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({
                         name: environments.name,
                         slug: environments.slug,
@@ -1215,14 +1212,13 @@ export class ProjectStoreImpl {
                     .limit(1)
                 return row ?? null
             })
-        })
+        )
     }
 
     countEnabledServicesForEnvironment(environmentId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ count: count() })
                     .from(serviceEnvironments)
                     .where(
@@ -1236,7 +1232,7 @@ export class ProjectStoreImpl {
                     )
                 return row?.count ?? 0
             })
-        })
+        )
     }
 
     /**
@@ -1245,24 +1241,23 @@ export class ProjectStoreImpl {
      * would cascade their overrides with them.
      */
     countServiceEnvironmentLinks(environmentId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ count: count() })
                     .from(serviceEnvironments)
                     .where(eq(serviceEnvironments.environmentId, environmentId))
                 return row?.count ?? 0
             })
-        })
+        )
     }
 
     /** The latest deployment status per enabled service in an environment (for its health). */
     findEnvironmentDeploymentStatuses(environmentId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const links = await db
+            const links = yield* projectStorage((db) =>
+                db
                     .select({ serviceId: serviceEnvironments.serviceId })
                     .from(serviceEnvironments)
                     .where(
@@ -1274,33 +1269,33 @@ export class ProjectStoreImpl {
                             eq(serviceEnvironments.isEnabled, true)
                         )
                     )
-                const serviceIds = links.map((link) => link.serviceId)
-                if (serviceIds.length === 0) {
-                    return { serviceIds, latestStatusByService: {} }
-                }
+            )
+            const serviceIds = links.map((link) => link.serviceId)
+            if (serviceIds.length === 0) {
+                return { serviceIds, latestStatusByService: {} }
+            }
 
-                const rows = await db
-                    .select({
-                        serviceId: deployments.serviceId,
-                        status: deployments.status,
-                    })
-                    .from(deployments)
-                    .where(
-                        and(
-                            inArray(deployments.serviceId, serviceIds),
-                            eq(deployments.environmentId, environmentId)
-                        )
+            const peer = yield* requirePeerReads(peerReads)
+            const latestStatusByService: Record<string, string> = {}
+            for (const idsChunk of chunksOf(serviceIds)) {
+                const { rows } = yield* asStorageFailure(
+                    peer.call(
+                        'runtime',
+                        runtimeInternalReadsContract,
+                        (client) =>
+                            client.environmentDeploymentStatuses({
+                                environmentId,
+                                serviceIds: idsChunk,
+                            })
                     )
-                    .orderBy(desc(deployments.createdAt))
-
-                const latestStatusByService: Record<string, string> = {}
+                )
                 for (const row of rows) {
                     if (!(row.serviceId in latestStatusByService)) {
                         latestStatusByService[row.serviceId] = row.status
                     }
                 }
-                return { serviceIds, latestStatusByService }
-            })
+            }
+            return { serviceIds, latestStatusByService }
         })
     }
 
@@ -1317,35 +1312,26 @@ export class ProjectStoreImpl {
         environmentId: string,
         serviceId?: string | null
     ) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
-                    .select({
-                        completedAt: deployments.deployCompletedAt,
-                        createdAt: deployments.createdAt,
-                    })
-                    .from(deployments)
-                    .where(
-                        and(
-                            eq(deployments.environmentId, environmentId),
-                            eq(
-                                deployments.organizationId,
-                                currentOrganizationId()
-                            ),
-                            eq(deployments.status, 'success'),
+            const peer = yield* requirePeerReads(peerReads)
+            const { deployment } = yield* asStorageFailure(
+                peer.call(
+                    'runtime',
+                    runtimeInternalReadsContract,
+                    (client) =>
+                        client.latestSuccessfulDeploymentAt({
+                            environmentId,
                             ...(serviceId === undefined || serviceId === null
-                                ? []
-                                : [eq(deployments.serviceId, serviceId)])
-                        )
-                    )
-                    .orderBy(desc(deployments.createdAt))
-                    .limit(1)
-                const row = rows[0]
-                return row === undefined
-                    ? null
-                    : (row.completedAt ?? row.createdAt)
-            })
+                                ? {}
+                                : { serviceId }),
+                            organizationId: currentOrganizationId(),
+                        })
+                )
+            )
+            return deployment === null
+                ? null
+                : (deployment.deployCompletedAt ?? deployment.createdAt)
         })
     }
 
@@ -1354,10 +1340,9 @@ export class ProjectStoreImpl {
         environmentId: string,
         status: 'healthy' | 'updating' | 'error' | 'pending' | 'inactive'
     ) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            yield* attempt(async () => {
-                await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                yield* db
                     .update(environments)
                     .set({ status, updatedAt: new Date() })
                     .where(
@@ -1370,46 +1355,42 @@ export class ProjectStoreImpl {
                         )
                     )
             })
-        })
+        )
     }
 
     createEnvironment(data: EnvironmentCreateInput) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
             const slug = environmentSlug(data.name)
-            const inserted = yield* translateUniqueViolation(
-                database.use((db) =>
-                    db
-                        .insert(environments)
-                        .values({
-                            id: randomUUID(),
-                            organizationId: currentOrganizationId(),
-                            projectId: data.projectId,
-                            name: data.name,
-                            slug,
-                            description: data.description ?? null,
-                            kind: data.kind,
-                            type: data.type,
-                            rules: data.rules ?? null,
-                            trigger: data.trigger ?? null,
-                            status: 'pending',
-                            isActive: true,
-                            domainConfig: data.domainConfig ?? null,
-                            deploymentConfig: data.deploymentConfig ?? null,
-                            // No column for the approval gate: it lives beside
-                            // the rest of the environment's metadata.
-                            metadata: {
-                                ...(data.metadata ?? {}),
-                                requireApproval: data.requireApproval ?? false,
-                            },
-                            createdBy: data.createdBy,
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        .returning()
-                )
+            const [row] = yield* projectStorage((db) =>
+                db
+                    .insert(environments)
+                    .values({
+                        id: randomUUID(),
+                        organizationId: currentOrganizationId(),
+                        projectId: data.projectId,
+                        name: data.name,
+                        slug,
+                        description: data.description ?? null,
+                        kind: data.kind,
+                        type: data.type,
+                        rules: data.rules ?? null,
+                        trigger: data.trigger ?? null,
+                        status: 'pending',
+                        isActive: true,
+                        domainConfig: data.domainConfig ?? null,
+                        deploymentConfig: data.deploymentConfig ?? null,
+                        // No column for the approval gate: it lives beside
+                        // the rest of the environment's metadata.
+                        metadata: {
+                            ...(data.metadata ?? {}),
+                            requireApproval: data.requireApproval ?? false,
+                        },
+                        createdBy: data.createdBy,
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+                    .returning()
             )
-            const [row] = inserted
             if (!row)
                 return yield* Effect.fail(
                     new ProjectConflict({
@@ -1421,9 +1402,8 @@ export class ProjectStoreImpl {
     }
 
     updateEnvironment(environmentId: string, data: EnvironmentUpdateInput) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 const updates: Partial<typeof environments.$inferInsert> = {
                     updatedAt: new Date(),
                 }
@@ -1460,7 +1440,7 @@ export class ProjectStoreImpl {
                     }
                 }
 
-                const [row] = await db
+                const [row] = yield* db
                     .update(environments)
                     .set(updates)
                     .where(
@@ -1475,14 +1455,13 @@ export class ProjectStoreImpl {
                     .returning()
                 return row ? transformEnvironment(row) : null
             })
-        })
+        )
     }
 
     deleteEnvironment(environmentId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            yield* attempt(async () => {
-                await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                yield* db
                     .delete(environments)
                     .where(
                         and(
@@ -1494,7 +1473,7 @@ export class ProjectStoreImpl {
                         )
                     )
             })
-        })
+        )
     }
 
     // ========================================
@@ -1503,10 +1482,9 @@ export class ProjectStoreImpl {
 
     /** Resolve a service's owning project id (for link ownership checks). */
     findServiceProjectId(serviceId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ projectId: services.projectId })
                     .from(services)
                     .where(
@@ -1518,43 +1496,40 @@ export class ProjectStoreImpl {
                     .limit(1)
                 return row?.projectId ?? null
             })
-        })
+        )
     }
 
     /** List all service↔environment links for a project (with names). */
     findServiceEnvironmentLinksByProject(projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                return db
-                    .select({
-                        id: serviceEnvironments.id,
-                        serviceId: serviceEnvironments.serviceId,
-                        environmentId: serviceEnvironments.environmentId,
-                        isEnabled: serviceEnvironments.isEnabled,
-                        overrides: serviceEnvironments.overrides,
-                        serviceName: services.name,
-                        environmentName: environments.name,
-                        environmentKind: environments.kind,
-                    })
-                    .from(serviceEnvironments)
-                    .innerJoin(
-                        services,
-                        eq(services.id, serviceEnvironments.serviceId)
+        return projectStorage((db) =>
+            db
+                .select({
+                    id: serviceEnvironments.id,
+                    serviceId: serviceEnvironments.serviceId,
+                    environmentId: serviceEnvironments.environmentId,
+                    isEnabled: serviceEnvironments.isEnabled,
+                    overrides: serviceEnvironments.overrides,
+                    serviceName: services.name,
+                    environmentName: environments.name,
+                    environmentKind: environments.kind,
+                })
+                .from(serviceEnvironments)
+                .innerJoin(
+                    services,
+                    eq(services.id, serviceEnvironments.serviceId)
+                )
+                .innerJoin(
+                    environments,
+                    eq(environments.id, serviceEnvironments.environmentId)
+                )
+                .where(
+                    and(
+                        eq(services.projectId, projectId),
+                        eq(services.organizationId, currentOrganizationId())
                     )
-                    .innerJoin(
-                        environments,
-                        eq(environments.id, serviceEnvironments.environmentId)
-                    )
-                    .where(
-                        and(
-                            eq(services.projectId, projectId),
-                            eq(services.organizationId, currentOrganizationId())
-                        )
-                    )
-                    .orderBy(asc(environments.name), asc(services.name))
-            })
-        })
+                )
+                .orderBy(asc(environments.name), asc(services.name))
+        )
     }
 
     /** Upsert a service↔environment link (enable/disable + overrides). */
@@ -1565,9 +1540,8 @@ export class ProjectStoreImpl {
         overrides?: Record<string, unknown> | null
     }) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use(async (db) => {
-                const upserted = await db
+            const [row] = yield* projectStorage((db) =>
+                db
                     .insert(serviceEnvironments)
                     .values({
                         id: randomUUID(),
@@ -1591,8 +1565,7 @@ export class ProjectStoreImpl {
                         },
                     })
                     .returning()
-                return upserted
-            })
+            )
             if (!row)
                 return yield* Effect.fail(
                     new ProjectConflict({
@@ -1608,12 +1581,11 @@ export class ProjectStoreImpl {
     // ========================================
 
     findTemplatesByProject(projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 // PROJ-008: a template is visible to the project that owns it and
                 // to every project when it has no owner (platform-curated ones).
-                const rows = await db
+                const rows = yield* db
                     .select()
                     .from(variableTemplates)
                     .where(
@@ -1625,14 +1597,13 @@ export class ProjectStoreImpl {
                     .orderBy(desc(variableTemplates.updatedAt))
                 return rows.map(transformTemplate)
             })
-        })
+        )
     }
 
     findTemplateById(templateId: string, projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(variableTemplates)
                     .where(
@@ -1649,14 +1620,13 @@ export class ProjectStoreImpl {
                     .limit(1)
                 return row ? transformTemplate(row) : null
             })
-        })
+        )
     }
 
     createTemplate(data: TemplateCreateInput) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const row = yield* attempt(async () => {
-                const [row] = await db
+            const [row] = yield* projectStorage((db) =>
+                db
                     .insert(variableTemplates)
                     .values({
                         id: randomUUID(),
@@ -1671,8 +1641,7 @@ export class ProjectStoreImpl {
                         updatedAt: new Date(),
                     })
                     .returning()
-                return row
-            })
+            )
             if (!row)
                 return yield* Effect.fail(
                     new ProjectConflict({
@@ -1688,9 +1657,8 @@ export class ProjectStoreImpl {
         projectId: string,
         data: TemplateUpdateInput
     ) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 const updates: Partial<typeof variableTemplates.$inferInsert> =
                     { updatedAt: new Date() }
                 if (data.name !== undefined) updates.name = data.name
@@ -1699,7 +1667,7 @@ export class ProjectStoreImpl {
                 if (data.variables !== undefined)
                     updates.variables = data.variables
 
-                const [row] = await db
+                const [row] = yield* db
                     .update(variableTemplates)
                     .set(updates)
                     .where(
@@ -1711,14 +1679,13 @@ export class ProjectStoreImpl {
                     .returning()
                 return row ? transformTemplate(row) : null
             })
-        })
+        )
     }
 
     deleteTemplate(templateId: string, projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            yield* attempt(async () => {
-                await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                yield* db
                     .delete(variableTemplates)
                     .where(
                         and(
@@ -1727,7 +1694,7 @@ export class ProjectStoreImpl {
                         )
                     )
             })
-        })
+        )
     }
 
     // ========================================
@@ -1735,16 +1702,17 @@ export class ProjectStoreImpl {
     // ========================================
 
     findUserByEmail(email: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
-                    .select()
-                    .from(user)
-                    .where(eq(user.email, email))
-                    .limit(1)
-                return row ?? null
-            })
+            const peer = yield* requirePeerReads(peerReads)
+            const { userId } = yield* asStorageFailure(
+                peer.call(
+                    'identity',
+                    identityInternalReadsContract,
+                    (client) => client.userByEmail({ email })
+                )
+            )
+            return userId === null ? null : { id: userId, email }
         })
     }
 }

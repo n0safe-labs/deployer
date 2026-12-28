@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
+import { mergeReleaseGuards } from '../release-guard'
+
 import {
     evaluateMaintenance,
     evaluateMaintenanceDeployment,
     isMaintenanceWindowActive,
     maintenanceWindowProblems,
 } from './maintenance-rules'
-import { mergeReleaseGuards } from '../release-guard'
 
 import type { MaintenanceWindowDefinition } from './maintenance-rules'
 

@@ -4,7 +4,12 @@ import { call, os } from '@orpc/server'
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { AccessDeclaration, Actor, Permission } from '@deployer/auth/authz'
+import {
+    effectiveCredentialPermissions,
+    type AccessDeclaration,
+    type Actor,
+    type Permission,
+} from '@deployer/auth/authz'
 
 import {
     Authz,
@@ -32,7 +37,7 @@ const caller = (role: string, id = 'u1') => ({ auth: { user: { id, role } } })
 const store: PermissionStore = {
     capabilities: (actor: Actor) =>
         platformRoleStore().capabilities(actor, { kind: 'platform' }),
-    snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
+    snapshot: () => Effect.succeed({ epoch: 0, roles: [] }),
 }
 
 const execContract = os.meta(access({ permission: 'container:exec' }))
@@ -287,7 +292,7 @@ describe('authz gate', () => {
 describe('Authz service', () => {
     const layer = (store: PermissionStore) => authzLive(store)
 
-    it('checks, requires and explains through the same resolver memo', async () => {
+    it('checks and explains against the store on every call', async () => {
         const capabilities = vi.fn(store.capabilities)
 
         const program = Effect.gen(function* () {
@@ -319,11 +324,11 @@ describe('Authz service', () => {
         expect(result.explained.capabilities.permissions).toContain(
             'cluster:operate'
         )
-        // Two (actor, role) pairs → two loads; the explain reuses the operator's entry from the first check.
-        expect(capabilities).toHaveBeenCalledTimes(2)
+        // Each decision is resolved from the store; no stale capabilities survive across calls.
+        expect(capabilities).toHaveBeenCalledTimes(3)
     })
 
-    it('memoises per actor and scope inside one layer', async () => {
+    it('does not retain capabilities across check, require and explain in one layer', async () => {
         const capabilities = vi.fn(store.capabilities)
 
         const program = Effect.gen(function* () {
@@ -334,7 +339,7 @@ describe('Authz service', () => {
                 scope: { kind: 'platform' as const },
             }
             yield* authz.check(query)
-            yield* authz.check(query)
+            yield* authz.require(query)
             yield* authz.explain(query)
         })
 
@@ -342,7 +347,7 @@ describe('Authz service', () => {
             program.pipe(Effect.provide(layer({ capabilities })))
         )
 
-        expect(capabilities).toHaveBeenCalledTimes(1)
+        expect(capabilities).toHaveBeenCalledTimes(3)
     })
 
     it('fails `require` with the typed denial, or conceals when read is not held', async () => {
@@ -363,9 +368,9 @@ describe('Authz service', () => {
 
         // Read is held, the ACTION is not: that is a 403, and the typed denial names the requirement.
         const reader: PermissionStore = {
-            capabilities: async (actor) =>
+            capabilities: (actor) =>
                 platformRoleStore().capabilities(actor, { kind: 'platform' }),
-            snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
+            snapshot: () => Effect.succeed({ epoch: 0, roles: [] }),
         }
         await expect(
             Effect.runPromise(run(reader, 'user:update'))
@@ -375,10 +380,32 @@ describe('Authz service', () => {
         })
     })
 
-    it('fails closed when the store throws, instead of deciding from nothing', async () => {
+    it('fails closed when the store fails, instead of deciding from nothing', async () => {
         const broken: PermissionStore = {
-            capabilities: async () => Promise.reject(new Error('db down')),
-            snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
+            capabilities: () => Effect.fail(new Error('db down')),
+            snapshot: () => Effect.succeed({ epoch: 0, roles: [] }),
+        }
+
+        const program = Effect.gen(function* () {
+            const authz = yield* Authz
+            return yield* authz.check({
+                actor: { id: 'u1', role: 'viewer' },
+                permission: 'user:get',
+                scope: { kind: 'platform' },
+            })
+        })
+
+        await expect(
+            Effect.runPromise(program.pipe(Effect.provide(layer(broken))))
+        ).rejects.toMatchObject({
+            _tag: 'AuthzUnavailable',
+            kind: 'dependency_missing',
+        })
+    })
+
+    it('fails closed when the store dies with a defect, instead of deciding from nothing', async () => {
+        const broken: PermissionStore = {
+            capabilities: () => Effect.die(new Error('db down')),
         }
 
         const program = Effect.gen(function* () {
@@ -468,6 +495,20 @@ describe('resolveScope', () => {
 })
 
 describe('Authz.live', () => {
+    const ceilingStore = (inner: PermissionStore): PermissionStore => ({
+        capabilities: (actor, scope) =>
+            Effect.map(inner.capabilities(actor, scope), (capabilities) => ({
+                ...capabilities,
+                permissions: effectiveCredentialPermissions({
+                    permissions: capabilities.permissions,
+                    ...(actor.credential === undefined
+                        ? {}
+                        : { credential: actor.credential }),
+                    scope,
+                }),
+            })),
+    })
+
     it('is constructible without a layer, for a caller that already holds an Effect context', async () => {
         const authz = new Authz.live(store)
         const decision = await Effect.runPromise(
@@ -478,5 +519,121 @@ describe('Authz.live', () => {
             })
         )
         expect(decision.allowed).toBe(true)
+    })
+
+    it('does not reuse capabilities across credentials for the same actor and scope', async () => {
+        const authz = new Authz.live(ceilingStore(platformRoleStore()))
+        const scope = { kind: 'platform' as const }
+        const broad = {
+            id: 'u1',
+            role: 'operator',
+            credential: {
+                role: 'operator',
+                scope: { type: 'platform' as const },
+                permissions: ['cluster:read', 'cluster:operate'] as const,
+            },
+        } satisfies Actor
+        const readOnly = {
+            ...broad,
+            credential: {
+                role: 'operator',
+                scope: { type: 'platform' as const },
+                permissions: ['cluster:read'] as const,
+            },
+        } satisfies Actor
+
+        const allowed = await Effect.runPromise(
+            authz.check({
+                actor: broad,
+                permission: 'cluster:operate',
+                scope,
+            })
+        )
+        const denied = await Effect.runPromise(
+            authz.check({
+                actor: readOnly,
+                permission: 'cluster:operate',
+                scope,
+            })
+        )
+
+        expect(allowed.allowed).toBe(true)
+        expect(denied.allowed).toBe(false)
+    })
+
+    it('does not reuse capabilities across MFA facts for the same actor and scope', async () => {
+        const base = platformRoleStore()
+        const mfaStore: PermissionStore = {
+            capabilities: (actor, scope) =>
+                Effect.map(base.capabilities(actor, scope), (capabilities) =>
+                    actor.mfa?.totp === true
+                        ? capabilities
+                        : {
+                              ...capabilities,
+                              permissions: capabilities.permissions.filter(
+                                  (permission) => permission.endsWith(':read')
+                              ),
+                          }
+                ),
+        }
+        const authz = new Authz.live(mfaStore)
+        const scope = { kind: 'platform' as const }
+        const verified: Actor = {
+            id: 'u1',
+            role: 'operator',
+            mfa: { totp: true, passkey: false },
+        }
+        const unverified: Actor = {
+            ...verified,
+            mfa: { totp: false, passkey: false },
+        }
+
+        const allowed = await Effect.runPromise(
+            authz.check({
+                actor: verified,
+                permission: 'cluster:operate',
+                scope,
+            })
+        )
+        const denied = await Effect.runPromise(
+            authz.check({
+                actor: unverified,
+                permission: 'cluster:operate',
+                scope,
+            })
+        )
+
+        expect(allowed.allowed).toBe(true)
+        expect(denied.allowed).toBe(false)
+    })
+
+    it('reflects a store revocation on the next check and require for the same instance', async () => {
+        let permissions: readonly Permission[] = [
+            'cluster:read',
+            'cluster:operate',
+        ]
+        const capabilities = vi.fn(() =>
+            Effect.succeed({ permissions, sources: ['role operator'] })
+        )
+        const authz = new Authz.live({ capabilities })
+        const query = {
+            actor: { id: 'u1', role: 'operator' },
+            permission: 'cluster:operate' as const,
+            scope: { kind: 'platform' as const },
+        }
+
+        const allowed = await Effect.runPromise(authz.check(query))
+        expect(allowed.allowed).toBe(true)
+
+        permissions = ['cluster:read']
+        const denied = await Effect.runPromise(authz.check(query))
+        expect(denied.allowed).toBe(false)
+        await expect(
+            Effect.runPromise(authz.require(query))
+        ).rejects.toMatchObject({
+            _tag: 'AuthzDenied',
+            permission: 'cluster:operate',
+        })
+        expect(capabilities).toHaveBeenCalledTimes(3)
     })
 })

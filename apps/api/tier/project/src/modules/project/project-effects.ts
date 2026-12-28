@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common'
-import { Effect } from 'effect'
+import { Cause, Effect } from 'effect'
 import { ZodError } from 'zod/v4'
 
 import {
@@ -7,9 +7,11 @@ import {
     ForbiddenError,
     ValidationError,
 } from '@n0safe-labs/errors'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { DbError } from '@deployer/effect-infra'
 import type { RuntimeConfigurationInvalid } from '@deployer/shared/core/modules/configuration/configuration.errors'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import {
     DomainAlreadyExistsError,
     DomainNotVerifiedError,
@@ -103,6 +105,13 @@ export function toFailure(cause: unknown): AttemptFailure {
                 return new ProjectConflict({ reason })
         }
     }
+    // A storage failure is only ever a conflict (a unique index lost a race) or infrastructure.
+    if (cause instanceof StorageFailure) {
+        return (
+            conflictFromUniqueViolation(cause) ??
+            new ProjectInfraFailure({ cause })
+        )
+    }
     // A unique index is a conflict even when the caller never saw the row.
     const conflict = conflictFromUniqueViolation(cause)
     if (conflict) return conflict
@@ -126,17 +135,50 @@ const UNIQUE_VIOLATION_REASONS: Record<string, string> = {
         'This service is already linked to that environment',
 }
 
+/** How far down a wrapped error's graph to look for the unique violation. */
+const MAX_CAUSE_HOPS = 10
+
 /** Map a driver error to the domain conflict when it is a unique violation. */
 export function conflictFromUniqueViolation(
     cause: unknown
 ): ProjectConflict | null {
-    const error = cause as { code?: unknown; constraint?: unknown } | null
-    if (error?.code !== '23505') return null
-    return new ProjectConflict({
-        reason:
-            UNIQUE_VIOLATION_REASONS[String(error.constraint)] ??
-            'This change collides with an existing row',
-    })
+    const seen = new Set<object>()
+    const queue: Array<{ readonly value: unknown; readonly hops: number }> = [
+        { value: cause, hops: 0 },
+    ]
+
+    for (let head = 0; head < queue.length; head++) {
+        const { value, hops } = queue[head]!
+        if (!isRecord(value) || seen.has(value)) continue
+        seen.add(value)
+
+        if (value.code === '23505') {
+            const constraint = value.constraint
+            return new ProjectConflict({
+                reason:
+                    UNIQUE_VIOLATION_REASONS[String(constraint)] ??
+                    'This change collides with an existing row',
+            })
+        }
+        if (hops >= MAX_CAUSE_HOPS) continue
+
+        const enqueue = (next: unknown) => {
+            if (isRecord(next)) queue.push({ value: next, hops: hops + 1 })
+        }
+
+        if (Cause.isCause(value)) {
+            for (const reason of value.reasons) {
+                if (Cause.isFailReason(reason)) enqueue(reason.error)
+                else if (Cause.isDieReason(reason)) enqueue(reason.defect)
+            }
+            continue
+        }
+
+        if ('cause' in value) enqueue(value.cause)
+        if ('reason' in value) enqueue(value.reason)
+    }
+
+    return null
 }
 
 /**
@@ -149,9 +191,10 @@ export function translateUniqueViolation<A, E, R>(
 ): Effect.Effect<A, E | ProjectConflict, R> {
     return effect.pipe(
         Effect.catchIf(
-            (error): error is E & DbError => error instanceof DbError,
+            (error): error is E & (DbError | StorageFailure) =>
+                error instanceof DbError || error instanceof StorageFailure,
             (error) =>
-                Effect.fail(conflictFromUniqueViolation(error.cause) ?? error)
+                Effect.fail(conflictFromUniqueViolation(error) ?? error)
         )
     )
 }

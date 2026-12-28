@@ -56,7 +56,7 @@ const fakeProvisioner = (input: FakeInput) => {
             }),
         ensure: () => Effect.void,
         migrate: () => Effect.void,
-        foreignTables: () => Effect.void,
+        platformDatabase: () => Effect.void,
         bootstrap: (): ReturnType<
             ServiceDatabaseProvisionerShape['bootstrap']
         > => {
@@ -160,12 +160,11 @@ afterEach(() => {
 describe('shouldBootstrapServiceDatabases', () => {
     const configured = {
         setupState: 'setup_done',
-        mode: 'split' as const,
         selectedServices: ['health'],
         adminDatabaseUrl: adminUrl,
     }
 
-    it('runs for a configured split install with an admin URL', () => {
+    it('runs for a configured install with an admin URL', () => {
         expect(shouldBootstrapServiceDatabases(configured)).toEqual({
             run: true,
         })
@@ -189,7 +188,6 @@ describe('shouldBootstrapServiceDatabases', () => {
     it('skips a configured node with no selected service', () => {
         const decision = shouldBootstrapServiceDatabases({
             ...configured,
-            mode: 'shared',
             selectedServices: [],
             adminDatabaseUrl: null,
         })
@@ -198,10 +196,13 @@ describe('shouldBootstrapServiceDatabases', () => {
             run: false,
             code: 'NO_SERVICE_DB_SPLIT',
         })
-        if (!decision.run) expect(decision.fatal).toBeUndefined()
+        if (!decision.run) {
+            expect(decision.fatal).toBeUndefined()
+            expect(decision.reason).toContain('no database-owning services')
+        }
     })
 
-    it('fails a configured split install without an admin URL', () => {
+    it('fails a configured install without an admin URL', () => {
         for (const adminDatabaseUrl of [null, '', '   ']) {
             expect(
                 shouldBootstrapServiceDatabases({
@@ -213,6 +214,25 @@ describe('shouldBootstrapServiceDatabases', () => {
                 fatal: true,
                 code: 'ADMIN_DATABASE_URL_MISSING',
             })
+        }
+    })
+
+    it('names services and platform_db in the missing-admin-URL refusal', () => {
+        const decision = shouldBootstrapServiceDatabases({
+            setupState: 'setup_done',
+            selectedServices: ['health', 'identity'],
+            adminDatabaseUrl: null,
+        })
+
+        expect(decision).toMatchObject({
+            run: false,
+            fatal: true,
+            code: 'ADMIN_DATABASE_URL_MISSING',
+        })
+        if (!decision.run) {
+            expect(decision.reason).toContain('services [health, identity]')
+            expect(decision.reason).toContain('platform_db')
+            expect(decision.reason).toContain('no admin database URL')
         }
     })
 })
@@ -269,7 +289,7 @@ describe('ServiceDatabaseBootstrap', () => {
         })
     })
 
-    it('fails the boot when the admin URL is missing on a configured split install', async () => {
+    it('fails the boot when the admin URL is missing on a configured install', async () => {
         await withPlatformFlag(undefined, async () => {
             muteLogger()
             const { service, calls } = makeBootstrap({
@@ -285,7 +305,7 @@ describe('ServiceDatabaseBootstrap', () => {
         })
     })
 
-    it('bootstraps a configured split install and logs the service names', async () => {
+    it('bootstraps a configured install with mandatory split and logs the service names', async () => {
         await withPlatformFlag(undefined, async () => {
             const log = vi
                 .spyOn(Logger.prototype, 'log')

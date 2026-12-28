@@ -1,5 +1,8 @@
-import { Context, Effect } from 'effect'
-import { Pool } from 'pg'
+import {
+    layer as pgClientLayer,
+    PgClient as PgClientTag,
+} from '@effect/sql-pg/PgClient'
+import { Context, Effect, Redacted } from 'effect'
 
 export type ProbeResult = {
     reachable: boolean
@@ -33,32 +36,47 @@ const categorizeError = (message: string): string => {
     return `Database error: ${message}`
 }
 
-async function probeOnce(
+const probeOnce = (
     databaseUrl: string,
     timeout: number
-): Promise<ProbeResult> {
-    const start = Date.now()
-    const probePool = new Pool({
-        connectionString: databaseUrl.trim(),
-        max: 1,
-        connectionTimeoutMillis: timeout,
-        idleTimeoutMillis: 1_000,
-        allowExitOnIdle: true,
-    })
-    try {
-        await probePool.query('SELECT 1')
-        return { reachable: true, latencyMs: Date.now() - start }
-    } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err)
-        return {
-            reachable: false,
-            latencyMs: Date.now() - start,
-            error: categorizeError(message),
+): Effect.Effect<ProbeResult> =>
+    Effect.suspend(() => {
+        const start = Date.now()
+        const failed = (cause: unknown): Effect.Effect<ProbeResult> => {
+            const message =
+                cause instanceof Error ? cause.message : String(cause)
+            return Effect.succeed({
+                reachable: false,
+                latencyMs: Date.now() - start,
+                error: categorizeError(message),
+            })
         }
-    } finally {
-        await probePool.end().catch(() => undefined)
-    }
-}
+
+        return Effect.scoped(
+            Effect.gen(function* () {
+                const client = yield* PgClientTag
+                yield* client.unsafe<Record<string, unknown>>('SELECT 1')
+                return {
+                    reachable: true,
+                    latencyMs: Date.now() - start,
+                }
+            }).pipe(
+                Effect.provide(
+                    pgClientLayer({
+                        url: Redacted.make(databaseUrl.trim()),
+                        maxConnections: 1,
+                        minConnections: 0,
+                        connectTimeout: timeout,
+                        acquireTimeout: timeout,
+                        idleTimeout: 1_000,
+                    })
+                )
+            )
+        ).pipe(
+            Effect.catch((error) => failed(error)),
+            Effect.catchDefect((defect) => failed(defect))
+        )
+    })
 
 export class DatabaseProbeService extends Context.Service<
     DatabaseProbeService,
@@ -69,9 +87,7 @@ export class DatabaseProbeService extends Context.Service<
             databaseUrl: string,
             options?: { timeout?: number }
         ): ReturnType<DatabaseProbeServiceShape['probe']> {
-            return Effect.promise(() =>
-                probeOnce(databaseUrl, options?.timeout ?? 5_000)
-            )
+            return probeOnce(databaseUrl, options?.timeout ?? 5_000)
         }
 
         probeWithRetry(

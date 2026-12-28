@@ -189,6 +189,8 @@ export class NodeAgentBootstrap extends Context.Service<
         private lastRestartAt = 0
         /** Consecutive unanswered door probes; one answer clears the run. */
         private consecutiveDoorFailures = 0
+        /** When the current run of missed probes began, for the recovery log. */
+        private firstDoorMissAt = 0
         private static readonly RESTART_EVERY_MS = 120_000
         private static readonly SUPERVISE_EVERY_MS = 30_000
 
@@ -376,58 +378,88 @@ export class NodeAgentBootstrap extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 yield* this.ensure()
                 if (isNodeAgentSwarmMode(this.settings.swarmMode())) return
+                const socketPath =
+                    this.settings.doorSocket() ??
+                    '(unset NODE_AGENT_SOCKET)'
                 const status = yield* Effect.promise(() => this.door.status())
                 if (status !== null) {
-                    this.consecutiveDoorFailures = 0
+                    if (this.consecutiveDoorFailures > 0) {
+                        const misses = this.consecutiveDoorFailures
+                        const downtimeMs =
+                            this.firstDoorMissAt === 0
+                                ? 0
+                                : Date.now() - this.firstDoorMissAt
+                        this.consecutiveDoorFailures = 0
+                        this.firstDoorMissAt = 0
+                        yield* Effect.logInfo(
+                            `Agent supervision: door answered again at ${socketPath} after ${String(misses)} missed probe(s) (down ~${String(downtimeMs)} ms)`
+                        )
+                    }
                     return
                 }
 
                 // One unanswered probe is a busy agent, not a dead one. Only a run of
-                // misses justifies the restart, and a dip below the budget logs INFO.
+                // misses justifies the restart, and a dip below the budget logs WARN
+                // with the probed cause and the next pass's cadence.
                 this.consecutiveDoorFailures += 1
-                if (
-                    this.consecutiveDoorFailures < DOOR_FAILURES_BEFORE_RESTART
-                ) {
-                    yield* Effect.logInfo(
-                        `Agent supervision: door did not answer (${String(this.consecutiveDoorFailures)}/${String(DOOR_FAILURES_BEFORE_RESTART)}) at ${this.settings.doorSocket() ?? '(unset NODE_AGENT_SOCKET)'}; not restarting yet`
+                const misses = this.consecutiveDoorFailures
+                if (misses === 1) this.firstDoorMissAt = Date.now()
+                const failure = yield* Effect.promise(() =>
+                    this.doorFailureReason()
+                )
+                if (misses < DOOR_FAILURES_BEFORE_RESTART) {
+                    yield* Effect.logWarning(
+                        `Agent supervision: door did not answer (${String(misses)}/${String(DOOR_FAILURES_BEFORE_RESTART)}) at ${socketPath}; cause: ${failure}; retry: next supervision pass in ${String(NodeAgentBootstrapImpl.SUPERVISE_EVERY_MS)} ms; not restarting yet`
                     )
                     return
                 }
 
                 const now = Date.now()
-                if (
-                    now - this.lastRestartAt <
-                    NodeAgentBootstrapImpl.RESTART_EVERY_MS
-                )
+                const sinceRestart = now - this.lastRestartAt
+                if (sinceRestart < NodeAgentBootstrapImpl.RESTART_EVERY_MS) {
+                    yield* Effect.logInfo(
+                        `Agent supervision: restart skipped for ${NODE_AGENT_CONTAINER_NAME} at ${socketPath} — reason=throttled (${String(misses)}/${String(DOOR_FAILURES_BEFORE_RESTART)} misses, ${String(sinceRestart)} ms since last restart, throttle ${String(NodeAgentBootstrapImpl.RESTART_EVERY_MS)} ms; cause: ${failure})`
+                    )
                     return
+                }
                 if (yield* this.isDrainingSelf()) {
                     yield* Effect.logInfo(
-                        'Agent supervision: this node is draining for a rollout; leaving the replacement to it'
+                        `Agent supervision: restart skipped for ${NODE_AGENT_CONTAINER_NAME} at ${socketPath} — reason=draining (${String(misses)}/${String(DOOR_FAILURES_BEFORE_RESTART)} misses, rollout owns the replacement; cause: ${failure})`
                     )
                     return
                 }
                 const info = yield* this.docker.containers
                     .inspect(NODE_AGENT_CONTAINER_NAME)
                     .pipe(Effect.catchCause(() => Effect.succeed(null)))
-                if (!info?.State.Running) return
+                if (!info?.State.Running) {
+                    yield* Effect.logInfo(
+                        `Agent supervision: restart skipped for ${NODE_AGENT_CONTAINER_NAME} at ${socketPath} — reason=${info === null ? 'container-missing' : 'container-not-running'} (${String(misses)}/${String(DOOR_FAILURES_BEFORE_RESTART)} misses; cause: ${failure})`
+                    )
+                    return
+                }
                 // A container that just started is still opening its socket: that is a boot, not a hang.
                 const startedAt = Date.parse(info.State.StartedAt)
-                if (
-                    !Number.isFinite(startedAt) ||
-                    now - startedAt <
-                        NodeAgentBootstrapImpl.RESTART_EVERY_MS / 2
-                )
+                const minAgeMs = NodeAgentBootstrapImpl.RESTART_EVERY_MS / 2
+                if (!Number.isFinite(startedAt)) {
+                    yield* Effect.logInfo(
+                        `Agent supervision: restart skipped for ${NODE_AGENT_CONTAINER_NAME} at ${socketPath} — reason=start-time-unknown (${String(misses)}/${String(DOOR_FAILURES_BEFORE_RESTART)} misses; cause: ${failure})`
+                    )
                     return
+                }
+                if (now - startedAt < minAgeMs) {
+                    yield* Effect.logInfo(
+                        `Agent supervision: restart skipped for ${NODE_AGENT_CONTAINER_NAME} at ${socketPath} — reason=young-container (${String(misses)}/${String(DOOR_FAILURES_BEFORE_RESTART)} misses, age ${String(now - startedAt)} ms < ${String(minAgeMs)} ms; cause: ${failure})`
+                    )
+                    return
+                }
 
                 this.lastRestartAt = now
-                const failure = yield* Effect.promise(() =>
-                    this.doorFailureReason()
-                )
                 yield* Effect.logWarning(
-                    `Agent supervision: the agent runs but its door does not answer at ${this.settings.doorSocket() ?? '(unset NODE_AGENT_SOCKET)'} — ${failure}; restarting ${NODE_AGENT_CONTAINER_NAME}`
+                    `Agent supervision: the agent runs but its door does not answer at ${socketPath} (${String(misses)}/${String(DOOR_FAILURES_BEFORE_RESTART)}) — ${failure}; restarting ${NODE_AGENT_CONTAINER_NAME}`
                 )
                 yield* this.docker.containers.restart(NODE_AGENT_CONTAINER_NAME)
                 this.consecutiveDoorFailures = 0
+                this.firstDoorMissAt = 0
             }).pipe(
                 Effect.catchCause((cause) =>
                     Effect.logWarning(

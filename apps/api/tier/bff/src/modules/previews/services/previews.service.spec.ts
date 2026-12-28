@@ -44,21 +44,21 @@ const previews = {
 }
 
 function makeService() {
-    const effectFor = vi.fn(() => ({ previews }))
+    const bindEffect = vi.fn(() => ({ previews }))
     const service = provideTo(new PreviewsService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(PreviewsClientsPort, {
-                effectFor,
+                bindEffect,
             } as never)
         )
     )
-    return { service, effectFor }
+    return { service, bindEffect }
 }
 
 describe('the pull-request preview delegation', () => {
     it('forwards the filter unchanged and answers the fleet rows', async () => {
         previews.list.mockReturnValue(Effect.succeed({ previews: [preview] }))
-        const { service, effectFor } = makeService()
+        const { service, bindEffect } = makeService()
         const query = {
             projectId: '3f1c3f64-1c9f-4a5d-9d6e-2a1f8f9d7b11',
             status: 'ready' as const,
@@ -67,7 +67,7 @@ describe('the pull-request preview delegation', () => {
 
         const result = await Effect.runPromise(service.list(query))
 
-        expect(effectFor).toHaveBeenCalledWith('fleet', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('fleet', expect.anything())
         expect(previews.list).toHaveBeenCalledWith({ query })
         expect(result).toEqual({ previews: [preview] })
     })

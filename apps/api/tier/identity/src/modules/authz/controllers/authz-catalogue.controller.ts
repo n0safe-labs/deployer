@@ -14,9 +14,9 @@ import { requireSystemActor } from '@deployer/shared/core/modules/auth/orpc/midd
  * actor (`requireSystemActor('identity')`): a peer service signs a short-lived claim addressed to identity with the platform
  * secret, so a process that merely reaches this port is refused.
  *
- * The answer is the snapshot identity itself decides from (`PermissionStoreService.snapshot`), so a peer can never hold a
- * different policy than the one identity enforces. A failed read rejects, which the caller treats as "keep the previous
- * snapshot" rather than as "no permissions".
+ * The answer is the snapshot identity itself decides from (`PermissionStoreService`'s Effect-native `snapshot`), so a
+ * peer can never hold a different policy than the one identity enforces. A failed read fails the procedure, which the
+ * caller treats as "keep the previous snapshot" rather than as "no permissions".
  */
 @Controller()
 export class AuthzCatalogueController {
@@ -31,14 +31,15 @@ export class AuthzCatalogueController {
             )
             .effect(function* () {
                 const store = yield* PermissionStoreService
-                const catalogue = yield* Effect.promise(() =>
-                    store.snapshot === undefined
-                        ? Promise.reject(
-                              new Error(
-                                  'the PermissionStore has no snapshot source'
-                              )
-                          )
-                        : store.snapshot()
+                const snapshot = store.snapshot
+                if (snapshot === undefined) {
+                    return yield* Effect.fail(
+                        new Error('the PermissionStore has no snapshot source')
+                    )
+                }
+                const bindedSnapshot = snapshot.bind(store) as typeof snapshot
+                const catalogue = yield* Effect.suspend(() =>
+                    bindedSnapshot()
                 )
                 return {
                     epoch: catalogue.epoch,

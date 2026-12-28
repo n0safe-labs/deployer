@@ -36,7 +36,7 @@ class GitConnectionsServiceImpl {
     list() {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections
@@ -51,7 +51,7 @@ class GitConnectionsServiceImpl {
     get(id: string) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections
@@ -62,7 +62,7 @@ class GitConnectionsServiceImpl {
     create(input: CreateGitProviderConnectionInput) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections
@@ -78,7 +78,7 @@ class GitConnectionsServiceImpl {
     update(id: string, body: UpdateGitProviderConnectionInput) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections
@@ -98,7 +98,7 @@ class GitConnectionsServiceImpl {
     probe(id: string) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections
@@ -112,7 +112,7 @@ class GitConnectionsServiceImpl {
     remove(id: string, body: { confirm: true }) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections
@@ -132,7 +132,7 @@ class GitConnectionsServiceImpl {
     repositories(id: string, query: ListGitProviderRepositoriesQuery) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections
@@ -151,7 +151,7 @@ class GitConnectionsServiceImpl {
     branches(id: string, owner: string, repository: string) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections
@@ -166,7 +166,7 @@ class GitConnectionsServiceImpl {
     registerWebhook(id: string, body: RegisterGitProviderWebhookInput) {
         return Effect.gen(function* () {
             const clients = yield* PreviewsClientsPort
-            const connections = clients.effectFor(
+            const connections = clients.bindEffect(
                 'fleet',
                 gitProvidersContract
             ).connections

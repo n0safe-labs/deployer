@@ -67,6 +67,12 @@ export function makeNodeMeshConfigRepository(
     }
 }
 
+/** Neutral repository for boots without a local database: no stored row, nothing to persist. */
+export const noopNodeMeshConfigRepository: NodeMeshConfigRepositoryShape = {
+    find: () => Effect.succeed(null),
+    upsert: () => Effect.succeed(null),
+}
+
 export class NodeMeshConfigRepository extends Context.Service<
     NodeMeshConfigRepository,
     NodeMeshConfigRepositoryShape

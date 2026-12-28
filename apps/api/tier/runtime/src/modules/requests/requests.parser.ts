@@ -239,7 +239,9 @@ export function parseTraefikAccessLogLine(
                 : truncate(value, MAX_HEADER_NAME_VALUE)
         })(),
         entryPoint: (() => {
-            const value = firstText(parsed, 'EntryPointName')
+            // Traefik's JSON access log uses `entryPointName` (camelCase) in
+            // recent releases; older fixtures documented `EntryPointName`.
+            const value = firstText(parsed, 'entryPointName', 'EntryPointName')
             return value === null
                 ? null
                 : truncate(value, MAX_HEADER_NAME_VALUE)

@@ -24,8 +24,8 @@ const dbWith = (row: unknown): DatabaseShape => ({
         select: () => ({
             from: () => ({
                 where: () => ({
-                    limit: () => Promise.resolve(row === null ? [] : [row]),
-                    orderBy: () => Promise.resolve([]),
+                    limit: () => Effect.succeed(row === null ? [] : [row]),
+                    orderBy: () => Effect.succeed([]),
                 }),
             }),
         }),

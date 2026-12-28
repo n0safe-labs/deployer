@@ -20,7 +20,6 @@ import { Context, Effect, Option, Schedule } from 'effect'
 import { DockerEngine, splitImageReference } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { createImageRepository } from '../../builders/deployment-artifact-builder/deployment-artifact-builder.service'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
@@ -57,7 +56,7 @@ export class ImageGarbageCollectionService extends Context.Service<
 >()('runtime/ImageGarbageCollectionService') {
     static readonly live = class ImageGarbageCollectionServiceImpl implements ImageGarbageCollectionShape {
         runSweep(): ReturnType<ImageGarbageCollectionShape['runSweep']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const empty: ImageGcReport = {
                     services: 0,
                     keptImages: 0,
@@ -87,15 +86,15 @@ export class ImageGarbageCollectionService extends Context.Service<
                 }
                 const docker = dockerOption.value
 
-                const targets = yield* attempt(() =>
-                    repository.value.findRetentionTargets()
-                ).pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Image GC could not list services: ${String(error)}`
-                        ).pipe(Effect.as([]))
+                const targets = yield* repository.value
+                    .findRetentionTargets()
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Image GC could not list services: ${String(error)}`
+                            ).pipe(Effect.as([]))
+                        )
                     )
-                )
 
                 const report: ImageGcReport = { ...empty }
 
@@ -153,9 +152,10 @@ export class ImageGarbageCollectionService extends Context.Service<
                     if (limit === 0) continue
 
                     yield* Effect.gen(function* () {
-                        const rows = yield* attempt(() =>
-                            repository.value.findRetentionCandidates(target.id)
-                        )
+                        const rows =
+                            yield* repository.value.findRetentionCandidates(
+                                target.id
+                            )
                         const candidates = rows.map((row) => ({
                             id: row.id,
                             status: row.status,
@@ -165,11 +165,10 @@ export class ImageGarbageCollectionService extends Context.Service<
                                 row.releaseManifest
                             ),
                         }))
-                        const rollbackTargetIds = yield* attempt(() =>
-                            repository.value.findRollbackTargetDeploymentIds(
+                        const rollbackTargetIds =
+                            yield* repository.value.findRollbackTargetDeploymentIds(
                                 target.id
                             )
-                        )
                         const repositoryName = createImageRepository(target.id)
                         const referenced = new Set(
                             candidates.flatMap((candidate) =>
@@ -220,11 +219,9 @@ export class ImageGarbageCollectionService extends Context.Service<
 
                             report.removedImages.push(prunable.image)
                             if (prunable.deploymentIds.length > 0) {
-                                yield* attempt(() =>
-                                    repository.value.markImagePruned(
-                                        prunable.deploymentIds,
-                                        new Date()
-                                    )
+                                yield* repository.value.markImagePruned(
+                                    prunable.deploymentIds,
+                                    new Date()
                                 )
                                 report.prunedDeployments +=
                                     prunable.deploymentIds.length

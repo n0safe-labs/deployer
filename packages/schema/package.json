@@ -15,6 +15,11 @@
             "import": "./dist/esm/*.mjs",
             "require": "./dist/cjs/*.js"
         },
+        "./service/*": {
+            "types": "./dist/types/service/*/index.d.ts",
+            "import": "./dist/esm/service/*/index.mjs",
+            "require": "./dist/cjs/service/*/index.js"
+        },
         "./codecs/codec-registry": {
             "types": "./dist/types/codecs/codec-registry.d.ts",
             "import": "./dist/esm/codecs/codec-registry.mjs",
@@ -159,6 +164,16 @@
             "types": "./dist/types/global/platform/seed-version.d.ts",
             "import": "./dist/esm/global/platform/seed-version.mjs",
             "require": "./dist/cjs/global/platform/seed-version.js"
+        },
+        "./global/jobs/index": {
+            "types": "./dist/types/global/jobs/index.d.ts",
+            "import": "./dist/esm/global/jobs/index.mjs",
+            "require": "./dist/cjs/global/jobs/index.js"
+        },
+        "./global/jobs/job-queue": {
+            "types": "./dist/types/global/jobs/job-queue.d.ts",
+            "import": "./dist/esm/global/jobs/job-queue.mjs",
+            "require": "./dist/cjs/global/jobs/job-queue.js"
         },
         "./global/project/deployment": {
             "types": "./dist/types/global/project/deployment.d.ts",

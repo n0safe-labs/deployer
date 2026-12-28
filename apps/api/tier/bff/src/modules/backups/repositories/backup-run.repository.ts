@@ -1,17 +1,15 @@
-import { desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    platformBackupRuns,
-    type PlatformBackupDrillStatus,
-    type PlatformBackupRunRow,
-    type PlatformBackupRunTrigger,
+import type {
+    PlatformBackupDrillStatus,
+    PlatformBackupRunRow,
+    PlatformBackupRunTrigger,
 } from '@deployer/schema/global/platform/platform-backup'
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
+
+import { callOrchestratorPlatform } from '../../platform-audit/repositories/platform-internal.client'
 
 /** The newest rows the screen reads; bounded again by the contract's query. */
 export const BACKUP_RUN_LIST_LIMIT_MAX = 50
@@ -41,7 +39,11 @@ export type BackupRunRepositoryShape = {
     readonly startRun: (input: {
         readonly trigger: PlatformBackupRunTrigger
         readonly startedAt: Date
-    }) => Effect.Effect<PlatformBackupRunRow, StorageFailure, DatabasePort>
+    }) => Effect.Effect<
+        PlatformBackupRunRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
 
     /**
      * Write the terminal state.
@@ -54,7 +56,7 @@ export type BackupRunRepositoryShape = {
     ) => Effect.Effect<
         PlatformBackupRunRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
 
     /** Attach the drill outcome; the run stays `completed` when a drill fails. */
@@ -62,13 +64,13 @@ export type BackupRunRepositoryShape = {
         readonly id: string
         readonly drillStatus: PlatformBackupDrillStatus
         readonly drillMessage: string | null
-    }) => Effect.Effect<void, StorageFailure, DatabasePort>
+    }) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
 
     /** Attach the retention count once the prune step has run. */
     readonly recordPruned: (input: {
         readonly id: string
         readonly pruned: number
-    }) => Effect.Effect<void, StorageFailure, DatabasePort>
+    }) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
 
     /** Newest first, bounded by the caller and the contract. */
     readonly listRuns: (
@@ -76,7 +78,7 @@ export type BackupRunRepositoryShape = {
     ) => Effect.Effect<
         readonly PlatformBackupRunRow[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
 }
 
@@ -88,106 +90,73 @@ export class BackupRunRepository extends Context.Service<
         startRun(
             input: Parameters<BackupRunRepositoryShape['startRun']>[0]
         ): ReturnType<BackupRunRepositoryShape['startRun']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const rows = await db
-                        .insert(platformBackupRuns)
-                        .values({
-                            trigger: input.trigger,
-                            status: 'running',
-                            startedAt: input.startedAt,
-                        })
-                        .returning()
-                    const written = rows[0]
-                    if (written === undefined) {
-                        throw new Error(
-                            'The platform backup run insert returned no row'
-                        )
-                    }
-                    return written
+            return callOrchestratorPlatform((client) =>
+                client.startBackupRun({
+                    trigger: input.trigger,
+                    startedAt: input.startedAt,
                 })
-            })
+            )
         }
 
         finishRun(
             input: BackupRunFinish
         ): ReturnType<BackupRunRepositoryShape['finishRun']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const rows = await db
-                        .update(platformBackupRuns)
-                        .set({
-                            status: input.status,
-                            backupId: input.backupId,
-                            sizeBytes: input.sizeBytes,
-                            sha256: input.sha256,
-                            drillStatus: input.drillStatus,
-                            drillMessage: safeText(input.drillMessage),
-                            pruned: input.pruned,
-                            error: safeText(input.error),
-                            finishedAt: input.finishedAt,
-                        })
-                        .where(eq(platformBackupRuns.id, input.id))
-                        .returning()
-                    return rows[0] ?? null
+            return callOrchestratorPlatform((client) =>
+                client.finishBackupRun({
+                    id: input.id,
+                    status: input.status,
+                    backupId: input.backupId,
+                    sizeBytes: input.sizeBytes,
+                    sha256: input.sha256,
+                    drillStatus: input.drillStatus,
+                    drillMessage: safeText(input.drillMessage),
+                    pruned: input.pruned,
+                    error: safeText(input.error),
+                    finishedAt: input.finishedAt,
                 })
-            })
+            )
         }
 
         recordDrill(
             input: Parameters<BackupRunRepositoryShape['recordDrill']>[0]
         ): ReturnType<BackupRunRepositoryShape['recordDrill']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async (db) => {
-                    await db
-                        .update(platformBackupRuns)
-                        .set({
-                            drillStatus: input.drillStatus,
-                            drillMessage: safeText(input.drillMessage),
-                        })
-                        .where(eq(platformBackupRuns.id, input.id))
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client
+                    .recordBackupRunDrill({
+                        id: input.id,
+                        drillStatus: input.drillStatus,
+                        drillMessage: safeText(input.drillMessage),
+                    })
+                    .pipe(Effect.asVoid)
+            )
         }
 
         recordPruned(
             input: Parameters<BackupRunRepositoryShape['recordPruned']>[0]
         ): ReturnType<BackupRunRepositoryShape['recordPruned']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async (db) => {
-                    await db
-                        .update(platformBackupRuns)
-                        .set({ pruned: input.pruned })
-                        .where(eq(platformBackupRuns.id, input.id))
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client
+                    .recordBackupRunPruned({
+                        id: input.id,
+                        pruned: input.pruned,
+                    })
+                    .pipe(Effect.asVoid)
+            )
         }
 
         listRuns(
             limit: number
         ): ReturnType<BackupRunRepositoryShape['listRuns']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) =>
-                    db
-                        .select()
-                        .from(platformBackupRuns)
-                        .orderBy(
-                            desc(platformBackupRuns.startedAt),
-                            desc(platformBackupRuns.id)
-                        )
-                        .limit(
-                            Math.min(
-                                Math.max(1, Math.trunc(limit)),
-                                BACKUP_RUN_LIST_LIMIT_MAX
-                            )
-                        )
-                )
-            })
+            return callOrchestratorPlatform((client) =>
+                client
+                    .listBackupRuns({
+                        limit: Math.min(
+                            Math.max(1, Math.trunc(limit)),
+                            BACKUP_RUN_LIST_LIMIT_MAX
+                        ),
+                    })
+                    .pipe(Effect.map((result) => result.runs))
+            )
         }
     }
 }

@@ -3,11 +3,13 @@ import {
     effectHostProvider,
     serviceLifecycle,
 } from '@deployer/nest-effect'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import { RuntimeProjectAccessModule } from '../../../core/project-access/runtime-project-access.module'
+import { isWorkerProcess } from '@deployer/shared/server'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
 import { DatabaseOperationStore } from '../../database/repositories/database-operation.repository'
 import { HaStore } from '../../database/repositories/ha.repository'
 import { ManagedDatabaseStore } from '../../database/repositories/managed-database.repository'
@@ -36,11 +38,15 @@ import { DatabaseBranchService } from './services/database-branch.service'
  * an `OnModuleInit`.
  */
 export class DatabaseBranchModule extends createModuleContext({
-    imports: [CoreDockerModule, ProjectCoreModule, NodeStateModule],
+    imports: [
+        DatabaseModule,
+        CoreDockerModule,
+        RuntimeProjectAccessModule,
+        NodeStateModule,
+    ],
     controllers: [DatabaseBranchController],
     providers: [
         effectHostProvider(),
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         {
             provide: ManagedDatabaseStore,
             useValue: ManagedDatabaseStore.live,
@@ -80,7 +86,9 @@ export class DatabaseBranchModule extends createModuleContext({
             provide: DatabaseBranchSweeper,
             useClass: DatabaseBranchSweeper.live,
         },
-        serviceLifecycle(DatabaseBranchSweeper),
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(DatabaseBranchSweeper)]
+            : []),
     ],
     /**
      * The preview provisioner lives in DeploymentDomainModule and yields
@@ -96,6 +104,5 @@ export class DatabaseBranchModule extends createModuleContext({
         PitrStore,
         PitrService,
         HaStore,
-        RuntimeDb,
     ],
-}) {}
+}, DatabasePort) {}

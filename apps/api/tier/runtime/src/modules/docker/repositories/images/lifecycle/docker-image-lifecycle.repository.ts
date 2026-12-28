@@ -1,19 +1,16 @@
 import { eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import { dockerImageSecurityLifecycle } from '@deployer/schema/global/runtime/docker-security-scan'
 
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import { tolerateMissingScanTable } from '../security/tolerate-missing-scan-table/tolerate-missing-scan-table'
 
 import { planAliveLifecycle } from './image-lifecycle-plan'
-
-/** What the database layer reads while it runs. */
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 export type AliveLifecycle = {
     readonly imageGeneration: number
@@ -26,13 +23,13 @@ export type DockerImageLifecycleRepositoryShape = {
     /** Mark the image alive: create its row, revive a deleted one into a new generation, or refresh `lastSeenAt`. */
     readonly ensureAlive: (
         identifier: string
-    ) => Effect.Effect<AliveLifecycle, DbError, DbRequirements>
+    ) => Effect.Effect<AliveLifecycle, StorageFailure, DatabasePort>
     /** Identifiers of every image currently marked alive. */
-    readonly listAlive: () => Effect.Effect<string[], DbError, DbRequirements>
+    readonly listAlive: () => Effect.Effect<string[], StorageFailure, DatabasePort>
     /** Mark these identifiers deleted. */
     readonly markDeleted: (
         identifiers: readonly string[]
-    ) => Effect.Effect<void, DbError, DbRequirements>
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
 }
 
 /** The scan lifecycle of images: a constant that reads the database from the Effect context when a method runs. */
@@ -43,9 +40,9 @@ export class DockerImageLifecycleRepository extends Context.Service<
     static readonly live = class DockerImageLifecycleRepositoryImpl implements DockerImageLifecycleRepositoryShape {
         ensureAlive = (identifier: string) =>
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const now = new Date()
-                const existing = yield* database.use((db) =>
+                const existingRows = yield* storage(database, (db) =>
                     db
                         .select({
                             currentGeneration:
@@ -61,50 +58,54 @@ export class DockerImageLifecycleRepository extends Context.Service<
                             )
                         )
                         .limit(1)
-                        .then((rows) => rows[0] ?? null)
                 )
+                const existing = existingRows[0] ?? null
                 const plan = planAliveLifecycle(existing)
 
-                yield* database.use(async (db) => {
-                    if (plan.action === 'create') {
-                        await db.insert(dockerImageSecurityLifecycle).values({
-                            imageIdentifierNormalized: identifier,
-                            currentGeneration: 1,
-                            lifecycleState: 'alive',
-                            firstSeenAt: now,
-                            lastSeenAt: now,
-                            deletedAt: null,
-                            revivedAt: null,
-                            createdAt: now,
-                            updatedAt: now,
-                        })
-                        return
-                    }
-                    await db
-                        .update(dockerImageSecurityLifecycle)
-                        .set(
-                            plan.action === 'revive'
-                                ? {
-                                      currentGeneration: plan.generation,
-                                      lifecycleState: 'alive',
-                                      lastSeenAt: now,
-                                      deletedAt: null,
-                                      revivedAt: now,
-                                      updatedAt: now,
-                                  }
-                                : {
-                                      lifecycleState: 'alive',
-                                      lastSeenAt: now,
-                                      updatedAt: now,
-                                  }
-                        )
-                        .where(
-                            eq(
-                                dockerImageSecurityLifecycle.imageIdentifierNormalized,
-                                identifier
+                yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        if (plan.action === 'create') {
+                            yield* db
+                                .insert(dockerImageSecurityLifecycle)
+                                .values({
+                                    imageIdentifierNormalized: identifier,
+                                    currentGeneration: 1,
+                                    lifecycleState: 'alive',
+                                    firstSeenAt: now,
+                                    lastSeenAt: now,
+                                    deletedAt: null,
+                                    revivedAt: null,
+                                    createdAt: now,
+                                    updatedAt: now,
+                                })
+                            return
+                        }
+                        yield* db
+                            .update(dockerImageSecurityLifecycle)
+                            .set(
+                                plan.action === 'revive'
+                                    ? {
+                                          currentGeneration: plan.generation,
+                                          lifecycleState: 'alive',
+                                          lastSeenAt: now,
+                                          deletedAt: null,
+                                          revivedAt: now,
+                                          updatedAt: now,
+                                      }
+                                    : {
+                                          lifecycleState: 'alive',
+                                          lastSeenAt: now,
+                                          updatedAt: now,
+                                      }
                             )
-                        )
-                })
+                            .where(
+                                eq(
+                                    dockerImageSecurityLifecycle.imageIdentifierNormalized,
+                                    identifier
+                                )
+                            )
+                    })
+                )
 
                 return {
                     imageGeneration: plan.generation,
@@ -114,9 +115,10 @@ export class DockerImageLifecycleRepository extends Context.Service<
             })
 
         listAlive = () =>
-            Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    const rows = await db
+            Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
                         .select({
                             imageIdentifierNormalized:
                                 dockerImageSecurityLifecycle.imageIdentifierNormalized,
@@ -128,17 +130,18 @@ export class DockerImageLifecycleRepository extends Context.Service<
                                 'alive'
                             )
                         )
-                    return rows.map((row) => row.imageIdentifierNormalized)
-                })
-            ).pipe(tolerateMissingScanTable([] as string[]))
+                )
+                return rows.map((row) => row.imageIdentifierNormalized)
+            }).pipe(tolerateMissingScanTable([] as string[]))
 
         markDeleted = (identifiers: readonly string[]) =>
             identifiers.length === 0
                 ? Effect.void
-                : Effect.flatMap(RuntimeDb, (database) =>
-                      database.use(async (db) => {
-                          const now = new Date()
-                          await db
+                : Effect.gen(function* () {
+                      const database = yield* DatabasePort
+                      const now = new Date()
+                      yield* storage(database, (db) =>
+                          db
                               .update(dockerImageSecurityLifecycle)
                               .set({
                                   lifecycleState: 'deleted',
@@ -151,7 +154,7 @@ export class DockerImageLifecycleRepository extends Context.Service<
                                       [...identifiers]
                                   )
                               )
-                      })
-                  )
+                      ).pipe(Effect.asVoid)
+                  })
     }
 }

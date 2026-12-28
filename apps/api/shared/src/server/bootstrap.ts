@@ -1,3 +1,10 @@
+import { randomUUID } from 'node:crypto'
+
+import {
+    ConsoleLogger,
+    type LoggerService,
+    type LogLevel,
+} from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { ExpressAdapter } from '@nestjs/platform-express'
 import { Effect } from 'effect'
@@ -7,6 +14,8 @@ import { logger } from '@n0safe-labs/logger'
 
 import { type RequirementsMet } from '@deployer/nest-effect'
 
+import { accessLogEdge } from '../core/middlewares/access-log.edge'
+import { requestContextEdge } from '../core/middlewares/internal-error/request-context.edge'
 import {
     buildAllowedOrigins,
     resolveCorsDecision,
@@ -92,8 +101,207 @@ export function createCorsMiddleware(): express.RequestHandler {
     }
 }
 
+const BOOT_STATE_KEY = Symbol.for('deployer.boot.lifecycle')
+
+type BootState = {
+    readonly bootId: string
+    lifecycleInstalled: boolean
+}
+
+function bootState(): BootState {
+    const store = globalThis as unknown as Record<
+        symbol,
+        BootState | undefined
+    >
+    const existing = store[BOOT_STATE_KEY]
+    if (existing !== undefined) return existing
+    const created: BootState = {
+        bootId: `${String(process.pid)}-${randomUUID().slice(0, 8)}`,
+        lifecycleInstalled: false,
+    }
+    store[BOOT_STATE_KEY] = created
+    return created
+}
+
+/** Stable per-process boot identifier, carried by boot and shutdown log lines. */
+export function getBootId(): string {
+    return bootState().bootId
+}
+
+/**
+ * Log the signal/exit that ends this process, once per process.
+ *
+ * `bun --watch` restarts by signalling the old process (SIGTERM), so the signal
+ * is the only honest reload cause available here — no file path is known in the
+ * child. `once` keeps the listener from swallowing the default termination:
+ * after this handler (and Nest's shutdown hooks) finish, the signal re-raises as
+ * before.
+ */
+function installBootLifecycleLogging(appName: string): void {
+    const state = bootState()
+    if (state.lifecycleInstalled) return
+    state.lifecycleInstalled = true
+    const log = logger.scope(appName)
+    const signals = [
+        { signal: 'SIGTERM', reason: 'shutdown-or-watch-reload' },
+        { signal: 'SIGINT', reason: 'interrupt' },
+        { signal: 'SIGHUP', reason: 'reload' },
+    ] as const
+    for (const { signal, reason } of signals) {
+        process.once(signal, () => {
+            log.info(
+                `boot lifecycle: received ${signal} (${reason}) (boot ${state.bootId})`,
+                {
+                    bootId: state.bootId,
+                    app: appName,
+                    pid: process.pid,
+                    signal,
+                    reason,
+                }
+            )
+        })
+    }
+    process.once('beforeExit', () => {
+        log.info(
+            `boot lifecycle: beforeExit (event loop drained) (boot ${state.bootId})`,
+            {
+                bootId: state.bootId,
+                app: appName,
+                pid: process.pid,
+                reason: 'beforeExit',
+            }
+        )
+    })
+}
+
+export interface BootstrapLogger extends LoggerService {
+    /** How many RouterExplorer `Mapped ... route` lines were seen (suppressed or not). */
+    readonly routeCount: () => number
+    /** Emit the one-line route-map summary. */
+    readonly emitRouteSummary: (appName?: string) => void
+}
+
+const LOG_LEVEL_TO_NEST: Readonly<
+    Record<string, readonly LogLevel[]>
+> = {
+    trace: ['verbose', 'debug', 'log', 'warn', 'error', 'fatal'],
+    debug: ['debug', 'log', 'warn', 'error', 'fatal'],
+    info: ['log', 'warn', 'error', 'fatal'],
+    warn: ['warn', 'error', 'fatal'],
+    error: ['error', 'fatal'],
+    fatal: ['fatal'],
+    silent: [],
+}
+
+/**
+ * Translate the shared `LOG_LEVEL` env value into Nest `ConsoleLogger` levels.
+ * Unset or invalid values return `undefined`, leaving Nest's default (including
+ * `NEST_LOG_LEVEL`) untouched.
+ */
+export function bootstrapLogLevels(
+    value: string | undefined = process.env.LOG_LEVEL
+): LogLevel[] | undefined {
+    const key = value?.trim().toLowerCase()
+    if (!key) return undefined
+    const levels = LOG_LEVEL_TO_NEST[key]
+    return levels === undefined ? undefined : [...levels]
+}
+
+class IsoConsoleLogger extends ConsoleLogger {
+    protected override getTimestamp(): string {
+        return new Date().toISOString()
+    }
+}
+
+/**
+ * Nest's default logger, minus the per-route firehose.
+ *
+ * Dev boot logs were 70% `RouterExplorer ... Mapped` lines. Suppress those (and
+ * the matching `RoutesResolver` controller lines) unless `APP_ROUTE_LOG=true`
+ * asks for them back, count the mapped routes, and emit one summary line after
+ * init. Every other Nest log (warn/error/debug/other contexts) passes through
+ * the ordinary ConsoleLogger with ISO timestamps and its normal level filtering,
+ * with `LOG_LEVEL` (when valid) overriding the enabled levels.
+ */
+export function createBootstrapLogger(
+    options: { readonly logRoutes?: boolean } = {}
+): BootstrapLogger {
+    const logLevels = bootstrapLogLevels(process.env.LOG_LEVEL)
+    const delegate =
+        logLevels === undefined
+            ? new IsoConsoleLogger()
+            : new IsoConsoleLogger({ logLevels })
+    const logRoutes =
+        options.logRoutes ?? process.env.APP_ROUTE_LOG === 'true'
+    let mappedRoutes = 0
+
+    const lastContext = (params: readonly unknown[]): string | undefined => {
+        const last = params.at(-1)
+        return typeof last === 'string' ? last : undefined
+    }
+    const isMappedRoute = (
+        message: unknown,
+        params: readonly unknown[]
+    ): boolean =>
+        typeof message === 'string' &&
+        message.startsWith('Mapped {') &&
+        lastContext(params) === 'RouterExplorer'
+    const isControllerMapping = (
+        message: unknown,
+        params: readonly unknown[]
+    ): boolean =>
+        typeof message === 'string' &&
+        lastContext(params) === 'RoutesResolver' &&
+        /\{[^}]*\}(?: \(version: [^)]+\))?:$/.test(message)
+    const suppress = (message: unknown, params: readonly unknown[]): boolean => {
+        if (isMappedRoute(message, params)) {
+            mappedRoutes += 1
+            return !logRoutes
+        }
+        if (isControllerMapping(message, params)) return !logRoutes
+        return false
+    }
+
+    return {
+        log(message: unknown, ...params: unknown[]): void {
+            if (suppress(message, params)) return
+            delegate.log(message, ...params)
+        },
+        error(message: unknown, ...params: unknown[]): void {
+            delegate.error(message, ...params)
+        },
+        warn(message: unknown, ...params: unknown[]): void {
+            delegate.warn(message, ...params)
+        },
+        debug(message: unknown, ...params: unknown[]): void {
+            delegate.debug(message, ...params)
+        },
+        verbose(message: unknown, ...params: unknown[]): void {
+            delegate.verbose(message, ...params)
+        },
+        fatal(message: unknown, ...params: unknown[]): void {
+            delegate.fatal(message, ...params)
+        },
+        setLogLevels(levels: Parameters<ConsoleLogger['setLogLevels']>[0]): void {
+            delegate.setLogLevels(levels)
+        },
+        routeCount: () => mappedRoutes,
+        emitRouteSummary(appName?: string): void {
+            const scope =
+                appName === undefined
+                    ? logger.scope('bootstrap')
+                    : logger.scope(appName)
+            scope.info(`${String(mappedRoutes)} routes mapped`, {
+                routes: mappedRoutes,
+            })
+        },
+    }
+}
+
 /** The `NestFactory` options every app shares. */
-export function apiAppOptions(): NestApplicationOptions {
+export function apiAppOptions(options: {
+    readonly logger?: LoggerService
+} = {}): NestApplicationOptions {
     return {
         // `snapshot` traces the whole bootstrap on every start, costing boot time and
         // memory, so it is opt-in rather than implied by NODE_ENV: a dev who is not
@@ -104,6 +312,7 @@ export function apiAppOptions(): NestApplicationOptions {
         // instance it built itself (so CORS and the probes can answer before the
         // graph resolves).
         bodyParser: false,
+        logger: options.logger ?? createBootstrapLogger(),
     }
 }
 
@@ -153,12 +362,12 @@ export function createGateway(): express.Express {
 }
 
 /**
- * Liveness, registered on Express BEFORE Nest boots.
+ * Liveness, registered on the raw Express gateway BEFORE Nest's router is mounted.
  *
- * `/health` must answer from the moment the port is bound. Registering it as a
- * controller would be a lie in exactly the window the orchestrator probes it
- * most: while the graph is still resolving, no controller exists, so the probe
- * would connection-refuse and report a healthy process as dead.
+ * Mounted after the HTTP edge so request ids and access logs cover `/health`, but
+ * before `app.init()`: registering it as a controller would be a lie in exactly
+ * the window the orchestrator probes it most, because no controller exists while
+ * the graph is still resolving.
  */
 export function mountLiveness(gateway: express.Express): void {
     gateway.get('/health', (_req, res) => {
@@ -179,6 +388,8 @@ export function mountLiveness(gateway: express.Express): void {
 export async function createApiServerApp(
     rootModule: Type<unknown>,
     options: {
+        /** App name used by lifecycle and route-summary logs. */
+        readonly name?: string
         readonly edge?: readonly HttpEdgeEntry[]
         /**
          * Raw handlers mounted on the bare Express gateway BEFORE Nest and before any body parser.
@@ -197,19 +408,30 @@ export async function createApiServerApp(
 ): Promise<INestApplication> {
     const gateway = createGateway()
     for (const handler of options.preHandlers ?? []) gateway.use(handler)
-    mountLiveness(gateway)
+    installBootLifecycleLogging(options.name ?? 'api')
+    const routeLogger = createBootstrapLogger()
 
     const app = await NestFactory.create(
         rootModule,
         new ExpressAdapter(gateway),
-        apiAppOptions()
+        apiAppOptions({ logger: routeLogger })
     )
     applySecurityHeaders(app)
     // Between `create()` (the container is live) and `init()` (the router is registered): the edge runs before any route.
-    // What the container holds (Better Auth's routes, if `AuthModule` is imported) first, then what the app adds.
-    mountHttpEdge(app, [...containerHttpEdge(app), ...(options.edge ?? [])])
+    // Request context first (ids for everything after), access log second (sees every response), then what the container
+    // holds (Better Auth's routes, if `AuthModule` is imported), then what the app adds.
+    mountHttpEdge(app, [
+        requestContextEdge(),
+        accessLogEdge(),
+        ...containerHttpEdge(app),
+        ...(options.edge ?? []),
+    ])
+    // Registered AFTER the edge so request ids and access logs cover `/health` too, and BEFORE `init()` so the probe
+    // answers without a controller (Nest's router is mounted during `init()`).
+    mountLiveness(gateway)
     app.enableShutdownHooks()
     await app.init()
+    routeLogger.emitRouteSummary(options.name)
     enforceAccessAudit(modulesOf(app), {
         ledger: options.accessLedger,
         mode: options.accessAudit ?? 'strict',
@@ -244,7 +466,13 @@ function applySecurityHeaders(app: INestApplication): void {
 
 /** Build the graph WITHOUT an HTTP adapter, for a boot check. */
 export async function createCompileContext(rootModule: Type<unknown>) {
-    return NestFactory.createApplicationContext(rootModule, apiAppOptions())
+    const routeLogger = createBootstrapLogger()
+    const context = await NestFactory.createApplicationContext(
+        rootModule,
+        apiAppOptions({ logger: routeLogger })
+    )
+    if (routeLogger.routeCount() > 0) routeLogger.emitRouteSummary()
+    return context
 }
 
 /**
@@ -294,7 +522,19 @@ export async function bootstrapApiServer<M extends Type<unknown>>(options: {
     /** Defaults to `'strict'` in `createApiServerApp`; pass `'report'` or `'off'` to opt out. */
     accessAudit?: AccessAuditMode
 }): Promise<INestApplication> {
+    const bootId = getBootId()
+    const appLog = logger.scope(options.name)
+    appLog.info(
+        `boot start: ${options.name} on ${options.host ?? '0.0.0.0'}:${String(options.port)} (boot ${bootId})`,
+        {
+            bootId,
+            app: options.name,
+            port: options.port,
+            host: options.host ?? '0.0.0.0',
+        }
+    )
     const app = await createApiServerApp(options.rootModule, {
+        name: options.name,
         edge: options.edge,
         preHandlers: options.preHandlers,
         accessLedger: options.accessLedger,
@@ -317,11 +557,15 @@ export async function bootstrapApiServer<M extends Type<unknown>>(options: {
 
     // Bind BEFORE the checks. See the ordering note above.
     await app.listen(options.port, options.host ?? '0.0.0.0')
-    logger
-        .scope(options.name)
-        .info(
-            `🚀 ${options.name} listening on ${options.host ?? '0.0.0.0'}:${String(options.port)}`
-        )
+    appLog.info(
+        `🚀 ${options.name} listening on ${options.host ?? '0.0.0.0'}:${String(options.port)} (boot ${bootId})`,
+        {
+            bootId,
+            app: options.name,
+            port: options.port,
+            host: options.host ?? '0.0.0.0',
+        }
+    )
 
     if (preflight !== null) {
         const report = await Effect.runPromise(preflight.run())

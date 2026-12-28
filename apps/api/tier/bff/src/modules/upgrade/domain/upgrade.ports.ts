@@ -1,19 +1,18 @@
 import { Context } from 'effect'
 
 import type { ApiEnv } from '@deployer/env'
-
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 /**
  * The typed orchestrator client the upgrade screen composes, as one Effect key.
  *
  * `ServiceClientRegistry` is a `@Global()` Nest provider, not a `Context.Service`,
  * so a procedure cannot `yield*` it. This port names the one member used
- * (`effectFor`), and the module binds it to the single registry with `useExisting`.
+ * (`bindEffect`), and the module binds it to the single registry with `useExisting`.
  */
 export class UpgradeClientsPort extends Context.Service<
     UpgradeClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/UpgradeClientsPort') {}
 
 /**
@@ -27,7 +26,7 @@ export class UpgradeClientsPort extends Context.Service<
  */
 export class UpgradeBackupClientsPort extends Context.Service<
     UpgradeBackupClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/UpgradeBackupClientsPort') {}
 
 /**

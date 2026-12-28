@@ -46,27 +46,44 @@ import type { DeploymentFixtures } from './deployment-complete-strategy-context'
 type Awaitable<T> = {
     [K in keyof T]: T[K] extends (
         ...args: infer A
-    ) => Effect.Effect<infer R, unknown>
+    ) => Effect.Effect<infer R, any, any>
         ? (...args: A) => Promise<R>
         : T[K]
 }
 
-export function awaitable<T extends object>(shape: T): Awaitable<T> {
-    return Object.fromEntries(
-        Object.entries(shape).map(([name, member]) => [
-            name,
-            typeof member === 'function'
-                ? (...args: unknown[]) => {
-                      const result = (member as (...a: unknown[]) => unknown)(
-                          ...args
-                      )
-                      return Effect.isEffect(result)
-                          ? Effect.runPromise(result as Effect.Effect<unknown>)
-                          : result
-                  }
-                : member,
-        ])
-    ) as Awaitable<T>
+export function awaitable<T extends object>(
+    shape: T,
+    effectRuntime: EffectRuntime
+): Awaitable<T> {
+    const facade: Record<string, unknown> = {}
+    const seen = new Set<string>()
+    let current: object | null = shape
+    while (current !== null && current !== Object.prototype) {
+        for (const name of Object.getOwnPropertyNames(current)) {
+            if (name === 'constructor' || seen.has(name)) continue
+            seen.add(name)
+            const member = (shape as Record<string, unknown>)[name]
+            facade[name] =
+                typeof member === 'function'
+                    ? (...args: unknown[]) => {
+                          const result = (
+                              member as (...a: unknown[]) => unknown
+                          ).apply(shape, args)
+                          return Effect.isEffect(result)
+                              ? effectRuntime.runPromise(
+                                    result as Effect.Effect<
+                                        unknown,
+                                        unknown,
+                                        unknown
+                                    >
+                                )
+                              : result
+                      }
+                    : member
+        }
+        current = Object.getPrototypeOf(current) as object | null
+    }
+    return facade as Awaitable<T>
 }
 
 export type RuntimeDeploymentHarness = {
@@ -88,6 +105,7 @@ export async function runtimeDeploymentHarness(
     context: SharedApiRuntimeContext
 ): Promise<RuntimeDeploymentHarness> {
     const seeded = await createDeploymentCompleteStrategyContext(context)
+    const effectRuntime = context.serviceMapper.get(EffectRuntime)
     return {
         context,
         database: context.serviceMapper.get(
@@ -99,12 +117,14 @@ export async function runtimeDeploymentHarness(
         deployment: awaitable(
             context.serviceMapper.get(
                 DeploymentService
-            ) as unknown as DeploymentServiceShape
+            ) as unknown as DeploymentServiceShape,
+            effectRuntime
         ),
         workflow: awaitable(
             context.serviceMapper.get(
                 DeploymentExecutionWorkflow
-            ) as unknown as DeploymentExecutionWorkflowShape
+            ) as unknown as DeploymentExecutionWorkflowShape,
+            effectRuntime
         ),
         builder: context.serviceMapper.get(
             DeploymentArtifactBuilder
@@ -118,7 +138,7 @@ export async function runtimeDeploymentHarness(
         docker: context.serviceMapper.get(
             DockerEngine
         ) as unknown as DockerEngineShape,
-        effectRuntime: context.serviceMapper.get(EffectRuntime),
+        effectRuntime,
     }
 }
 
@@ -160,20 +180,22 @@ export async function seedDeployment(
     harness: RuntimeDeploymentHarness,
     input: { serviceId: string; releaseManifest?: Record<string, unknown> }
 ): Promise<{ id: string }> {
-    return harness.repository.create({
-        id: randomUUID(),
-        serviceId: input.serviceId,
-        triggeredBy: harness.ownerId,
-        environment: 'production',
-        sourceType: 'custom',
-        sourceConfig: {
+    return Effect.runPromise(
+        harness.repository.create({
+            id: randomUUID(),
+            serviceId: input.serviceId,
+            triggeredBy: harness.ownerId,
+            environment: 'production',
             sourceType: 'custom',
-            customData: { containerImage: 'traefik:v3.6' },
-        },
-        ...(input.releaseManifest
-            ? { releaseManifest: input.releaseManifest }
-            : {}),
-    })
+            sourceConfig: {
+                sourceType: 'custom',
+                customData: { containerImage: 'traefik:v3.6' },
+            },
+            ...(input.releaseManifest
+                ? { releaseManifest: input.releaseManifest }
+                : {}),
+        })
+    )
 }
 
 /** Removes every container this spec left behind, so a failure does not leak running processes. */

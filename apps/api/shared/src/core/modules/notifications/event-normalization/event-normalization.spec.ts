@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 
 import {
+    alertConfigFromPayload,
     enrichNotificationEvent,
     normalizeNotificationEvent,
 } from './event-normalization'
@@ -49,6 +50,27 @@ describe('normalizeNotificationEvent', () => {
             aggregateType: 'service',
         })
         expect(normalizeNotificationEvent(down)).toBe(down)
+    })
+})
+
+describe('alertConfigFromPayload', () => {
+    it('carries the payload alert config into the resolved context', () => {
+        expect(
+            alertConfigFromPayload({
+                alertOnFailure: true,
+                alertWebhookUrl: 'https://hooks.example.com/health',
+                alertEmail: 'ops@example.com',
+            })
+        ).toEqual({
+            alertOnFailure: true,
+            alertWebhookUrl: 'https://hooks.example.com/health',
+            alertEmail: 'ops@example.com',
+        })
+    })
+
+    it('resolves null when the payload carries no alert config', () => {
+        expect(alertConfigFromPayload(undefined)).toBeNull()
+        expect(alertConfigFromPayload(null)).toBeNull()
     })
 })
 

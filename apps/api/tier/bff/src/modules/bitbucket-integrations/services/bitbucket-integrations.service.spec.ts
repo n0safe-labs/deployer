@@ -96,22 +96,22 @@ function makeService() {
         listBranches: vi.fn(),
         listTags: vi.fn(),
     }
-    const effectFor = vi.fn(() => client)
+    const bindEffect = vi.fn(() => client)
     const service = provideTo(
         new BitbucketIntegrationsService.live(),
         (effect) =>
             effect.pipe(
                 Effect.provideService(BitbucketIntegrationsClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as never)
             )
     )
-    return { service, client, effectFor }
+    return { service, client, bindEffect }
 }
 
 describe('the Bitbucket account client calls', () => {
     it('creates with the exact credential payload and returns the fleet account unchanged', async () => {
-        const { service, client, effectFor } = makeService()
+        const { service, client, bindEffect } = makeService()
         const input = {
             name: 'Acme',
             workspace: 'acme',
@@ -125,7 +125,7 @@ describe('the Bitbucket account client calls', () => {
 
         const result = await Effect.runPromise(service.createAccount(input))
 
-        expect(effectFor).toHaveBeenCalledWith(
+        expect(bindEffect).toHaveBeenCalledWith(
             'fleet',
             bitbucketCodeProviderContract
         )

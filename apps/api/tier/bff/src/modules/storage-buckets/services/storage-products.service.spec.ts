@@ -17,7 +17,7 @@ function makeService(runtime: Record<string, unknown>) {
             Effect.runPromise(
                 effect.pipe(
                     Effect.provideService(StorageBucketClientsPort, {
-                        effectFor: () => runtime,
+                        bindEffect: () => runtime,
                     } as never)
                 ) as Effect.Effect<A, E>
             ),

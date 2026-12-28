@@ -1,15 +1,14 @@
-import { and, desc, eq, isNotNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
-    DatabasePort,
-    storage,
-} from '@deployer/shared/core/modules/database/storage'
-import { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 import {
-    resolveStatusCheckTargets,
+    buildProbeTarget,
     ROUTES_UNAVAILABLE_REASON,
     type StatusCheckTarget,
 } from '../status-check-targets.model'
@@ -30,11 +29,7 @@ export type StatusCheckTargetsShape = {
      */
     readonly resolve: (
         serviceIds?: readonly string[]
-    ) => Effect.Effect<
-        StatusCheckTargetResolution,
-        never,
-        PlatformRoutesSource | DatabasePort
-    >
+    ) => Effect.Effect<StatusCheckTargetResolution>
 }
 
 const EMPTY: StatusCheckTargetResolution = {
@@ -49,74 +44,55 @@ const describe = (error: unknown): string =>
 /**
  * The published routes → the services they reach.
  *
- * ── WHY THE ROUTE SOURCE IS CONSUMED, NOT THE DOMAIN TABLES ────────────────
- * `PlatformRoutesSource` is the platform's own statement of which host is routed to
- * which live container, with verified-domain and precedence rules already applied. The
- * checker reads that same answer instead of re-implementing it from project tables it
- * does not own. The only extra read is the deployment row that binds a container name to
- * a service id — a read fleet is already allowed to make.
+ * A target is a verified public domain mapping whose service currently has a
+ * live container. Project owns the mappings and runtime owns the container map;
+ * both are read through their peer contracts instead of opening those tables.
  */
 export class StatusCheckTargets extends Context.Service<
     StatusCheckTargets,
     StatusCheckTargetsShape
 >()('fleet/StatusCheckTargets') {
     static readonly live = class StatusCheckTargetsImpl implements StatusCheckTargetsShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         resolve(
             serviceIds?: readonly string[]
         ): ReturnType<StatusCheckTargetsShape['resolve']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const routesSource = yield* PlatformRoutesSource
-                const database = yield* DatabasePort
-                const routes = yield* routesSource.listSupervisedRoutes()
-                const containerNames = new Set<string>()
-                for (const route of routes) {
-                    if (route.source !== 'custom-domain') continue
-                    if (route.visibility !== 'public') continue
-                    if (route.target.kind === 'container') {
-                        containerNames.add(route.target.name)
-                    } else if (route.target.kind === 'weighted') {
-                        for (const server of route.target.servers) {
-                            containerNames.add(server.name)
-                        }
-                    }
-                }
-
-                if (containerNames.size === 0) {
+                const peer = yield* requirePeerReads(peerReads)
+                const { mappings } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) => client.verifiedDomainMappings({})
+                )
+                const { rows: containers } = yield* peer.call(
+                    'runtime',
+                    runtimeInternalReadsContract,
+                    (client) => client.containerServiceMap({})
+                )
+                if (mappings.length === 0 || containers.length === 0) {
                     return EMPTY
                 }
 
-                const rows = yield* storage(database, (db) =>
-                    db
-                        .selectDistinctOn([deployments.containerName], {
-                            containerName: deployments.containerName,
-                            serviceId: deployments.serviceId,
-                        })
-                        .from(deployments)
-                        .where(
-                            and(
-                                eq(deployments.status, 'success'),
-                                isNotNull(deployments.containerName)
-                            )
-                        )
-                        .orderBy(
-                            deployments.containerName,
-                            desc(deployments.createdAt)
-                        )
+                const liveServices = new Set(
+                    containers.map((row) => row.serviceId)
                 )
-
-                const targets = resolveStatusCheckTargets(
-                    routes,
-                    rows.flatMap((row) =>
-                        row.containerName === null
-                            ? []
-                            : [
-                                  {
-                                      containerName: row.containerName,
-                                      serviceId: row.serviceId,
-                                  },
-                              ]
+                const targets = new Map<string, StatusCheckTarget>()
+                for (const mapping of mappings) {
+                    if (mapping.serviceVisibility !== 'public') continue
+                    if (!liveServices.has(mapping.serviceId)) continue
+                    if (targets.has(mapping.serviceId)) continue
+                    const target = buildProbeTarget(
+                        mapping.host,
+                        mapping.normalizedBasePath
                     )
-                )
+                    if (target === null) continue
+                    targets.set(mapping.serviceId, {
+                        serviceId: mapping.serviceId,
+                        ...target,
+                    })
+                }
                 if (serviceIds === undefined) {
                     return { targets, unavailable: false, reason: null }
                 }

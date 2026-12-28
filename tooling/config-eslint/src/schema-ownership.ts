@@ -18,9 +18,7 @@ import * as path from 'node:path'
 export interface SchemaOwnership {
     /** `sql_table` -> owning service. */
     readonly tableOwnership: Readonly<Record<string, string>>
-    /** `sql_table` -> owners permitted to read it (the writer included). */
-    readonly readers: Readonly<Record<string, readonly string[]>>
-    /** Tables every owner may use: platform config and the shared event outbox. */
+    /** Tables every owner may use: platform config and the infrastructure outbox. */
     readonly multiOwner: ReadonlySet<string>
     /** Schema symbol -> the owner directory that declares it. */
     readonly symbolOwner: Readonly<Record<string, string>>
@@ -65,17 +63,16 @@ export function loadSchemaOwnership(): SchemaOwnership {
 
     const registryPath = findRegistry()
     const clean = withoutComments(readFileSync(registryPath, 'utf8'))
-    // Bound each declaration to its own block: TABLE_OWNERSHIP, INFRASTRUCTURE_TABLES and
-    // SHARED_TABLES all contain `key: "..."`-shaped text, so an unbounded scan would read a
-    // shared table's `writer`/`readers` fields as ownership entries.
+    // Bound each declaration to its own block: both TABLE_OWNERSHIP and
+    // INFRASTRUCTURE_TABLES contain `key: "..."`-shaped text, so an unbounded scan would
+    // read the infrastructure table entries as ownership entries.
     const block = (name: string, endMarker: string): string => {
         const start = clean.indexOf(name)
         if (start < 0) return ''
         const end = clean.indexOf(endMarker, start)
         return clean.slice(start, end < 0 ? undefined : end)
     }
-    const ownershipSrc = block('TABLE_OWNERSHIP', 'SHARED_TABLES')
-    const sharedSrc = block('SHARED_TABLES', 'export function')
+    const ownershipSrc = block('TABLE_OWNERSHIP', 'export function')
     const infraSrc = block('INFRASTRUCTURE_TABLES', 'TABLE_OWNERSHIP')
 
     const tableOwnership: Record<string, string> = {}
@@ -83,19 +80,6 @@ export function loadSchemaOwnership(): SchemaOwnership {
         /^\s{0,4}([a-z_][a-z0-9_]*):\s*["']([a-z]+)["'],/gm
     )) {
         tableOwnership[m[1]] = m[2]
-    }
-
-    const readers: Record<string, string[]> = {}
-    for (const m of sharedSrc.matchAll(
-        /table:\s*["']([a-z_]+)["'],\s*writer:\s*["']([a-z]+)["'],\s*readers:\s*\[([^\]]*)\]/g
-    )) {
-        readers[m[1]] = [
-            m[2],
-            ...m[3]
-                .split(',')
-                .map((s) => s.trim().replace(/["']/g, ''))
-                .filter(Boolean),
-        ]
     }
 
     // Multi-owner: platform tables (app-wide config/versions) plus the infrastructure
@@ -121,7 +105,7 @@ export function loadSchemaOwnership(): SchemaOwnership {
         }
     }
 
-    cached = { tableOwnership, readers, multiOwner, symbolOwner }
+    cached = { tableOwnership, multiOwner, symbolOwner }
     return cached
 }
 

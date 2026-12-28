@@ -88,20 +88,18 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                 yield* Effect.logInfo(
                     `Creating cache entry for ${data.repositoryId}@${data.branch} - ${data.commitSha}`
                 )
-                return yield* storage(database, async (db) => {
-                    const [entry] = await db
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [entry] = yield* db
                         .insert(deploymentCache)
                         .values(data)
                         .returning()
 
                     if (!entry) {
-                        throw new Error(
-                            'Failed to create deployment cache entry'
-                        )
+                        return yield* Effect.fail(new Error('Failed to create deployment cache entry'))
                     }
 
                     return entry
-                })
+                }))
             })
         }
 
@@ -120,8 +118,8 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                 yield* Effect.logDebug(
                     `Finding latest cache entry for ${repositoryId}@${branch}`
                 )
-                return yield* storage(database, async (db) => {
-                    const [entry] = await db
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [entry] = yield* db
                         .select()
                         .from(deploymentCache)
                         .where(
@@ -135,7 +133,7 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                         .limit(1)
 
                     return entry ?? null
-                })
+                }))
             })
         }
 
@@ -152,8 +150,8 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                 yield* Effect.logDebug(
                     `Finding cache entry for commit: ${commitSha}`
                 )
-                return yield* storage(database, async (db) => {
-                    const [entry] = await db
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [entry] = yield* db
                         .select()
                         .from(deploymentCache)
                         .where(
@@ -166,7 +164,7 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                         .limit(1)
 
                     return entry ?? null
-                })
+                }))
             })
         }
 
@@ -181,7 +179,7 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                 yield* Effect.logDebug(
                     `Finding cache entries for project: ${projectId}`
                 )
-                return yield* storage(database, async (db) =>
+                return yield* storage(database, (db) =>
                     db
                         .select()
                         .from(deploymentCache)
@@ -205,7 +203,7 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                 yield* Effect.logDebug(
                     `Finding cache entries for repository: ${repositoryId}`
                 )
-                return yield* storage(database, async (db) =>
+                return yield* storage(database, (db) =>
                     db
                         .select()
                         .from(deploymentCache)
@@ -234,15 +232,15 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                 yield* Effect.logInfo(
                     `Updating cache entry ${id} with deployment ${deploymentId}`
                 )
-                return yield* storage(database, async (db) => {
-                    const [entry] = await db
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const [entry] = yield* db
                         .update(deploymentCache)
                         .set({ deploymentId })
                         .where(eq(deploymentCache.id, id))
                         .returning()
 
                     return entry ?? null
-                })
+                }))
             })
         }
 
@@ -255,13 +253,13 @@ export class GithubDeploymentCacheRepository extends Context.Service<
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 yield* Effect.logInfo(`Deleting cache entry: ${id}`)
-                return yield* storage(database, async (db) => {
-                    const result = await db
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const result = yield* db
                         .delete(deploymentCache)
                         .where(eq(deploymentCache.id, id))
 
                     return result.rowCount ? result.rowCount > 0 : false
-                })
+                }))
             })
         }
 
@@ -278,8 +276,8 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                 yield* Effect.logInfo(
                     `Deleting cache entries for ${repositoryId}@${branch}`
                 )
-                return yield* storage(database, async (db) => {
-                    const result = await db
+                return yield* storage(database, (db) => Effect.gen(function* () {
+                    const result = yield* db
                         .delete(deploymentCache)
                         .where(
                             and(
@@ -290,7 +288,7 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                         )
 
                     return result.rowCount ?? 0
-                })
+                }))
             })
         }
 
@@ -305,10 +303,10 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                 yield* Effect.logInfo(
                     `Deleting ${String(ids.length)} cache entries`
                 )
-                return yield* storage(database, async (db) => {
+                return yield* storage(database, (db) => Effect.gen(function* () {
                     let deletedCount = 0
                     for (const id of ids) {
-                        const result = await db
+                        const result = yield* db
                             .delete(deploymentCache)
                             .where(eq(deploymentCache.id, id))
 
@@ -318,7 +316,7 @@ export class GithubDeploymentCacheRepository extends Context.Service<
                     }
 
                     return deletedCount
-                })
+                }))
             })
         }
     }

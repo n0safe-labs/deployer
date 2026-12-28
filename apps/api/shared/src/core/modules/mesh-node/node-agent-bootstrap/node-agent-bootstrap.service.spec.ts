@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Logger, References } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
@@ -196,10 +196,33 @@ describe('declared public address (NET-057)', () => {
  * NET-047: a door that misses one probe is a busy agent, not a hung one. The
  * supervision pass must see a RUN of misses before it restarts the container.
  */
+function captureLogs() {
+    const entries: { level: string; message: string }[] = []
+    const logger = Logger.make(({ message, logLevel }) => {
+        entries.push({
+            level: String(logLevel),
+            message: Array.isArray(message)
+                ? message.map((part) => String(part)).join(' ')
+                : String(message),
+        })
+    })
+    const run = (effect: Effect.Effect<void>): Promise<void> =>
+        Effect.runPromise(
+            effect.pipe(
+                Effect.provideService(References.MinimumLogLevel, 'Debug'),
+                Effect.provide(Logger.layer([logger]))
+            )
+        )
+    return { entries, run }
+}
+
 describe('agent supervision restart budget', () => {
-    function fixture() {
+    function fixture(options: { startedAt?: string } = {}) {
         const restart = vi.fn(() => Effect.void)
-        const startedAt = new Date(Date.now() - 10 * 60_000).toISOString()
+        const startedAt =
+            options.startedAt ??
+            new Date(Date.now() - 10 * 60_000).toISOString()
+        const status = vi.fn((): Promise<unknown> => Promise.resolve(null))
         const docker = {
             containers: {
                 inspect: vi.fn(() =>
@@ -230,7 +253,7 @@ describe('agent supervision restart budget', () => {
             {
                 labels: () => Promise.resolve({}),
                 view: () => Promise.resolve(null),
-                status: () => Promise.resolve(null),
+                status,
             } as unknown as NodeDoorClient,
             {
                 read: () => Effect.succeed('agent:v2'),
@@ -241,7 +264,7 @@ describe('agent supervision restart budget', () => {
                 doorSocket: () => '/run/node-agent.sock',
             }
         )
-        return { shape, restart }
+        return { shape, restart, status }
     }
 
     it('does not restart on the first or second unanswered probe', async () => {
@@ -261,6 +284,70 @@ describe('agent supervision restart budget', () => {
         await Effect.runPromise(shape.supervise())
 
         expect(restart).toHaveBeenCalledTimes(1)
+    })
+
+    it('logs a missed probe at WARN with cause/attempt/retry cadence and recovery at INFO', async () => {
+        const { shape, status } = fixture()
+        const logs = captureLogs()
+
+        await logs.run(shape.supervise())
+        const miss = logs.entries.find((entry) =>
+            entry.message.includes('Agent supervision: door did not answer')
+        )
+        expect(miss?.level).toBe('Warn')
+        expect(miss?.message).toContain('(1/3)')
+        expect(miss?.message).toContain('/run/node-agent.sock')
+        expect(miss?.message).toContain('cause:')
+        expect(miss?.message).toContain('retry: next supervision pass')
+        expect(miss?.message).toContain('30000 ms')
+
+        status.mockImplementation(() =>
+            Promise.resolve({ agentId: 'a', interfaceUp: true })
+        )
+        logs.entries.length = 0
+        await logs.run(shape.supervise())
+        const recovery = logs.entries.find((entry) =>
+            entry.message.includes('Agent supervision: door answered again')
+        )
+        expect(recovery?.level).toBe('Info')
+        expect(recovery?.message).toContain('after 1 missed probe(s)')
+        expect(recovery?.message).toContain('/run/node-agent.sock')
+    })
+
+    it('logs skipped restart reasons at INFO with fields', async () => {
+        const { shape, restart } = fixture()
+        const logs = captureLogs()
+
+        for (let pass = 0; pass < 6; pass += 1) {
+            await logs.run(shape.supervise())
+        }
+
+        expect(restart).toHaveBeenCalledTimes(1)
+        const throttled = logs.entries.find((entry) =>
+            entry.message.includes('reason=throttled')
+        )
+        expect(throttled?.level).toBe('Info')
+        expect(throttled?.message).toContain('3/3 misses')
+        expect(throttled?.message).toContain('throttle 120000 ms')
+    })
+
+    it('logs a young container skip instead of restarting it', async () => {
+        const { shape, restart } = fixture({
+            startedAt: new Date(Date.now() - 1_000).toISOString(),
+        })
+        const logs = captureLogs()
+
+        for (let pass = 0; pass < 3; pass += 1) {
+            await logs.run(shape.supervise())
+        }
+
+        expect(restart).not.toHaveBeenCalled()
+        const young = logs.entries.find((entry) =>
+            entry.message.includes('reason=young-container')
+        )
+        expect(young?.level).toBe('Info')
+        expect(young?.message).toContain('3/3 misses')
+        expect(young?.message).toContain('age ')
     })
 })
 

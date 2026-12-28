@@ -14,8 +14,11 @@ import type {
     DatabaseHaEvent,
     DatabaseHaMember,
 } from '@deployer/runtime-contracts'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 import { HA_PRIMARY_SERVICE_METADATA_KEY } from '../managed-database/managed-database.rules'
 
@@ -253,19 +256,21 @@ export class HaStoreImpl {
         return wrap(
             'Failed to read the managed database',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(managedDatabases)
-                        .where(eq(managedDatabases.id, databaseId))
-                        .limit(1)
-                    if (row === undefined) return null
-                    return {
-                        ...toManagedDatabase(row),
-                        password: row.password,
-                    } satisfies HaDatabaseRecord
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(managedDatabases)
+                            .where(eq(managedDatabases.id, databaseId))
+                            .limit(1)
+                        if (row === undefined) return null
+                        return {
+                            ...toManagedDatabase(row),
+                            password: row.password,
+                        } satisfies HaDatabaseRecord
+                    })
+                )
             })
         )
     }
@@ -274,27 +279,29 @@ export class HaStoreImpl {
         return wrap(
             'Failed to read the HA replica set',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [set] = await db
-                        .select()
-                        .from(databaseReplicaSets)
-                        .where(eq(databaseReplicaSets.databaseId, databaseId))
-                        .limit(1)
-                    if (set === undefined) return null
-                    const members = await db
-                        .select()
-                        .from(databaseReplicaMembers)
-                        .where(eq(databaseReplicaMembers.replicaSetId, set.id))
-                        .orderBy(
-                            asc(databaseReplicaMembers.role),
-                            asc(databaseReplicaMembers.serviceName)
-                        )
-                    return {
-                        set: toReplicaSet(set),
-                        members: members.map(toMember),
-                    } satisfies HaReplicaSetBundle
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [set] = yield* db
+                            .select()
+                            .from(databaseReplicaSets)
+                            .where(eq(databaseReplicaSets.databaseId, databaseId))
+                            .limit(1)
+                        if (set === undefined) return null
+                        const members = yield* db
+                            .select()
+                            .from(databaseReplicaMembers)
+                            .where(eq(databaseReplicaMembers.replicaSetId, set.id))
+                            .orderBy(
+                                asc(databaseReplicaMembers.role),
+                                asc(databaseReplicaMembers.serviceName)
+                            )
+                        return {
+                            set: toReplicaSet(set),
+                            members: members.map(toMember),
+                        } satisfies HaReplicaSetBundle
+                    })
+                )
             })
         )
     }
@@ -303,15 +310,17 @@ export class HaStoreImpl {
         return wrap(
             'Failed to read the HA replica set',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [set] = await db
-                        .select()
-                        .from(databaseReplicaSets)
-                        .where(eq(databaseReplicaSets.id, replicaSetId))
-                        .limit(1)
-                    return set === undefined ? null : toReplicaSet(set)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [set] = yield* db
+                            .select()
+                            .from(databaseReplicaSets)
+                            .where(eq(databaseReplicaSets.id, replicaSetId))
+                            .limit(1)
+                        return set === undefined ? null : toReplicaSet(set)
+                    })
+                )
             })
         )
     }
@@ -320,32 +329,34 @@ export class HaStoreImpl {
         return wrap(
             'Failed to create the HA replica set',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const now = new Date()
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(databaseReplicaSets)
-                        .values({
-                            id: input.id ?? randomUUID(),
-                            databaseId: input.databaseId,
-                            status: input.status,
-                            topology: input.topology,
-                            endpoint: input.endpoint,
-                            standbyCount: input.standbyCount ?? 1,
-                            autoFailover: input.autoFailover ?? false,
-                            leaseOwnerMemberId:
-                                input.leaseOwnerMemberId ?? null,
-                            leaseEpoch: input.leaseEpoch ?? 0,
-                            leaseExpiresAt: input.leaseExpiresAt ?? null,
-                            primaryMemberId: input.primaryMemberId ?? null,
-                            lastFailoverAt: input.lastFailoverAt ?? null,
-                            lastError: input.lastError ?? null,
-                            createdAt: now,
-                            updatedAt: now,
-                        })
-                        .returning()
-                    return created ?? null
-                })
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(databaseReplicaSets)
+                            .values({
+                                id: input.id ?? randomUUID(),
+                                databaseId: input.databaseId,
+                                status: input.status,
+                                topology: input.topology,
+                                endpoint: input.endpoint,
+                                standbyCount: input.standbyCount ?? 1,
+                                autoFailover: input.autoFailover ?? false,
+                                leaseOwnerMemberId:
+                                    input.leaseOwnerMemberId ?? null,
+                                leaseEpoch: input.leaseEpoch ?? 0,
+                                leaseExpiresAt: input.leaseExpiresAt ?? null,
+                                primaryMemberId: input.primaryMemberId ?? null,
+                                lastFailoverAt: input.lastFailoverAt ?? null,
+                                lastError: input.lastError ?? null,
+                                createdAt: now,
+                                updatedAt: now,
+                            })
+                            .returning()
+                        return created ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -362,57 +373,59 @@ export class HaStoreImpl {
         return wrap(
             'Failed to update the HA replica set',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseReplicaSets)
-                        .set({
-                            updatedAt: new Date(),
-                            ...(patch.status === undefined
-                                ? {}
-                                : { status: patch.status }),
-                            ...(patch.topology === undefined
-                                ? {}
-                                : { topology: patch.topology }),
-                            ...(patch.endpoint === undefined
-                                ? {}
-                                : { endpoint: patch.endpoint }),
-                            ...(patch.standbyCount === undefined
-                                ? {}
-                                : { standbyCount: patch.standbyCount }),
-                            ...(patch.autoFailover === undefined
-                                ? {}
-                                : { autoFailover: patch.autoFailover }),
-                            ...(patch.leaseOwnerMemberId === undefined
-                                ? {}
-                                : {
-                                      leaseOwnerMemberId:
-                                          patch.leaseOwnerMemberId,
-                                  }),
-                            ...(patch.leaseEpoch === undefined
-                                ? {}
-                                : { leaseEpoch: patch.leaseEpoch }),
-                            ...(patch.leaseExpiresAt === undefined
-                                ? {}
-                                : { leaseExpiresAt: patch.leaseExpiresAt }),
-                            ...(patch.primaryMemberId === undefined
-                                ? {}
-                                : {
-                                      primaryMemberId: patch.primaryMemberId,
-                                  }),
-                            ...(patch.lastFailoverAt === undefined
-                                ? {}
-                                : {
-                                      lastFailoverAt: patch.lastFailoverAt,
-                                  }),
-                            ...(patch.lastError === undefined
-                                ? {}
-                                : { lastError: patch.lastError }),
-                        })
-                        .where(eq(databaseReplicaSets.id, replicaSetId))
-                        .returning()
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseReplicaSets)
+                            .set({
+                                updatedAt: new Date(),
+                                ...(patch.status === undefined
+                                    ? {}
+                                    : { status: patch.status }),
+                                ...(patch.topology === undefined
+                                    ? {}
+                                    : { topology: patch.topology }),
+                                ...(patch.endpoint === undefined
+                                    ? {}
+                                    : { endpoint: patch.endpoint }),
+                                ...(patch.standbyCount === undefined
+                                    ? {}
+                                    : { standbyCount: patch.standbyCount }),
+                                ...(patch.autoFailover === undefined
+                                    ? {}
+                                    : { autoFailover: patch.autoFailover }),
+                                ...(patch.leaseOwnerMemberId === undefined
+                                    ? {}
+                                    : {
+                                          leaseOwnerMemberId:
+                                              patch.leaseOwnerMemberId,
+                                      }),
+                                ...(patch.leaseEpoch === undefined
+                                    ? {}
+                                    : { leaseEpoch: patch.leaseEpoch }),
+                                ...(patch.leaseExpiresAt === undefined
+                                    ? {}
+                                    : { leaseExpiresAt: patch.leaseExpiresAt }),
+                                ...(patch.primaryMemberId === undefined
+                                    ? {}
+                                    : {
+                                          primaryMemberId: patch.primaryMemberId,
+                                      }),
+                                ...(patch.lastFailoverAt === undefined
+                                    ? {}
+                                    : {
+                                          lastFailoverAt: patch.lastFailoverAt,
+                                      }),
+                                ...(patch.lastError === undefined
+                                    ? {}
+                                    : { lastError: patch.lastError }),
+                            })
+                            .where(eq(databaseReplicaSets.id, replicaSetId))
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -437,43 +450,45 @@ export class HaStoreImpl {
         return wrap(
             'Failed to acquire the HA lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseReplicaSets)
-                        .set({
-                            leaseOwnerMemberId: ownerMemberId,
-                            leaseEpoch: sql`case
-                                when ${databaseReplicaSets.leaseOwnerMemberId} = ${ownerMemberId}
-                                    and ${databaseReplicaSets.leaseExpiresAt} > now()
-                                then ${databaseReplicaSets.leaseEpoch}
-                                else ${databaseReplicaSets.leaseEpoch} + 1
-                            end`,
-                            leaseExpiresAt: sql`now() + (${Math.max(1, ttlMs)} * interval '1 millisecond')`,
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            and(
-                                eq(databaseReplicaSets.id, replicaSetId),
-                                or(
-                                    isNull(
-                                        databaseReplicaSets.leaseOwnerMemberId
-                                    ),
-                                    eq(
-                                        databaseReplicaSets.leaseOwnerMemberId,
-                                        ownerMemberId
-                                    ),
-                                    isNull(databaseReplicaSets.leaseExpiresAt),
-                                    lte(
-                                        databaseReplicaSets.leaseExpiresAt,
-                                        sql`now()`
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseReplicaSets)
+                            .set({
+                                leaseOwnerMemberId: ownerMemberId,
+                                leaseEpoch: sql`case
+                                    when ${databaseReplicaSets.leaseOwnerMemberId} = ${ownerMemberId}
+                                        and ${databaseReplicaSets.leaseExpiresAt} > now()
+                                    then ${databaseReplicaSets.leaseEpoch}
+                                    else ${databaseReplicaSets.leaseEpoch} + 1
+                                end`,
+                                leaseExpiresAt: sql`now() + (${Math.max(1, ttlMs)} * interval '1 millisecond')`,
+                                updatedAt: new Date(),
+                            })
+                            .where(
+                                and(
+                                    eq(databaseReplicaSets.id, replicaSetId),
+                                    or(
+                                        isNull(
+                                            databaseReplicaSets.leaseOwnerMemberId
+                                        ),
+                                        eq(
+                                            databaseReplicaSets.leaseOwnerMemberId,
+                                            ownerMemberId
+                                        ),
+                                        isNull(databaseReplicaSets.leaseExpiresAt),
+                                        lte(
+                                            databaseReplicaSets.leaseExpiresAt,
+                                            sql`now()`
+                                        )
                                     )
                                 )
                             )
-                        )
-                        .returning()
-                    return updated ?? null
-                })
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 return row === null ? null : toReplicaSet(row)
             })
         )
@@ -496,32 +511,34 @@ export class HaStoreImpl {
         return wrap(
             'Failed to transfer the HA lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseReplicaSets)
-                        .set({
-                            leaseOwnerMemberId: ownerMemberId,
-                            leaseEpoch: sql`${databaseReplicaSets.leaseEpoch} + 1`,
-                            leaseExpiresAt: sql`now() + (${Math.max(1, ttlMs)} * interval '1 millisecond')`,
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            and(
-                                eq(databaseReplicaSets.id, replicaSetId),
-                                expectedOwnerMemberId === null
-                                    ? isNull(
-                                          databaseReplicaSets.leaseOwnerMemberId
-                                      )
-                                    : eq(
-                                          databaseReplicaSets.leaseOwnerMemberId,
-                                          expectedOwnerMemberId
-                                      )
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseReplicaSets)
+                            .set({
+                                leaseOwnerMemberId: ownerMemberId,
+                                leaseEpoch: sql`${databaseReplicaSets.leaseEpoch} + 1`,
+                                leaseExpiresAt: sql`now() + (${Math.max(1, ttlMs)} * interval '1 millisecond')`,
+                                updatedAt: new Date(),
+                            })
+                            .where(
+                                and(
+                                    eq(databaseReplicaSets.id, replicaSetId),
+                                    expectedOwnerMemberId === null
+                                        ? isNull(
+                                              databaseReplicaSets.leaseOwnerMemberId
+                                          )
+                                        : eq(
+                                              databaseReplicaSets.leaseOwnerMemberId,
+                                              expectedOwnerMemberId
+                                          )
+                                )
                             )
-                        )
-                        .returning()
-                    return updated ?? null
-                })
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 return row === null ? null : toReplicaSet(row)
             })
         )
@@ -531,9 +548,9 @@ export class HaStoreImpl {
         return wrap(
             'Failed to release the HA lease',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use(async (db) => {
-                    await db
+                const database = yield* DatabasePort
+                yield* storage(database, (db) => Effect.gen(function* () {
+                    yield* db
                         .update(databaseReplicaSets)
                         .set({
                             leaseOwnerMemberId: null,
@@ -549,7 +566,7 @@ export class HaStoreImpl {
                                 )
                             )
                         )
-                })
+                }))
             })
         )
     }
@@ -558,34 +575,36 @@ export class HaStoreImpl {
         return wrap(
             'Failed to record the HA replica member',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const now = new Date()
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(databaseReplicaMembers)
-                        .values({
-                            id: input.id ?? randomUUID(),
-                            replicaSetId: input.replicaSetId,
-                            databaseId: input.databaseId,
-                            role: input.role,
-                            status: input.status,
-                            serviceName: input.serviceName,
-                            volumeName: input.volumeName,
-                            endpoint: input.endpoint,
-                            nodeId: input.nodeId ?? null,
-                            lastLsn: input.lastLsn ?? null,
-                            replayLsn: input.replayLsn ?? null,
-                            lagBytes: input.lagBytes ?? 0,
-                            lagSeconds: input.lagSeconds ?? 0,
-                            clonedAt: input.clonedAt ?? null,
-                            leaseEpoch: input.leaseEpoch ?? 0,
-                            lastSeenAt: input.lastSeenAt ?? null,
-                            createdAt: now,
-                            updatedAt: now,
-                        })
-                        .returning()
-                    return created ?? null
-                })
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(databaseReplicaMembers)
+                            .values({
+                                id: input.id ?? randomUUID(),
+                                replicaSetId: input.replicaSetId,
+                                databaseId: input.databaseId,
+                                role: input.role,
+                                status: input.status,
+                                serviceName: input.serviceName,
+                                volumeName: input.volumeName,
+                                endpoint: input.endpoint,
+                                nodeId: input.nodeId ?? null,
+                                lastLsn: input.lastLsn ?? null,
+                                replayLsn: input.replayLsn ?? null,
+                                lagBytes: input.lagBytes ?? 0,
+                                lagSeconds: input.lagSeconds ?? 0,
+                                clonedAt: input.clonedAt ?? null,
+                                leaseEpoch: input.leaseEpoch ?? 0,
+                                lastSeenAt: input.lastSeenAt ?? null,
+                                createdAt: now,
+                                updatedAt: now,
+                            })
+                            .returning()
+                        return created ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -602,56 +621,58 @@ export class HaStoreImpl {
         return wrap(
             'Failed to update the HA replica member',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseReplicaMembers)
-                        .set({
-                            updatedAt: new Date(),
-                            ...(patch.role === undefined
-                                ? {}
-                                : { role: patch.role }),
-                            ...(patch.status === undefined
-                                ? {}
-                                : { status: patch.status }),
-                            ...(patch.serviceName === undefined
-                                ? {}
-                                : { serviceName: patch.serviceName }),
-                            ...(patch.volumeName === undefined
-                                ? {}
-                                : { volumeName: patch.volumeName }),
-                            ...(patch.endpoint === undefined
-                                ? {}
-                                : { endpoint: patch.endpoint }),
-                            ...(patch.nodeId === undefined
-                                ? {}
-                                : { nodeId: patch.nodeId }),
-                            ...(patch.lastLsn === undefined
-                                ? {}
-                                : { lastLsn: patch.lastLsn }),
-                            ...(patch.replayLsn === undefined
-                                ? {}
-                                : { replayLsn: patch.replayLsn }),
-                            ...(patch.lagBytes === undefined
-                                ? {}
-                                : { lagBytes: patch.lagBytes }),
-                            ...(patch.lagSeconds === undefined
-                                ? {}
-                                : { lagSeconds: patch.lagSeconds }),
-                            ...(patch.clonedAt === undefined
-                                ? {}
-                                : { clonedAt: patch.clonedAt }),
-                            ...(patch.leaseEpoch === undefined
-                                ? {}
-                                : { leaseEpoch: patch.leaseEpoch }),
-                            ...(patch.lastSeenAt === undefined
-                                ? {}
-                                : { lastSeenAt: patch.lastSeenAt }),
-                        })
-                        .where(eq(databaseReplicaMembers.id, memberId))
-                        .returning()
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseReplicaMembers)
+                            .set({
+                                updatedAt: new Date(),
+                                ...(patch.role === undefined
+                                    ? {}
+                                    : { role: patch.role }),
+                                ...(patch.status === undefined
+                                    ? {}
+                                    : { status: patch.status }),
+                                ...(patch.serviceName === undefined
+                                    ? {}
+                                    : { serviceName: patch.serviceName }),
+                                ...(patch.volumeName === undefined
+                                    ? {}
+                                    : { volumeName: patch.volumeName }),
+                                ...(patch.endpoint === undefined
+                                    ? {}
+                                    : { endpoint: patch.endpoint }),
+                                ...(patch.nodeId === undefined
+                                    ? {}
+                                    : { nodeId: patch.nodeId }),
+                                ...(patch.lastLsn === undefined
+                                    ? {}
+                                    : { lastLsn: patch.lastLsn }),
+                                ...(patch.replayLsn === undefined
+                                    ? {}
+                                    : { replayLsn: patch.replayLsn }),
+                                ...(patch.lagBytes === undefined
+                                    ? {}
+                                    : { lagBytes: patch.lagBytes }),
+                                ...(patch.lagSeconds === undefined
+                                    ? {}
+                                    : { lagSeconds: patch.lagSeconds }),
+                                ...(patch.clonedAt === undefined
+                                    ? {}
+                                    : { clonedAt: patch.clonedAt }),
+                                ...(patch.leaseEpoch === undefined
+                                    ? {}
+                                    : { leaseEpoch: patch.leaseEpoch }),
+                                ...(patch.lastSeenAt === undefined
+                                    ? {}
+                                    : { lastSeenAt: patch.lastSeenAt }),
+                            })
+                            .where(eq(databaseReplicaMembers.id, memberId))
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -668,23 +689,25 @@ export class HaStoreImpl {
         return wrap(
             'Failed to list HA replica members',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseReplicaMembers)
-                        .where(
-                            eq(
-                                databaseReplicaMembers.replicaSetId,
-                                replicaSetId
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseReplicaMembers)
+                            .where(
+                                eq(
+                                    databaseReplicaMembers.replicaSetId,
+                                    replicaSetId
+                                )
                             )
-                        )
-                        .orderBy(
-                            asc(databaseReplicaMembers.role),
-                            asc(databaseReplicaMembers.serviceName)
-                        )
-                    return rows.map(toMember)
-                })
+                            .orderBy(
+                                asc(databaseReplicaMembers.role),
+                                asc(databaseReplicaMembers.serviceName)
+                            )
+                        return rows.map(toMember)
+                    })
+                )
             })
         )
     }
@@ -693,29 +716,31 @@ export class HaStoreImpl {
         return wrap(
             'Failed to record the HA audit event',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(databaseReplicaSetEvents)
-                        .values({
-                            id: input.id ?? randomUUID(),
-                            replicaSetId: input.replicaSetId,
-                            databaseId: input.databaseId,
-                            kind: input.kind,
-                            outcome: input.outcome,
-                            actor: input.actor ?? null,
-                            epoch: input.epoch,
-                            timeline: input.timeline ?? null,
-                            fromPrimaryMemberId:
-                                input.fromPrimaryMemberId ?? null,
-                            toPrimaryMemberId: input.toPrimaryMemberId ?? null,
-                            dataLossBytes: input.dataLossBytes ?? null,
-                            message: input.message,
-                            createdAt: input.createdAt ?? new Date(),
-                        })
-                        .returning()
-                    return created ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(databaseReplicaSetEvents)
+                            .values({
+                                id: input.id ?? randomUUID(),
+                                replicaSetId: input.replicaSetId,
+                                databaseId: input.databaseId,
+                                kind: input.kind,
+                                outcome: input.outcome,
+                                actor: input.actor ?? null,
+                                epoch: input.epoch,
+                                timeline: input.timeline ?? null,
+                                fromPrimaryMemberId:
+                                    input.fromPrimaryMemberId ?? null,
+                                toPrimaryMemberId: input.toPrimaryMemberId ?? null,
+                                dataLossBytes: input.dataLossBytes ?? null,
+                                message: input.message,
+                                createdAt: input.createdAt ?? new Date(),
+                            })
+                            .returning()
+                        return created ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -732,18 +757,20 @@ export class HaStoreImpl {
         return wrap(
             'Failed to list HA audit events',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseReplicaSetEvents)
-                        .where(
-                            eq(databaseReplicaSetEvents.databaseId, databaseId)
-                        )
-                        .orderBy(desc(databaseReplicaSetEvents.createdAt))
-                        .limit(Math.max(1, Math.min(100, limit)))
-                    return rows.map(toEvent)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseReplicaSetEvents)
+                            .where(
+                                eq(databaseReplicaSetEvents.databaseId, databaseId)
+                            )
+                            .orderBy(desc(databaseReplicaSetEvents.createdAt))
+                            .limit(Math.max(1, Math.min(100, limit)))
+                        return rows.map(toEvent)
+                    })
+                )
             })
         )
     }
@@ -753,22 +780,24 @@ export class HaStoreImpl {
         return wrap(
             'Failed to list reconcilable replica sets',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseReplicaSets)
-                        .where(
-                            inArray(databaseReplicaSets.status, [
-                                'enabling',
-                                'active',
-                                'degraded',
-                            ])
-                        )
-                        .orderBy(asc(databaseReplicaSets.updatedAt))
-                        .limit(50)
-                    return rows.map(toReplicaSet)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseReplicaSets)
+                            .where(
+                                inArray(databaseReplicaSets.status, [
+                                    'enabling',
+                                    'active',
+                                    'degraded',
+                                ])
+                            )
+                            .orderBy(asc(databaseReplicaSets.updatedAt))
+                            .limit(50)
+                        return rows.map(toReplicaSet)
+                    })
+                )
             })
         )
     }
@@ -789,24 +818,26 @@ export class HaStoreImpl {
         return wrap(
             'Failed to record the writable database member',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(managedDatabases)
-                        .set({
-                            volumeName: input.volumeName,
-                            metadata: sql`coalesce(${managedDatabases.metadata}, '{}'::jsonb) || ${JSON.stringify(
-                                {
-                                    [HA_PRIMARY_SERVICE_METADATA_KEY]:
-                                        input.primaryServiceName,
-                                }
-                            )}::jsonb`,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(managedDatabases.id, databaseId))
-                        .returning()
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(managedDatabases)
+                            .set({
+                                volumeName: input.volumeName,
+                                metadata: sql`coalesce(${managedDatabases.metadata}, '{}'::jsonb) || ${JSON.stringify(
+                                    {
+                                        [HA_PRIMARY_SERVICE_METADATA_KEY]:
+                                            input.primaryServiceName,
+                                    }
+                                )}::jsonb`,
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(managedDatabases.id, databaseId))
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeNotFound({

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
+import { Effect } from 'effect'
+
 import { user } from '@deployer/schema/global/identity/auth'
 import { DEFAULT_ORGANIZATION_ID } from '@deployer/schema/global/identity/index'
 import { services } from '@deployer/schema/global/project/deployment'
@@ -41,15 +43,17 @@ export class DeploymentFixtures {
     async owner(): Promise<string> {
         const ownerId = `e2e-owner-${randomUUID()}`
         const now = new Date()
-        await this.database.db.insert(user).values({
-            id: ownerId,
-            name: 'E2E Owner',
-            email: `${ownerId}@example.test`,
-            emailVerified: true,
-            createdAt: now,
-            updatedAt: now,
-            role: 'admin',
-        })
+        await Effect.runPromise(
+            this.database.db.insert(user).values({
+                id: ownerId,
+                name: 'E2E Owner',
+                email: `${ownerId}@example.test`,
+                emailVerified: true,
+                createdAt: now,
+                updatedAt: now,
+                role: 'admin',
+            })
+        )
         return ownerId
     }
 
@@ -58,34 +62,38 @@ export class DeploymentFixtures {
         ownerId: string,
         overrides: { name?: string; baseDomain?: string } = {}
     ) {
-        const [created] = await this.database.db
-            .insert(projects)
-            .values({
-                organizationId: DEFAULT_ORGANIZATION_ID,
-                name: overrides.name ?? `e2e-project-${randomUUID()}`,
-                description: 'E2E deployment fixture',
-                baseDomain: overrides.baseDomain ?? 'e2e.example.test',
-                ownerId,
-            })
-            .returning()
+        const [created] = await Effect.runPromise(
+            this.database.db
+                .insert(projects)
+                .values({
+                    organizationId: DEFAULT_ORGANIZATION_ID,
+                    name: overrides.name ?? `e2e-project-${randomUUID()}`,
+                    description: 'E2E deployment fixture',
+                    baseDomain: overrides.baseDomain ?? 'e2e.example.test',
+                    ownerId,
+                })
+                .returning()
+        )
         if (created === undefined) throw new Error('failed to seed a project')
 
         // DEPLOY-007: a trigger resolves its environment against the project, so the
         // fixture seeds the same four environments a real project starts with. Without
         // them `deployment.triggerDeployment` refuses the request as an unknown env.
-        await this.database.db.insert(environments).values(
-            DEFAULT_ENVIRONMENT_NAMES.map((name) => ({
-                organizationId: DEFAULT_ORGANIZATION_ID,
-                projectId: created.id,
-                name,
-                slug: name,
-                type: name,
-                kind:
-                    name === 'preview'
-                        ? ('preview' as const)
-                        : ('stable' as const),
-                createdBy: ownerId,
-            }))
+        await Effect.runPromise(
+            this.database.db.insert(environments).values(
+                DEFAULT_ENVIRONMENT_NAMES.map((name) => ({
+                    organizationId: DEFAULT_ORGANIZATION_ID,
+                    projectId: created.id,
+                    name,
+                    slug: name,
+                    type: name,
+                    kind:
+                        name === 'preview'
+                            ? ('preview' as const)
+                            : ('stable' as const),
+                    createdBy: ownerId,
+                }))
+            )
         )
         return created
     }
@@ -99,23 +107,25 @@ export class DeploymentFixtures {
             healthCheckPath?: string
         } = {}
     ) {
-        const [created] = await this.database.db
-            .insert(services)
-            .values({
-                organizationId: DEFAULT_ORGANIZATION_ID,
-                projectId,
-                name: overrides.name ?? `svc-${randomUUID()}`,
-                description: 'E2E service fixture',
-                type: 'application',
-                // `artifact-bundle` + `manual` because the flow under test deploys an uploaded
-                // bundle with the manual runner. A github provider would need a live Git
-                // installation, which belongs to a different suite.
-                providerId: 'artifact-bundle',
-                builderId: 'manual',
-                port: overrides.port ?? 3000,
-                healthCheckPath: overrides.healthCheckPath ?? '/health',
-            })
-            .returning()
+        const [created] = await Effect.runPromise(
+            this.database.db
+                .insert(services)
+                .values({
+                    organizationId: DEFAULT_ORGANIZATION_ID,
+                    projectId,
+                    name: overrides.name ?? `svc-${randomUUID()}`,
+                    description: 'E2E service fixture',
+                    type: 'application',
+                    // `artifact-bundle` + `manual` because the flow under test deploys an uploaded
+                    // bundle with the manual runner. A github provider would need a live Git
+                    // installation, which belongs to a different suite.
+                    providerId: 'artifact-bundle',
+                    builderId: 'manual',
+                    port: overrides.port ?? 3000,
+                    healthCheckPath: overrides.healthCheckPath ?? '/health',
+                })
+                .returning()
+        )
         if (created === undefined) throw new Error('failed to seed a service')
         return created
     }

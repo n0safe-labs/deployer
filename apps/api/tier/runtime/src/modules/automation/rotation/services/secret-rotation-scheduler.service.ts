@@ -5,10 +5,7 @@ import { Clock, Context, Duration, Effect } from 'effect'
 import { resolveNodeId } from '@deployer/env'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     evaluateRotationHealth,
@@ -46,8 +43,7 @@ export type SecretRotationSchedulerDeps =
     | SecretRotationEngineDeps
     | SecretRotationRepository
     | SecretRotationNotifier
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
 
 export type SecretRotationSchedulerShape = {
     /**

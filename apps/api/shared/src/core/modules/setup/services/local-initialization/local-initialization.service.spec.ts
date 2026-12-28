@@ -8,8 +8,10 @@ import { DockerEngine, PostgresProvisioner } from '@deployer/docker'
 import type { DockerEngineShape } from '@deployer/docker'
 import type { PostgresProvisionerShape } from '@deployer/docker'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
-import { NodeConfigRepository } from '@deployer/node-state'
-import { ClusterNodeRepository } from '@deployer/node-state'
+import {
+    ClusterNodeRepository,
+    NodeConfigRepository,
+} from '@deployer/node-state'
 import { SupervisorOrchestrator } from '@deployer/supervision'
 import type { SupervisorOrchestratorShape } from '@deployer/supervision'
 import {
@@ -31,6 +33,7 @@ import {
     ManagedServices,
     type ManagedServicesShape,
 } from '../../../managed-services'
+import { SetupNodeConfigRepository } from '../../setup-node-config.repository'
 import { SetupStepTracker } from '../../utils/setup-runner.utils'
 
 import {
@@ -119,9 +122,9 @@ function makeService(
                 convergeNow: vi.fn(() => Effect.succeed(null)),
             } as unknown as SupervisorOrchestratorShape,
         },
-        // Short-circuit the DB-heavy steps. The provision step sets the URL; the migrate/seed steps must be no-ops for a
-        // deterministic run.
         {
+            provisionServiceDatabases: () =>
+                Effect.succeed({ identityUrl: LOCAL_URL }),
             ensureDatabaseEmpty: () => Effect.succeed([]),
             runMigrations: () => Effect.void,
             seedInitialData: () => Effect.succeed({ userId: 'u1' }),
@@ -151,6 +154,7 @@ function makeServiceWith(
         Layer.succeed(PostgresProvisioner, services.postgresProvisioner),
         Layer.succeed(DockerEngine, services.dockerEngine),
         Layer.succeed(ApiEnvironment, services.env as never),
+        Layer.succeed(SetupNodeConfigRepository, services.nodeConfigRepository),
         Layer.succeed(NodeConfigRepository, services.nodeConfigRepository),
         Layer.succeed(SwarmBootstrap, services.swarmBootstrap),
         Layer.succeed(
@@ -309,6 +313,50 @@ describe('LocalInitializationService — databaseProvisioning marker', () => {
             })
         )
     })
+
+    it('provisions split databases and seeds the admin into identity_db, not the global ops DB', async () => {
+        const mocks = makeMocks()
+        const identityUrl =
+            'postgresql://identity:pw@172.17.0.1:5432/identity_db'
+        const provision = vi.fn(() =>
+            Effect.succeed({ identityUrl })
+        )
+        const seed = vi.fn(() =>
+            Effect.succeed({ userId: 'admin-1' })
+        )
+        const service = makeService(mocks, {
+            provisionDockerDatabase: () => Effect.succeed(LOCAL_URL),
+            provisionServiceDatabases: provision,
+            seedInitialData: seed,
+        })
+
+        await Effect.runPromise(
+            service.initialize(
+                {
+                    strategy: 'local',
+                    name: 'Admin',
+                    email: 'admin@test.com',
+                    password: 'password123',
+                    serverUrl: 'http://127.0.0.1:3001',
+                },
+                new SetupStepTracker(),
+                noopEmit
+            )
+        )
+
+        expect(provision).toHaveBeenCalledWith(
+            LOCAL_URL,
+            expect.any(Function)
+        )
+        expect(seed).toHaveBeenCalledWith(
+            identityUrl,
+            expect.objectContaining({ email: 'admin@test.com' }),
+            expect.any(Function)
+        )
+        expect(mocks.upsert).toHaveBeenCalledWith(
+            expect.objectContaining({ databaseUrl: LOCAL_URL })
+        )
+    })
 })
 /**
  * THE FOUNDING MATRIX: database source × who owns the platform services × swarm role × engine outcome.
@@ -388,8 +436,9 @@ function makeMatrixService(options: {
                 convergeNow: () => Effect.succeed(null),
             } as unknown as SupervisorOrchestratorShape,
         },
-        // The DB-heavy steps are the factory's overridable ports: each records its place on the timeline.
         {
+            provisionServiceDatabases: () =>
+                Effect.succeed({ identityUrl: LOCAL_URL }),
             provisionDockerDatabase: () => (
                 timeline.push('database:provision'),
                 Effect.succeed(LOCAL_URL)

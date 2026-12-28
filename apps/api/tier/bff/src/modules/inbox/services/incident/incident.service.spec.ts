@@ -1,7 +1,8 @@
-import { Effect } from 'effect'
+import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { AttentionClientsPort } from '../../../attention/attention.clients.port'
 import { incidentIdOf } from '../../incident-read-model/incident-read-model'
@@ -63,10 +64,38 @@ function makeRepository(overrides: { rows?: IncidentRowView[] } = {}) {
             (_key: string): Effect.Effect<IncidentRowView[], unknown> =>
                 Effect.succeed([])
         ),
-        recordAuditEntry: vi.fn(() => Effect.succeed(1)),
+        recordAuditEntry: vi.fn(
+            (_entry: unknown): Effect.Effect<number, unknown> =>
+                Effect.succeed(1)
+        ),
         acknowledgeEscalations: vi.fn(() => Effect.succeed(0)),
+        resolveRows: vi.fn(
+            (_ids: readonly string[]): Effect.Effect<void> => Effect.void
+        ),
+        resolveEscalations: vi.fn(
+            (_key: string, _at: Date): Effect.Effect<number> =>
+                Effect.succeed(0)
+        ),
     }
 }
+
+const writeDeps =
+    (repository: ReturnType<typeof makeRepository>) =>
+    <A, E>(
+        effect: Effect.Effect<
+            A,
+            E,
+            IncidentRepository | ServiceClients | PlatformSecret
+        >
+    ) =>
+        effect.pipe(
+            Effect.provideService(IncidentRepository, repository as never),
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
+        )
 
 const list = (
     repository: ReturnType<typeof makeRepository>,
@@ -78,7 +107,11 @@ const list = (
             .pipe(
                 Effect.provideService(IncidentRepository, repository as never),
                 Effect.provideService(AttentionClientsPort, {} as never),
-                Effect.provideService(DatabasePort, { db: {} } as never)
+                    Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
             )
     )
 
@@ -159,18 +192,128 @@ describe('IncidentService.ack', () => {
 
         await expect(
             Effect.runPromise(
-                new IncidentService.live().ack('user-1', incidentId).pipe(
-                    Effect.provideService(
-                        IncidentRepository,
-                        repository as never
-                    ),
-                    Effect.provideService(DatabasePort, {
-                        db: {},
-                    } as never)
+                writeDeps(repository)(
+                    new IncidentService.live().ack('user-1', incidentId)
                 )
             )
         ).rejects.toMatchObject({ _tag: 'IncidentClosedError' })
         expect(repository.recordAuditEntry).not.toHaveBeenCalled()
+    })
+})
+
+describe('IncidentService audit failure policy', () => {
+    const open = row(`service:${SERVICE_A}`, 'row-open')
+    const setup = () => {
+        const repository = makeRepository({ rows: [open] })
+        repository.findRowsByResourceKey.mockReturnValue(
+            Effect.succeed([open])
+        )
+        return {
+            repository,
+            incidentId: incidentIdOf(open.resourceKey, open.createdAt),
+        }
+    }
+
+    it('fails a note request when identity rejects the audit append', async () => {
+        const { repository, incidentId } = setup()
+        repository.recordAuditEntry.mockReturnValue(
+            Effect.fail(new Error('identity audit down'))
+        )
+
+        const exit = await Effect.runPromiseExit(
+            writeDeps(repository)(
+                new IncidentService.live().note(
+                    'user-1',
+                    incidentId,
+                    'note body'
+                )
+            )
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+        if (!Exit.isFailure(exit)) return
+        expect(Cause.squash(exit.cause)).toMatchObject({
+            message: 'identity audit down',
+        })
+        expect(repository.recordAuditEntry).toHaveBeenCalledWith({
+            action: 'incident-note',
+            actorId: 'user-1',
+            targetId: incidentId,
+            detail: { body: 'note body', resourceKey: open.resourceKey },
+        })
+    })
+
+    it('fails ack at the audit append before stopping escalation', async () => {
+        const { repository, incidentId } = setup()
+        repository.recordAuditEntry.mockReturnValue(
+            Effect.fail(new Error('identity audit down'))
+        )
+
+        const exit = await Effect.runPromiseExit(
+            writeDeps(repository)(
+                new IncidentService.live().ack('user-1', incidentId)
+            )
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+        expect(repository.recordAuditEntry).toHaveBeenCalledWith({
+            action: 'incident-ack',
+            actorId: 'user-1',
+            targetId: incidentId,
+            detail: { resourceKey: open.resourceKey },
+        })
+        expect(repository.acknowledgeEscalations).not.toHaveBeenCalled()
+    })
+
+    it('keeps close ordering and surfaces audit failure after resolving rows and escalations', async () => {
+        const { repository, incidentId } = setup()
+        const order: string[] = []
+        repository.resolveRows.mockImplementation(() =>
+            Effect.sync(() => {
+                order.push('resolveRows')
+            })
+        )
+        repository.resolveEscalations.mockImplementation(() =>
+            Effect.sync(() => {
+                order.push('resolveEscalations')
+                return 0
+            })
+        )
+        repository.recordAuditEntry.mockImplementation(() =>
+            Effect.sync(() => {
+                order.push('recordAuditEntry')
+                throw new Error('identity audit down')
+            })
+        )
+
+        const exit = await Effect.runPromiseExit(
+            writeDeps(repository)(
+                new IncidentService.live().close(
+                    'user-1',
+                    incidentId,
+                    'fixed'
+                )
+            )
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+        if (!Exit.isFailure(exit)) return
+        expect(Cause.squash(exit.cause)).toMatchObject({
+            message: 'identity audit down',
+        })
+        // Close resolves rows/escalations before recording its audit row; an identity
+        // audit failure surfaces after those mutations rather than being swallowed.
+        expect(order).toEqual([
+            'resolveRows',
+            'resolveEscalations',
+            'recordAuditEntry',
+        ])
+        expect(repository.recordAuditEntry).toHaveBeenCalledWith({
+            action: 'incident-close',
+            actorId: 'user-1',
+            targetId: incidentId,
+            detail: { resourceKey: open.resourceKey, reason: 'fixed' },
+        })
     })
 })
 
@@ -225,9 +368,13 @@ describe('IncidentService.verify', () => {
                         repository as never
                     ),
                     Effect.provideService(AttentionClientsPort, {
-                        effectFor: () => runtime,
+                        bindEffect: () => runtime,
                     } as never),
-                    Effect.provideService(DatabasePort, { db: {} } as never)
+                            Effect.provideService(ServiceClients, {} as never),
+                    Effect.provideService(PlatformSecret, {
+                        get: () => Effect.succeed('platform-secret'),
+                        accepted: () => Effect.succeed([]),
+                    } as never)
                 )
         )
 

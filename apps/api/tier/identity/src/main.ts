@@ -7,10 +7,16 @@ import '@orpc/effect/extensions/effect'
 import '@deployer/shared/core/orpc/context'
 // Adds `effect/context` to `DefaultInitialContext` for `.effect()` handlers.
 
+import { logger } from '@n0safe-labs/logger'
+
 import { apiServicePort } from '@deployer/env'
 import {
     analyticsContract,
     identityContract,
+    identityGovernanceInternalContract,
+    identityInternalReadsContract,
+    identityNotificationsInternalContract,
+    identityWorkerTasksContract,
 } from '@deployer/identity-contracts'
 import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet } from '@deployer/nest-effect'
@@ -20,6 +26,8 @@ import {
     DEPENDENCIES,
     DependencyNotReadyError,
     bootstrapApiServer,
+    createGateWaitLog,
+    getBootId,
 } from '@deployer/shared/server'
 
 import { IdentityServiceModule } from './app.module'
@@ -36,6 +44,16 @@ import type { Server } from 'node:http'
  */
 const PORT = apiServicePort('identity')
 const NAME = 'svc-identity'
+const appLog = logger.scope(NAME)
+const workerProcessRole = process.env.DEPLOYER_PROCESS_ROLE
+const workerScope = process.env.DEPLOYER_WORKER_SCOPE
+if (workerProcessRole === 'worker' || workerScope !== undefined) {
+    appLog.error(
+        'svc-identity is API-only; identity worker tasks run through the internal worker-task contract from @deployer/worker-delivery and @deployer/worker-maintenance',
+        { app: NAME, workerProcessRole, workerScope }
+    )
+    process.exit(1)
+}
 
 /**
  * The strict requirement gate: the root only compiles when every `[controller, services]` pair forwarded from its
@@ -60,7 +78,11 @@ void (
               // call without one falls back to the default organization.
               edge: [tenantEdge()],
           })
-        : waitForGate({ baseUrl: gateUrl, service: 'identity' }).then(() =>
+        : waitForGate({
+              baseUrl: gateUrl,
+              service: 'identity',
+              log: createGateWaitLog(NAME),
+          }).then(() =>
               bootstrapApiServer({
                   rootModule,
                   port: PORT,
@@ -76,7 +98,14 @@ void (
             service: 'identity',
             port: PORT,
             server: app.getHttpServer() as Server,
-            contracts: [identityContract, analyticsContract] as never,
+            contracts: [
+                identityContract,
+                analyticsContract,
+                identityGovernanceInternalContract,
+                identityInternalReadsContract,
+                identityNotificationsInternalContract,
+                identityWorkerTasksContract,
+            ] as never,
         })
         ;(app.getHttpServer() as Server).once(
             'close',
@@ -87,10 +116,24 @@ void (
         // A missing dependency is a KNOWN, reportable condition — not an unhandled boot
         // crash. Exit 5 (the documented "dependency unavailable" code) so the
         // orchestrator and the swarm branch on it without parsing a stack trace.
+        const errorName = error instanceof Error ? error.name : typeof error
+        const errorMessage = (
+            error instanceof Error ? error.message : String(error)
+        ).slice(0, 500)
         if (error instanceof DependencyNotReadyError) {
-            console.error(error.message)
+            appLog.error(errorMessage, {
+                app: NAME,
+                bootId: getBootId(),
+                errorName,
+                errorMessage,
+            })
             process.exit(5)
         }
-        console.error(error)
+        appLog.error('boot failed', {
+            app: NAME,
+            bootId: getBootId(),
+            errorName,
+            errorMessage,
+        })
         process.exit(1)
     })

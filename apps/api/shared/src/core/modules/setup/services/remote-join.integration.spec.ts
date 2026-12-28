@@ -7,8 +7,10 @@ import type { MeshSwarmJoinGrant } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import type { NodeDoorClient } from '@deployer/mesh-client'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
-import { NodeConfigRepository } from '@deployer/node-state'
-import { ClusterNodeRepository } from '@deployer/node-state'
+import {
+    ClusterNodeRepository,
+    NodeConfigRepository,
+} from '@deployer/node-state'
 import {
     SwarmBootstrap,
     SwarmCluster,
@@ -23,6 +25,7 @@ import {
 
 import { ApiEnvironment } from '../../../../config/env/env.module'
 import { DEPLOYER_VERSION } from '../../../utils/deployer-version/deployer-version'
+import { SetupNodeConfigRepository } from '../setup-node-config.repository'
 
 import { RemoteInitializationService } from './remote-initialization/remote-initialization.service'
 import { SetupStepTracker } from './setup-step-tracker/setup-step-tracker'
@@ -248,6 +251,7 @@ function makeJoiner(
 
     // The flow YIELDS its collaborators, so a spec provides them the way the module does: a Layer.
     const ports = Layer.mergeAll(
+        Layer.succeed(SetupNodeConfigRepository, repository),
         Layer.succeed(NodeConfigRepository, repository),
         Layer.succeed(SwarmBootstrap, swarmBootstrap),
         Layer.succeed(SwarmCluster, swarmCluster),

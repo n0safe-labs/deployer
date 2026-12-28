@@ -58,7 +58,7 @@ const cluster = {
 
 const policy = {
     store: {
-        capabilities: () => Promise.resolve({ permissions: [], sources: [] }),
+        capabilities: () => Effect.succeed({ permissions: [], sources: [] }),
     },
     mode: 'off',
 } as const

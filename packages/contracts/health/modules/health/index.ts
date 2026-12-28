@@ -18,3 +18,5 @@ export type HealthContract = typeof healthContract
 // Re-export everything from individual contracts
 export * from './check'
 export * from './detailed'
+// Peer-only reads: served by health, never part of the public router above.
+export * from './internal'

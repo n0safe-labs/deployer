@@ -55,6 +55,7 @@ function resolvePeerDoorOrExit(): PeerDoorPlan {
                     process.env.NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT,
             }),
             lanAddress: primaryLanAddress(),
+            nodeEnv: process.env.NODE_ENV,
         })
     } catch (error) {
         if (error instanceof PeerDoorRefusedError) {
@@ -121,7 +122,7 @@ if (peerDoor.exposure === 'plaintext')
     logger
         .scope(NAME)
         .warn(
-            `Peer door is plaintext on ${peerDoor.host}: the swarm credential is the only authentication, so keep 3106/tcp closed to everything but this node's peers (docs/runbooks/firewall.md)`
+            `Peer door is plaintext on ${peerDoor.host}: plaintext is a development-only opt-in (NODE_ENV=development with NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true) and is refused outside development. Use the WireGuard overlay (or mTLS/TLS when available) in production; the swarm credential is the only authentication here, so keep 3106/tcp closed to everything but this node's peers (docs/runbooks/firewall.md)`
         )
 // A door on loopback while advertising another address is a node no peer can reach, and the two values come from
 // different variables: say so instead of letting the roster look healthy.
@@ -133,7 +134,7 @@ if (peerDoor.exposure === 'loopback' && !advertisesLoopback)
     logger
         .scope(NAME)
         .warn(
-            `This agent advertises ${advertised} but its peer door only serves ${peerDoor.host}: no peer will reach it. Set NODE_AGENT_BIND_ADDRESS (with NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true for a LAN address) or MESH_ADVERTISE_URL.`
+            `This agent advertises ${advertised} but its peer door only serves ${peerDoor.host}: no peer will reach it. Set NODE_AGENT_BIND_ADDRESS to the WireGuard overlay (MESH_AGENT_DATAPLANE=wireguard), or use NODE_ENV=development with NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true for a dev LAN address (refused outside development; see docs/runbooks/firewall.md), or set MESH_ADVERTISE_URL.`
         )
 
 // The transport is a module: binding the port is all this file does. Nest's shutdown hook closes the app on SIGTERM, and

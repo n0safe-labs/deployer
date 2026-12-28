@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { OBSERVABILITY_ENV_DEFAULTS } from '../../observability/observability.env'
 import {
@@ -121,12 +122,17 @@ function service(): InstanceType<typeof MetricStoreService.live> {
 
 function run<A, E>(
     repository: MetricStoreRepositoryShape,
-    effect: Effect.Effect<A, E, MetricStoreRepository | DatabasePort>
+    effect: Effect.Effect<
+        A,
+        E,
+        MetricStoreRepository | ServiceClients | PlatformSecret
+    >
 ): Promise<A> {
     return Effect.runPromise(
         effect.pipe(
             Effect.provideService(MetricStoreRepository, repository),
-            Effect.provideService(DatabasePort, {} as never)
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {} as never)
         )
     )
 }

@@ -5,3 +5,4 @@
 // composes this into its public router.
 
 export * from './modules/health'
+export * from './modules/worker-tasks'

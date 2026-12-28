@@ -4,6 +4,7 @@ import {
     SYSTEM_ACTOR_TTL_SECONDS,
     signSystemActorClaim,
     verifySystemActorClaim,
+    verifySystemActorClaimWithReason,
 } from './system-actor'
 
 const SECRET = 'a-secret-that-is-long-enough-for-tests'
@@ -92,5 +93,161 @@ describe('system actor claim', () => {
                 verifySystemActorClaim(bad, SECRET, 'runtime', NOW)
             ).toBeNull()
         }
+    })
+
+    describe('verifySystemActorClaimWithReason', () => {
+        const expiry = Math.floor(NOW.getTime() / 1000) + SYSTEM_ACTOR_TTL_SECONDS
+
+        it('reports missing-token for blank or missing tokens', () => {
+            for (const bad of ['', '   ']) {
+                expect(
+                    verifySystemActorClaimWithReason(
+                        bad,
+                        SECRET,
+                        'runtime',
+                        NOW
+                    )
+                ).toEqual({ ok: false, reason: 'missing-token' })
+            }
+            // Blank token takes precedence over a blank secret.
+            expect(
+                verifySystemActorClaimWithReason('', '', 'runtime', NOW)
+            ).toEqual({ ok: false, reason: 'missing-token' })
+        })
+
+        it('reports no-secret for a blank secret, even when the token is malformed', () => {
+            expect(
+                verifySystemActorClaimWithReason(
+                    token,
+                    '',
+                    'runtime',
+                    NOW
+                )
+            ).toEqual({
+                ok: false,
+                reason: 'no-secret',
+                details: {
+                    source: 'github-push',
+                    audience: 'runtime',
+                    expiresAt: expiry,
+                },
+            })
+            expect(
+                verifySystemActorClaimWithReason(
+                    token,
+                    '   ',
+                    'runtime',
+                    NOW
+                )
+            ).toMatchObject({ ok: false, reason: 'no-secret' })
+            expect(
+                verifySystemActorClaimWithReason(
+                    'not-a-valid-token',
+                    '',
+                    'runtime',
+                    NOW
+                )
+            ).toEqual({ ok: false, reason: 'no-secret' })
+        })
+
+        it('reports malformed for bad structure, JSON or schema without details', () => {
+            const nonJson = Buffer.from('not json').toString('base64url')
+            const wrongShape = Buffer.from(JSON.stringify({ source: 's' })).toString(
+                'base64url'
+            )
+            for (const bad of [
+                'abc',
+                'a.b.c',
+                '.',
+                'x.',
+                `${nonJson}.signature`,
+                `${wrongShape}.signature`,
+            ]) {
+                expect(
+                    verifySystemActorClaimWithReason(
+                        bad,
+                        SECRET,
+                        'runtime',
+                        NOW
+                    )
+                ).toEqual({ ok: false, reason: 'malformed' })
+            }
+        })
+
+        it('reports bad-signature with parsed claim details', () => {
+            expect(
+                verifySystemActorClaimWithReason(
+                    token,
+                    'another-secret-another-secret-1234',
+                    'runtime',
+                    NOW
+                )
+            ).toEqual({
+                ok: false,
+                reason: 'bad-signature',
+                details: {
+                    source: 'github-push',
+                    audience: 'runtime',
+                    expiresAt: expiry,
+                },
+            })
+        })
+
+        it('reports wrong-audience with parsed claim details', () => {
+            expect(
+                verifySystemActorClaimWithReason(
+                    token,
+                    SECRET,
+                    'fleet',
+                    NOW
+                )
+            ).toEqual({
+                ok: false,
+                reason: 'wrong-audience',
+                details: {
+                    source: 'github-push',
+                    audience: 'runtime',
+                    expiresAt: expiry,
+                },
+            })
+        })
+
+        it('reports expired with parsed claim details', () => {
+            const later = new Date(
+                NOW.getTime() + (SYSTEM_ACTOR_TTL_SECONDS + 1) * 1000
+            )
+            expect(
+                verifySystemActorClaimWithReason(
+                    token,
+                    SECRET,
+                    'runtime',
+                    later
+                )
+            ).toEqual({
+                ok: false,
+                reason: 'expired',
+                details: {
+                    source: 'github-push',
+                    audience: 'runtime',
+                    expiresAt: expiry,
+                },
+            })
+        })
+
+        it('returns ok for a valid claim', () => {
+            const result = verifySystemActorClaimWithReason(
+                token,
+                SECRET,
+                'runtime',
+                NOW
+            )
+            expect(result).toMatchObject({ ok: true })
+            expect(result.ok && result.claim).toMatchObject({
+                kind: 'system',
+                source: 'github-push',
+                deliveryId: 'd-1',
+                aud: 'runtime',
+            })
+        })
     })
 })

@@ -15,8 +15,9 @@ import type {
     BillingSubscriptionStatus,
 } from '@deployer/bff-contracts/modules/billing'
 import { PROJECT_PLAN_CATALOG } from '@deployer/contracts-entities'
-import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import {
     BillingConflictError,
@@ -37,7 +38,10 @@ import {
     toPaymentMethod,
     toSubscription,
 } from '../../billing.mapper'
-import { StripeProvider, type StripeEvent } from '../../providers/stripe.provider'
+import {
+    StripeProvider,
+    type StripeEvent,
+} from '../../providers/stripe.provider'
 import {
     BillingAccountRepository,
     type SubscriptionPatch,
@@ -133,7 +137,7 @@ class BillingAccountServiceImpl {
     account(): Effect.Effect<
         BillingAccount | null,
         StorageFailure,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -147,7 +151,10 @@ class BillingAccountServiceImpl {
     ): Effect.Effect<
         BillingAccount,
         StorageFailure | BillingConflictError | BillingDependencyMissingError,
-        BillingAccountRepository | DatabasePort | StripeProvider
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
+        | StripeProvider
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -187,7 +194,7 @@ class BillingAccountServiceImpl {
     ): Effect.Effect<
         BillingAccount,
         StorageFailure | BillingNotFoundError,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -235,7 +242,7 @@ class BillingAccountServiceImpl {
     paymentMethods(): Effect.Effect<
         BillingPaymentMethodList,
         StorageFailure,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -250,7 +257,7 @@ class BillingAccountServiceImpl {
     subscription(): Effect.Effect<
         BillingSubscription | null,
         StorageFailure,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -267,7 +274,10 @@ class BillingAccountServiceImpl {
         | BillingValidationError
         | BillingNotFoundError
         | BillingDependencyMissingError,
-        BillingAccountRepository | DatabasePort | StripeProvider
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
+        | StripeProvider
     > {
         return Effect.gen(function* () {
             if (!isPlanId(input.planId)) {
@@ -351,7 +361,10 @@ class BillingAccountServiceImpl {
         | BillingConflictError
         | BillingDependencyMissingError
         | BillingProviderError,
-        BillingAccountRepository | DatabasePort | StripeProvider
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
+        | StripeProvider
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -400,7 +413,7 @@ class BillingAccountServiceImpl {
     resumeSubscription(): Effect.Effect<
         BillingSubscription,
         StorageFailure | BillingNotFoundError | BillingConflictError,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -439,9 +452,10 @@ class BillingAccountServiceImpl {
         | BillingDependencyMissingError
         | BillingProviderError,
         | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
         | CostAllocationRepository
         | StripeProvider
-        | DatabasePort
     > {
         return Effect.gen(function* () {
             if (!isPlanId(input.planId)) {
@@ -536,7 +550,7 @@ class BillingAccountServiceImpl {
     ): Effect.Effect<
         BillingCheckoutSession,
         StorageFailure | BillingNotFoundError,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -586,7 +600,7 @@ class BillingAccountServiceImpl {
     ): Effect.Effect<
         BillingProviderEventResult,
         StorageFailure,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -712,7 +726,7 @@ class BillingAccountServiceImpl {
     ): Effect.Effect<
         BillingProviderEventResult,
         StorageFailure,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -800,7 +814,7 @@ class BillingAccountServiceImpl {
     ): Effect.Effect<
         BillingProviderEventResult,
         StorageFailure,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository
@@ -859,7 +873,7 @@ class BillingAccountServiceImpl {
     ): Effect.Effect<
         BillingProviderEventResult,
         StorageFailure,
-        BillingAccountRepository | DatabasePort
+        BillingAccountRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* BillingAccountRepository

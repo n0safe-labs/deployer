@@ -5,6 +5,7 @@ import { type RouterContract, eventIterator, oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 import { OpenAPIHandler } from '@orpc/openapi/node'
 import { implement } from '@orpc/server'
+import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
@@ -135,20 +136,22 @@ describe('service clients over the mesh', () => {
     })
 
     const items = () =>
-        registry.bind('items', asContract).raw as unknown as {
+        registry.bindEffect('items', asContract) as unknown as {
             items: {
                 findById: (input: {
                     id: string
-                }) => Promise<{ id: string; createdAt: Date }>
+                }) => Effect.Effect<{ id: string; createdAt: Date }, unknown>
             }
-            whoami: () => Promise<{ cookie: string }>
-            ticks: () => Promise<AsyncIterable<number>>
+            whoami: () => Effect.Effect<{ cookie: string }, unknown>
+            ticks: () => Effect.Effect<AsyncIterable<number>, unknown>
         }
 
     it("reaches a replica the agent has learned of, and answers with the service's own result, dates included", async () => {
         await vi.waitFor(
             async () => {
-                const item = await items().items.findById({ id: 'i-1' })
+                const item = await Effect.runPromise(
+                    items().items.findById({ id: 'i-1' })
+                )
                 expect(item).toEqual({
                     id: 'i-1',
                     createdAt: new Date('2026-10-29T12:00:00.000Z'),
@@ -160,9 +163,9 @@ describe('service clients over the mesh', () => {
 
     it("makes each caller's credentials reach the service, on the one persistent connection", async () => {
         cookie = 'session=alice'
-        const alice = await items().whoami()
+        const alice = await Effect.runPromise(items().whoami())
         cookie = 'session=bob'
-        const bob = await items().whoami()
+        const bob = await Effect.runPromise(items().whoami())
 
         expect([alice, bob]).toEqual([
             { cookie: 'session=alice' },
@@ -171,9 +174,9 @@ describe('service clients over the mesh', () => {
     })
 
     it("keeps the service's typed errors, with their code and data", async () => {
-        const failure = await items()
-            .items.findById({ id: 'missing' })
-            .catch((error: unknown) => error)
+        const failure = await Effect.runPromise(
+            Effect.flip(items().items.findById({ id: 'missing' }))
+        )
 
         expect(failure).toBeInstanceOf(ORPCError)
         expect(failure).toMatchObject({
@@ -183,7 +186,7 @@ describe('service clients over the mesh', () => {
     })
 
     it('keeps an event stream a stream, through the agent', async () => {
-        const stream = await items().ticks()
+        const stream = await Effect.runPromise(items().ticks())
         const received: number[] = []
         for await (const tick of stream) received.push(tick)
 
@@ -191,10 +194,16 @@ describe('service clients over the mesh', () => {
     })
 
     it('fails clearly for a service nobody has registered', async () => {
-        const unknown = registry.bind('nobody-home', asContract)
-            .raw as unknown as { whoami: () => Promise<unknown> }
+        const unknown = registry.bindEffect(
+            'nobody-home',
+            asContract
+        ) as unknown as {
+            whoami: () => Effect.Effect<unknown, unknown>
+        }
 
-        await expect(unknown.whoami()).rejects.toMatchObject({
+        const failure = await Effect.runPromise(Effect.flip(unknown.whoami()))
+
+        expect(failure).toMatchObject({
             code: 'NOT_FOUND',
         })
     })

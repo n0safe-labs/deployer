@@ -1,7 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
 import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
@@ -16,8 +15,9 @@ import { ServiceHealthService } from './services/service-health.service'
  * Declares the readers it consumes, like every module in this tier. The registry is not
  * declared: it comes from the `@Global()` `ServiceClientModule`, and `ServiceHealthClientsPort`
  * is bound to the ONE registry with `useExisting`. `ScreenReadService` is provided here because
- * the two methods read the service row through it. `DatabasePort` is the module context's extra
- * key: the history repository yields it at call time to read the stored probe rows.
+ * the two methods read the service row through it. `ServiceClients` and `PlatformSecret` are the module
+ * context's extra keys: the history repository yields them at call time to sign a system-actor claim and
+ * ask health for its probe rows.
  */
 export class ServiceHealthTabsModule extends createModuleContext(
     {
@@ -38,5 +38,6 @@ export class ServiceHealthTabsModule extends createModuleContext(
             },
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

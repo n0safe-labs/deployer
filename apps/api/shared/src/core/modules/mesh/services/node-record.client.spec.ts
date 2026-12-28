@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
@@ -46,7 +47,9 @@ describe('readNodeRecord', () => {
     it("reads the node's record from its agent over the node door", async () => {
         const link = answering(RECORD)
 
-        await expect(readNodeRecord({ link })).resolves.toEqual(RECORD)
+        await expect(
+            Effect.runPromise(readNodeRecord({ link }))
+        ).resolves.toEqual(RECORD)
         expect(link.call).toHaveBeenCalledWith(
             ['node', 'state'],
             expect.anything(),
@@ -57,13 +60,21 @@ describe('readNodeRecord', () => {
     it('returns null when the agent does not know the procedure, so the caller can fall back', async () => {
         const link = answering(null, new Error('No procedure matched'))
 
-        await expect(readNodeRecord({ link })).resolves.toBeNull()
-        await expect(readPlatformNodeId({ link })).resolves.toBeNull()
+        await expect(
+            Effect.runPromise(readNodeRecord({ link }))
+        ).resolves.toBeNull()
+        await expect(
+            Effect.runPromise(readPlatformNodeId({ link }))
+        ).resolves.toBeNull()
     })
 
     it('returns null when the node has no agent at all', async () => {
         await expect(
-            readNodeRecord({ socketPath: '/tmp/opencode/no-such-agent.sock' })
+            Effect.runPromise(
+                readNodeRecord({
+                    socketPath: '/tmp/opencode/no-such-agent.sock',
+                })
+            )
         ).resolves.toBeNull()
     })
 
@@ -73,7 +84,7 @@ describe('readNodeRecord', () => {
         }
 
         await expect(
-            readNodeRecord({ link, timeoutMs: 10 })
+            Effect.runPromise(readNodeRecord({ link, timeoutMs: 10 }))
         ).resolves.toBeNull()
     })
 
@@ -81,7 +92,9 @@ describe('readNodeRecord', () => {
         const link = answering(RECORD)
 
         await expect(
-            writeNodeRecord({ setupState: 'setup_done' }, { link })
+            Effect.runPromise(
+                writeNodeRecord({ setupState: 'setup_done' }, { link })
+            )
         ).resolves.toEqual(RECORD)
         expect(link.call).toHaveBeenCalledWith(
             ['node', 'configure'],
@@ -107,11 +120,15 @@ describe('readNodeRecord', () => {
         }
 
         expect(
-            await readPlatformNodeId({ link: answering(unconfigured) })
+            await Effect.runPromise(
+                readPlatformNodeId({ link: answering(unconfigured) })
+            )
         ).toBeNull()
 
         const link = answering(publicState)
-        expect(await readPlatformNodeId({ link })).toBe(RECORD.config.nodeId)
+        expect(await Effect.runPromise(readPlatformNodeId({ link }))).toBe(
+            RECORD.config.nodeId
+        )
         expect(link.call).toHaveBeenCalledWith(
             ['node', 'statePublic'],
             expect.anything(),

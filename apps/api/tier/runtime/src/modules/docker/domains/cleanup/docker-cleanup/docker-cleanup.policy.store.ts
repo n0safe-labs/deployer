@@ -9,23 +9,22 @@
  */
 
 import { eq } from 'drizzle-orm'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import { appConfig } from '@deployer/schema/global/platform/app-config'
+import { PlatformControlStore } from '@deployer/shared/core/modules/platform-control/platform-control.store'
 import {
     dockerCleanupPolicySchema,
     type DockerCleanupPolicy,
 } from '@deployer/runtime-contracts/modules/docker/cleanup'
 
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    PlatformDatabasePort,
+    storage,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { normalizeCleanupPolicy } from './docker-cleanup.policy'
-
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 export const DOCKER_CLEANUP_POLICY_KEY = 'docker.cleanup.policy'
 export const DOCKER_CLEANUP_POLICY_DESCRIPTION =
@@ -36,12 +35,12 @@ export type DockerCleanupPolicyStoreShape = {
     readonly get: () => Effect.Effect<
         DockerCleanupPolicy,
         never,
-        DbRequirements
+        PlatformDatabasePort
     >
     readonly save: (
         policy: DockerCleanupPolicy,
         actorId: string | null
-    ) => Effect.Effect<DockerCleanupPolicy, DbError, DbRequirements>
+    ) => Effect.Effect<DockerCleanupPolicy, StorageFailure, PlatformDatabasePort>
 }
 
 export class DockerCleanupPolicyStore extends Context.Service<
@@ -51,22 +50,47 @@ export class DockerCleanupPolicyStore extends Context.Service<
     static readonly live = class DockerCleanupPolicyStoreImpl implements DockerCleanupPolicyStoreShape {
         get(): ReturnType<DockerCleanupPolicyStoreShape['get']> {
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const rows = yield* database
-                    .use(async (db) =>
-                        db
-                            .select({ value: appConfig.value })
-                            .from(appConfig)
-                            .where(eq(appConfig.key, DOCKER_CLEANUP_POLICY_KEY))
-                            .limit(1)
-                    )
-                    .pipe(
-                        Effect.catch((error: DbError) =>
-                            Effect.logWarning(
-                                `Docker cleanup policy could not be read; using the disabled default: ${String(error)}`
-                            ).pipe(Effect.as([] as { value: string }[]))
-                        )
-                    )
+                const platformOption = yield* Effect.serviceOption(
+                    PlatformControlStore
+                )
+                const rows = Option.isSome(platformOption)
+                    ? yield* platformOption.value
+                          .getConfig(DOCKER_CLEANUP_POLICY_KEY)
+                          .pipe(
+                              Effect.map((row): { value: string }[] =>
+                                  row === null ? [] : [{ value: row.value }]
+                              ),
+                              Effect.catch((error) =>
+                                  Effect.logWarning(
+                                      `Docker cleanup policy could not be read; using the disabled default: ${String(error)}`
+                                  ).pipe(
+                                      Effect.as([] as { value: string }[])
+                                  )
+                              )
+                          )
+                    : yield* Effect.gen(function* () {
+                          const database = yield* PlatformDatabasePort
+                          return yield* storage(database, (db) =>
+                              db
+                                  .select({ value: appConfig.value })
+                                  .from(appConfig)
+                                  .where(
+                                      eq(
+                                          appConfig.key,
+                                          DOCKER_CLEANUP_POLICY_KEY
+                                      )
+                                  )
+                                  .limit(1)
+                          ).pipe(
+                              Effect.catch((error: StorageFailure) =>
+                                  Effect.logWarning(
+                                      `Docker cleanup policy could not be read; using the disabled default: ${String(error)}`
+                                  ).pipe(
+                                      Effect.as([] as { value: string }[])
+                                  )
+                              )
+                          )
+                      })
                 const raw = rows[0]?.value
                 if (raw === undefined) return normalizeCleanupPolicy(null)
                 const parsedJson = yield* Effect.try({
@@ -89,9 +113,25 @@ export class DockerCleanupPolicyStore extends Context.Service<
         ): ReturnType<DockerCleanupPolicyStoreShape['save']> {
             return Effect.gen(function* () {
                 const normalized = dockerCleanupPolicySchema.parse(policy)
-                const database = yield* RuntimeDb
-                yield* database.use(async (db) => {
-                    await db
+                const platformOption = yield* Effect.serviceOption(
+                    PlatformControlStore
+                )
+                if (Option.isSome(platformOption)) {
+                    yield* platformOption.value
+                        .upsertConfig({
+                            key: DOCKER_CLEANUP_POLICY_KEY,
+                            value: JSON.stringify(normalized),
+                            description: DOCKER_CLEANUP_POLICY_DESCRIPTION,
+                            updatedBy: actorId,
+                        })
+                        .pipe(
+                            Effect.mapError((cause) => new StorageFailure({ cause }))
+                        )
+                    return normalized
+                }
+                const database = yield* PlatformDatabasePort
+                yield* storage(database, (db) =>
+                    db
                         .insert(appConfig)
                         .values({
                             key: DOCKER_CLEANUP_POLICY_KEY,
@@ -108,7 +148,7 @@ export class DockerCleanupPolicyStore extends Context.Service<
                                 updatedAt: new Date(),
                             },
                         })
-                })
+                ).pipe(Effect.asVoid)
                 return normalized
             })
         }

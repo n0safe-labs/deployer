@@ -10,30 +10,19 @@ import {
     normalizeBitbucketWorkspace,
 } from './bitbucket-apps.repository'
 
-/** A Drizzle stand-in: every builder call answers the builder, awaiting it answers `rows`. */
+/** A Drizzle stand-in: every builder call answers the builder, yielding it answers `rows`. */
 function run<A, E, R>(
     effect: Effect.Effect<A, E, R>,
     rows: unknown[]
 ): Promise<A> {
-    const builder: object = new Proxy(
-        {},
-        {
-            get(_target, key) {
-                if (key === 'then')
-                    return (resolve: (value: unknown) => void) => {
-                        resolve(rows)
-                    }
-                return () => builder
-            },
-        }
-    )
-    const database = {
-        use: (use: (db: object) => Promise<unknown>) =>
-            Effect.tryPromise({
-                try: () => use(builder),
-                catch: (cause) => cause,
-            }),
-    }
+    const builder: object = new Proxy(Effect.succeed(rows), {
+        get(target, key) {
+            if (key === 'then') return undefined
+            if (Reflect.has(target, key)) return Reflect.get(target, key)
+            return () => builder
+        },
+    })
+    const database = { db: builder as never }
     return Effect.runPromise(
         effect.pipe(
             Effect.provideService(FleetDb, database as never)

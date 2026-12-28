@@ -146,6 +146,42 @@ describe('joinServiceMeshOnNode', () => {
         )
     })
 
+    it('emits a structured JSON line by default instead of raw console output', () => {
+        const write = vi
+            .spyOn(process.stdout, 'write')
+            .mockImplementation(() => true)
+        const consoleLog = vi
+            .spyOn(console, 'log')
+            .mockImplementation(() => undefined)
+        try {
+            const membership = joinServiceMeshOnNode({
+                service: 'project',
+                port: 3103,
+                server: createServer(),
+                contracts: [],
+                env: { NODE_AGENT_SOCKET: '/nowhere/agent.sock' },
+            })
+
+            expect(membership).toBeUndefined()
+            expect(consoleLog).not.toHaveBeenCalled()
+            expect(write).toHaveBeenCalledTimes(1)
+            const line = String(write.mock.calls[0]?.[0])
+            expect(line.endsWith('\n')).toBe(true)
+            expect(JSON.parse(line)).toEqual({
+                timestamp: expect.stringMatching(
+                    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+                ),
+                level: 'INFO',
+                scope: 'mesh',
+                message:
+                    '[project] No mesh agent at /nowhere/agent.sock: running without the mesh',
+            })
+        } finally {
+            write.mockRestore()
+            consoleLog.mockRestore()
+        }
+    })
+
     it('disables the mesh with one actionable log line when the advertises URL cannot be reached', () => {
         const directory = mkdtempSync(join(tmpdir(), 'on-node-'))
         dirs.push(directory)

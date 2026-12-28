@@ -1,3 +1,5 @@
+import { createLogger } from '@/lib/system/logger'
+
 /**
  * The dashboard's own liveness endpoint.
  *
@@ -15,9 +17,24 @@ const API_PROBE_TIMEOUT_MS = 2_000
 
 type ApiState = 'up' | 'down' | 'unknown'
 
-async function probeApi(): Promise<ApiState> {
+const log = createLogger('health')
+
+let lastState: ApiState | undefined
+
+function errorNameOf(error: unknown): string {
+    return error instanceof Error ? error.name : typeof error
+}
+
+interface ApiProbe {
+    state: ApiState
+    errorName?: string
+}
+
+async function probeApi(): Promise<ApiProbe> {
     const apiUrl = process.env.API_URL?.trim()
-    if (apiUrl === undefined || apiUrl === '') return 'unknown'
+    if (apiUrl === undefined || apiUrl === '') {
+        return { state: 'unknown', errorName: 'MissingApiUrl' }
+    }
 
     try {
         const response = await fetch(
@@ -32,9 +49,11 @@ async function probeApi(): Promise<ApiState> {
         if (response.body !== null) {
             await response.body.cancel().catch(() => undefined)
         }
-        return response.ok ? 'up' : 'down'
-    } catch {
-        return 'down'
+        return response.ok
+            ? { state: 'up' }
+            : { state: 'down', errorName: 'ProbeHttpError' }
+    } catch (error) {
+        return { state: 'down', errorName: errorNameOf(error) }
     }
 }
 
@@ -42,7 +61,31 @@ export async function GET(): Promise<Response> {
     // Wait one macrotask first: reaching here proves the Node listener accepted and ran
     // this request, which is the liveness fact. Only then is the API worth probing.
     await new Promise<void>((resolve) => setImmediate(resolve))
-    const api = await probeApi()
+    const { state: api, errorName } = await probeApi()
+
+    const previousState = lastState
+    if (previousState !== api) {
+        if (api === 'up') {
+            log.info('health api state changed', {
+                apiState: api,
+                previousState: previousState ?? null,
+                errorName: null,
+            })
+        } else {
+            log.warn('health api state changed', {
+                apiState: api,
+                previousState: previousState ?? null,
+                errorName: errorName ?? null,
+            })
+        }
+    } else if (api !== 'up') {
+        // Low level: repeated polls while down stay out of production logs.
+        log.debug('health api probe failed', {
+            apiState: api,
+            errorName: errorName ?? null,
+        })
+    }
+    lastState = api
 
     return Response.json(
         { ok: true, api, checkedAt: new Date().toISOString() },

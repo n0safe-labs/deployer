@@ -1,9 +1,15 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { Effect, Logger } from 'effect'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
-import { AgentStore, agentStoreOver } from '../../../../local/agent-store/agent-store'
+import {
+    AgentStore,
+    agentStoreOver,
+} from '../../../../local/agent-store/agent-store'
 import { NodeState } from '../../../node/services/node-state/node-state.service'
 
 import { NodeAgents } from '../node-agents/node-agents.service'
@@ -12,6 +18,11 @@ import { PlatformSecretSync } from './platform-secret-sync.service'
 import { GossipSettings } from '../roster-gossip/roster-gossip.service'
 
 const NODE_ID = '0192f5c1-8f3b-4f2e-9a4d-2b7c1d3e5f60'
+const SECRETS_DIR = mkdtempSync(join(tmpdir(), 'platform-secret-sync-'))
+
+afterAll(() => {
+    rmSync(SECRETS_DIR, { recursive: true, force: true })
+})
 
 type PeerAnswer = object | 'down' | 'slow'
 
@@ -43,7 +54,13 @@ async function nodeWith(
                 },
             }),
     }
-    const state = new NodeState.live()
+    const state = new NodeState.live({ secretsDir: SECRETS_DIR })
+    const logs: { level: string; message: string }[] = []
+    const logger = Logger.layer([
+        Logger.make(({ message, logLevel }) => {
+            logs.push({ level: String(logLevel), message: String(message) })
+        }),
+    ])
     const provide = <A>(effect: Effect.Effect<A, unknown, unknown>) =>
         Effect.runPromise(
             (effect as Effect.Effect<A, unknown>).pipe(
@@ -55,7 +72,8 @@ async function nodeWith(
                     fanout: 0,
                     callTimeoutMs: 50,
                     agentTtlMs: 60_000,
-                })
+                }),
+                Effect.provide(logger)
             ) as Effect.Effect<A>
         )
     if (own !== null) {
@@ -69,6 +87,8 @@ async function nodeWith(
         )
     }
     return {
+        state,
+        logs,
         round: () => provide(new PlatformSecretSync.live().round()),
         ring: async () => (await provide(state.state())).config,
     }
@@ -149,5 +169,35 @@ describe('PlatformSecretSync', () => {
 
         expect(await node.round()).toBe(true)
         expect(await node.ring()).toMatchObject({ platformSecret: 'fleet-one' })
+    })
+
+    it('reports failure and keeps the previous ring when configure fails', async () => {
+        const node = await nodeWith(
+            { platformSecret: 'mine-g1', generation: 1 },
+            { b: ring(2, 'two-secret') }
+        )
+        const failure = new Error(
+            'projection write failed for two-secret: disk full'
+        )
+        vi.spyOn(node.state, 'configure').mockReturnValue(
+            Effect.fail(failure) as never
+        )
+
+        expect(await node.round()).toBe(false)
+        expect(await node.ring()).toMatchObject({
+            platformSecret: 'mine-g1',
+            platformSecretGeneration: 1,
+        })
+        expect(
+            node.logs.some((entry) => entry.message.includes('Adopted'))
+        ).toBe(false)
+        const failureLog = node.logs.find(
+            (entry) => entry.level === 'Warn' || entry.level === 'Error'
+        )
+        expect(failureLog?.message).toContain('Failed to adopt')
+        expect(failureLog?.message).toContain('disk full')
+        expect(failureLog?.message).toContain('generation 2')
+        expect(failureLog?.message).not.toContain('two-secret')
+        expect(failureLog?.message).not.toContain('mine-g1')
     })
 })

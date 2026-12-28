@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "deploymentId": {
+      "type": "string"
+    },
+    "environment": {
+      "type": "string"
+    },
+    "environmentId": {
+      "type": "string"
+    },
+    "environmentKind": {
+      "type": "string"
+    },
+    "environmentName": {
+      "type": "string"
+    },
+    "generatedAt": {
+      "type": "string"
+    },
+    "projectId": {
+      "type": "string"
+    },
+    "serviceId": {
+      "type": "string"
+    },
+    "variables": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "build",
+              "runtime",
+              "both"
+            ],
+            "type": "string"
+          },
+          "secret": {
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "project",
+              "dependency",
+              "environment",
+              "group",
+              "service",
+              "preview"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "source",
+          "scope",
+          "secret",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "deploymentId",
+    "serviceId",
+    "projectId",
+    "environment",
+    "environmentId",
+    "environmentName",
+    "environmentKind",
+    "variables",
+    "generatedAt"
+  ],
+  "type": "object"
+}

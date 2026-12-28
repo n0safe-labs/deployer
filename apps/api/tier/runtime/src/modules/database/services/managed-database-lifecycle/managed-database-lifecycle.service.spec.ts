@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { PurposeSecrets } from '@deployer/shared/core/modules/node-state/purpose-secrets'
 
 import {
     RuntimeConflict,
@@ -16,10 +16,10 @@ import { DatabaseOperationStore } from '../../repositories/database-operation.re
 import { HaStore } from '../../repositories/ha.repository'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 import { PitrStore } from '../../repositories/pitr.repository'
-
 import { DatabaseBackupService } from '../database-backup.service'
-import { ManagedDatabaseLifecycleService } from './managed-database-lifecycle.service'
 import { ManagedDatabaseService } from '../managed-database/managed-database.service'
+
+import { ManagedDatabaseLifecycleService } from './managed-database-lifecycle.service'
 
 const NOW = new Date('2026-12-13T12:00:00.000Z')
 const DATABASE_ID = '11111111-1111-4111-8111-111111111111'
@@ -130,7 +130,7 @@ function makeHarness(options: HarnessOptions = {}) {
                 status: 'pending',
                 actor: (input.actor as string | null) ?? null,
                 attempt: 0,
-                params: (input.params as Record<string, unknown>) ?? null,
+                params: input.params as Record<string, unknown>,
                 result: null,
                 errorCode: null,
                 error: null,
@@ -316,9 +316,24 @@ function makeHarness(options: HarnessOptions = {}) {
     const backupService = {
         runBackup: vi.fn(() => Effect.succeed(options.backupExecution)),
     }
-    const platformSecret = {
-        get: vi.fn(() => Effect.succeed('platform-secret')),
-        accepted: vi.fn(() => Effect.succeed(['platform-secret'])),
+    const purposeSecrets = {
+        get: vi.fn((purpose: string) =>
+            Effect.succeed(purpose === 'backup' ? 'platform-secret' : null)
+        ),
+        accepted: vi.fn((purpose: string) =>
+            Effect.succeed(purpose === 'backup' ? ['platform-secret'] : [])
+        ),
+        ring: vi.fn((purpose: string) =>
+            Effect.succeed(
+                purpose === 'backup'
+                    ? {
+                          generation: 1,
+                          current: 'platform-secret',
+                          previous: [],
+                      }
+                    : null
+            )
+        ),
     }
 
     const service = provideTo(ManagedDatabaseLifecycleService.live, (effect) =>
@@ -343,7 +358,7 @@ function makeHarness(options: HarnessOptions = {}) {
                 DatabaseBackupService,
                 backupService as never
             ),
-            Effect.provideService(PlatformSecret, platformSecret as never)
+            Effect.provideService(PurposeSecrets, purposeSecrets as never)
         )
     )
 

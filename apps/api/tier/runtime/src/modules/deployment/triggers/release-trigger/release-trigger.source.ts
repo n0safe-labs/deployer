@@ -4,7 +4,6 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { evaluateDeploymentTriggerPolicy } from '../../services/deployment-trigger/deployment-trigger.policy'
 
 import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
@@ -52,7 +51,7 @@ export class ReleaseTriggerSource implements DeploymentTriggerSource<TriggerServ
         if (release === null) return Effect.succeed(null)
 
         const findLinkedServices = this.findLinkedServices
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const links = yield* TriggerServiceLinkPort
             const linked = yield* findLinkedServices(release.repositoryUrl)
             if (linked.length === 0) {
@@ -90,11 +89,9 @@ export class ReleaseTriggerSource implements DeploymentTriggerSource<TriggerServ
                     )
                     continue
                 }
-                const enforcement = yield* attempt(() =>
-                    links.getDeploymentEnforcementSeed(
-                        service.serviceId,
-                        environment
-                    )
+                const enforcement = yield* links.getDeploymentEnforcementSeed(
+                    service.serviceId,
+                    environment
                 )
                 const triggerDecision = evaluateDeploymentTriggerPolicy({
                     origin: 'event',
@@ -178,9 +175,7 @@ export class ReleaseTriggerSource implements DeploymentTriggerSource<TriggerServ
     private readonly findLinkedServices = (repositoryUrl: string) => {
         return Effect.gen(function* () {
             const links = yield* TriggerServiceLinkPort
-            const found = yield* attempt(() =>
-                links.findServicesBySourceUrl(repositoryUrl)
-            )
+            const found = yield* links.findServicesBySourceUrl(repositoryUrl)
             return found.map((service) => {
                 const config = isRecord(service.providerConfig)
                     ? service.providerConfig

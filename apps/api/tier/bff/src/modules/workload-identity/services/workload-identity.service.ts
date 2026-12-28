@@ -9,7 +9,8 @@ import type {
     WorkloadIdentityCreateInput,
     WorkloadIdentityPatchInput,
 } from '@deployer/bff-contracts/modules/workload-identity'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import type { IdentityReadsPort } from '@/clients/service-clients.clients.port'
@@ -81,7 +82,7 @@ export type WorkloadIdentityServiceShape = {
     readonly list: () => Effect.Effect<
         WorkloadIdentities,
         unknown,
-        WorkloadIdentityStorePort | DatabasePort
+        WorkloadIdentityStorePort | ServiceClients | PlatformSecret
     >
     readonly create: (
         input: WorkloadIdentityCreateInput,
@@ -89,7 +90,7 @@ export type WorkloadIdentityServiceShape = {
     ) => Effect.Effect<
         WorkloadIdentity,
         unknown,
-        WorkloadIdentityStorePort | DatabasePort
+        WorkloadIdentityStorePort | ServiceClients | PlatformSecret
     >
     readonly update: (
         id: string,
@@ -98,14 +99,14 @@ export type WorkloadIdentityServiceShape = {
     ) => Effect.Effect<
         WorkloadIdentity,
         unknown,
-        WorkloadIdentityStorePort | DatabasePort
+        WorkloadIdentityStorePort | ServiceClients | PlatformSecret
     >
     readonly revoke: (
         id: string
     ) => Effect.Effect<
         WorkloadIdentity,
         unknown,
-        WorkloadIdentityStorePort | DatabasePort
+        WorkloadIdentityStorePort | ServiceClients | PlatformSecret
     >
     readonly exchange: (
         input: WorkloadExchangeInput
@@ -116,7 +117,7 @@ export type WorkloadIdentityServiceShape = {
         | WorkloadDiscoveryPort
         | WorkloadMintPort
         | IdentityReadsPort
-        | DatabasePort
+        | ServiceClients | PlatformSecret
     >
 }
 

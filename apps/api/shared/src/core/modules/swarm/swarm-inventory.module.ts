@@ -8,9 +8,9 @@
  *     and `SystemMeshConfigService` (mesh). This is the single reason the swarm
  *     tree ever referenced the mesh module.
  *   - `NodeInventoryService` → the repository above, plus the local-SQLite
- *     inventory. It is the periodic `docker node ls` sweep that keeps
- *     `cluster_nodes` fresh and enrolls this node into the SHARED
- *     `cluster_nodes` table.
+ *     inventory. It is the `docker node ls` sweep that keeps `cluster_nodes`
+ *     fresh and enrolls this node into the SHARED `cluster_nodes` table; the
+ *     one-shot `node-inventory-sync` worker task drives `tick()`.
  *
  * LOAD IT AFTER SETUP. Keeping it out of `SwarmCoreModule` is what lets the
  * setup wizard use the swarm primitives (create/join, participation, fleet
@@ -21,11 +21,7 @@
  * `SetupModule` (it takes `NodeStateModule` instead), so there is no path back.
  */
 
-import {
-    createModuleContext,
-    effectHostProvider,
-    serviceLifecycle,
-} from '@deployer/nest-effect'
+import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import {
     ClusterNodeInventoryRepository,
     type ClusterNodeInventoryRepositoryShape,
@@ -87,7 +83,7 @@ export class SwarmInventoryModule extends createModuleContext({
                 GlobalClusterNodesRepository,
             ],
         },
-        serviceLifecycle(NodeInventoryService),
+        // One-shot sync only: the standalone worker task calls `tick()`; no periodic loop runs in the API.
     ],
     exports: [GlobalClusterNodesRepository, NodeInventoryService],
 }) {}

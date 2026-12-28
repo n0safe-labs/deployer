@@ -88,7 +88,7 @@ export class ProvisioningService extends Context.Service<
         overview(): ReturnType<ProvisioningServiceShape['overview']> {
             return Effect.gen(function* () {
                 const clients = yield* ProvisioningClientsPort
-                const cloud = clients.effectFor('fleet', cloudContract)
+                const cloud = clients.bindEffect('fleet', cloudContract)
                 const sections: Section[] = []
                 const [accounts, servers, joinReadiness] = yield* Effect.all(
                     [
@@ -121,7 +121,7 @@ export class ProvisioningService extends Context.Service<
         ): ReturnType<ProvisioningServiceShape['options']> {
             return Effect.gen(function* () {
                 const clients = yield* ProvisioningClientsPort
-                const cloud = clients.effectFor('fleet', cloudContract)
+                const cloud = clients.bindEffect('fleet', cloudContract)
                 const sections: Section[] = []
                 const query = {
                     accountId,
@@ -159,7 +159,7 @@ export class ProvisioningService extends Context.Service<
             return Effect.gen(function* () {
                 const clients = yield* ProvisioningClientsPort
                 return yield* clients
-                    .effectFor('fleet', cloudContract)
+                    .bindEffect('fleet', cloudContract)
                     .accounts.create(input)
             })
         }
@@ -171,7 +171,7 @@ export class ProvisioningService extends Context.Service<
                 const clients = yield* ProvisioningClientsPort
                 const { id, ...body } = input
                 return yield* clients
-                    .effectFor('fleet', cloudContract)
+                    .bindEffect('fleet', cloudContract)
                     .accounts.update({ params: { id }, body })
             })
         }
@@ -182,7 +182,7 @@ export class ProvisioningService extends Context.Service<
             return Effect.gen(function* () {
                 const clients = yield* ProvisioningClientsPort
                 return yield* clients
-                    .effectFor('fleet', cloudContract)
+                    .bindEffect('fleet', cloudContract)
                     .accounts.delete({ params: { id } })
             })
         }
@@ -193,7 +193,7 @@ export class ProvisioningService extends Context.Service<
             return Effect.gen(function* () {
                 const clients = yield* ProvisioningClientsPort
                 return yield* clients
-                    .effectFor('fleet', cloudContract)
+                    .bindEffect('fleet', cloudContract)
                     .accounts.validate({ params: { id } })
             })
         }
@@ -204,7 +204,7 @@ export class ProvisioningService extends Context.Service<
             return Effect.gen(function* () {
                 const clients = yield* ProvisioningClientsPort
                 return yield* clients
-                    .effectFor('fleet', cloudContract)
+                    .bindEffect('fleet', cloudContract)
                     .servers.create(input)
             })
         }
@@ -215,7 +215,7 @@ export class ProvisioningService extends Context.Service<
             return Effect.gen(function* () {
                 const clients = yield* ProvisioningClientsPort
                 return yield* clients
-                    .effectFor('fleet', cloudContract)
+                    .bindEffect('fleet', cloudContract)
                     .servers.destroy(input)
             })
         }
@@ -224,7 +224,7 @@ export class ProvisioningService extends Context.Service<
             return Effect.gen(function* () {
                 const clients = yield* ProvisioningClientsPort
                 return yield* clients
-                    .effectFor('fleet', cloudContract)
+                    .bindEffect('fleet', cloudContract)
                     .servers.reconcile({})
             })
         }

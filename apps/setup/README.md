@@ -56,7 +56,23 @@ response bodies are streams.
 ## The claim
 
 `SETUP_CLAIM_TOKEN` is the one-time operator claim (SETUP-003): an edge guard, not app auth. It is read from
-the env, or minted at boot and logged as `🔑 Claim URL: http://setup.<prefix>.deployer.localhost/?claim=...`.
+the env, or minted in memory when unset. The boot log never prints the raw token: it prints the masked
+`🔑 Claim URL: http://setup.<prefix>.deployer.localhost/?claim=<redacted>` plus the source
+(`generated for this process` or `supplied via SETUP_CLAIM_TOKEN`) and a short non-reversible sha256
+fingerprint. An empty/missing token mints an ephemeral in-memory token that is not logged, so the claim URL is
+not redeemable until `SETUP_CLAIM_TOKEN` is configured; the boot log warns about this.
+
+Recover the configured token from the deployment `.env` (run from the repo root), the installer output, or the
+dev compose default (via the env var path, not by copying into production):
+
+```bash
+grep '^SETUP_CLAIM_TOKEN=' .env
+grep -n 'SETUP_CLAIM_TOKEN' infra/docker/compose/common/setup/docker-compose.config.dev.yml
+```
+
+The deterministic dev-compose default is a dev-only placeholder shared with the orchestrator for local parity
+(`infra/docker/compose/common/setup/docker-compose.config.dev.yml`): production refuses it, and a non-production
+boot with a supplied token logs a dev-only warning without the token value.
 
 - `/?claim=<token>` is exchanged **once** for the HttpOnly, SameSite=Strict cookie `deployer_setup_claim`, then
   redirected (relative `Location`) to the same URL without the token. A replay answers 410.
@@ -83,7 +99,7 @@ failure is thrown.
 | ------------------- | -------- | ------------------------------------------------------------------------------ |
 | `ORCHESTRATOR_URL`  | yes      | where `/setup/*` is forwarded and the gate is asked                            |
 | `SETUP_API_URL`     | yes      | the full API that `/api/auth/*` reaches                                        |
-| `SETUP_CLAIM_TOKEN` | no       | the claim (at least 16 characters); empty means mint one and log the claim URL |
+| `SETUP_CLAIM_TOKEN` | no       | the claim (at least 16 characters); empty means mint one and log a masked claim URL; dev placeholder rejected in production |
 | `SETUP_PORT`        | no       | port for `next dev` / `next start` (default 3016)                              |
 | `NODE_ENV`          | yes      | `development`, `production` or `test` (Next sets it)                           |
 | `DEPLOYER_PREFIX`   | no       | only shapes the host in the logged claim URL                                   |

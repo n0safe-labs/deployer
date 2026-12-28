@@ -17,6 +17,7 @@ import type {
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     RuntimeConflict,
@@ -41,7 +42,6 @@ import { RunbookDispatchPort } from '../../runbook.ports'
 import {
     RunbookRepository,
     type RunbookActionInput,
-    type RunbookRepositoryRequirements,
 } from '../../repositories/runbook.repository'
 
 /**
@@ -203,7 +203,7 @@ export type RunbookUpdateBody = {
 
 type Requirements =
     | RunbookRepository
-    | RunbookRepositoryRequirements
+    | DatabasePort
     | RunbookDispatchPort
     | ProjectAccessService
     | ProjectAccessRepository
@@ -440,7 +440,7 @@ export class RunbookService extends Context.Service<
             void,
             unknown,
             | RunbookRepository
-            | RunbookRepositoryRequirements
+            | DatabasePort
             | ProjectAccessService
             | ProjectAccessRepository
         > {
@@ -483,7 +483,7 @@ export class RunbookService extends Context.Service<
             RunbookRow,
             unknown,
             | RunbookRepository
-            | RunbookRepositoryRequirements
+            | DatabasePort
             | ProjectAccessService
             | ProjectAccessRepository
         > {
@@ -513,7 +513,7 @@ export class RunbookService extends Context.Service<
             RunbookRow,
             unknown,
             | RunbookRepository
-            | RunbookRepositoryRequirements
+            | DatabasePort
             | ProjectAccessService
             | ProjectAccessRepository
         > {
@@ -601,7 +601,7 @@ export class RunbookService extends Context.Service<
                 readonly serviceId: string | null
             },
             unknown,
-            RunbookRepository | RunbookRepositoryRequirements
+            RunbookRepository | DatabasePort
         > {
             return Effect.gen(function* () {
                 const repository = yield* RunbookRepository
@@ -662,7 +662,7 @@ export class RunbookService extends Context.Service<
             RunbookRunRow,
             unknown,
             | RunbookRepository
-            | RunbookRepositoryRequirements
+            | DatabasePort
             | RunbookDispatchPort
         > {
             return Effect.gen(function* () {
@@ -807,7 +807,7 @@ export class RunbookService extends Context.Service<
         ): Effect.Effect<
             RunbookRunRow,
             never,
-            RunbookRepository | RunbookRepositoryRequirements
+            RunbookRepository | DatabasePort
         > {
             return Effect.gen(function* () {
                 if (run.status !== 'pending_approval') return run

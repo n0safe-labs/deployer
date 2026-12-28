@@ -472,9 +472,9 @@ export const environmentPromotions = pgTable('environment_promotions', {
         onDelete: 'cascade',
     }), // Optional: specific service promotion
     status: text('status').default('pending').notNull(), // pending, success, failed, cancelled
-    promotedBy: text('promoted_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
+    promotedBy: text('promoted_by').references(() => user.id, {
+        onDelete: 'set null',
+    }),
     // Promotion details
     sourceDeploymentId: uuid('source_deployment_id'), // Source deployment being promoted
     targetDeploymentId: uuid('target_deployment_id'), // Resulting deployment in target

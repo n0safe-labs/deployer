@@ -5,7 +5,10 @@ deployed talks back.
 
 This is the typed TypeScript client for the **Runtime API**: the API served by
 the local node agent on the Unix socket the platform mounts into a workload. An
-app uses it to learn who it is (`whoami`) and to find its peers (`discovery`).
+app uses it to learn who it is (`whoami`), to find its peers (`discovery`), to
+read its resolved configuration (`config`), evaluate feature flags (`flags`), read
+its job schedules and runs (`jobs`), read and follow its own logs (`logs`) and
+read its own resource-metrics snapshot (`metrics`).
 It is not the BFF client: it never calls the Deployer control plane, it has no
 operator credentials and it only reaches the socket it was given.
 
@@ -22,8 +25,9 @@ browser build and no TCP transport: the package imports `node:http` and talks to
 a socket path. The entry point is `dist/esm/index.mjs`; declarations are
 `dist/types/index.d.ts`.
 
-In this workspace the package is `private` at `0.0.0`; consume it as a workspace
-dependency until it is published to a registry your project uses.
+In this workspace the source package stays `private` as a publish guard; release
+tags `runtime-sdk-vX.Y.Z` publish the bundled public artifact prepared by
+`bun run pack:prepare` (see `docs/protocol/publishing.md`).
 
 ## Quick start
 
@@ -91,37 +95,43 @@ whitespace-only value counts as unset.
   the contents of the token file. The file is read per request, so a rotated
   credential is picked up without rebuilding the client; a missing, unreadable
   or empty file simply means "no token from that source".
-- `timeoutMs`: option only, default `30_000`; `0` disables the deadline. There is
-  no environment variable for it.
+- `timeoutMs`: option only, default `30_000`; `0` disables the deadline. It
+  bounds the wait for response headers, so a followed stream is not cut. There
+  is no environment variable for it.
 
 ## API
 
 ### Constructor options
 
-| Option       | Type                               | Default                                                              | Notes                                                                                    |
-| ------------ | ---------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `socketPath` | `string`                           | `DEPLOYER_RUNTIME_SOCKET`, else `/run/deployer-runtime/runtime.sock` | Supplying it counts as platform presence. A blank string throws `TypeError`.             |
-| `token`      | `string`                           | `DEPLOYER_RUNTIME_TOKEN`                                             | Workload credential; wins over `tokenFile`.                                              |
-| `tokenFile`  | `string`                           | `/run/deployer-runtime/token`                                        | Read per request when no `token` resolves. A blank string throws `TypeError`.            |
-| `timeoutMs`  | `number`                           | `30_000`                                                             | Deadline for one unary call; `0` disables it. Negative or non-finite throws `TypeError`. |
-| `fetch`      | `(url, init) => Promise<Response>` | built-in `unixSocketFetch`                                           | Tests and instrumentation. The client never closes a fetch it did not create.            |
+| Option       | Type                               | Default                                                              | Notes                                                                                                                |
+| ------------ | ---------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `socketPath` | `string`                           | `DEPLOYER_RUNTIME_SOCKET`, else `/run/deployer-runtime/runtime.sock` | Supplying it counts as platform presence. A blank string throws `TypeError`.                                         |
+| `token`      | `string`                           | `DEPLOYER_RUNTIME_TOKEN`                                             | Workload credential; wins over `tokenFile`.                                                                          |
+| `tokenFile`  | `string`                           | `/run/deployer-runtime/token`                                        | Read per request when no `token` resolves. A blank string throws `TypeError`.                                        |
+| `timeoutMs`  | `number`                           | `30_000`                                                             | Response-headers deadline; `0` disables it. A followed stream is not cut. Negative or non-finite throws `TypeError`. |
+| `fetch`      | `(url, init) => Promise<Response>` | built-in `unixSocketFetch`                                           | Tests and instrumentation. The client never closes a fetch it did not create.                                        |
 
 Invalid options throw `TypeError` from the constructor. A missing platform does
 not.
 
 ### Members
 
-| Member                    | Type                        | What it does                                                 |
-| ------------------------- | --------------------------- | ------------------------------------------------------------ |
-| `socketPath`              | `readonly string`           | The resolved path this client targets.                       |
-| `timeoutMs`               | `readonly number`           | The per-call deadline; `0` means none.                       |
-| `meta`                    | contract `meta` router      | `info` and `whoami`, typed from `runtimeMetaContract`.       |
-| `discovery`               | contract `discovery` router | `resolve` and `list`, typed from `runtimeDiscoveryContract`. |
-| `whoami()`                | `Promise<Whoami>`           | `meta.whoami({})`. The only call that returns `scopes`.      |
-| `info()`                  | `Promise<Info>`             | `meta.info({})`. Protocol range and advertised `features`.   |
-| `isAvailable()`           | `boolean`                   | Synchronous hint; see below.                                 |
-| `close()`                 | `Promise<void>`             | Ends the client. Idempotent.                                 |
-| `[Symbol.asyncDispose]()` | `Promise<void>`             | Calls `close()`.                                             |
+| Member                    | Type                        | What it does                                                                |
+| ------------------------- | --------------------------- | --------------------------------------------------------------------------- |
+| `socketPath`              | `readonly string`           | The resolved path this client targets.                                      |
+| `timeoutMs`               | `readonly number`           | The response-headers deadline; a followed stream is not cut.                |
+| `meta`                    | contract `meta` router      | `info` and `whoami`, typed from `runtimeMetaContract`.                      |
+| `discovery`               | contract `discovery` router | `resolve` and `list`, typed from `runtimeDiscoveryContract`.                |
+| `config`                  | contract `config` router    | `get` — the deployment's resolved config snapshot.                          |
+| `flags`                   | contract `flags` router     | `evaluate` — evaluated feature flags with source and reason.                |
+| `jobs`                    | contract `jobs` router      | `list`, `listRuns`, `enqueue` (durable app job) and `get` (poll status/result). |
+| `logs`                    | contract `logs` router      | `query` (bounded window) and `stream` (followed SSE as an `AsyncIterable`). |
+| `metrics`                 | contract `metrics` router   | `snapshot` — the deployment's own CPU/memory samples.                       |
+| `whoami()`                | `Promise<Whoami>`           | `meta.whoami({})`. The only call that returns `scopes`.                     |
+| `info()`                  | `Promise<Info>`             | `meta.info({})`. Protocol range and advertised `features`.                  |
+| `isAvailable()`           | `boolean`                   | Synchronous hint; see below.                                                |
+| `close()`                 | `Promise<void>`             | Ends the client. Idempotent.                                                |
+| `[Symbol.asyncDispose]()` | `Promise<void>`             | Calls `close()`.                                                            |
 
 The output types are the contract's, so they can be named without a
 hand-written interface:
@@ -137,6 +147,118 @@ const capabilities: RuntimeInfo = await runtime.info()
 `environment`, `node`, `scopes` and `protocolVersion`. `info()` returns
 `protocolVersion`, `minProtocolVersion`, `maxProtocolVersion` and `features`; the
 feature list can be wider than the procedures this SDK exposes.
+
+`logs.query({ query: { limit } })` returns one unary window of this deployment's
+own Docker logs: `lines` (`id`, `containerId`, `containerName`, `at`, `stream`,
+`level`, `text`) plus `truncated`. `since` optionally narrows the window. The
+deployment is the one the workload token names, never a request parameter.
+
+`logs.stream({ query: { tail, since } })` follows this deployment's own
+containers on this node as an `AsyncIterable` of the same line shape. `tail`
+bounds the replay before following (`0` replays nothing); `since` narrows the
+Docker window. Breaking out of the `for await` closes the agent-side stream, and
+so does `close()`. The deployment is the one the workload token names, never a
+request parameter.
+
+```ts
+import { RuntimeClient } from '@deployer/runtime-sdk'
+
+const client = new RuntimeClient({
+    socketPath: '/run/deployer-runtime/runtime.sock',
+    token: 'the workload token',
+})
+
+const seenEnough = (): boolean => false // replace with real logic
+
+try {
+    for await (const line of client.logs.stream({
+        query: { tail: 100, since: new Date(Date.now() - 60_000) },
+    })) {
+        console.log(line.at, line.stream, line.text)
+        if (seenEnough()) break // closes the agent-side stream
+    }
+} finally {
+    await client.close()
+}
+```
+
+`metrics.snapshot({})` returns this deployment's own resource-metrics snapshot:
+`{ containers, at }`. Each sample has `containerId`, `containerName`, `cpuUsage`
+(percent of host CPU, 2 decimals), `memoryUsage` and `memoryLimit` (bytes) and
+`at` (ISO time the sample was read). There is one sample per container whose
+stats Docker could read. The deployment is the one the workload token names,
+never a request parameter.
+
+`config.get({})` returns `RuntimeConfigSnapshot`: `deploymentId`, `serviceId`,
+`projectId`, `environment`, `environmentId`, `environmentName`,
+`environmentKind`, `generatedAt`, and `variables`. Each variable has `key`,
+`source` (`project`, `dependency`, `environment`, `group`, `service`,
+`preview`), `scope` (`build`, `runtime`, `both`), `secret`, and `value`
+(withheld as `null` for secrets). The snapshot belongs to the deployment the
+workload token names.
+
+`flags.evaluate({ query: { keys?, subjectId? } })` returns
+`RuntimeFlagsEvaluations`: `{ evaluations, generatedAt }`. Each evaluation has
+`key`, `value` (boolean, string, number, JSON object, or JSON array), `kind`
+(`boolean`, `string`, `number`, `json`), `source` (`flag`, `fallback`), `reason`
+(`matched`, `rollout_excluded`, `unknown`, `disabled`, `kind_mismatch`),
+`flagId` (`string | null`), and `scopeKind` (`platform`, `project`,
+`environment`, `service`, or `null`). `keys` is a comma-separated list of flag
+keys (max 1000 characters); omit it to evaluate every visible flag. `subjectId`
+overrides the rollout subject (1..256 characters). Both are optional query
+fields.
+
+`jobs.list({})` returns `{ jobs: RuntimeJobSchedule[] }`. A schedule carries its
+definition and derived state: `id`, `serviceId`, `name`, `enabled`, `kind`
+(`cron`, `interval`), `expression`, `timezone`, `overlap` (`skip`, `allow`,
+`replace`), `command`, `steps` (or `null`), `retries`, `pausedAt`, `pausedBy`,
+`missedRunPolicy` (`skip`, `run_once`), `retryBackoffSeconds`, `timeoutSeconds`,
+`ttlSeconds`, `rowVersion`, `refusal`, `nextRunAt`, `createdAt`, `updatedAt`.
+Each step has `name`, `image`, `command`, `timeoutSeconds` (nullable fields are
+`null` when unset). `jobs.listRuns({ params: { id }, query: { limit? } })`
+returns `{ runs: RuntimeJobRun[] }`; `limit` defaults to `50` and must be
+`1..200`. A run has `id`, `scheduleId`, `status` (`queued`, `running`,
+`success`, `failed`, `skipped`), `trigger` (`clock`, `manual`, `webhook`),
+`actor`, `scheduledFor`, `attempt`, `hasLogs`, `startedAt`, `finishedAt`,
+`exitCode`, `containerId`, `error`, `createdAt`. The schedule procedures are
+read-only: the SDK cannot create, edit, pause or trigger a schedule.
+
+`jobs.enqueue({ command, payload?, idempotencyKey?, timeoutSeconds? })` sends
+`POST /api/v1/jobs` and returns the durable `RuntimeAppJob` row (initially
+`status: 'queued'`, or the existing row for a repeated `idempotencyKey` within
+the same service — it is never re-run). `command` is 1..1024 characters,
+`payload` is a JSON object whose serialized form is at most 16 KiB,
+`idempotencyKey` is 1..200 characters, and `timeoutSeconds` is `1..3600`
+(default `60`; TTL is the timeout plus a 60-second grace). The service allows at
+most 100 active (`queued` + `running`) jobs per service. Enqueue returns the
+persisted row, not the final result: poll `jobs.get({ params: { id } })`
+(`GET /api/v1/jobs/{id}`) until `status` is terminal (`succeeded`, `failed`,
+`cancelled` or `expired`). The row has `id`, `serviceId`, `deploymentId`
+(nullable), `status`, `command`, `result` (`{ exitCode, containerId, durationMs }`
+or `null`), `error` (safe bounded sentence or `null`), `attempt`, `maxAttempts`,
+`timeoutSeconds`, `ttlSeconds`, `createdAt`, `startedAt`, `finishedAt` and
+`expiresAt`. Container environment values and captured logs never appear in the
+row. Both procedures require the `jobs.run` workload-token scope; a job of
+another service answers `404 NOT_FOUND`.
+
+```ts
+const snapshot = await runtime.config.get({})
+const flags = await runtime.flags.evaluate({
+    query: { keys: 'new-ui,billing', subjectId: me.serviceId },
+})
+const { jobs } = await runtime.jobs.list({})
+const { runs } = await runtime.jobs.listRuns({
+    params: { id: jobs[0]?.id ?? 'missing' },
+    query: { limit: 10 },
+})
+const queued = await runtime.jobs.enqueue({
+    command: 'bun run backup',
+    payload: { dryRun: false },
+    idempotencyKey: 'backup-2026-12-16',
+    timeoutSeconds: 120,
+})
+const finished = await runtime.jobs.get({ params: { id: queued.id } })
+```
 
 ### `isAvailable()`
 
@@ -158,21 +280,34 @@ always `false`.
 
 ## Contract
 
-`RuntimeClient` composes `runtimeMetaContract` and `runtimeDiscoveryContract`
-from `@deployer/runtime-app-contracts` with `oc.router` and derives the typed
-surface with `ContractRouterClient` (exported as `RuntimeContractClient`). There
-is no hand-written endpoint table: a renamed procedure is a compile error in the
-SDK instead of a runtime 404. The link is oRPC's `OpenAPILink`; its origin
+`RuntimeClient` composes `runtimeMetaContract`, `runtimeDiscoveryContract`,
+`runtimeConfigContract`, `runtimeFlagsContract`, `runtimeJobsContract`,
+`runtimeLogsContract` and `runtimeMetricsContract` from
+`@deployer/runtime-app-contracts` with `oc.router` and derives the typed surface
+with `ContractRouterClient` (exported as `RuntimeContractClient`). There is no
+hand-written endpoint table: a renamed procedure is a compile error in the SDK
+instead of a runtime 404. The convenience types `RuntimeConfigSnapshot`,
+`RuntimeFlagsEvaluations`, `RuntimeJobSchedule` and `RuntimeJobRun` are derived
+from the same contract client. The link is oRPC's `OpenAPILink`; its origin
 (`http://deployer`) is a placeholder because nothing is dialed, and the agent
 mounts the handler at `/api`. Every request carries
 `x-deployer-runtime-version: 1`.
 
-| Procedure                                 | Request                                 | Returns                                               |
-| ----------------------------------------- | --------------------------------------- | ----------------------------------------------------- |
-| `meta.info` / `info()`                    | `GET /api/v1/meta`                      | protocol range and `features`                         |
-| `meta.whoami` / `whoami()`                | `GET /api/v1/meta/whoami`               | identity, `scopes`, `protocolVersion`                 |
-| `discovery.resolve({ params: { name } })` | `GET /api/v1/discovery/services/{name}` | `{ name, endpoint, healthy, replicas, deploymentId }` |
-| `discovery.list({})`                      | `GET /api/v1/discovery/services`        | `{ services: [...] }`                                 |
+| Procedure                                              | Request                                 | Returns                                                      |
+| ------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------ |
+| `meta.info` / `info()`                                 | `GET /api/v1/meta`                      | protocol range and `features`                                |
+| `meta.whoami` / `whoami()`                             | `GET /api/v1/meta/whoami`               | identity, `scopes`, `protocolVersion`                        |
+| `discovery.resolve({ params: { name } })`              | `GET /api/v1/discovery/services/{name}` | `{ name, endpoint, healthy, replicas, deploymentId }`        |
+| `discovery.list({})`                                   | `GET /api/v1/discovery/services`        | `{ services: [...] }`                                        |
+| `config.get({})`                                       | `GET /api/v1/config`                    | `RuntimeConfigSnapshot` (`{ deploymentId, ..., variables }`) |
+| `flags.evaluate({ query: { keys?, subjectId? } })`     | `GET /api/v1/flags?keys=&subjectId=`    | `RuntimeFlagsEvaluations` (`{ evaluations, generatedAt }`)   |
+| `jobs.list({})`                                        | `GET /api/v1/jobs`                      | `{ jobs: RuntimeJobSchedule[] }`                             |
+| `jobs.listRuns({ params: { id }, query: { limit? } })` | `GET /api/v1/jobs/{id}/runs?limit=`     | `{ runs: RuntimeJobRun[] }`                                  |
+| `jobs.enqueue({ command, payload?, ... })`              | `POST /api/v1/jobs`                     | `RuntimeAppJob` (queued or existing idempotent row)          |
+| `jobs.get({ params: { id } })`                          | `GET /api/v1/jobs/{id}`                 | `RuntimeAppJob` (poll until terminal)                        |
+| `logs.query({ query: { limit } })`                     | `GET /api/v1/logs?since=&limit=`        | `{ lines, truncated }`                                       |
+| `logs.stream({ query: { tail, since } })`              | `GET /api/v1/logs/stream?tail=&since=`  | `AsyncIterable` of log lines (SSE)                           |
+| `metrics.snapshot({})`                                 | `GET /api/v1/metrics`                   | `{ containers, at }`                                         |
 
 The procedures are the contract's `/v1/...` paths under the agent's `/api`
 prefix; neither the composition nor the client adds a segment. `name` is a
@@ -255,17 +390,20 @@ try {
   package imports `node:http`. A gateway for browsers would be a separate
   package.
 - **Not a second protocol.** It is oRPC `OpenAPILink` over the contract's
-  OpenAPI paths; the host in the URL is a placeholder and there is no TCP
-  connection.
+  OpenAPI paths — `logs` included; the host in the URL is a placeholder and
+  there is no TCP connection.
 - **No redirects, no proxy, no cookie jar.** The transport never follows a
   redirect, never reads a proxy variable and never adds a cookie or a credential
   header of its own.
 - **No implicit retries.** `retryable` describes the failure; replaying a call is
   the caller's decision.
 - **No CLI.**
-- **No stream, config, flags or logs API in this slice.** `meta` and
-  `discovery` are the whole surface; `info().features` may advertise more than
-  the client exposes.
+- **No control-plane writes.** `config` and `flags` are read-only and job
+  schedules cannot be created, edited, paused or triggered. The one write is
+  `jobs.enqueue` / `jobs.get`: a durable one-shot job for the token's own
+  service, scoped by `jobs.run`, carrying an optional idempotency key. There are
+  no other mutation procedures. `logs.stream` is the one followed procedure.
+  `info().features` may advertise more than the client exposes.
 
 ## Testing
 
@@ -282,9 +420,10 @@ the `test` script.
 The integration test does not mock the transport. `src/client.spec.ts` starts a
 real `node:http` server with a real oRPC `OpenAPIHandler`, listens on a socket
 in a temporary directory, and drives `RuntimeClient` through it — `whoami`,
-`info`, `resolve`, `list`, a contract `NOT_FOUND`, a missing socket, a protocol
-mismatch and `close()`. `src/transport/unix-fetch.spec.ts` does the same for the
-transport itself.
+`info`, `resolve`, `list`, `config.get`, `flags.evaluate`, `jobs.list`,
+`jobs.listRuns`, `logs`, `metrics`, contract errors (`404`, `403`, `502`), a
+missing socket, a protocol mismatch and `close()`. `src/transport/unix-fetch.spec.ts`
+does the same for the transport itself.
 
 That is deliberate. The failures this package must get right are socket and
 HTTP semantics: `ENOENT` versus `ECONNREFUSED`, `EACCES`, `EPIPE` after a

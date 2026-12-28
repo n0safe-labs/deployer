@@ -1,0 +1,350 @@
+---
+title: Logs and metrics
+description: 'Read bounded log pages, follow SSE log streams without a cursor, resume with since and line ids, and read own-container metrics snapshots.'
+order: 3
+---
+
+Every logs and metrics read is scoped to the deployment named in the workload
+token. The request never carries a deployment or container parameter, so one
+workload cannot point these reads at another deployment. The agent only sees
+containers on its own node: a deployment scheduled elsewhere can legitimately
+return an empty page, an empty snapshot, or an immediately closed stream.
+
+The required scopes are `logs.read` for `logs.query` and `logs.stream`, and
+`metrics.read` for `metrics.snapshot`. A token without the scope gets contract
+`FORBIDDEN` 403 with `Workload token lacks required scope: <scope>`. See
+[Security and roadmap](/docs/runtime/security-and-roadmap) for scopes and token
+claims.
+
+## Logs query
+
+`GET /api/v1/logs` returns one bounded page of merged lines from the caller's
+containers on this node.
+
+| Query parameter | Type                           | Default | Bounds and meaning                                                                         |
+| --------------- | ------------------------------ | ------- | ------------------------------------------------------------------------------------------ |
+| `limit`         | integer (coerced)              | `300`   | `1..2000` inclusive; maximum lines in the merged tail across containers                    |
+| `since`         | date (coerced from ISO string) | absent  | Docker log window start; passed to Docker as whole epoch seconds (`Math.floor(ms / 1000)`) |
+
+Invalid values (out of range, non-integer, unparseable date) return 400
+`BAD_REQUEST` with `Input validation failed` and issue details under
+`data.issues`. There is no `deploymentId`, container, service, or level query
+parameter.
+
+Response shape (`runtimeLogsPageSchema`):
+
+```json
+{
+    "lines": [
+        {
+            "id": "cid123:2026-01-01T00:00:00.000000000Z:0",
+            "containerId": "cid123",
+            "containerName": "worker.1",
+            "at": "2026-01-01T00:00:00.000000000Z",
+            "stream": "stdout",
+            "level": "info",
+            "text": "worker ready"
+        }
+    ],
+    "truncated": false
+}
+```
+
+Line fields:
+
+| Field           | Type                       | Meaning                                                                              |
+| --------------- | -------------------------- | ------------------------------------------------------------------------------------ |
+| `id`            | string                     | Parser id, `${containerId}:${atISO}:${index}`; use it to deduplicate resumed windows |
+| `containerId`   | string                     | Docker container id                                                                  |
+| `containerName` | string                     | Container name (first name, or id when unnamed)                                      |
+| `at`            | string                     | ISO 8601 timestamp from Docker (or read time when unstamped)                         |
+| `stream`        | `stdout` or `stderr`       | Closed enum; source stream                                                           |
+| `level`         | `info`, `warn`, or `error` | Closed enum inferred by the parser                                                   |
+| `text`          | string                     | Line text without the Docker timestamp prefix                                        |
+
+Behavior:
+
+- The agent reads up to `limit` lines per matching container, merges them,
+  sorts ascending by `at`, then `containerId`, then `id`, and returns the last
+  `limit` lines.
+- `truncated` is `true` when older merged lines were dropped to fit `limit`;
+  `false` otherwise.
+- Zero matching containers on this node returns the valid empty page
+  `{"lines":[],"truncated":false}`—not a 404.
+- A Docker engine 404 maps to contract 404 `NOT_FOUND`
+  `Deployment '<deploymentId>' was not found on this node`. Other Docker
+  failures map to contract 502 `BAD_GATEWAY` with
+  `Could not read logs for deployment '<deploymentId>': <error.message>`. The
+  Docker error message is not redacted by the server; see
+  [Security and roadmap](/docs/runtime/security-and-roadmap).
+
+### SDK and raw calls
+
+```ts
+const runtime = new RuntimeClient()
+
+try {
+    const page = await runtime.logs.query({
+        query: {
+            limit: 100,
+            since: new Date(Date.now() - 15 * 60_000),
+        },
+    })
+    for (const line of page.lines) {
+        console.log(line.id, line.at, line.stream, line.level, line.text)
+    }
+    console.log('older lines dropped:', page.truncated)
+} finally {
+    await runtime.close()
+}
+```
+
+```bash
+curl --unix-socket "$DEPLOYER_RUNTIME_SOCKET" -sS \
+  -H "Authorization: Bearer $DEPLOYER_RUNTIME_TOKEN" \
+  -H "X-Deployer-Runtime-Version: 1" \
+  "http://deployer/api/v1/logs?limit=100&since=2026-01-01T00:00:00.000Z"
+```
+
+## Logs stream
+
+`GET /api/v1/logs/stream` is a followed Server-Sent Events stream of the same
+`RuntimeLogLine` shape.
+
+| Query parameter | Type                           | Default | Bounds and meaning                                                        |
+| --------------- | ------------------------------ | ------- | ------------------------------------------------------------------------- |
+| `tail`          | integer (coerced)              | `200`   | `0..2000` inclusive; bounded replay before following; `0` replays nothing |
+| `since`         | date (coerced from ISO string) | absent  | Docker log window start (whole epoch seconds)                             |
+
+There is no `level`, filter, container, cursor, or `after` parameter. Invalid
+query values return 400 `BAD_REQUEST` before the stream opens. Missing
+`logs.read` returns 403 `FORBIDDEN`; a Docker 404 returns contract 404
+`NOT_FOUND` (`Deployment '<id>' was not found on this node`); other open
+failures return 502 `BAD_GATEWAY` with
+`Could not follow logs for deployment '<id>': <error.message>` as a normal JSON
+error response, not SSE. If one container fails to open, the agent closes the
+other opened container streams and fails the request.
+
+On success the response is HTTP 200 with `content-type: text/event-stream`.
+The agent snapshots the deployment's local containers once, opens timestamped
+follow readers per container, and multiplexes them in arrival order while
+keeping each container's own order. Zero local containers produces an empty
+stream that ends normally.
+
+### Exact SSE framing
+
+The frames are LF-separated (`\n`). Each frame ends with a blank line.
+
+1. On open the server sends an initial comment frame. Bytes are `3a 20 0a 0a`
+   (`:` + space + LF + LF):
+
+    ```text
+    : 
+
+    ```
+
+2. Each log line is a `data:` frame with **no** `event:` field, so standard SSE
+   clients dispatch the default event type `message`:
+
+    ```text
+    data: {"id":"cid123:2026-01-01T00:00:00.000000000Z:0","containerId":"cid123","containerName":"worker.1","at":"2026-01-01T00:00:00.000000000Z","stream":"stdout","level":"info","text":"worker ready"}
+
+    ```
+
+    The JSON is one compact `RuntimeLogLine` value. The server sends no `id:`
+    and no `retry:` fields.
+
+3. While idle, the server sends an empty comment frame `: \n\n` every
+   **15000 ms**. This is a comment, not an `event: heartbeat` event. Ignore
+   comment lines. There is no 45-second client silence timeout implemented in
+   the SDK.
+
+4. A normal end (for example zero matching containers or the source ending) is
+   signaled with an `event: close` frame. Treat it as a clean end, not a log
+   line.
+
+5. If an error escapes the stream after headers were sent, the server writes an
+   `event: error` frame whose `data:` is a serialized oRPC error, then closes:
+
+    ```text
+    event: error
+    data: {"defined":false,"code":"INTERNAL_SERVER_ERROR","message":"Internal server error"}
+
+    ```
+
+    The code/message depends on the error; this is the generic unexpected case.
+    There is no HTTP status after the stream started.
+
+6. A per-container log-reader failure is swallowed: that container stops
+   producing lines and the other containers continue. There is no error frame
+   for that failure; only an error escaping the stream generator produces
+   `event: error`. An abrupt socket close can end the stream with neither
+   `event: close` nor `event: error`.
+
+### Resume, cancellation, and limits
+
+- **No cursor / `Last-Event-ID`.** The server ignores `Last-Event-ID` (oRPC
+  receives it but the runtime has no handling), emits no line ids in SSE `id:`
+  fields, and has no `after` parameter. A dropped stream cannot be resumed from
+  the same connection.
+- **Resume with `since` + dedupe.** Open a new stream with `since` set to the
+  last line's `at` timestamp (or slightly before) and deduplicate received
+  lines by `id`. Docker `since` is floored to whole seconds, so duplicates at
+  the boundary are expected. Gaps are possible if Docker's window no longer
+  holds lines that old.
+
+    ```ts
+    const seen = new Set<string>()
+    const lastAt = new Date(Date.now() - 60_000) // persisted from previous lines
+    for await (const line of runtime.logs.stream({
+        query: { tail: 200, since: lastAt },
+    })) {
+        if (seen.has(line.id)) continue
+        seen.add(line.id)
+        console.log(line.at, line.level, line.text)
+    }
+    ```
+
+- **Cancellation.** `logs.stream()` is lazy: the socket opens on the first
+  `next()`. Breaking out of `for await` calls the iterator's `return()` and
+  closes the agent-side stream. `runtime.close()` aborts in-flight calls and
+  streams and destroys the owned transport. A per-call `signal` also cancels
+  the stream:
+
+    ```ts
+    const controller = new AbortController()
+    for await (const line of runtime.logs.stream(
+        { query: { tail: 0 } },
+        { signal: controller.signal }
+    )) {
+        console.log(line.at, line.text)
+        // controller.abort() stops the stream and server-side log readers
+    }
+    ```
+
+    On the server, response close aborts the handler signal and closes the
+    per-container Docker readers.
+
+- **No slow-consumer protection.** The agent's multiplexer has no bounded
+  buffer and does not disconnect a slow reader; a consumer that stops reading
+  can cause queue growth on the agent. Cancel or keep reading.
+- **No SDK auto-reconnect/retry.** The SDK does not reconnect streams or retry
+  requests. Reconnect policy belongs to the caller.
+
+### SDK and raw follow
+
+```ts
+const runtime = new RuntimeClient({
+    timeoutMs: 30_000, // bounds response headers only
+})
+
+try {
+    for await (const line of runtime.logs.stream({
+        query: { tail: 100, since: new Date(Date.now() - 60_000) },
+    })) {
+        console.log(line.at, line.stream, line.level, line.text)
+        if (line.level === 'error') break // closes the response and readers
+    }
+} finally {
+    await runtime.close()
+}
+```
+
+```bash
+# -N disables curl buffering; tail=0 replays nothing and follows live
+curl -N --unix-socket "$DEPLOYER_RUNTIME_SOCKET" -sS \
+  -H "Authorization: Bearer $DEPLOYER_RUNTIME_TOKEN" \
+  -H "X-Deployer-Runtime-Version: 1" \
+  -H "Accept: text/event-stream" \
+  "http://deployer/api/v1/logs/stream?tail=0"
+```
+
+A raw HTTP client must parse SSE frames incrementally, ignore comment lines,
+treat an absent `event:` as `message`, parse `data:` as `RuntimeLogLine`,
+handle `event: close` as normal completion, handle `event: error` as an
+oRPC-shaped error, and split frames on a blank line across arbitrary chunk
+boundaries. See [Without an SDK](/docs/runtime/without-an-sdk) for a complete
+`node:http` parser.
+
+## Metrics snapshot
+
+`GET /api/v1/metrics` returns one resource sample for every container of the
+caller's deployment on this node whose stats could be read.
+
+```json
+{
+    "containers": [
+        {
+            "containerId": "cid123",
+            "containerName": "worker.1",
+            "cpuUsage": 12.34,
+            "memoryUsage": 52428800,
+            "memoryLimit": 134217728,
+            "at": "2026-01-01T00:00:00.000Z"
+        }
+    ],
+    "at": "2026-01-01T00:00:00.000Z"
+}
+```
+
+| Field                          | Meaning                                                                                                   |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `containerId`, `containerName` | Container identity on this node                                                                           |
+| `cpuUsage`                     | Percent of host CPU used between the two engine samples, rounded to 2 decimal places by the agent; `>= 0` |
+| `memoryUsage`                  | Bytes in use from Docker's cgroup; `>= 0`                                                                 |
+| `memoryLimit`                  | Bytes the cgroup allows; `>= 0`                                                                           |
+| `at` (sample)                  | ISO time the sample was read                                                                              |
+| `at` (snapshot)                | One ISO read time for the whole snapshot                                                                  |
+
+`containers` is sorted by `containerName`, then `containerId`. A container with
+no sample yet (just started) or with malformed/unreadable stats is omitted
+rather than failing the response; an unreadable individual container does not
+invalidate the other samples. No matching containers on this node returns
+`{"containers":[],"at":"<ISO>"}`. Docker 404 returns contract 404 `NOT_FOUND`
+(`Deployment '<id>' was not found on this node`); other Docker failures return
+502 `BAD_GATEWAY` with
+`Could not read metrics for deployment '<id>': <error.message>`.
+
+```ts
+const runtime = new RuntimeClient()
+
+try {
+    const snapshot = await runtime.metrics.snapshot({})
+    console.log('read at', snapshot.at)
+    for (const sample of snapshot.containers) {
+        console.log(
+            sample.containerName,
+            `${sample.cpuUsage}%`,
+            sample.memoryUsage,
+            sample.memoryLimit,
+            sample.at
+        )
+    }
+} finally {
+    await runtime.close()
+}
+```
+
+```bash
+curl --unix-socket "$DEPLOYER_RUNTIME_SOCKET" -sS \
+  -H "Authorization: Bearer $DEPLOYER_RUNTIME_TOKEN" \
+  -H "X-Deployer-Runtime-Version: 1" \
+  "http://deployer/api/v1/metrics"
+```
+
+## SDK timeout and close behavior
+
+- `timeoutMs` defaults to `30_000`. It bounds only the wait for **response
+  headers**. Once the SSE response headers arrive, the stream body outlives the
+  deadline; use `break`, a per-call `signal`, or `close()` to stop it. Set
+  `timeoutMs: 0` to disable the headers deadline. Negative or non-finite values
+  throw `TypeError` from the constructor.
+- `close()` aborts the client lifetime signal (cancelling in-flight calls and
+  streams), destroys in-flight requests/responses, destroys the owned keep-alive
+  agent, and is idempotent. `[Symbol.asyncDispose]` calls it. Install your own
+  signal handling and call `close()` in `finally` after your drain.
+- No redirects, proxies, cookies, implicit retries, or implicit reconnects.
+
+The normative wire details are in `docs/protocol/runtime-v1.md` in the
+repository. See [Troubleshooting](/docs/runtime/troubleshooting) for error
+bodies and status-code diagnosis.

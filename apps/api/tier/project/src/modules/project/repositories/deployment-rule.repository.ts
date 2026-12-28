@@ -5,14 +5,57 @@ import type {
     DeploymentRuleCreateInput,
     DeploymentRuleUpdateInput,
 } from '@deployer/contracts-entities'
+import { fleetInternalContract } from '@deployer/fleet-contracts'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import {
-    GithubDeploymentRulesRepository,
-    type GithubDeploymentRulesRepositoryShape,
-} from '@deployer/shared/core/modules/git/github/repositories/github-deployment-rules.repository'
+    PeerReads,
+    fleetInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
-type DeploymentRuleRow = NonNullable<
-    Effect.Success<ReturnType<GithubDeploymentRulesRepositoryShape['findById']>>
->
+type DeploymentRuleRow = Omit<
+    DeploymentRule,
+    | 'createdAt'
+    | 'updatedAt'
+    | 'event'
+    | 'action'
+    | 'triggerState'
+    | 'pathConditions'
+> & {
+    event: string
+    action: string
+    triggerState: DeploymentRule['triggerState'] | null
+    pathConditions: {
+        include?: string[]
+        exclude?: string[]
+        requireAll?: boolean
+    } | null
+    createdAt: Date
+    updatedAt: Date
+}
+
+function asStorageFailure<A, E>(
+    effect: Effect.Effect<A, E | StorageFailure>
+): Effect.Effect<A, StorageFailure> {
+    return Effect.mapError(effect, (cause) =>
+        cause instanceof StorageFailure ? cause : new StorageFailure({ cause })
+    )
+}
+
+function findDeploymentRuleRow(
+    peerReads: PeerReads | undefined,
+    ruleId: string
+) {
+    return Effect.gen(function* () {
+        const peer = yield* requirePeerReads(peerReads)
+        const { rules } = yield* asStorageFailure(
+            peer.call('fleet', fleetInternalReadsContract, (client) =>
+                client.deploymentRulesByIds({ ids: [ruleId] })
+            )
+        )
+        return rules.find((row) => row.id === ruleId) ?? null
+    })
+}
 
 function transformDeploymentRule(row: DeploymentRuleRow): DeploymentRule {
     const conditions = row.pathConditions
@@ -56,23 +99,30 @@ function transformDeploymentRule(row: DeploymentRuleRow): DeploymentRule {
 /**
  * The project-facing view of `github_deployment_rules`.
  *
- * The table belongs to fleet and is already exposed by its shared repository,
+ * The table belongs to fleet and is reached through its internal contract,
  * so this store is the project service's SCOPED wrapper: every read, update and
  * delete proves the row belongs to the caller's project before using it.
  */
 export class DeploymentRuleStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     findByProject(projectId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const rules = yield* GithubDeploymentRulesRepository
-            const rows = yield* rules.findByProjectId(projectId)
-            return rows.map(transformDeploymentRule)
+            const peer = yield* requirePeerReads(peerReads)
+            const { rules } = yield* asStorageFailure(
+                peer.call('fleet', fleetInternalReadsContract, (client) =>
+                    client.deploymentRulesByProject({ projectId })
+                )
+            )
+            return rules.map(transformDeploymentRule)
         })
     }
 
     findById(projectId: string, ruleId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const rules = yield* GithubDeploymentRulesRepository
-            const row = yield* rules.findById(ruleId)
+            const row = yield* findDeploymentRuleRow(peerReads, ruleId)
             return row?.projectId === projectId
                 ? transformDeploymentRule(row)
                 : null
@@ -80,55 +130,71 @@ export class DeploymentRuleStoreImpl {
     }
 
     create(projectId: string, data: DeploymentRuleCreateInput) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const rules = yield* GithubDeploymentRulesRepository
-            const row = yield* rules.create({
-                projectId,
-                name: data.name,
-                description: data.description ?? null,
-                priority: data.priority ?? 0,
-                isActive: data.isActive ?? true,
-                event: data.event,
-                branchPattern: data.branchPattern ?? null,
-                tagPattern: data.tagPattern ?? null,
-                releasePattern: data.releasePattern ?? null,
-                schedule: data.schedule ?? null,
-                pathConditions: data.pathConditions ?? null,
-                customCondition: data.customCondition ?? null,
-                action: data.action,
-                deploymentStrategy: data.deploymentStrategy ?? null,
-                customStrategyScript: data.customStrategyScript ?? null,
-                bypassCache: data.bypassCache ?? false,
-            })
-            return transformDeploymentRule(row)
+            const peer = yield* requirePeerReads(peerReads)
+            const { rule } = yield* asStorageFailure(
+                peer.call('fleet', fleetInternalContract, (client) =>
+                    client.createDeploymentRule({
+                        projectId,
+                        name: data.name,
+                        description: data.description ?? null,
+                        priority: data.priority ?? 0,
+                        isActive: data.isActive ?? true,
+                        event: data.event,
+                        branchPattern: data.branchPattern ?? null,
+                        tagPattern: data.tagPattern ?? null,
+                        releasePattern: data.releasePattern ?? null,
+                        schedule: data.schedule ?? null,
+                        pathConditions: data.pathConditions ?? null,
+                        customCondition: data.customCondition ?? null,
+                        action: data.action,
+                        deploymentStrategy: data.deploymentStrategy ?? null,
+                        customStrategyScript: data.customStrategyScript ?? null,
+                        bypassCache: data.bypassCache ?? false,
+                    })
+                )
+            )
+            return transformDeploymentRule(rule)
         })
     }
 
     update(projectId: string, ruleId: string, data: DeploymentRuleUpdateInput) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const rules = yield* GithubDeploymentRulesRepository
-            const existing = yield* rules.findById(ruleId)
+            const existing = yield* findDeploymentRuleRow(peerReads, ruleId)
             if (existing?.projectId !== projectId) {
                 return null
             }
-            const updates = Object.fromEntries(
+            const peer = yield* requirePeerReads(peerReads)
+            const patch = Object.fromEntries(
                 Object.entries(data as Record<string, unknown>).filter(
                     ([, value]) => value !== undefined
                 )
+            ) as typeof data
+            const { rule } = yield* asStorageFailure(
+                peer.call('fleet', fleetInternalContract, (client) =>
+                    client.updateDeploymentRule({ projectId, ruleId, patch })
+                )
             )
-            const row = yield* rules.update(projectId, ruleId, updates)
-            return row ? transformDeploymentRule(row) : null
+            return rule ? transformDeploymentRule(rule) : null
         })
     }
 
     delete(projectId: string, ruleId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const rules = yield* GithubDeploymentRulesRepository
-            const existing = yield* rules.findById(ruleId)
+            const existing = yield* findDeploymentRuleRow(peerReads, ruleId)
             if (existing?.projectId !== projectId) {
                 return false
             }
-            return yield* rules.delete(projectId, ruleId)
+            const peer = yield* requirePeerReads(peerReads)
+            const { deleted } = yield* asStorageFailure(
+                peer.call('fleet', fleetInternalContract, (client) =>
+                    client.deleteDeploymentRule({ projectId, ruleId })
+                )
+            )
+            return deleted
         })
     }
 }

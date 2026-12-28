@@ -7,7 +7,8 @@ import {
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import {
     ChatopsJwksPort,
@@ -161,7 +162,11 @@ function runInbound(
                     Effect.provideService(ChatopsJwksPort, {
                         fetchJwks: () => Effect.succeed(jwks as never),
                     }),
-                    Effect.provideService(DatabasePort, { db: {} as never })
+                    Effect.provideService(ServiceClients, {} as never),
+                    Effect.provideService(PlatformSecret, {
+                        get: () => Effect.succeed('platform-secret'),
+                        accepted: () => Effect.succeed([]),
+                    } as never)
                 ) as Effect.Effect<{
                 httpStatus: number
                 body: Readonly<Record<string, unknown>>

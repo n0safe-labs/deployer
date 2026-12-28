@@ -16,7 +16,6 @@ import type {
     DatabaseOperationErrorCode,
     DatabaseOperationKind,
 } from '@deployer/runtime-contracts'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import {
     RuntimeConflict,
@@ -24,7 +23,8 @@ import {
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
 import { managedDatabasePasswordCommand } from '../../../automation/rotation/rotation.rules'
-import { backupChecksum, openBackup } from '../../backup/backup.rules'
+import { loadBackupKeys } from '../../backup/backup-keys'
+import { backupChecksum, openBackupWithKeys } from '../../backup/backup.rules'
 import {
     databaseEngineOfImage,
     databaseHealthStatusOf,
@@ -46,7 +46,6 @@ import { DatabaseOperationStore } from '../../repositories/database-operation.re
 import { HaStore } from '../../repositories/ha.repository'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 import { PitrStore } from '../../repositories/pitr.repository'
-
 import {
     DatabaseBackupService,
     databaseBackupRoot,
@@ -185,7 +184,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
         return Effect.gen(function* () {
             const operations = yield* DatabaseOperationStore
             const row = yield* operations.findById(input.operationId)
-            if (row === null || row.databaseId !== input.databaseId) {
+            if (row?.databaseId !== input.databaseId) {
                 return yield* Effect.fail(
                     new RuntimeNotFound({
                         reason: `Database operation "${input.operationId}" was not found`,
@@ -410,7 +409,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
                             refusal(
                                 'engine_unsupported',
                                 new RuntimeInvalid({
-                                    reason: `Image "${input.image}" is ${requestedEngine === null ? 'not a known database engine' : requestedEngine}; database "${database.name}" runs ${database.engine}. An in-place update must stay on the same engine.`,
+                                    reason: `Image "${input.image}" is ${requestedEngine ?? 'not a known database engine'}; database "${database.name}" runs ${database.engine}. An in-place update must stay on the same engine.`,
                                 })
                             )
                         )
@@ -630,10 +629,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
                     const execution = yield* store.findExecution(
                         input.executionId
                     )
-                    if (
-                        execution === null ||
-                        execution.databaseId !== database.id
-                    ) {
+                    if (execution?.databaseId !== database.id) {
                         return yield* Effect.fail(
                             refusal(
                                 'backup_missing',
@@ -690,29 +686,19 @@ export class ManagedDatabaseLifecycleServiceImpl {
                         )
                     }
 
-                    const secretService = yield* PlatformSecret
-                    const secret = yield* secretService
-                        .get()
-                        .pipe(
-                            Effect.mapError(() =>
-                                failure(
-                                    'provider_unavailable',
-                                    'The platform secret is unavailable; the artifact cannot be decrypted'
-                                )
-                            )
-                        )
-                    if (secret === null || secret.length === 0) {
+                    const keys = yield* loadBackupKeys()
+                    if (keys.accepted.length === 0) {
                         return yield* Effect.fail(
                             refusal(
                                 'backup_not_restorable',
                                 new RuntimeConflict({
-                                    reason: 'The platform secret is unavailable; the artifact cannot be decrypted',
+                                    reason: 'The backup purpose secret is unavailable; the artifact cannot be decrypted',
                                 })
                             )
                         )
                     }
                     const plaintext = yield* Effect.try({
-                        try: () => openBackup(sealed, secret),
+                        try: () => openBackupWithKeys(sealed, keys.accepted),
                         catch: (cause) =>
                             refusal(
                                 'backup_not_restorable',
@@ -1163,7 +1149,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
                 ...(overrides.resources === undefined
                     ? {}
                     : { resources: overrides.resources }),
-                ...(config !== null && config.enabled
+                ...(config?.enabled === true
                     ? { pitr: { archiveVolume: config.archiveVolume } }
                     : {}),
             })
@@ -1190,7 +1176,7 @@ export class ManagedDatabaseLifecycleServiceImpl {
                 runningBackups: executions.filter(
                     (execution) => execution.status === 'running'
                 ).length,
-                pitrEnabled: config !== null && config.enabled,
+                pitrEnabled: config?.enabled === true,
                 haEnabled:
                     bundle !== null &&
                     bundle.set.topology === 'replica-set' &&

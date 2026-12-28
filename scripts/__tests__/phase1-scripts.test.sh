@@ -54,11 +54,48 @@ else
     bad "upgrade misses the Compose-owned orchestrator or setup"
 fi
 
-# A synthetic snapshot exercises checksum + manifest parsing without Docker.
+# A synthetic multi-database snapshot exercises checksum + manifest parsing
+# without Docker.
 snapshot="${WORK}/snapshot"
 mkdir -p "$snapshot"
 printf 'not-a-real-dump' >"${snapshot}/postgres-deployer.dump"
+printf 'not-a-real-dump' >"${snapshot}/postgres-identity_db.dump"
+printf 'not-a-real-dump' >"${snapshot}/postgres-project_db.dump"
+printf 'not-a-real-dump' >"${snapshot}/postgres-runtime_db.dump"
+printf 'not-a-real-dump' >"${snapshot}/postgres-fleet_db.dump"
+printf 'not-a-real-dump' >"${snapshot}/postgres-health_db.dump"
+printf 'not-a-real-dump' >"${snapshot}/postgres-platform_db.dump"
+printf 'CREATE ROLE deployer;\n' >"${snapshot}/postgres-roles.sql"
 cat >"${snapshot}/manifest.env" <<'EOF'
+CREATED_AT=2026-11-16T00:00:00Z
+HOSTNAME=test
+PROJECT=nextjs-nestjs
+PG_DATABASE=deployer
+PG_DATABASES=deployer identity_db project_db runtime_db fleet_db health_db platform_db
+PG_USER=deployer
+PG_DUMP=postgres-deployer.dump
+PG_ROLES_DUMP=postgres-roles.sql
+PG_IMAGE=postgres:16-alpine
+PG_VOLUME=deployer_postgres_data
+VOLUMES=
+MESH_ROSTER_VOLUME=deployer-node-agent-data
+SECRETS_VOLUME=nextjs-nestjs_api_local_db_data_prod
+EOF
+(cd "$snapshot" && sha256sum ./*.dump ./*.sql manifest.env >SHA256SUMS)
+
+expect_exit 0 "restore --verify-only accepts a valid multi-database snapshot" \
+    "${SCRIPT_DIR}/restore.sh" "$snapshot" --verify-only
+if grep -q 'Databases: .*identity_db.*platform_db' < <("${SCRIPT_DIR}/restore.sh" "$snapshot" --verify-only); then
+    ok "restore --verify-only reports the multi-database list"
+else
+    bad "restore --verify-only reports the multi-database list"
+fi
+
+# Legacy phase-1 snapshots with only the global database remain verifiable.
+legacy="${WORK}/legacy-snapshot"
+mkdir -p "$legacy"
+printf 'not-a-real-dump' >"${legacy}/postgres-deployer.dump"
+cat >"${legacy}/manifest.env" <<'EOF'
 CREATED_AT=2026-11-16T00:00:00Z
 HOSTNAME=test
 PROJECT=nextjs-nestjs
@@ -69,10 +106,10 @@ PG_IMAGE=postgres:16-alpine
 PG_VOLUME=deployer_postgres_data
 VOLUMES=
 EOF
-(cd "$snapshot" && sha256sum ./*.dump manifest.env >SHA256SUMS)
+(cd "$legacy" && sha256sum ./*.dump manifest.env >SHA256SUMS)
+expect_exit 0 "restore --verify-only accepts a legacy single-database snapshot" \
+    "${SCRIPT_DIR}/restore.sh" "$legacy" --verify-only
 
-expect_exit 0 "restore --verify-only accepts a valid snapshot" \
-    "${SCRIPT_DIR}/restore.sh" "$snapshot" --verify-only
 expect_exit 0 "restore --help exits 0" \
     "${SCRIPT_DIR}/restore.sh" --help
 if grep -q -- '--stop' < <("${SCRIPT_DIR}/restore.sh" --help); then

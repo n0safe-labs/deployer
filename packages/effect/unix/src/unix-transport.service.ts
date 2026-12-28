@@ -6,7 +6,7 @@ import {
 } from 'node:http'
 
 import { OpenAPIHandler } from '@orpc/openapi/node'
-import { COMMON_ERROR_STATUS_MAP, ORPCError } from '@orpc/server'
+import { COMMON_ERROR_STATUSES, ORPCError } from '@orpc/server'
 import { BodyLimitPlugin } from '@orpc/server/node'
 import { Cause, Clock, Context, Deferred, Effect, Exit, Layer } from 'effect'
 
@@ -681,7 +681,7 @@ export class UnixTransportImpl implements UnixTransportShape {
                           : rawCode
                 // The status is looked up from the oRPC code, not from the
                 // renamed wire code: `RESOURCE_EXHAUSTED` is this package's
-                // vocabulary, not a key in `COMMON_ERROR_STATUS_MAP`.
+                // vocabulary, not a key in `COMMON_ERROR_STATUSES`.
                 yield* Effect.sync(() => {
                     writeJson(response, orpcStatus(rawCode), {
                         code,
@@ -864,7 +864,7 @@ function listen(server: Server, path: string): Promise<void> {
 
 /** The HTTP status a common oRPC code maps to; anything else is a 500. */
 function orpcStatus(code: string): number {
-    const statuses: Readonly<Record<string, number>> = COMMON_ERROR_STATUS_MAP
+    const statuses: Readonly<Record<string, number>> = COMMON_ERROR_STATUSES
     return statuses[code] ?? 500
 }
 

@@ -115,7 +115,9 @@ describe('deployment lifecycle e2e: build, run, health gate, route flip', () => 
             null
         )
 
-        const persisted = await harness.repository.findById(deployment.id)
+        const persisted = await Effect.runPromise(
+            harness.repository.findById(deployment.id)
+        )
         expect(persisted?.status).toBe('success')
         expect(persisted?.containerImage).toBe(image)
 

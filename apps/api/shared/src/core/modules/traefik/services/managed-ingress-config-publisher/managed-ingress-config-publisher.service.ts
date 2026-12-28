@@ -13,13 +13,13 @@
  * a missing directory means "somebody else owns the ingress", so the write is skipped rather
  * than dropped into a file no Traefik reads.
  *
- * The file is written to a temporary name and renamed: Traefik's watcher must never read a
- * half-serialized dynamic configuration. Nothing is written when the content is unchanged, so
- * the watcher is not woken every pass.
+ * The file is replaced through `dynamic-ingress-writer` (directory lock, unique temp name,
+ * rename): Traefik's watcher must never read a half-serialized dynamic configuration.
+ * Nothing is written when the persisted content is unchanged, so the watcher is not woken
+ * every pass and a process restart over the same volume does not rewrite the file.
  */
 
-import { rename, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { stat } from 'node:fs/promises'
 
 import { Context, Effect } from 'effect'
 import { stringify } from 'yaml'
@@ -27,11 +27,15 @@ import { stringify } from 'yaml'
 import { type ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { EnvService } from '../../../../../config/env/env.module'
+import { writeDynamicIngressConfig } from '../dynamic-ingress-writer/dynamic-ingress-writer'
 
 import type { TraefikIngressConfigServiceShape } from '../traefik-ingress-config/traefik-ingress-config.service'
 
 /** The file the file provider picks up. YAML: the one format every Traefik build parses. */
 export const MANAGED_CONFIG_FILE = 'dynamic-lanes.yml'
+
+/** Log owner tag for this writer. */
+const PUBLISHER_OWNER = 'managed-ingress-config-publisher'
 
 /** How often the generated config is re-derived; routes change on operator actions and deploy. */
 const PUBLISH_INTERVAL_MS = 10_000
@@ -58,17 +62,6 @@ const writableBase = (base: string) =>
         Effect.catch(() => Effect.succeed(null))
     )
 
-/** Atomically replace `file` with `content`. */
-const writeAtomically = (
-    file: string,
-    content: string
-): Effect.Effect<void, unknown> =>
-    Effect.tryPromise(async () => {
-        const temporary = `${file}.tmp`
-        await writeFile(temporary, content, 'utf8')
-        await rename(temporary, file)
-    })
-
 /**
  * Tag and implementation together. The constructor takes the two values `live` cannot yield
  * (the environment accessor and the config builder); everything else is yielded per call.
@@ -78,8 +71,6 @@ export class ManagedIngressConfigPublisher extends Context.Service<
     ManagedIngressConfigPublisherShape
 >()('shared/ManagedIngressConfigPublisher') {
     static readonly live = class ManagedIngressConfigPublisherImpl implements ManagedIngressConfigPublisherShape {
-        private published: string | null = null
-
         constructor(
             private readonly env: EnvService,
             private readonly config: TraefikIngressConfigServiceShape
@@ -92,17 +83,30 @@ export class ManagedIngressConfigPublisher extends Context.Service<
                 const directory = yield* writableBase(base)
                 if (directory === null) return false
 
-                const next = stringify(yield* this.config.buildDynamicConfig())
-                if (next === this.published) return true
+                const built = yield* this.config.buildDynamicConfig()
+                const next = stringify(built)
+                const result = yield* Effect.tryPromise({
+                    try: () =>
+                        writeDynamicIngressConfig({
+                            directory,
+                            file: MANAGED_CONFIG_FILE,
+                            contents: next,
+                            owner: PUBLISHER_OWNER,
+                        }),
+                    catch: (error) => error,
+                })
 
-                yield* writeAtomically(
-                    join(directory, MANAGED_CONFIG_FILE),
-                    next
-                )
-                this.published = next
-                yield* Effect.logInfo(
-                    `Ingress routes published to ${join(directory, MANAGED_CONFIG_FILE)}`
-                )
+                if (result.changed) {
+                    const routers = Object.keys(built.http.routers).length
+                    const services = Object.keys(built.http.services).length
+                    yield* Effect.logInfo(
+                        `Ingress routes published by ${PUBLISHER_OWNER} (changed: ${String(routers)} routers, ${String(services)} services): ${result.file}`
+                    )
+                } else {
+                    yield* Effect.logDebug(
+                        `Ingress routes unchanged for ${PUBLISHER_OWNER}: ${result.file}`
+                    )
+                }
                 return true
             }).pipe(
                 Effect.catch((error) =>

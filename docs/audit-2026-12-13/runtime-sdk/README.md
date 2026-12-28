@@ -5,11 +5,12 @@
 > workstreams (transport, capabilities, SDK/languages, security, prior art/DX),
 > each with three sub-workers. No code was changed; no builds or tests were run.
 >
-> **Status:** architecture direction agreed; the first foundation slice is
-> implemented (`runtime-app-contracts`, `effect-unix`, `runtime-sdk`, raw example),
-> and the `packages/nest/` split has been dissolved into Effect-first homes
-> (see [IMPLEMENTATION](./IMPLEMENTATION.md));
-> **security remediation still blocks** wiring the app door into production.
+> **Status:** architecture direction agreed; the Runtime API is implemented
+> end-to-end (`runtime-app-contracts`, `effect-unix`, `runtime-sdk`, the Nest
+> example), the `packages/nest/` split has been dissolved into Effect-first
+> homes, and the app door is wired into the node agent **disabled by default**
+> (see [IMPLEMENTATION](./IMPLEMENTATION.md)). **SEC-01 (secrets in the shared
+> local DB) still blocks enabling it by default.**
 
 ## 1. Executive summary
 
@@ -33,16 +34,16 @@ project member reach the platform secret or host root **without the SDK**.
 
 ## 2. Decisions
 
-| Decision | Choice | Why | Page |
-| --- | --- | --- | --- |
-| **Routing** | app → local node agent → owning domain service's app contract | Web BFF is screen-shaped; apps need a local, scoped, machine API; each service owns its entities | [02a](./02-routing.md) |
-| **No BFF** | The web BFF gets no SDK procedures; no second general BFF in v1 | Wrong principal, extra hop, duplicate auth/composition; extract a `svc-runtime-api` only if composition/remote clients demand it | [02a](./02-routing.md) |
-| **Wire protocol** | **OpenAPI only** on the socket, served by oRPC's `OpenAPIHandler` | One contract, one handler, one spec; TS uses typed `OpenAPILink`; other languages use standard HTTP; SDK-less `curl` works | [02](./02-transport-and-protocol.md) |
-| **TypeScript SDK** | `@deployer/runtime-sdk`: oRPC `OpenAPILink` + a Unix-socket `fetch` | End-to-end types from the contract; no hand-written codec; reuses the BFF SDK's `OpenAPILink` pattern | [04](./04-typescript-sdk.md) |
-| **Socket** | `/run/deployer-runtime/runtime.sock`, own volume, mode `0660` | Never beside `agent.sock` (ambient node authority); separate volume is a security property | [02](./02-transport-and-protocol.md), [06](./06-security-and-tenancy.md) |
-| **Identity** | Per-workload, per-deployment token with scopes; no swarm credential in apps | An app must be a principal, not a node | [06](./06-security-and-tenancy.md) |
-| **TS first** | TS fully integrated; Python and Go next; Java/.NET after; Rust/PHP/Ruby on demand | TS proves the contract; Python/Go prove the spec is language-neutral | [05](./05-language-roadmap.md) |
-| **Backend stack** | NestJS + Effect + oRPC; a reusable `@deployer/effect-unix` transport | One lifecycle for bind/permissions/drain/tests; feature code stays in domain modules | [02 §5](./02-transport-and-protocol.md) |
+| Decision           | Choice                                                                            | Why                                                                                                                              | Page                                                                     |
+| ------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| **Routing**        | app → local node agent → owning domain service's app contract                     | Web BFF is screen-shaped; apps need a local, scoped, machine API; each service owns its entities                                 | [02a](./02-routing.md)                                                   |
+| **No BFF**         | The web BFF gets no SDK procedures; no second general BFF in v1                   | Wrong principal, extra hop, duplicate auth/composition; extract a `svc-runtime-api` only if composition/remote clients demand it | [02a](./02-routing.md)                                                   |
+| **Wire protocol**  | **OpenAPI only** on the socket, served by oRPC's `OpenAPIHandler`                 | One contract, one handler, one spec; TS uses typed `OpenAPILink`; other languages use standard HTTP; SDK-less `curl` works       | [02](./02-transport-and-protocol.md)                                     |
+| **TypeScript SDK** | `@deployer/runtime-sdk`: oRPC `OpenAPILink` + a Unix-socket `fetch`               | End-to-end types from the contract; no hand-written codec; reuses the BFF SDK's `OpenAPILink` pattern                            | [04](./04-typescript-sdk.md)                                             |
+| **Socket**         | `/run/deployer-runtime/runtime.sock`, own volume, mode `0660`                     | Never beside `agent.sock` (ambient node authority); separate volume is a security property                                       | [02](./02-transport-and-protocol.md), [06](./06-security-and-tenancy.md) |
+| **Identity**       | Per-workload, per-deployment token with scopes; no swarm credential in apps       | An app must be a principal, not a node                                                                                           | [06](./06-security-and-tenancy.md)                                       |
+| **TS first**       | TS fully integrated; Python and Go next; Java/.NET after; Rust/PHP/Ruby on demand | TS proves the contract; Python/Go prove the spec is language-neutral                                                             | [05](./05-language-roadmap.md)                                           |
+| **Backend stack**  | NestJS + Effect + oRPC; a reusable `@deployer/effect-unix` transport              | One lifecycle for bind/permissions/drain/tests; feature code stays in domain modules                                             | [02 §5](./02-transport-and-protocol.md)                                  |
 
 ## 3. Architecture at a glance
 
@@ -80,15 +81,15 @@ consume it.
 37 features across seven domains; the full table with substrate, gap, risk and
 phase is in [03-capability-catalogue](./03-capability-catalogue.md).
 
-| Domain | Features |
-| --- | --- |
-| **Identity & discovery** | workload identity, peer resolve, wait-for-dependency, deployment metadata, own URLs, peer auth, own access log |
-| **Config, secrets, flags** | config snapshot, config watch, scoped secret read/rotate, flag evaluation |
-| **Telemetry** | structured log emit, query own logs, stream own logs, metrics exposure, health report, trace propagation |
+| Domain                           | Features                                                                                                                      |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| **Identity & discovery**         | workload identity, peer resolve, wait-for-dependency, deployment metadata, own URLs, peer auth, own access log                |
+| **Config, secrets, flags**       | config snapshot, config watch, scoped secret read/rotate, flag evaluation                                                     |
+| **Telemetry**                    | structured log emit, query own logs, stream own logs, metrics exposure, health report, trace propagation                      |
 | **Child processes & containers** | spawn supervised child, list/stop/restart, child logs, one-off task, runtime sidecar, quotas, port allocation, exec-into-self |
-| **Jobs, schedules, events** | durable job enqueue, schedule CRUD + run-now, publish app events, subscribe lifecycle events |
-| **Storage & data** | volume paths, presigned upload/download, bucket credential redemption, DB connect/rotate, ephemeral DB branch |
-| **Edge & networking** | CDN purge, public webhook route |
+| **Jobs, schedules, events**      | durable job enqueue, schedule CRUD + run-now, publish app events, subscribe lifecycle events                                  |
+| **Storage & data**               | volume paths, presigned upload/download, bucket credential redemption, DB connect/rotate, ephemeral DB branch                 |
+| **Edge & networking**            | CDN purge, public webhook route                                                                                               |
 
 **MVP (first shippable slice):** identity, discovery, deployment metadata,
 config snapshot, flags, structured log emit, own log query/stream, volume paths,
@@ -130,46 +131,48 @@ self-scale, secrets bulk read.
 Same OpenAPI contract, standard HTTP over UDS. Details in
 [05-language-roadmap](./05-language-roadmap.md).
 
-| Phase | Languages | Why |
-| --- | --- | --- |
-| P0 | TypeScript | First, fully integrated |
-| P1 | Python, Go | Cheapest proof that the spec is language-neutral; both have good UDS + SSE |
-| P2 | Java/Kotlin, .NET | Enterprise; both can do UDS HTTP with a custom connector |
-| P3 | Rust | Shared-core candidate for long-tail SDKs |
-| P4 | PHP, Ruby | On named demand; UDS HTTP is more work |
+| Phase | Languages         | Why                                                                        |
+| ----- | ----------------- | -------------------------------------------------------------------------- |
+| P0    | TypeScript        | First, fully integrated                                                    |
+| P1    | Python, Go        | Cheapest proof that the spec is language-neutral; both have good UDS + SSE |
+| P2    | Java/Kotlin, .NET | Enterprise; both can do UDS HTTP with a custom connector                   |
+| P3    | Rust              | Shared-core candidate for long-tail SDKs                                   |
+| P4    | PHP, Ruby         | On named demand; UDS HTTP is more work                                     |
 
 Shared artifacts before SDK #2: normative protocol spec, generated OpenAPI +
 JSON Schema, error taxonomy, version negotiation, auth handshake, conformance
 vectors + runner, raw-protocol CI, limits/lifecycle, package naming.
 
-## 7. Security: blocking findings
+## 7. Security: findings and remediation status
 
 Full threat model, scopes and child-workload checklist in
 [06-security-and-tenancy](./06-security-and-tenancy.md).
 
-| ID | Severity | Finding |
-| --- | --- | --- |
-| **SEC-01** | **P0** | The local SQLite `node_config` DB is mounted read-write into every tier app, and tier apps run as root. It contains the platform secret ring, DB DSN, peer service token and swarm join token. |
-| **SEC-02** | **P0** | `manifestVolumeSchema.source` is an unvalidated string mapped to Docker `Mounts.Source`; a project member can bind `/var/run/docker.sock` and get host root. |
-| **SEC-03** | **P0** | `node.state` is on the service-door allowlist and returns the full node config with platform secret, DB DSN, peer token and join token. |
-| **SEC-04** | **P0** | `relay.call` is on the service door and forwards a caller-supplied path to another node using the agent's swarm credential; `roster.credential` is reachable. |
-| **SEC-05** | **P0** | `accessRequired` is clamped to `shadow` in every shipped process, so route-level authorization never denies; only handler checks protect anything. |
+| ID         | Severity | Finding                                                                                                                                                                                        | Status                                                                                |
+| ---------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| **SEC-01** | **P0**   | The local SQLite `node_config` DB is mounted read-write into every tier app, and tier apps run as root. It contains the platform secret ring, DB DSN, peer service token and swarm join token. | **Open** (needs the secret-projection milestone)                                      |
+| **SEC-02** | **P0**   | `manifestVolumeSchema.source` is an unvalidated string mapped to Docker `Mounts.Source`; a project member can bind `/var/run/docker.sock` and get host root.                                   | **Bounded fix in**: contract allow/deny list + runner guard; verify in review         |
+| **SEC-03** | **P0**   | `node.state` is on the service-door allowlist and returns the full node config with platform secret, DB DSN, peer token and join token.                                                        | **Bounded fix in**: redacted `node.statePublic`; full state is admin-only             |
+| **SEC-04** | **P0**   | `relay.call` is on the service door and forwards a caller-supplied path to another node using the agent's swarm credential; `roster.credential` is reachable.                                  | **Bounded fix in**: service-door relay refuses `roster`/`node` (incl. prefixed paths) |
+| **SEC-05** | **P0**   | `accessRequired` is clamped to `shadow` in every shipped process, so route-level authorization never denies; only handler checks protect anything.                                             | **Bounded fix in**: strict default; orchestrator has a documented `report` exception  |
 
-**Go/no-go:** no app socket until SEC-01..05 are fixed and regression-tested.
-Child workloads are no-go until the full checklist passes. The minimum MVP bar
-is in 06 §8.
+**Go/no-go:** the app door stays **disabled by default** until SEC-01 is fixed
+and the delegation layer lands. SEC-02..05 are safety-net fixed; the
+orchestrator exception and fleet enrollment declarations need owner review.
+Child workloads remain no-go until the full checklist passes. The minimum MVP
+bar is in 06 §8.
 
 ## 8. Delivery plan
 
 Phases, workstreams, effort and acceptance criteria are in
 [07-delivery-plan](./07-delivery-plan.md).
 
-| Phase | Focus | Rough size |
-| --- | --- | --- |
-| **0 — Foundations** | security fixes, workload token v0, app door skeleton, TS M0, protocol artifacts | 3-4 weeks |
-| **1 — MVP** | identity, discovery, config, flags, logs, volume/presign, TS alpha, docs, raw-protocol CI | 6-8 weeks |
-| **2 — v1** | child workloads, jobs/schedules, metrics/health, storage/DB, TS 1.0, Python/Go | 8-12 weeks |
-| **3 — v2** | events, secrets, sidecars, exec, DB branch, edge/networking | after feedback |
+| Phase               | Focus                                                                                     | Rough size     |
+| ------------------- | ----------------------------------------------------------------------------------------- | -------------- |
+| **0 — Foundations** | security fixes, workload token v0, app door skeleton, TS M0, protocol artifacts           | 3-4 weeks      |
+| **1 — MVP**         | identity, discovery, config, flags, logs, volume/presign, TS alpha, docs, raw-protocol CI | 6-8 weeks      |
+| **2 — v1**          | child workloads, jobs/schedules, metrics/health, storage/DB, TS 1.0, Python/Go            | 8-12 weeks     |
+| **3 — v2**          | events, secrets, sidecars, exec, DB branch, edge/networking                               | after feedback |
 
 Critical path: **security → workload token → app door → protocol spec → TS SDK**.
 Anything else is not Phase 0/1 work.
@@ -192,19 +195,21 @@ Full map: [08-prior-art-and-dx](./08-prior-art-and-dx.md).
 
 ## 10. Documents
 
-| # | Document | Answers |
-| --- | --- | --- |
-| 01 | [Current state](./01-current-state.md) | What exists today, what an app gets, what is missing |
-| 02 | [Transport and protocol](./02-transport-and-protocol.md) | OpenAPI-only socket, `OpenAPILink`, `@deployer/effect-unix`, lifecycle |
-| 02a | [Routing](./02-routing.md) | Why no BFF, agent-as-gateway, direct-to-service decision |
-| 03 | [Capability catalogue](./03-capability-catalogue.md) | 37 features, gaps, risks, phases |
-| 04 | [TypeScript SDK](./04-typescript-sdk.md) | Package, API, transport, tests, docs, milestones |
-| 05 | [Language roadmap](./05-language-roadmap.md) | Language matrix, conformance, shared artifacts |
-| 06 | [Security and tenancy](./06-security-and-tenancy.md) | P0s, threat model, token, child-workload checklist |
-| 07 | [Delivery plan](./07-delivery-plan.md) | Phases, effort, acceptance criteria, risks |
-| 08 | [Prior art and DX](./08-prior-art-and-dx.md) | Existing plans, docs gaps, naming, examples |
-| 09 | [`@deployer/effect-unix`](./09-nest-unix-transport.md) | Unix transport design: superseded Nest placement, Effect-first as built |
-| 10 | [Implementation status](./IMPLEMENTATION.md) | What was built, what passes, what is intentionally not done |
+| #   | Document                                                 | Answers                                                                                    |
+| --- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 01  | [Current state](./01-current-state.md)                   | What exists today, what an app gets, what is missing                                       |
+| 02  | [Transport and protocol](./02-transport-and-protocol.md) | OpenAPI-only socket, `OpenAPILink`, `@deployer/effect-unix`, lifecycle                     |
+| 02a | [Routing](./02-routing.md)                               | Why no BFF, agent-as-gateway, direct-to-service decision                                   |
+| 03  | [Capability catalogue](./03-capability-catalogue.md)     | 37 features, gaps, risks, phases                                                           |
+| 04  | [TypeScript SDK](./04-typescript-sdk.md)                 | Package, API, transport, tests, docs, milestones                                           |
+| 05  | [Language roadmap](./05-language-roadmap.md)             | Language matrix, conformance, shared artifacts                                             |
+| 06  | [Security and tenancy](./06-security-and-tenancy.md)     | P0s, threat model, token, child-workload checklist                                         |
+| 07  | [Delivery plan](./07-delivery-plan.md)                   | Phases, effort, acceptance criteria, risks                                                 |
+| 08  | [Prior art and DX](./08-prior-art-and-dx.md)             | Existing plans, docs gaps, naming, examples                                                |
+| 09  | [`@deployer/effect-unix`](./09-nest-unix-transport.md)   | Unix transport design: superseded Nest placement, Effect-first as built                    |
+| 10  | [P0-3 secret projection](./10-p0-3-secret-projection.md) | Shared `node_config` secrets: inventory, options, agent-owned `0600` projection, migration |
+| 11  | [P0-3 per-purpose keys](./11-purpose-keys.md)            | HKDF purpose keys, root-free projection v2, consumer mapping, compatibility and limits     |
+| 12  | [Implementation status](./IMPLEMENTATION.md)             | What was built, what passes, what is intentionally not done                                |
 
 ## 11. What is not in scope
 

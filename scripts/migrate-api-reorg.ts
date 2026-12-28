@@ -7,7 +7,7 @@
  * 1. GENERATE a "pair-fold" plan: in any directory under `<workspace>/src`
  *    holding >= 3 complete pairs (`X.ts` + `X.spec.ts` for the same stem X),
  *    files are grouped by their first-dot-segment prefix
- *    (`install-job.config.ts` -> prefix `install-job`). A group containing
+ *    (a module-local helper -> prefix `helper`). A group containing
  *    >= 1 complete pair moves (source + spec + same-prefix siblings) into a
  *    subfolder named by that prefix. Exclusions (details in PAIR-FOLD RULES
  *    below) keep modules, controllers and hand-picked trees out.

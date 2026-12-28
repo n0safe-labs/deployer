@@ -161,6 +161,7 @@ function providerOf<T>(app: INestApplication, token: unknown): T | undefined {
  * `AuthModule` gets Better Auth's routes; one that did not, gets nothing.
  */
 export function containerHttpEdge(app: INestApplication): HttpEdgeEntry[] {
-    const auth = providerOf<AuthModuleOptions>(app, MODULE_OPTIONS_TOKEN)
-    return auth === undefined ? [] : betterAuthEdge(auth)
+    const auth = providerOf<AuthModuleOptions | null>(app, MODULE_OPTIONS_TOKEN)
+    // `null` is remote mode (`AUTH_PROVIDER=remote`): this process has no Better Auth instance, so nothing is mounted.
+    return auth === undefined || auth === null ? [] : betterAuthEdge(auth)
 }

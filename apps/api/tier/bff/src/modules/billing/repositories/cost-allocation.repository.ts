@@ -1,61 +1,33 @@
-import {
-    and,
-    asc,
-    desc,
-    eq,
-    gte,
-    inArray,
-    ne,
-    sql,
-    type SQL,
-} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    billingPlanPrice,
-    type BillingPlanPriceRow,
-} from '@deployer/schema/global/billing/account'
-import {
-    budget,
-    budgetAlert,
-    type BudgetAlertRow,
-    type BudgetPeriod,
-    type BudgetRow,
-    type BudgetScope,
-    costCentre,
-    costCentreAssignment,
-    type CostCentreAssignmentRow,
-    type CostCentreRow,
-    priceSheet,
-    priceSheetRate,
-    type PriceSheetRateRow,
-    type PriceSheetRow,
-    type PriceSheetStatus,
-} from '@deployer/schema/global/billing/cost-allocation'
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type {
+    IdentityBillingPlanPriceRow,
+    IdentityBudgetAlertRow,
+    IdentityBudgetRow,
+    IdentityCostCentreAssignmentRow,
+    IdentityCostCentreRow,
+    IdentityPriceSheetRateRow,
+    IdentityPriceSheetRow,
+} from '@deployer/identity-contracts'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
+import type { ServiceClients } from '@deployer/shared/server'
 
-/**
- * The FinOps configuration store: price sheets and rates, cost centres and
- * assignments, budgets and alerts, plan prices.
- *
- * ── WHY THE ORGANIZATION IS READ HERE ───────────────────────────────────────
- * The BFF's tenant edge seeds the request's organization; this repository reads
- * it with `currentOrganizationId()` and puts it in every `where`. A caller
- * cannot pass one in, so no controller can widen a read by mistake. Price
- * sheets and plan prices are installation-wide and deliberately have no tenant
- * column.
- *
- * ── WHY ACTIVATION IS A TRANSACTION ─────────────────────────────────────────
- * The partial unique index allows one active sheet per currency. Archiving the
- * previous sheet and activating the new one in one transaction is what keeps
- * that true between the two writes; two separate statements could leave a
- * window with no active sheet (or fail the second one halfway).
- */
+import { callIdentityInternal } from '../../platform-audit/repositories/platform-internal.client'
+
+export type PriceSheetRow = IdentityPriceSheetRow
+export type PriceSheetRateRow = IdentityPriceSheetRateRow
+export type CostCentreRow = IdentityCostCentreRow
+export type CostCentreAssignmentRow = IdentityCostCentreAssignmentRow
+export type BudgetRow = IdentityBudgetRow
+export type BudgetAlertRow = IdentityBudgetAlertRow
+export type BillingPlanPriceRow = IdentityBillingPlanPriceRow
+export type PriceSheetStatus = PriceSheetRow['status']
+export type BillingMetric = PriceSheetRateRow['metric']
+export type BudgetScope = BudgetRow['scope']
+export type BudgetPeriod = BudgetRow['period']
+export type BudgetAlertStatus = BudgetAlertRow['status']
 
 export type PriceSheetWithRates = {
     readonly sheet: PriceSheetRow
@@ -140,78 +112,116 @@ export type CostAllocationRepositoryShape = {
     ) => Effect.Effect<
         readonly PriceSheetWithRates[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findPriceSheet: (
         id: string
-    ) => Effect.Effect<PriceSheetWithRates | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        PriceSheetWithRates | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findActivePriceSheet: (
         currency: string
-    ) => Effect.Effect<PriceSheetWithRates | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        PriceSheetWithRates | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly maxPriceSheetVersion: () => Effect.Effect<
         number,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly insertPriceSheet: (
         input: NewPriceSheet
-    ) => Effect.Effect<PriceSheetWithRates, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        PriceSheetWithRates,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updatePriceSheet: (
         id: string,
         patch: PriceSheetPatch
-    ) => Effect.Effect<PriceSheetWithRates | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        PriceSheetWithRates | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly setPriceSheetStatus: (
         id: string,
         status: PriceSheetStatus,
         effectiveTo: Date | null
-    ) => Effect.Effect<PriceSheetWithRates | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        PriceSheetWithRates | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly activatePriceSheet: (
         id: string,
         now: Date
-    ) => Effect.Effect<PriceSheetWithRates | null, StorageFailure, DatabasePort>
-
+    ) => Effect.Effect<
+        PriceSheetWithRates | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly listCostCentres: () => Effect.Effect<
         readonly CostCentreRow[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findCostCentre: (
         id: string
-    ) => Effect.Effect<CostCentreRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        CostCentreRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findCostCentreByCode: (
         code: string
-    ) => Effect.Effect<CostCentreRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        CostCentreRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly insertCostCentre: (input: {
         readonly name: string
         readonly code: string
         readonly description: string | null
-    }) => Effect.Effect<CostCentreRow, StorageFailure, DatabasePort>
+    }) => Effect.Effect<
+        CostCentreRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updateCostCentre: (
         id: string,
         patch: CostCentrePatch
-    ) => Effect.Effect<CostCentreRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        CostCentreRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly deleteCostCentre: (
         id: string
-    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
-
+    ) => Effect.Effect<boolean, StorageFailure, ServiceClients | PlatformSecret>
     readonly listAssignments: () => Effect.Effect<
         readonly CostCentreAssignmentRow[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly listAssignmentsForCentre: (
         costCentreId: string
     ) => Effect.Effect<
         readonly CostCentreAssignmentRow[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findAssignment: (
         id: string
     ) => Effect.Effect<
         CostCentreAssignmentRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findAssignmentByProjectEnvironment: (
         projectId: string,
@@ -219,7 +229,7 @@ export type CostAllocationRepositoryShape = {
     ) => Effect.Effect<
         CostCentreAssignmentRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly upsertAssignment: (input: {
         readonly costCentreId: string
@@ -228,906 +238,531 @@ export type CostAllocationRepositoryShape = {
     }) => Effect.Effect<
         CostCentreAssignmentRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly deleteAssignment: (
         id: string
-    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
-
+    ) => Effect.Effect<boolean, StorageFailure, ServiceClients | PlatformSecret>
     readonly listBudgets: () => Effect.Effect<
         readonly BudgetRow[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findBudget: (
         id: string
-    ) => Effect.Effect<BudgetRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BudgetRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findBudgetByName: (
         name: string
-    ) => Effect.Effect<BudgetRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BudgetRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly insertBudget: (
         input: NewBudget
-    ) => Effect.Effect<BudgetRow, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BudgetRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updateBudget: (
         id: string,
         patch: BudgetPatch
-    ) => Effect.Effect<BudgetRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BudgetRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly deleteBudget: (
         id: string
-    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
+    ) => Effect.Effect<boolean, StorageFailure, ServiceClients | PlatformSecret>
     readonly budgetsForCostCentre: (
         costCentreId: string
-    ) => Effect.Effect<readonly BudgetRow[], StorageFailure, DatabasePort>
-
+    ) => Effect.Effect<
+        readonly BudgetRow[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly listAlertsForPeriod: (
         periodStart: Date
-    ) => Effect.Effect<readonly BudgetAlertRow[], StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        readonly BudgetAlertRow[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly listAlertsSince: (
         since: Date,
         limit: number
-    ) => Effect.Effect<readonly BudgetAlertRow[], StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        readonly BudgetAlertRow[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly recordBudgetAlert: (
         input: NewBudgetAlert
-    ) => Effect.Effect<RecordedBudgetAlert, StorageFailure, DatabasePort>
-
+    ) => Effect.Effect<
+        RecordedBudgetAlert,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly listPlanPrices: () => Effect.Effect<
         readonly BillingPlanPriceRow[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findPlanPrice: (
         planId: string,
         currency: string,
         interval: 'month' | 'year'
-    ) => Effect.Effect<BillingPlanPriceRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BillingPlanPriceRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly upsertPlanPrice: (input: {
         readonly planId: string
         readonly currency: string
         readonly amountMinor: number
         readonly interval: 'month' | 'year'
-    }) => Effect.Effect<BillingPlanPriceRow, StorageFailure, DatabasePort>
+    }) => Effect.Effect<
+        BillingPlanPriceRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
 }
 
-const listPriceSheets: CostAllocationRepositoryShape['listPriceSheets'] = (
-    filter
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const conditions: SQL[] = []
-            if (filter.status !== undefined) {
-                conditions.push(eq(priceSheet.status, filter.status))
-            }
-            if (filter.currency !== undefined) {
-                conditions.push(eq(priceSheet.currency, filter.currency))
-            }
-            const sheets = await db
-                .select()
-                .from(priceSheet)
-                .where(conditions.length === 0 ? undefined : and(...conditions))
-                .orderBy(asc(priceSheet.version))
-            if (sheets.length === 0) return []
-            const rates = await db
-                .select()
-                .from(priceSheetRate)
-                .where(
-                    inArray(
-                        priceSheetRate.priceSheetId,
-                        sheets.map((sheet) => sheet.id)
-                    )
-                )
-                .orderBy(asc(priceSheetRate.metric))
-            return sheets.map((sheet) => ({
-                sheet,
-                rates: rates.filter((rate) => rate.priceSheetId === sheet.id),
-            }))
-        })
-    })
+const priceSheetPatchInput = (patch: PriceSheetPatch) => ({
+    ...(patch.name === undefined ? {} : { name: patch.name }),
+    ...(patch.effectiveFrom === undefined
+        ? {}
+        : { effectiveFrom: patch.effectiveFrom }),
+    ...(patch.effectiveTo === undefined
+        ? {}
+        : { effectiveTo: patch.effectiveTo }),
+})
 
-const findPriceSheet: CostAllocationRepositoryShape['findPriceSheet'] = (id) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [sheet] = await db
-                .select()
-                .from(priceSheet)
-                .where(eq(priceSheet.id, id))
-                .limit(1)
-            if (sheet === undefined) return null
-            const rates = await db
-                .select()
-                .from(priceSheetRate)
-                .where(eq(priceSheetRate.priceSheetId, id))
-                .orderBy(asc(priceSheetRate.metric))
-            return { sheet, rates }
-        })
-    })
+const costCentrePatchInput = (patch: CostCentrePatch) => ({
+    ...(patch.name === undefined ? {} : { name: patch.name }),
+    ...(patch.code === undefined ? {} : { code: patch.code }),
+    ...(patch.description === undefined
+        ? {}
+        : { description: patch.description }),
+})
 
-const findActivePriceSheet: CostAllocationRepositoryShape['findActivePriceSheet'] =
-    (currency) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [sheet] = await db
-                    .select()
-                    .from(priceSheet)
-                    .where(
-                        and(
-                            eq(priceSheet.currency, currency),
-                            eq(priceSheet.status, 'active')
-                        )
-                    )
-                    .limit(1)
-                if (sheet === undefined) return null
-                const rates = await db
-                    .select()
-                    .from(priceSheetRate)
-                    .where(eq(priceSheetRate.priceSheetId, sheet.id))
-                    .orderBy(asc(priceSheetRate.metric))
-                return { sheet, rates }
-            })
-        })
+const budgetPatchInput = (patch: BudgetPatch) => ({
+    ...(patch.name === undefined ? {} : { name: patch.name }),
+    ...(patch.environment === undefined
+        ? {}
+        : { environment: patch.environment }),
+    ...(patch.amountMinor === undefined
+        ? {}
+        : { amountMinor: patch.amountMinor }),
+    ...(patch.currency === undefined ? {} : { currency: patch.currency }),
+    ...(patch.period === undefined ? {} : { period: patch.period }),
+    ...(patch.thresholds === undefined
+        ? {}
+        : { thresholds: [...patch.thresholds] }),
+    ...(patch.notifyEmails === undefined
+        ? {}
+        : { notifyEmails: [...patch.notifyEmails] }),
+    ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
+})
 
-const maxPriceSheetVersion: CostAllocationRepositoryShape['maxPriceSheetVersion'] =
-    () =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select({ version: priceSheet.version })
-                    .from(priceSheet)
-                    .orderBy(desc(priceSheet.version))
-                    .limit(1)
-                return row?.version ?? 0
-            })
-        })
-
-const insertPriceSheet: CostAllocationRepositoryShape['insertPriceSheet'] = (
-    input
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async () =>
-            database.db.transaction(async (tx) => {
-                const [sheet] = await tx
-                    .insert(priceSheet)
-                    .values({
-                        version: input.version,
-                        name: input.name,
-                        currency: input.currency,
-                        status: 'draft',
-                        effectiveFrom: input.effectiveFrom,
-                        effectiveTo: input.effectiveTo,
-                        createdBy: input.createdBy,
-                    })
-                    .returning()
-                if (sheet === undefined) {
-                    throw new Error('insert price sheet returned no row')
-                }
-                const rates =
-                    input.rates.length === 0
-                        ? []
-                        : await tx
-                              .insert(priceSheetRate)
-                              .values(
-                                  input.rates.map((rate) => ({
-                                      priceSheetId: sheet.id,
-                                      metric: rate.metric,
-                                      unit: rate.unit,
-                                      unitSize: rate.unitSize,
-                                      priceMinor: rate.priceMinor,
-                                  }))
-                              )
-                              .returning()
-                return { sheet, rates }
-            })
-        )
-    })
-
-const updatePriceSheet: CostAllocationRepositoryShape['updatePriceSheet'] = (
-    id,
-    patch
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [sheet] = await db
-                .update(priceSheet)
-                .set({ ...patch, updatedAt: new Date() })
-                .where(eq(priceSheet.id, id))
-                .returning()
-            if (sheet === undefined) return null
-            const rates = await db
-                .select()
-                .from(priceSheetRate)
-                .where(eq(priceSheetRate.priceSheetId, id))
-                .orderBy(asc(priceSheetRate.metric))
-            return { sheet, rates }
-        })
-    })
-
-const setPriceSheetStatus: CostAllocationRepositoryShape['setPriceSheetStatus'] =
-    (id, status, effectiveTo) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [sheet] = await db
-                    .update(priceSheet)
-                    .set({ status, effectiveTo, updatedAt: new Date() })
-                    .where(eq(priceSheet.id, id))
-                    .returning()
-                if (sheet === undefined) return null
-                const rates = await db
-                    .select()
-                    .from(priceSheetRate)
-                    .where(eq(priceSheetRate.priceSheetId, id))
-                    .orderBy(asc(priceSheetRate.metric))
-                return { sheet, rates }
-            })
-        })
-
-const activatePriceSheet: CostAllocationRepositoryShape['activatePriceSheet'] =
-    (id, now) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async () =>
-                database.db.transaction(async (tx) => {
-                    const [target] = await tx
-                        .select()
-                        .from(priceSheet)
-                        .where(eq(priceSheet.id, id))
-                        .limit(1)
-                    if (target === undefined) return null
-                    if (target.status !== 'active') {
-                        // The previous sheet of the same currency gets a closed
-                        // window before the new one becomes the only active row.
-                        await tx
-                            .update(priceSheet)
-                            .set({
-                                status: 'archived',
-                                effectiveTo: sql`coalesce(${priceSheet.effectiveTo}, ${now})`,
-                                updatedAt: now,
-                            })
-                            .where(
-                                and(
-                                    eq(priceSheet.currency, target.currency),
-                                    eq(priceSheet.status, 'active'),
-                                    ne(priceSheet.id, id)
-                                )
-                            )
-                    }
-                    const [sheet] = await tx
-                        .update(priceSheet)
-                        .set({ status: 'active', updatedAt: now })
-                        .where(eq(priceSheet.id, id))
-                        .returning()
-                    if (sheet === undefined) return null
-                    const rates = await tx
-                        .select()
-                        .from(priceSheetRate)
-                        .where(eq(priceSheetRate.priceSheetId, id))
-                        .orderBy(asc(priceSheetRate.metric))
-                    return { sheet, rates }
-                })
-            )
-        })
-
-const listCostCentres: CostAllocationRepositoryShape['listCostCentres'] = () =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) =>
-            db
-                .select()
-                .from(costCentre)
-                .where(eq(costCentre.organizationId, currentOrganizationId()))
-                .orderBy(asc(costCentre.name), asc(costCentre.code))
-        )
-    })
-
-const findCostCentre: CostAllocationRepositoryShape['findCostCentre'] = (id) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(costCentre)
-                .where(
-                    and(
-                        eq(costCentre.id, id),
-                        eq(costCentre.organizationId, currentOrganizationId())
-                    )
-                )
-                .limit(1)
-            return row ?? null
-        })
-    })
-
-const findCostCentreByCode: CostAllocationRepositoryShape['findCostCentreByCode'] =
-    (code) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(costCentre)
-                    .where(
-                        and(
-                            eq(costCentre.code, code),
-                            eq(
-                                costCentre.organizationId,
-                                currentOrganizationId()
-                            )
-                        )
-                    )
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const insertCostCentre: CostAllocationRepositoryShape['insertCostCentre'] = (
-    input
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .insert(costCentre)
-                .values({
-                    organizationId: currentOrganizationId(),
-                    name: input.name,
-                    code: input.code,
-                    description: input.description,
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error('insert cost centre returned no row')
-            }
-            return row
-        })
-    })
-
-const updateCostCentre: CostAllocationRepositoryShape['updateCostCentre'] = (
-    id,
-    patch
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .update(costCentre)
-                .set({ ...patch, updatedAt: new Date() })
-                .where(
-                    and(
-                        eq(costCentre.id, id),
-                        eq(costCentre.organizationId, currentOrganizationId())
-                    )
-                )
-                .returning()
-            return row ?? null
-        })
-    })
-
-const deleteCostCentre: CostAllocationRepositoryShape['deleteCostCentre'] = (
-    id
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const rows = await db
-                .delete(costCentre)
-                .where(
-                    and(
-                        eq(costCentre.id, id),
-                        eq(costCentre.organizationId, currentOrganizationId())
-                    )
-                )
-                .returning({ id: costCentre.id })
-            return rows.length > 0
-        })
-    })
-
-const listAssignments: CostAllocationRepositoryShape['listAssignments'] = () =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) =>
-            db
-                .select()
-                .from(costCentreAssignment)
-                .where(
-                    eq(
-                        costCentreAssignment.organizationId,
-                        currentOrganizationId()
-                    )
-                )
-                .orderBy(
-                    asc(costCentreAssignment.projectId),
-                    asc(costCentreAssignment.environment)
-                )
-        )
-    })
-
-const listAssignmentsForCentre: CostAllocationRepositoryShape['listAssignmentsForCentre'] =
-    (costCentreId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) =>
-                db
-                    .select()
-                    .from(costCentreAssignment)
-                    .where(
-                        and(
-                            eq(
-                                costCentreAssignment.organizationId,
-                                currentOrganizationId()
-                            ),
-                            eq(costCentreAssignment.costCentreId, costCentreId)
-                        )
-                    )
-                    .orderBy(
-                        asc(costCentreAssignment.projectId),
-                        asc(costCentreAssignment.environment)
-                    )
-            )
-        })
-
-const findAssignment: CostAllocationRepositoryShape['findAssignment'] = (id) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(costCentreAssignment)
-                .where(
-                    and(
-                        eq(costCentreAssignment.id, id),
-                        eq(
-                            costCentreAssignment.organizationId,
-                            currentOrganizationId()
-                        )
-                    )
-                )
-                .limit(1)
-            return row ?? null
-        })
-    })
-
-const findAssignmentByProjectEnvironment: CostAllocationRepositoryShape['findAssignmentByProjectEnvironment'] =
-    (projectId, environment) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(costCentreAssignment)
-                    .where(
-                        and(
-                            eq(
-                                costCentreAssignment.organizationId,
-                                currentOrganizationId()
-                            ),
-                            eq(costCentreAssignment.projectId, projectId),
-                            eq(costCentreAssignment.environment, environment)
-                        )
-                    )
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const upsertAssignment: CostAllocationRepositoryShape['upsertAssignment'] = (
-    input
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const organizationId = currentOrganizationId()
-            const [centre] = await db
-                .select({ id: costCentre.id })
-                .from(costCentre)
-                .where(
-                    and(
-                        eq(costCentre.id, input.costCentreId),
-                        eq(costCentre.organizationId, organizationId)
-                    )
-                )
-                .limit(1)
-            if (centre === undefined) return null
-            const now = new Date()
-            const [row] = await db
-                .insert(costCentreAssignment)
-                .values({
-                    organizationId,
-                    costCentreId: input.costCentreId,
-                    projectId: input.projectId,
-                    environment: input.environment,
-                })
-                .onConflictDoUpdate({
-                    target: [
-                        costCentreAssignment.organizationId,
-                        costCentreAssignment.projectId,
-                        costCentreAssignment.environment,
-                    ],
-                    set: {
-                        costCentreId: input.costCentreId,
-                        updatedAt: now,
-                    },
-                })
-                .returning()
-            return row ?? null
-        })
-    })
-
-const deleteAssignment: CostAllocationRepositoryShape['deleteAssignment'] = (
-    id
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const rows = await db
-                .delete(costCentreAssignment)
-                .where(
-                    and(
-                        eq(costCentreAssignment.id, id),
-                        eq(
-                            costCentreAssignment.organizationId,
-                            currentOrganizationId()
-                        )
-                    )
-                )
-                .returning({ id: costCentreAssignment.id })
-            return rows.length > 0
-        })
-    })
-
-const listBudgets: CostAllocationRepositoryShape['listBudgets'] = () =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) =>
-            db
-                .select()
-                .from(budget)
-                .where(eq(budget.organizationId, currentOrganizationId()))
-                .orderBy(asc(budget.name))
-        )
-    })
-
-const findBudget: CostAllocationRepositoryShape['findBudget'] = (id) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(budget)
-                .where(
-                    and(
-                        eq(budget.id, id),
-                        eq(budget.organizationId, currentOrganizationId())
-                    )
-                )
-                .limit(1)
-            return row ?? null
-        })
-    })
-
-const findBudgetByName: CostAllocationRepositoryShape['findBudgetByName'] = (
-    name
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(budget)
-                .where(
-                    and(
-                        eq(budget.name, name),
-                        eq(budget.organizationId, currentOrganizationId())
-                    )
-                )
-                .limit(1)
-            return row ?? null
-        })
-    })
-
-const insertBudget: CostAllocationRepositoryShape['insertBudget'] = (input) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .insert(budget)
-                .values({
-                    organizationId: currentOrganizationId(),
-                    name: input.name,
-                    scope: input.scope,
-                    projectId: input.projectId,
-                    costCentreId: input.costCentreId,
-                    environment: input.environment,
-                    amountMinor: input.amountMinor,
-                    currency: input.currency,
-                    period: input.period,
-                    thresholds: [...input.thresholds],
-                    notifyEmails: [...input.notifyEmails],
-                    enabled: input.enabled,
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error('insert budget returned no row')
-            }
-            return row
-        })
-    })
-
-const updateBudget: CostAllocationRepositoryShape['updateBudget'] = (
-    id,
-    patch
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const { thresholds, notifyEmails, ...rest } = patch
-            const [row] = await db
-                .update(budget)
-                .set({
-                    ...rest,
-                    ...(thresholds === undefined
-                        ? {}
-                        : { thresholds: [...thresholds] }),
-                    ...(notifyEmails === undefined
-                        ? {}
-                        : { notifyEmails: [...notifyEmails] }),
-                    updatedAt: new Date(),
-                })
-                .where(
-                    and(
-                        eq(budget.id, id),
-                        eq(budget.organizationId, currentOrganizationId())
-                    )
-                )
-                .returning()
-            return row ?? null
-        })
-    })
-
-const deleteBudget: CostAllocationRepositoryShape['deleteBudget'] = (id) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const rows = await db
-                .delete(budget)
-                .where(
-                    and(
-                        eq(budget.id, id),
-                        eq(budget.organizationId, currentOrganizationId())
-                    )
-                )
-                .returning({ id: budget.id })
-            return rows.length > 0
-        })
-    })
-
-const budgetsForCostCentre: CostAllocationRepositoryShape['budgetsForCostCentre'] =
-    (costCentreId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) =>
-                db
-                    .select()
-                    .from(budget)
-                    .where(
-                        and(
-                            eq(budget.organizationId, currentOrganizationId()),
-                            eq(budget.costCentreId, costCentreId)
-                        )
-                    )
-            )
-        })
-
-const listAlertsForPeriod: CostAllocationRepositoryShape['listAlertsForPeriod'] =
-    (periodStart) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) =>
-                db
-                    .select()
-                    .from(budgetAlert)
-                    .where(
-                        and(
-                            eq(
-                                budgetAlert.organizationId,
-                                currentOrganizationId()
-                            ),
-                            eq(budgetAlert.periodStart, periodStart)
-                        )
-                    )
-                    .orderBy(
-                        asc(budgetAlert.budgetId),
-                        asc(budgetAlert.thresholdPercent)
-                    )
-            )
-        })
-
-const listAlertsSince: CostAllocationRepositoryShape['listAlertsSince'] = (
-    since,
-    limit
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) =>
-            db
-                .select()
-                .from(budgetAlert)
-                .where(
-                    and(
-                        eq(budgetAlert.organizationId, currentOrganizationId()),
-                        gte(budgetAlert.createdAt, since)
-                    )
-                )
-                .orderBy(sql`${budgetAlert.createdAt} DESC`)
-                .limit(limit)
-        )
-    })
-
-const recordBudgetAlert: CostAllocationRepositoryShape['recordBudgetAlert'] = (
-    input
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [inserted] = await db
-                .insert(budgetAlert)
-                .values({
-                    budgetId: input.budgetId,
-                    organizationId: input.organizationId,
-                    periodStart: input.periodStart,
-                    periodEnd: input.periodEnd,
-                    thresholdPercent: input.thresholdPercent,
-                    observedAmountMinor: input.observedAmountMinor,
-                    currency: input.currency,
-                })
-                .onConflictDoNothing({
-                    target: [
-                        budgetAlert.budgetId,
-                        budgetAlert.periodStart,
-                        budgetAlert.thresholdPercent,
-                    ],
-                })
-                .returning()
-            if (inserted !== undefined) return { row: inserted, inserted: true }
-            const [existing] = await db
-                .select()
-                .from(budgetAlert)
-                .where(
-                    and(
-                        eq(budgetAlert.budgetId, input.budgetId),
-                        eq(budgetAlert.periodStart, input.periodStart),
-                        eq(budgetAlert.thresholdPercent, input.thresholdPercent)
-                    )
-                )
-                .limit(1)
-            if (existing === undefined) {
-                throw new Error('budget alert conflict returned no row')
-            }
-            return { row: existing, inserted: false }
-        })
-    })
-
-const listPlanPrices: CostAllocationRepositoryShape['listPlanPrices'] = () =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) =>
-            db
-                .select()
-                .from(billingPlanPrice)
-                .orderBy(
-                    asc(billingPlanPrice.planId),
-                    asc(billingPlanPrice.currency),
-                    asc(billingPlanPrice.interval)
-                )
-        )
-    })
-
-const findPlanPrice: CostAllocationRepositoryShape['findPlanPrice'] = (
-    planId,
-    currency,
-    interval
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(billingPlanPrice)
-                .where(
-                    and(
-                        eq(billingPlanPrice.planId, planId),
-                        eq(billingPlanPrice.currency, currency),
-                        eq(billingPlanPrice.interval, interval),
-                        eq(billingPlanPrice.active, true)
-                    )
-                )
-                .limit(1)
-            return row ?? null
-        })
-    })
-
-const upsertPlanPrice: CostAllocationRepositoryShape['upsertPlanPrice'] = (
-    input
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .insert(billingPlanPrice)
-                .values({
-                    planId: input.planId,
-                    currency: input.currency,
-                    amountMinor: input.amountMinor,
-                    interval: input.interval,
-                    active: true,
-                })
-                .onConflictDoUpdate({
-                    target: [
-                        billingPlanPrice.planId,
-                        billingPlanPrice.currency,
-                        billingPlanPrice.interval,
-                    ],
-                    set: {
-                        amountMinor: input.amountMinor,
-                        active: true,
-                        updatedAt: new Date(),
-                    },
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error('upsert plan price returned no row')
-            }
-            return row
-        })
-    })
-
-/**
- * The repository tag and its one implementation.
- *
- * The shape is a value-in/Effect-out port so a service spec can provide an
- * in-memory fake and the service never touches Drizzle.
- */
+/** FinOps store adapter over identity's peer-only internal contract. */
 export class CostAllocationRepository extends Context.Service<
     CostAllocationRepository,
     CostAllocationRepositoryShape
 >()('bff/CostAllocationRepository') {
     static readonly live = class CostAllocationRepositoryImpl implements CostAllocationRepositoryShape {
-        listPriceSheets = listPriceSheets
-        findPriceSheet = findPriceSheet
-        findActivePriceSheet = findActivePriceSheet
-        maxPriceSheetVersion = maxPriceSheetVersion
-        insertPriceSheet = insertPriceSheet
-        updatePriceSheet = updatePriceSheet
-        setPriceSheetStatus = setPriceSheetStatus
-        activatePriceSheet = activatePriceSheet
-        listCostCentres = listCostCentres
-        findCostCentre = findCostCentre
-        findCostCentreByCode = findCostCentreByCode
-        insertCostCentre = insertCostCentre
-        updateCostCentre = updateCostCentre
-        deleteCostCentre = deleteCostCentre
-        listAssignments = listAssignments
-        listAssignmentsForCentre = listAssignmentsForCentre
-        findAssignment = findAssignment
-        findAssignmentByProjectEnvironment = findAssignmentByProjectEnvironment
-        upsertAssignment = upsertAssignment
-        deleteAssignment = deleteAssignment
-        listBudgets = listBudgets
-        findBudget = findBudget
-        findBudgetByName = findBudgetByName
-        insertBudget = insertBudget
-        updateBudget = updateBudget
-        deleteBudget = deleteBudget
-        budgetsForCostCentre = budgetsForCostCentre
-        listAlertsForPeriod = listAlertsForPeriod
-        listAlertsSince = listAlertsSince
-        recordBudgetAlert = recordBudgetAlert
-        listPlanPrices = listPlanPrices
-        findPlanPrice = findPlanPrice
-        upsertPlanPrice = upsertPlanPrice
+        listPriceSheets(
+            filter: PriceSheetListFilter
+        ): ReturnType<CostAllocationRepositoryShape['listPriceSheets']> {
+            return callIdentityInternal((client) =>
+                client
+                    .listPriceSheets({
+                        filter: {
+                            status: filter.status ?? null,
+                            currency: filter.currency ?? null,
+                        },
+                    })
+                    .pipe(Effect.map((result) => result.sheets))
+            )
+        }
+
+        findPriceSheet(
+            id: string
+        ): ReturnType<CostAllocationRepositoryShape['findPriceSheet']> {
+            return callIdentityInternal((client) =>
+                client.findPriceSheet({ id })
+            )
+        }
+
+        findActivePriceSheet(
+            currency: string
+        ): ReturnType<CostAllocationRepositoryShape['findActivePriceSheet']> {
+            return callIdentityInternal((client) =>
+                client.findActivePriceSheet({ currency })
+            )
+        }
+
+        maxPriceSheetVersion(): ReturnType<
+            CostAllocationRepositoryShape['maxPriceSheetVersion']
+        > {
+            return callIdentityInternal((client) =>
+                client
+                    .maxPriceSheetVersion({})
+                    .pipe(Effect.map((result) => result.version))
+            )
+        }
+
+        insertPriceSheet(
+            input: NewPriceSheet
+        ): ReturnType<CostAllocationRepositoryShape['insertPriceSheet']> {
+            return callIdentityInternal((client) =>
+                client.insertPriceSheet({
+                    ...input,
+                    rates: input.rates.map((rate) => ({ ...rate })),
+                })
+            )
+        }
+
+        updatePriceSheet(
+            id: string,
+            patch: PriceSheetPatch
+        ): ReturnType<CostAllocationRepositoryShape['updatePriceSheet']> {
+            return callIdentityInternal((client) =>
+                client.updatePriceSheet({
+                    id,
+                    patch: priceSheetPatchInput(patch),
+                })
+            )
+        }
+
+        setPriceSheetStatus(
+            id: string,
+            status: PriceSheetStatus,
+            effectiveTo: Date | null
+        ): ReturnType<CostAllocationRepositoryShape['setPriceSheetStatus']> {
+            return callIdentityInternal((client) =>
+                client.setPriceSheetStatus({ id, status, effectiveTo })
+            )
+        }
+
+        activatePriceSheet(
+            id: string,
+            now: Date
+        ): ReturnType<CostAllocationRepositoryShape['activatePriceSheet']> {
+            return callIdentityInternal((client) =>
+                client.activatePriceSheet({ id, at: now })
+            )
+        }
+
+        listCostCentres(): ReturnType<
+            CostAllocationRepositoryShape['listCostCentres']
+        > {
+            return callIdentityInternal((client) =>
+                client
+                    .listCostCentres({
+                        organizationId: currentOrganizationId(),
+                    })
+                    .pipe(Effect.map((result) => result.rows))
+            )
+        }
+
+        findCostCentre(
+            id: string
+        ): ReturnType<CostAllocationRepositoryShape['findCostCentre']> {
+            return callIdentityInternal((client) =>
+                client.findCostCentre({
+                    organizationId: currentOrganizationId(),
+                    id,
+                })
+            )
+        }
+
+        findCostCentreByCode(
+            code: string
+        ): ReturnType<CostAllocationRepositoryShape['findCostCentreByCode']> {
+            return callIdentityInternal((client) =>
+                client.findCostCentreByCode({
+                    organizationId: currentOrganizationId(),
+                    code,
+                })
+            )
+        }
+
+        insertCostCentre(
+            input: Parameters<
+                CostAllocationRepositoryShape['insertCostCentre']
+            >[0]
+        ): ReturnType<CostAllocationRepositoryShape['insertCostCentre']> {
+            return callIdentityInternal((client) =>
+                client.insertCostCentre({
+                    organizationId: currentOrganizationId(),
+                    input: { ...input },
+                })
+            )
+        }
+
+        updateCostCentre(
+            id: string,
+            patch: CostCentrePatch
+        ): ReturnType<CostAllocationRepositoryShape['updateCostCentre']> {
+            return callIdentityInternal((client) =>
+                client.updateCostCentre({
+                    organizationId: currentOrganizationId(),
+                    id,
+                    patch: costCentrePatchInput(patch),
+                })
+            )
+        }
+
+        deleteCostCentre(
+            id: string
+        ): ReturnType<CostAllocationRepositoryShape['deleteCostCentre']> {
+            return callIdentityInternal((client) =>
+                client
+                    .deleteCostCentre({
+                        organizationId: currentOrganizationId(),
+                        id,
+                    })
+                    .pipe(Effect.map((result) => result.deleted))
+            )
+        }
+
+        listAssignments(): ReturnType<
+            CostAllocationRepositoryShape['listAssignments']
+        > {
+            return callIdentityInternal((client) =>
+                client
+                    .listCostCentreAssignments({
+                        organizationId: currentOrganizationId(),
+                    })
+                    .pipe(Effect.map((result) => result.rows))
+            )
+        }
+
+        listAssignmentsForCentre(
+            costCentreId: string
+        ): ReturnType<
+            CostAllocationRepositoryShape['listAssignmentsForCentre']
+        > {
+            return callIdentityInternal((client) =>
+                client
+                    .listCostCentreAssignmentsForCentre({
+                        organizationId: currentOrganizationId(),
+                        costCentreId,
+                    })
+                    .pipe(Effect.map((result) => result.rows))
+            )
+        }
+
+        findAssignment(
+            id: string
+        ): ReturnType<CostAllocationRepositoryShape['findAssignment']> {
+            return callIdentityInternal((client) =>
+                client.findCostCentreAssignment({
+                    organizationId: currentOrganizationId(),
+                    id,
+                })
+            )
+        }
+
+        findAssignmentByProjectEnvironment(
+            projectId: string,
+            environment: string
+        ): ReturnType<
+            CostAllocationRepositoryShape['findAssignmentByProjectEnvironment']
+        > {
+            return callIdentityInternal((client) =>
+                client.findCostCentreAssignmentByProjectEnvironment({
+                    organizationId: currentOrganizationId(),
+                    projectId,
+                    environment,
+                })
+            )
+        }
+
+        upsertAssignment(
+            input: Parameters<
+                CostAllocationRepositoryShape['upsertAssignment']
+            >[0]
+        ): ReturnType<CostAllocationRepositoryShape['upsertAssignment']> {
+            return callIdentityInternal((client) =>
+                client.upsertCostCentreAssignment({
+                    organizationId: currentOrganizationId(),
+                    input: { ...input },
+                })
+            )
+        }
+
+        deleteAssignment(
+            id: string
+        ): ReturnType<CostAllocationRepositoryShape['deleteAssignment']> {
+            return callIdentityInternal((client) =>
+                client
+                    .deleteCostCentreAssignment({
+                        organizationId: currentOrganizationId(),
+                        id,
+                    })
+                    .pipe(Effect.map((result) => result.deleted))
+            )
+        }
+
+        listBudgets(): ReturnType<
+            CostAllocationRepositoryShape['listBudgets']
+        > {
+            return callIdentityInternal((client) =>
+                client
+                    .listBudgets({ organizationId: currentOrganizationId() })
+                    .pipe(Effect.map((result) => result.rows))
+            )
+        }
+
+        findBudget(
+            id: string
+        ): ReturnType<CostAllocationRepositoryShape['findBudget']> {
+            return callIdentityInternal((client) =>
+                client.findBudget({
+                    organizationId: currentOrganizationId(),
+                    id,
+                })
+            )
+        }
+
+        findBudgetByName(
+            name: string
+        ): ReturnType<CostAllocationRepositoryShape['findBudgetByName']> {
+            return callIdentityInternal((client) =>
+                client.findBudgetByName({
+                    organizationId: currentOrganizationId(),
+                    name,
+                })
+            )
+        }
+
+        insertBudget(
+            input: NewBudget
+        ): ReturnType<CostAllocationRepositoryShape['insertBudget']> {
+            return callIdentityInternal((client) =>
+                client.insertBudget({
+                    organizationId: currentOrganizationId(),
+                    input: {
+                        ...input,
+                        thresholds: [...input.thresholds],
+                        notifyEmails: [...input.notifyEmails],
+                    },
+                })
+            )
+        }
+
+        updateBudget(
+            id: string,
+            patch: BudgetPatch
+        ): ReturnType<CostAllocationRepositoryShape['updateBudget']> {
+            return callIdentityInternal((client) =>
+                client.updateBudget({
+                    organizationId: currentOrganizationId(),
+                    id,
+                    patch: budgetPatchInput(patch),
+                })
+            )
+        }
+
+        deleteBudget(
+            id: string
+        ): ReturnType<CostAllocationRepositoryShape['deleteBudget']> {
+            return callIdentityInternal((client) =>
+                client
+                    .deleteBudget({
+                        organizationId: currentOrganizationId(),
+                        id,
+                    })
+                    .pipe(Effect.map((result) => result.deleted))
+            )
+        }
+
+        budgetsForCostCentre(
+            costCentreId: string
+        ): ReturnType<CostAllocationRepositoryShape['budgetsForCostCentre']> {
+            return callIdentityInternal((client) =>
+                client
+                    .listBudgetsForCostCentre({
+                        organizationId: currentOrganizationId(),
+                        costCentreId,
+                    })
+                    .pipe(Effect.map((result) => result.rows))
+            )
+        }
+
+        listAlertsForPeriod(
+            periodStart: Date
+        ): ReturnType<CostAllocationRepositoryShape['listAlertsForPeriod']> {
+            return callIdentityInternal((client) =>
+                client
+                    .listBudgetAlertsForPeriod({
+                        organizationId: currentOrganizationId(),
+                        periodStart,
+                    })
+                    .pipe(Effect.map((result) => result.rows))
+            )
+        }
+
+        listAlertsSince(
+            since: Date,
+            limit: number
+        ): ReturnType<CostAllocationRepositoryShape['listAlertsSince']> {
+            return callIdentityInternal((client) =>
+                client
+                    .listBudgetAlertsSince({
+                        organizationId: currentOrganizationId(),
+                        since,
+                        limit,
+                    })
+                    .pipe(Effect.map((result) => result.rows))
+            )
+        }
+
+        recordBudgetAlert(
+            input: NewBudgetAlert
+        ): ReturnType<CostAllocationRepositoryShape['recordBudgetAlert']> {
+            return callIdentityInternal((client) =>
+                client.recordBudgetAlert({ ...input })
+            )
+        }
+
+        listPlanPrices(): ReturnType<
+            CostAllocationRepositoryShape['listPlanPrices']
+        > {
+            return callIdentityInternal((client) =>
+                client
+                    .listBillingPlanPrices({})
+                    .pipe(Effect.map((result) => result.rows))
+            )
+        }
+
+        findPlanPrice(
+            planId: string,
+            currency: string,
+            interval: 'month' | 'year'
+        ): ReturnType<CostAllocationRepositoryShape['findPlanPrice']> {
+            return callIdentityInternal((client) =>
+                client.findBillingPlanPrice({ planId, currency, interval })
+            )
+        }
+
+        upsertPlanPrice(
+            input: Parameters<
+                CostAllocationRepositoryShape['upsertPlanPrice']
+            >[0]
+        ): ReturnType<CostAllocationRepositoryShape['upsertPlanPrice']> {
+            return callIdentityInternal((client) =>
+                client.upsertBillingPlanPrice({ ...input })
+            )
+        }
     }
 }

@@ -1,0 +1,29 @@
+{
+  "name": "auth-missing-token",
+  "description": "A request without an Authorization header is rejected by the transport with 401 UNAUTHENTICATED.",
+  "procedure": "meta.info",
+  "category": "auth",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/meta",
+    "headers": {
+      "accept": "application/json"
+    }
+  },
+  "expect": {
+    "status": 401,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "UNAUTHENTICATED",
+      "message": "Missing or malformed bearer token"
+    }
+  }
+}

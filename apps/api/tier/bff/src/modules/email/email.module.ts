@@ -1,22 +1,23 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { NotificationRepository } from '@deployer/shared/core/modules/notifications/index'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
+
+import { NotificationRepository } from '../notifications/remote/notification.repository'
 
 import { EmailController } from './controllers/email.controller'
 import { EmailEnvPort } from './email.ports'
 import { EmailSettingsService } from './services/email-settings.service'
-
-import type { Context } from 'effect'
 
 /**
  * Email delivery — the SMTP transport is configured in the environment; this
  * module owns only the non-secret email channel (recipients + enabled) and the
  * real test send.
  *
- * It builds its own `NotificationRepository` over the BFF's global database
- * rather than importing the whole notifications consumer: it must not register
- * the outbox consumer a second time.
+ * The channel row and delivery ledger live in identity's tables; this module
+ * reaches them through the remote `NotificationRepository` adapter and signs a
+ * system-actor claim for each call. It does not import the shared notifications
+ * module, so no outbox consumer or digest worker is registered a second time.
  */
 export class EmailModule extends createModuleContext(
     {
@@ -29,10 +30,7 @@ export class EmailModule extends createModuleContext(
             },
             {
                 provide: NotificationRepository,
-                useFactory: (
-                    database: Context.Service.Shape<typeof DatabasePort>
-                ) => new NotificationRepository.live(database),
-                inject: [DatabasePort],
+                useClass: NotificationRepository.live,
             },
             {
                 provide: EmailSettingsService,
@@ -40,5 +38,6 @@ export class EmailModule extends createModuleContext(
             },
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

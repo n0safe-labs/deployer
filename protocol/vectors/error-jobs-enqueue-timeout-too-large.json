@@ -1,0 +1,33 @@
+{
+  "name": "error-jobs-enqueue-timeout-too-large",
+  "description": "jobs.enqueue rejects timeoutSeconds=3601 above the maximum of 3600 with 400 BAD_REQUEST.",
+  "procedure": "jobs.enqueue",
+  "category": "limits",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/jobs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    },
+    "body": {
+      "command": "echo hi",
+      "timeoutSeconds": 3601
+    }
+  },
+  "expect": {
+    "status": 400,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "BAD_REQUEST"
+    }
+  }
+}

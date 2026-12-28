@@ -16,6 +16,17 @@ import { GossipSettings } from '../roster-gossip/roster-gossip.service'
 
 const PATH = ['roster', 'platformSecret']
 const PEER_CONCURRENCY = 8
+const CAUSE_LIMIT = 300
+
+const boundedCause = (error: unknown, secrets: readonly string[]): string => {
+    let raw = (error instanceof Error ? error.message : String(error))
+        .replace(/\s+/g, ' ')
+        .trim()
+    for (const secret of secrets) {
+        if (secret.length > 0) raw = raw.split(secret).join('[redacted]')
+    }
+    return raw.slice(0, CAUSE_LIMIT)
+}
 
 export type PlatformSecretSyncShape = {
     /**
@@ -103,7 +114,7 @@ export class PlatformSecretSync extends Context.Service<
                 const merged = mergePlatformSecretRing(local, best)
                 if (merged === null) return false
 
-                yield* state
+                const configured = yield* state
                     .configure({
                         platformSecret: merged.value,
                         platformSecretUpdatedAt: new Date().toISOString(),
@@ -114,7 +125,20 @@ export class PlatformSecretSync extends Context.Service<
                             })
                         ),
                     })
-                    .pipe(Effect.catch(() => Effect.succeed(undefined)))
+                    .pipe(
+                        Effect.as(true),
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Failed to adopt platform secret generation ${String(merged.generation)}: ${boundedCause(error, [
+                                    merged.value,
+                                    ...merged.previous.map(
+                                        (entry) => entry.value
+                                    ),
+                                ])}`
+                            ).pipe(Effect.as(false))
+                        )
+                    )
+                if (!configured) return false
                 yield* Effect.logInfo(
                     `Adopted platform secret generation ${String(merged.generation)} from a peer`
                 )

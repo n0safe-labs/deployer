@@ -1,0 +1,27 @@
+{
+  "name": "discovery-list-happy",
+  "description": "discovery.list returns the services wrapper with runtime service rows.",
+  "procedure": "discovery.list",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/discovery/services",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-discovery-services.schema.json"
+  }
+}

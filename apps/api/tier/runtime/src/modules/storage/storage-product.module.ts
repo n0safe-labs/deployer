@@ -1,9 +1,9 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { RuntimeProjectAccessModule } from '../../core/project-access/runtime-project-access.module'
 
-import { RuntimeDb } from '../../core/database/runtime-db'
 import { BucketCredentialIssuerPort } from '../deployment/storage/buckets/bucket-credential-issuer.port'
 import { BucketS3Transport } from '../deployment/storage/buckets/bucket-s3-transport.port'
 import { createMinioAdminClient } from '../deployment/storage/buckets/minio-admin/minio-admin.client'
@@ -37,71 +37,76 @@ import { StorageProductTransport } from './storage-product.ports'
  * the policy service then fails with the typed `ObjectStorageUnavailable`
  * (HTTP 424) instead of pretending a policy was applied.
  */
-export class StorageProductModule extends createModuleContext({
-    imports: [
-        DatabaseModule,
-        ProjectCoreModule,
-        EnvModule,
-        StorageBucketsModule,
-    ],
-    controllers: [StorageProductController],
-    providers: [
-        effectHostProvider(),
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
-        {
-            provide: ObjectStorageConfigPort,
-            useFactory: (env: EnvService): ObjectStorageConfig =>
-                resolveObjectStorageConfig({
-                    ...process.env,
-                    ...env.values,
-                }),
-            inject: [EnvService],
-        },
-        {
-            provide: BucketS3Transport,
-            useValue: { now: () => new Date() },
-        },
-        {
-            provide: BucketCredentialIssuerPort,
-            useFactory: (config: ObjectStorageConfig) =>
-                createMinioAdminClient({
-                    backend: config.backend,
-                    endpoint: config.endpoint,
-                    region: config.region,
-                    credentials:
-                        config.accessKeyId !== null &&
-                        config.secretAccessKey !== null
-                            ? {
-                                  accessKeyId: config.accessKeyId,
-                                  secretAccessKey: config.secretAccessKey,
-                              }
-                            : null,
-                }),
-            inject: [ObjectStorageConfigPort],
-        },
-        {
-            provide: StorageBucketRepository,
-            useValue: StorageBucketRepository.live,
-        },
-        {
-            provide: StorageProductTransport,
-            useValue: { now: () => new Date() },
-        },
-        {
-            provide: BucketPolicyRepository,
-            useValue: BucketPolicyRepository.live,
-        },
-        {
-            provide: BucketCredentialRepository,
-            useValue: BucketCredentialRepository.live,
-        },
-        {
-            provide: BucketPolicyService,
-            useValue: BucketPolicyService.live,
-        },
-        {
-            provide: BucketCredentialsService,
-            useValue: BucketCredentialsService.live,
-        },
-    ],
-}) {}
+export class StorageProductModule extends createModuleContext(
+    {
+        imports: [
+            DatabaseModule,
+            RuntimeProjectAccessModule,
+            EnvModule,
+            StorageBucketsModule,
+        ],
+        controllers: [StorageProductController],
+        providers: [
+            effectHostProvider(),
+            // The policy and credential repositories yield the shared
+            // `DatabasePort` when a method runs; `DatabaseModule` exports it,
+            // and it is extra context here.
+            {
+                provide: ObjectStorageConfigPort,
+                useFactory: (env: EnvService): ObjectStorageConfig =>
+                    resolveObjectStorageConfig({
+                        ...process.env,
+                        ...env.values,
+                    }),
+                inject: [EnvService],
+            },
+            {
+                provide: BucketS3Transport,
+                useValue: { now: () => new Date() },
+            },
+            {
+                provide: BucketCredentialIssuerPort,
+                useFactory: (config: ObjectStorageConfig) =>
+                    createMinioAdminClient({
+                        backend: config.backend,
+                        endpoint: config.endpoint,
+                        region: config.region,
+                        credentials:
+                            config.accessKeyId !== null &&
+                            config.secretAccessKey !== null
+                                ? {
+                                      accessKeyId: config.accessKeyId,
+                                      secretAccessKey: config.secretAccessKey,
+                                  }
+                                : null,
+                    }),
+                inject: [ObjectStorageConfigPort],
+            },
+            {
+                provide: StorageBucketRepository,
+                useValue: StorageBucketRepository.live,
+            },
+            {
+                provide: StorageProductTransport,
+                useValue: { now: () => new Date() },
+            },
+            {
+                provide: BucketPolicyRepository,
+                useValue: BucketPolicyRepository.live,
+            },
+            {
+                provide: BucketCredentialRepository,
+                useValue: BucketCredentialRepository.live,
+            },
+            {
+                provide: BucketPolicyService,
+                useValue: BucketPolicyService.live,
+            },
+            {
+                provide: BucketCredentialsService,
+                useValue: BucketCredentialsService.live,
+            },
+        ],
+    },
+    DatabasePort
+) {}

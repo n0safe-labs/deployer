@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, lt, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import {
     dockerImageSecurityScanHistory,
     dockerImageSecurityScans,
@@ -12,17 +11,16 @@ import {
 } from '@deployer/shared/core/utils/keyset-cursor.utils'
 
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { deriveScanStatus } from './docker-image-scanner/docker-image-scanner.types'
 import { tolerateMissingScanTable } from './tolerate-missing-scan-table/tolerate-missing-scan-table'
 
 import type { RawImageSecurityScan } from './docker-image-scanner/docker-image-scanner.types'
 import type { PersistedScanRow } from './scan-storage/scan-storage'
-
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 export type SaveScanInput = {
     readonly imageId: string
@@ -59,20 +57,20 @@ export type DockerImageScansStoreShape = {
     /** The newest stored scan for any of these identifiers (highest generation, then latest update), or null. */
     readonly findLatest: (
         identifiers: readonly string[]
-    ) => Effect.Effect<PersistedScanRow | null, DbError, DbRequirements>
+    ) => Effect.Effect<PersistedScanRow | null, StorageFailure, DatabasePort>
     /** When this generation was last scanned, or null when it never was. */
     readonly lastUpdated: (
         identifier: string,
         generation: number
-    ) => Effect.Effect<Date | null, DbError, DbRequirements>
+    ) => Effect.Effect<Date | null, StorageFailure, DatabasePort>
     /** Stored history for one image, newest first, with a keyset cursor; an empty page when the table does not exist. */
     readonly history: (
         input: ScanHistoryInput
-    ) => Effect.Effect<ScanHistoryPage, DbError, DbRequirements>
+    ) => Effect.Effect<ScanHistoryPage, StorageFailure, DatabasePort>
     /** Keep the scan in the history (once per content hash) and as the generation's current scan. */
     readonly save: (
         input: SaveScanInput
-    ) => Effect.Effect<void, DbError, DbRequirements>
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
 }
 
 /** Stored image security scans; a constant that reads the database from the Effect context when it runs. */
@@ -84,9 +82,10 @@ export class DockerImageScansStore extends Context.Service<
         findLatest = (identifiers: readonly string[]) =>
             identifiers.length === 0
                 ? Effect.succeed(null)
-                : Effect.flatMap(RuntimeDb, (database) =>
-                      database.use(async (db) => {
-                          const rows = await db
+                : Effect.gen(function* () {
+                      const database = yield* DatabasePort
+                      const rows = yield* storage(database, (db) =>
+                          db
                               .select({
                                   vulnerabilities:
                                       dockerImageSecurityScans.vulnerabilities,
@@ -109,14 +108,15 @@ export class DockerImageScansStore extends Context.Service<
                                   desc(dockerImageSecurityScans.lastUpdated)
                               )
                               .limit(1)
-                          return rows[0] ?? null
-                      })
-                  ).pipe(tolerateMissingScanTable(null))
+                      )
+                      return rows[0] ?? null
+                  }).pipe(tolerateMissingScanTable(null))
 
         lastUpdated = (identifier: string, generation: number) =>
-            Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    const rows = await db
+            Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
                         .select({
                             lastUpdated: dockerImageSecurityScans.lastUpdated,
                         })
@@ -134,144 +134,156 @@ export class DockerImageScansStore extends Context.Service<
                             )
                         )
                         .limit(1)
-                    return rows[0]?.lastUpdated ?? null
-                })
-            ).pipe(tolerateMissingScanTable(null))
+                )
+                return rows[0]?.lastUpdated ?? null
+            }).pipe(tolerateMissingScanTable(null))
 
         history = (input: ScanHistoryInput) =>
-            Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    const cursor = decodeKeysetCursor(input.cursor)
-                    const usableCursor =
-                        cursor?.sortBy === 'createdAt' ? cursor : null
-                    const cursorDate =
-                        usableCursor === null
-                            ? null
-                            : new Date(usableCursor.value)
-                    const cursorInstant =
-                        cursorDate !== null &&
-                        !Number.isNaN(cursorDate.getTime())
-                            ? cursorDate
-                            : null
+            Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const cursor = decodeKeysetCursor(input.cursor)
+                        const usableCursor =
+                            cursor?.sortBy === 'createdAt' ? cursor : null
+                        const cursorDate =
+                            usableCursor === null
+                                ? null
+                                : new Date(usableCursor.value)
+                        const cursorInstant =
+                            cursorDate !== null &&
+                            !Number.isNaN(cursorDate.getTime())
+                                ? cursorDate
+                                : null
 
-                    const rows = await db
-                        .select({
-                            id: dockerImageSecurityScanHistory.id,
-                            imageId: dockerImageSecurityScanHistory.imageId,
-                            scanHash: dockerImageSecurityScanHistory.scanHash,
-                            scanStatus:
-                                dockerImageSecurityScanHistory.scanStatus,
-                            scannedAt: dockerImageSecurityScanHistory.createdAt,
-                            scanSummary:
-                                dockerImageSecurityScanHistory.scanSummary,
-                            vulnerabilities:
-                                dockerImageSecurityScanHistory.vulnerabilities,
-                        })
-                        .from(dockerImageSecurityScanHistory)
-                        .where(
-                            and(
-                                eq(
+                        const rows = yield* db
+                            .select({
+                                id: dockerImageSecurityScanHistory.id,
+                                imageId:
                                     dockerImageSecurityScanHistory.imageId,
-                                    input.imageId
-                                ),
-                                cursorInstant !== null && usableCursor !== null
-                                    ? or(
-                                          lt(
-                                              dockerImageSecurityScanHistory.createdAt,
-                                              cursorInstant
-                                          ),
-                                          and(
-                                              eq(
+                                scanHash:
+                                    dockerImageSecurityScanHistory.scanHash,
+                                scanStatus:
+                                    dockerImageSecurityScanHistory.scanStatus,
+                                scannedAt:
+                                    dockerImageSecurityScanHistory.createdAt,
+                                scanSummary:
+                                    dockerImageSecurityScanHistory.scanSummary,
+                                vulnerabilities:
+                                    dockerImageSecurityScanHistory.vulnerabilities,
+                            })
+                            .from(dockerImageSecurityScanHistory)
+                            .where(
+                                and(
+                                    eq(
+                                        dockerImageSecurityScanHistory.imageId,
+                                        input.imageId
+                                    ),
+                                    cursorInstant !== null &&
+                                    usableCursor !== null
+                                        ? or(
+                                              lt(
                                                   dockerImageSecurityScanHistory.createdAt,
                                                   cursorInstant
                                               ),
-                                              lt(
-                                                  dockerImageSecurityScanHistory.id,
-                                                  usableCursor.id
+                                              and(
+                                                  eq(
+                                                      dockerImageSecurityScanHistory.createdAt,
+                                                      cursorInstant
+                                                  ),
+                                                  lt(
+                                                      dockerImageSecurityScanHistory.id,
+                                                      usableCursor.id
+                                                  )
                                               )
                                           )
-                                      )
-                                    : undefined
+                                        : undefined
+                                )
                             )
-                        )
-                        .orderBy(
-                            desc(dockerImageSecurityScanHistory.createdAt),
-                            desc(dockerImageSecurityScanHistory.id)
-                        )
-                        .limit(input.limit + 1)
+                            .orderBy(
+                                desc(dockerImageSecurityScanHistory.createdAt),
+                                desc(dockerImageSecurityScanHistory.id)
+                            )
+                            .limit(input.limit + 1)
 
-                    const page = rows.slice(0, input.limit)
-                    const last = page[page.length - 1]
+                        const page = rows.slice(0, input.limit)
+                        const last = page[page.length - 1]
 
-                    return {
-                        items: page,
-                        nextCursor:
-                            rows.length > input.limit && last !== undefined
-                                ? encodeKeysetCursor({
-                                      sortBy: 'createdAt',
-                                      value: last.scannedAt.toISOString(),
-                                      id: last.id,
-                                  })
-                                : null,
-                    }
-                })
-            ).pipe(tolerateMissingScanTable({ items: [], nextCursor: null }))
+                        return {
+                            items: page,
+                            nextCursor:
+                                rows.length > input.limit && last !== undefined
+                                    ? encodeKeysetCursor({
+                                          sortBy: 'createdAt',
+                                          value: last.scannedAt.toISOString(),
+                                          id: last.id,
+                                      })
+                                    : null,
+                        }
+                    })
+                )
+            }).pipe(tolerateMissingScanTable({ items: [], nextCursor: null }))
 
         save = (input: SaveScanInput) =>
-            Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    const now = new Date()
-                    const { scan } = input
-                    const scanStatus = deriveScanStatus(
-                        scan.scanSummary.scanners
-                    )
+            Effect.gen(function* () {
+                const database = yield* DatabasePort
+                yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const now = new Date()
+                        const { scan } = input
+                        const scanStatus = deriveScanStatus(
+                            scan.scanSummary.scanners
+                        )
 
-                    await db
-                        .insert(dockerImageSecurityScanHistory)
-                        .values({
-                            imageId: input.imageId,
-                            imageIdentifierNormalized:
-                                input.imageIdentifierNormalized,
-                            imageGeneration: input.imageGeneration,
-                            scanHash: input.scanHash,
-                            vulnerabilities: scan.vulnerabilities,
-                            scanSummary: scan.scanSummary,
-                            scanStatus,
-                            createdAt: now,
-                        })
-                        .onConflictDoNothing({
-                            target: [dockerImageSecurityScanHistory.scanHash],
-                        })
-
-                    await db
-                        .insert(dockerImageSecurityScans)
-                        .values({
-                            imageId: input.imageId,
-                            imageIdentifierNormalized:
-                                input.imageIdentifierNormalized,
-                            imageGeneration: input.imageGeneration,
-                            vulnerabilities: scan.vulnerabilities,
-                            scanSummary: scan.scanSummary,
-                            scanStatus,
-                            lastUpdated: now,
-                            updatedAt: now,
-                        })
-                        .onConflictDoUpdate({
-                            target: [
-                                dockerImageSecurityScans.imageIdentifierNormalized,
-                                dockerImageSecurityScans.imageGeneration,
-                            ],
-                            set: {
+                        yield* db
+                            .insert(dockerImageSecurityScanHistory)
+                            .values({
                                 imageId: input.imageId,
+                                imageIdentifierNormalized:
+                                    input.imageIdentifierNormalized,
+                                imageGeneration: input.imageGeneration,
+                                scanHash: input.scanHash,
+                                vulnerabilities: scan.vulnerabilities,
+                                scanSummary: scan.scanSummary,
+                                scanStatus,
+                                createdAt: now,
+                            })
+                            .onConflictDoNothing({
+                                target: [
+                                    dockerImageSecurityScanHistory.scanHash,
+                                ],
+                            })
+
+                        yield* db
+                            .insert(dockerImageSecurityScans)
+                            .values({
+                                imageId: input.imageId,
+                                imageIdentifierNormalized:
+                                    input.imageIdentifierNormalized,
                                 imageGeneration: input.imageGeneration,
                                 vulnerabilities: scan.vulnerabilities,
                                 scanSummary: scan.scanSummary,
                                 scanStatus,
                                 lastUpdated: now,
                                 updatedAt: now,
-                            },
-                        })
-                })
-            ).pipe(tolerateMissingScanTable(undefined))
+                            })
+                            .onConflictDoUpdate({
+                                target: [
+                                    dockerImageSecurityScans.imageIdentifierNormalized,
+                                    dockerImageSecurityScans.imageGeneration,
+                                ],
+                                set: {
+                                    imageId: input.imageId,
+                                    imageGeneration: input.imageGeneration,
+                                    vulnerabilities: scan.vulnerabilities,
+                                    scanSummary: scan.scanSummary,
+                                    scanStatus,
+                                    lastUpdated: now,
+                                    updatedAt: now,
+                                },
+                            })
+                    })
+                ).pipe(Effect.asVoid)
+            }).pipe(tolerateMissingScanTable(undefined))
     }
 }

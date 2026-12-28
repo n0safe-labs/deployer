@@ -11,7 +11,6 @@ import type {
     TemplateUpdateInput,
 } from '@deployer/contracts-entities'
 import { templateConfigSchema } from '@deployer/contracts-entities'
-import type { DbError } from '@deployer/effect-infra'
 import type {
     TemplateInstallInput,
     TemplateListInput,
@@ -28,10 +27,13 @@ import {
     ProjectConflict,
     ResourceNotFound,
 } from '@/modules/project/domain/project/project.errors'
-import { attempt } from '@/modules/project/project-effects'
+import type { AttemptFailure } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 
 type TemplateRow = typeof deploymentTemplates.$inferSelect
 type InstallationRow = typeof templateInstallations.$inferSelect
@@ -137,10 +139,9 @@ export function toTemplateInstallation(
 
 export class TemplateStoreImpl {
     list(input: TemplateListInput = {} as TemplateListInput) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const result = await listBuilder(input.filter)
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const result = yield* listBuilder(input.filter)
                     .filter({
                         id: deploymentTemplates.id,
                         kind: deploymentTemplates.kind,
@@ -176,21 +177,20 @@ export class TemplateStoreImpl {
                     meta: result.meta,
                 }
             })
-        })
+        )
     }
 
     findById(id: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(deploymentTemplates)
                     .where(eq(deploymentTemplates.id, id))
                     .limit(1)
                 return row === undefined ? null : toDeploymentTemplate(row)
             })
-        })
+        )
     }
 
     /**
@@ -201,10 +201,9 @@ export class TemplateStoreImpl {
      * detail read want the current version, which is the highest semver.
      */
     findByKey(key: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
                     .select()
                     .from(deploymentTemplates)
                     .where(eq(deploymentTemplates.key, key))
@@ -221,15 +220,14 @@ export class TemplateStoreImpl {
                 )
                 return row === undefined ? null : toDeploymentTemplate(row)
             })
-        })
+        )
     }
 
     /** One exact row of a key. The precheck/install resolver must never guess. */
     findByKeyAndVersion(key: string, version: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(deploymentTemplates)
                     .where(
@@ -241,15 +239,14 @@ export class TemplateStoreImpl {
                     .limit(1)
                 return row === undefined ? null : toDeploymentTemplate(row)
             })
-        })
+        )
     }
 
     /** Every stored row of a key, newest first by semver. */
     findVersionsByKey(key: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
                     .select()
                     .from(deploymentTemplates)
                     .where(eq(deploymentTemplates.key, key))
@@ -259,18 +256,17 @@ export class TemplateStoreImpl {
                     )
                     .map(toDeploymentTemplate)
             })
-        })
+        )
     }
 
     /** The exact rows a manifest/import names, for a conflict preflight. */
     findVersionsByKeys(
         refs: readonly { readonly key: string; readonly version: string }[]
     ) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 if (refs.length === 0) return []
-                const rows = await db
+                const rows = yield* db
                     .select()
                     .from(deploymentTemplates)
                     .where(
@@ -285,7 +281,7 @@ export class TemplateStoreImpl {
                     )
                 return rows.map(toDeploymentTemplate)
             })
-        })
+        )
     }
 
     /**
@@ -305,47 +301,45 @@ export class TemplateStoreImpl {
         isSystem = false
     ) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
-                    .insert(deploymentTemplates)
-                    .values({
-                        id: randomUUID(),
-                        key: input.key,
-                        name: input.name,
-                        description: input.description ?? null,
-                        kind: input.kind,
-                        scope: input.scope,
-                        version: input.version,
-                        status: input.status,
-                        isSystem: input.isSystem || isSystem,
-                        metadata: (input.metadata ??
-                            null) as (typeof deploymentTemplates.$inferInsert)['metadata'],
-                        config: input.config as Record<string, unknown>,
-                        createdBy,
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                    })
-                    .returning()
-                return row === undefined ? null : toDeploymentTemplate(row)
-            }).pipe(
-                Effect.flatMap((created) =>
-                    created === null
-                        ? Effect.fail(
-                              new ProjectConflict({
-                                  reason: `Template "${input.key}" could not be created`,
-                              })
-                          )
-                        : Effect.succeed(created)
-                )
+            const created = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .insert(deploymentTemplates)
+                        .values({
+                            id: randomUUID(),
+                            key: input.key,
+                            name: input.name,
+                            description: input.description ?? null,
+                            kind: input.kind,
+                            scope: input.scope,
+                            version: input.version,
+                            status: input.status,
+                            isSystem: input.isSystem || isSystem,
+                            metadata: (input.metadata ??
+                                null) as (typeof deploymentTemplates.$inferInsert)['metadata'],
+                            config: input.config as Record<string, unknown>,
+                            createdBy,
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        .returning()
+                    return row === undefined ? null : toDeploymentTemplate(row)
+                })
             )
+            if (created === null) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `Template "${input.key}" could not be created`,
+                    })
+                )
+            }
+            return created
         })
     }
 
     update(id: string, input: TemplateUpdateInput) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 const updates: Partial<
                     typeof deploymentTemplates.$inferInsert
                 > = { updatedAt: new Date() }
@@ -360,43 +354,41 @@ export class TemplateStoreImpl {
                     updates.metadata = input.metadata
                 if (input.config !== undefined) updates.config = input.config
 
-                const [row] = await db
+                const [row] = yield* db
                     .update(deploymentTemplates)
                     .set(updates)
                     .where(eq(deploymentTemplates.id, id))
                     .returning()
                 return row === undefined ? null : toDeploymentTemplate(row)
             })
-        })
+        )
     }
 
     /** System templates are never deletable through the API; the guard lives in the service. */
     delete(id: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .delete(deploymentTemplates)
                     .where(eq(deploymentTemplates.id, id))
                     .returning()
                 return row !== undefined
             })
-        })
+        )
     }
 
     /** The stored catalogue revision; 0 when the seeder never wrote one. */
     getCatalogueRevision() {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ revision: templateCatalogueState.revision })
                     .from(templateCatalogueState)
                     .where(eq(templateCatalogueState.key, 'catalogue'))
                     .limit(1)
                 return row?.revision ?? 0
             })
-        })
+        )
     }
 
     /**
@@ -410,9 +402,8 @@ export class TemplateStoreImpl {
      * share a key/version is theirs.
      */
     reconcileCatalogue(rows: readonly CatalogueVersionRow[], revision: number) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 const now = new Date()
                 const refs = rows.map((row) =>
                     and(
@@ -423,7 +414,7 @@ export class TemplateStoreImpl {
                 const existingRows =
                     refs.length === 0
                         ? []
-                        : await db
+                        : yield* db
                               .select()
                               .from(deploymentTemplates)
                               .where(or(...refs))
@@ -465,7 +456,7 @@ export class TemplateStoreImpl {
                         skipped += 1
                         continue
                     }
-                    await db
+                    yield* db
                         .update(deploymentTemplates)
                         .set({
                             config: row.template.config as Record<
@@ -482,7 +473,7 @@ export class TemplateStoreImpl {
 
                 let inserted = 0
                 if (missing.length > 0) {
-                    const written = await db
+                    const written = yield* db
                         .insert(deploymentTemplates)
                         .values(
                             missing.map((row) =>
@@ -500,7 +491,7 @@ export class TemplateStoreImpl {
                     skipped += missing.length - inserted
                 }
 
-                await db
+                yield* db
                     .insert(templateCatalogueState)
                     .values({
                         key: 'catalogue',
@@ -513,7 +504,7 @@ export class TemplateStoreImpl {
                     })
                 return { inserted, updated, skipped }
             })
-        })
+        )
     }
 
     /**
@@ -521,10 +512,9 @@ export class TemplateStoreImpl {
      * No dedicated column: the registry is provenance inside the metadata JSON.
      */
     listRegistryRows() {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
                     .select()
                     .from(deploymentTemplates)
                     .where(
@@ -532,7 +522,7 @@ export class TemplateStoreImpl {
                     )
                 return rows.map(toDeploymentTemplate)
             })
-        })
+        )
     }
 
     /**
@@ -540,12 +530,11 @@ export class TemplateStoreImpl {
      * one that already exists (the importer has already refused operator rows).
      */
     upsertRegistryVersions(rows: readonly CatalogueVersionRow[]) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 if (rows.length === 0) return { inserted: 0, updated: 0 }
                 const now = new Date()
-                const existingRows = await db
+                const existingRows = yield* db
                     .select({
                         id: deploymentTemplates.id,
                         key: deploymentTemplates.key,
@@ -582,7 +571,7 @@ export class TemplateStoreImpl {
                 )
                 let inserted = 0
                 if (missing.length > 0) {
-                    const written = await db
+                    const written = yield* db
                         .insert(deploymentTemplates)
                         .values(
                             missing.map((row) => ({
@@ -607,7 +596,7 @@ export class TemplateStoreImpl {
                         versionRef(row.template.key, row.template.version)
                     )
                     if (existing === undefined) continue
-                    await db
+                    yield* db
                         .update(deploymentTemplates)
                         .set(catalogueUpdateValues(row, now))
                         .where(eq(deploymentTemplates.id, existing.id))
@@ -615,7 +604,7 @@ export class TemplateStoreImpl {
                 }
                 return { inserted, updated }
             })
-        })
+        )
     }
 
     createInstallation(input: {
@@ -627,41 +616,42 @@ export class TemplateStoreImpl {
         createdBy: string
     }) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use(async (db) => {
-                const inserted = await db
-                    .insert(templateInstallations)
-                    .values({
-                        id: randomUUID(),
-                        templateId: input.template.id,
-                        templateKey: input.template.key,
-                        templateVersion: input.template.version,
-                        projectId: input.projectId,
-                        environmentId: input.environmentId,
-                        serviceId: input.serviceId,
-                        name: input.install.name ?? input.template.key,
-                        status: 'installed',
-                        createdBy: input.createdBy,
-                        metadata: {
-                            environment: input.install.environment,
-                            templateKind: input.template.kind,
-                            // Provenance, not values: the override values are
-                            // already in the service env, and recording them
-                            // again would duplicate a secret in a second row.
-                            envOverrideKeys: Object.keys(input.install.env),
-                            ...(input.install.idempotencyKey === undefined
-                                ? {}
-                                : {
-                                      idempotencyKey:
-                                          input.install.idempotencyKey,
-                                  }),
-                        },
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                    })
-                    .returning()
-                return inserted
-            })
+            const row = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [inserted] = yield* db
+                        .insert(templateInstallations)
+                        .values({
+                            id: randomUUID(),
+                            templateId: input.template.id,
+                            templateKey: input.template.key,
+                            templateVersion: input.template.version,
+                            projectId: input.projectId,
+                            environmentId: input.environmentId,
+                            serviceId: input.serviceId,
+                            name: input.install.name ?? input.template.key,
+                            status: 'installed',
+                            createdBy: input.createdBy,
+                            metadata: {
+                                environment: input.install.environment,
+                                templateKind: input.template.kind,
+                                // Provenance, not values: the override values are
+                                // already in the service env, and recording them
+                                // again would duplicate a secret in a second row.
+                                envOverrideKeys: Object.keys(input.install.env),
+                                ...(input.install.idempotencyKey === undefined
+                                    ? {}
+                                    : {
+                                          idempotencyKey:
+                                              input.install.idempotencyKey,
+                                      }),
+                            },
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        .returning()
+                    return inserted
+                })
+            )
             if (row === undefined) {
                 return yield* Effect.fail(
                     new ProjectConflict({
@@ -674,17 +664,16 @@ export class TemplateStoreImpl {
     }
 
     findInstallationById(installationId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(templateInstallations)
                     .where(eq(templateInstallations.id, installationId))
                     .limit(1)
                 return row === undefined ? null : toTemplateInstallation(row)
             })
-        })
+        )
     }
 
     /**
@@ -695,10 +684,9 @@ export class TemplateStoreImpl {
      * here because the key is only consulted at the start of an install.
      */
     findInstallationByIdempotencyKey(key: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(templateInstallations)
                     .where(
@@ -708,7 +696,7 @@ export class TemplateStoreImpl {
                     .limit(1)
                 return row === undefined ? null : toTemplateInstallation(row)
             })
-        })
+        )
     }
 
     /**
@@ -724,32 +712,33 @@ export class TemplateStoreImpl {
         }
     ): Effect.Effect<
         TemplateInstallation,
-        DbError | ResourceNotFound,
-        DatabasePort | ProjectDb
+        AttemptFailure | ResourceNotFound,
+        DatabasePort
     > {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use(async (db) => {
-                const [existing] = await db
-                    .select()
-                    .from(templateInstallations)
-                    .where(eq(templateInstallations.id, installationId))
-                    .limit(1)
-                if (existing === undefined) return []
-                const updated = await db
-                    .update(templateInstallations)
-                    .set({
-                        status: 'failed',
-                        metadata: {
-                            ...(existing.metadata ?? {}),
-                            installFailure: failure,
-                        },
-                        updatedAt: new Date(),
-                    })
-                    .where(eq(templateInstallations.id, installationId))
-                    .returning()
-                return updated
-            })
+            const row = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [existing] = yield* db
+                        .select()
+                        .from(templateInstallations)
+                        .where(eq(templateInstallations.id, installationId))
+                        .limit(1)
+                    if (existing === undefined) return undefined
+                    const [updated] = yield* db
+                        .update(templateInstallations)
+                        .set({
+                            status: 'failed',
+                            metadata: {
+                                ...(existing.metadata ?? {}),
+                                installFailure: failure,
+                            },
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(templateInstallations.id, installationId))
+                        .returning()
+                    return updated
+                })
+            )
             if (row === undefined) {
                 return yield* Effect.fail(
                     new ResourceNotFound({
@@ -786,12 +775,11 @@ export class TemplateStoreImpl {
         transformIds: readonly string[]
     }) {
         return Effect.gen({ self: this }, function* () {
-            const database = yield* ProjectDb
             const now = new Date()
-            return yield* database.transaction(
+            return yield* projectTransaction((tx) =>
                 Effect.gen(function* () {
-                    const outcome = yield* database.use(async (db) => {
-                        const [source] = await db
+                    const outcome = yield* Effect.gen(function* () {
+                        const [source] = yield* tx
                             .select()
                             .from(deploymentTemplates)
                             .where(eq(deploymentTemplates.id, input.templateId))
@@ -805,7 +793,7 @@ export class TemplateStoreImpl {
 
                         const installationRows =
                             input.installationId === undefined
-                                ? await db
+                                ? yield* tx
                                       .select()
                                       .from(templateInstallations)
                                       .where(
@@ -820,7 +808,7 @@ export class TemplateStoreImpl {
                                               )
                                           )
                                       )
-                                : await db
+                                : yield* tx
                                       .select()
                                       .from(templateInstallations)
                                       .where(
@@ -856,7 +844,7 @@ export class TemplateStoreImpl {
                             }
                         }
 
-                        const [existingTarget] = await db
+                        const [existingTarget] = yield* tx
                             .select()
                             .from(deploymentTemplates)
                             .where(
@@ -881,7 +869,7 @@ export class TemplateStoreImpl {
 
                         let target = existingTarget
                         if (target === undefined) {
-                            const inserted = await db
+                            const inserted = yield* tx
                                 .insert(deploymentTemplates)
                                 .values({
                                     id: randomUUID(),
@@ -910,7 +898,7 @@ export class TemplateStoreImpl {
                             if (target === undefined) {
                                 // A concurrent apply inserted it first; the
                                 // unique (key, version) index decides, so re-read.
-                                const [reread] = await db
+                                const [reread] = yield* tx
                                     .select()
                                     .from(deploymentTemplates)
                                     .where(
@@ -935,7 +923,7 @@ export class TemplateStoreImpl {
                         const targetRow = target
 
                         for (const installation of installationRows) {
-                            await db
+                            yield* tx
                                 .update(templateInstallations)
                                 .set({
                                     templateId: targetRow.id,
@@ -1023,20 +1011,18 @@ export class TemplateStoreImpl {
 
     /** Remove the provenance row of an install the runtime refused. */
     deleteInstallation(installationId: string) {
-        return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use(async (db) => {
-                await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                yield* db
                     .delete(templateInstallations)
                     .where(eq(templateInstallations.id, installationId))
             })
-        })
+        )
     }
 
     findInstallations(input: { projectId?: string; templateId?: string }) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 const filters: SQL[] = []
                 if (input.projectId)
                     filters.push(
@@ -1046,7 +1032,7 @@ export class TemplateStoreImpl {
                     filters.push(
                         eq(templateInstallations.templateId, input.templateId)
                     )
-                const rows = await db
+                const rows = yield* db
                     .select()
                     .from(templateInstallations)
                     .where(filters.length > 0 ? and(...filters) : sql`true`)
@@ -1054,7 +1040,7 @@ export class TemplateStoreImpl {
                     .limit(100)
                 return rows.map(toTemplateInstallation)
             })
-        })
+        )
     }
 
     markInstallationDeployment(
@@ -1063,19 +1049,20 @@ export class TemplateStoreImpl {
         status: TemplateInstallation['status']
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use(async (db) => {
-                const updated = await db
-                    .update(templateInstallations)
-                    .set({
-                        deploymentId,
-                        status,
-                        updatedAt: new Date(),
-                    })
-                    .where(eq(templateInstallations.id, installationId))
-                    .returning()
-                return updated
-            })
+            const row = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [updated] = yield* db
+                        .update(templateInstallations)
+                        .set({
+                            deploymentId,
+                            status,
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(templateInstallations.id, installationId))
+                        .returning()
+                    return updated
+                })
+            )
             if (row === undefined) {
                 return yield* Effect.fail(
                     new ResourceNotFound({

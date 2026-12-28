@@ -1,7 +1,5 @@
 import { Context, Effect } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
@@ -31,14 +29,12 @@ export class OrganizationBootstrap extends Context.Service<
     static readonly live = class OrganizationBootstrapImpl implements OrganizationBootstrapShape {
         onApplicationBootstrap(): Effect.Effect<void, unknown, DatabasePort> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const organizationId = yield* fromAbortable(
-                    () => ensureDefaultOrganization(db),
-                    (cause) => cause
-                )
-                const added = yield* fromAbortable(
-                    () => ensureDefaultMemberships(db, organizationId),
-                    (cause) => cause
+                const database = yield* DatabasePort
+                const organizationId =
+                    yield* ensureDefaultOrganization(database)
+                const added = yield* ensureDefaultMemberships(
+                    database,
+                    organizationId
                 )
                 yield* Effect.log(
                     `organizations: default tenant ready, ${String(added)} membership(s) added`

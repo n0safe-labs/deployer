@@ -91,7 +91,8 @@ const resolveValidated = (
 export const request = (
     req: HttpReq,
     policy: EgressPolicy,
-    options: SafeHttpOptions
+    options: SafeHttpOptions,
+    session: Bun.FetchSession
 ): Effect.Effect<HttpRes, SafeHttpError> =>
     Effect.gen(function* () {
         let url = yield* parseUrl(req.url)
@@ -114,7 +115,7 @@ export const request = (
 
             const response = yield* Effect.tryPromise({
                 try: (signal) =>
-                    fetch(pinned, {
+                    session.fetch(pinned, {
                         method,
                         // The pinned URL carries the IP; the original authority travels as Host (and SNI for https).
                         headers: { ...headers, Host: hop.host },

@@ -16,14 +16,10 @@ import type {
     OnCallScheduleCreate,
     OnCallScheduleUpdate,
 } from '@deployer/bff-contracts'
-import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
-import {
-    OnCallRepository,
-    isValidRotationAnchor,
-    isValidTimeZone,
-    parseHandoffTime,
-    resolveOnCall,
-} from '@deployer/shared/core/modules/notifications/index'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import { isValidRotationAnchor, isValidTimeZone, parseHandoffTime, resolveOnCall } from '@deployer/shared/core/modules/notifications/on-call/on-call'
+
+import { OnCallRepository } from '../remote/on-call.repository'
 import type {
     EscalationStepRow,
     OnCallChannelRow,
@@ -32,7 +28,7 @@ import type {
     OnCallPolicyView,
     OnCallScheduleView,
     OnCallUserRow,
-} from '@deployer/shared/core/modules/notifications/index'
+} from '../remote/types'
 
 import { OnCallInvalidError, OnCallNotFoundError } from '../on-call.errors'
 

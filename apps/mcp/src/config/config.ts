@@ -1,21 +1,18 @@
 /**
  * The connection this MCP server uses.
  *
- * The server is a CLIENT of the public BFF: it never talks to a service, never
- * opens a browser session and never holds a cookie. One token, sent upstream on
- * every read, is the whole credential.
+ * The server is a client of the Deployer Agent API: one bearer/API-key token,
+ * sent upstream on every call, is the whole credential. There is no browser
+ * session and no BFF client here.
  */
-import { nonEmptyString } from '@n0safe-labs/type-guards'
 
-export const DEFAULT_API_URL = 'http://api.deployer.localhost'
+export const DEFAULT_AGENT_API_URL = 'http://127.0.0.1:3114'
 
 export type McpConfig = {
-    /** The BFF origin, with no trailing slash. May include a base path. */
-    readonly apiUrl: string
+    /** The Agent API origin plus optional base path, with no trailing slash. */
+    readonly agentApiUrl: string
     /** Bearer token or `dk_…` API key. Never logged or returned. */
     readonly token: string
-    /** Default project for the project-scoped list tools. */
-    readonly projectId?: string
 }
 
 export class McpConfigError extends Error {
@@ -25,22 +22,23 @@ export class McpConfigError extends Error {
     }
 }
 
-const nonEmpty = (value: string | undefined): string | undefined =>
-    nonEmptyString(value) ?? undefined
-
 /**
- * The env is read once, at process start. A missing token is fatal; the URL has
- * the same local-dev default the CLI uses, because an MCP client that already
- * runs on the node should not need a second setting to reach the BFF.
+ * The env is read once, at process start. A missing token is fatal; the URL
+ * defaults to the local Agent API so an MCP client running on the node needs
+ * only one setting.
  */
 export function readMcpConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
-    const configuredUrl = nonEmpty(env.DEPLOYER_API_URL)
-    const apiUrl = normalizeApiUrl(configuredUrl ?? DEFAULT_API_URL)
+    const configuredUrl = env.DEPLOYER_AGENT_API_URL
+    const agentApiUrl = normalizeAgentApiUrl(
+        configuredUrl === undefined || configuredUrl.trim().length === 0
+            ? DEFAULT_AGENT_API_URL
+            : configuredUrl
+    )
 
-    const token = nonEmpty(env.DEPLOYER_API_TOKEN)
-    if (token === undefined) {
+    const token = env.DEPLOYER_API_TOKEN
+    if (token === undefined || token.trim().length === 0) {
         throw new McpConfigError(
-            'DEPLOYER_API_TOKEN is required: set it to a bearer token or a dk_… API key for the Deployer BFF. This server never uses a browser session.'
+            'DEPLOYER_API_TOKEN is required: set it to a bearer token or a dk_… API key for the Deployer Agent API.'
         )
     }
     if (/\s/u.test(token)) {
@@ -49,33 +47,38 @@ export function readMcpConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
         )
     }
 
-    const projectId = nonEmpty(env.DEPLOYER_PROJECT_ID)
-    return {
-        apiUrl,
-        token,
-        ...(projectId === undefined ? {} : { projectId }),
-    }
+    return { agentApiUrl, token }
 }
 
-/** Absolute, http(s)-only, no embedded credentials, no query or fragment. */
-export function normalizeApiUrl(raw: string): string {
+/** Absolute, http(s)-only, no credentials, no query or fragment. */
+export function normalizeAgentApiUrl(raw: string): string {
     let url: URL
     try {
         url = new URL(raw)
     } catch {
         throw new McpConfigError(
-            'DEPLOYER_API_URL must be an absolute http(s) URL, for example http://api.deployer.localhost.'
+            'DEPLOYER_AGENT_API_URL must be an absolute http(s) URL, for example http://127.0.0.1:3114.'
         )
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        throw new McpConfigError('DEPLOYER_API_URL must use http or https.')
+        throw new McpConfigError(
+            'DEPLOYER_AGENT_API_URL must use http or https.'
+        )
     }
     if (url.username.length > 0 || url.password.length > 0) {
         throw new McpConfigError(
-            'DEPLOYER_API_URL must not contain credentials; put the token in DEPLOYER_API_TOKEN.'
+            'DEPLOYER_AGENT_API_URL must not contain credentials; put the token in DEPLOYER_API_TOKEN.'
         )
     }
-    url.search = ''
-    url.hash = ''
+    if (
+        url.search.length > 0 ||
+        url.hash.length > 0 ||
+        raw.includes('?') ||
+        raw.includes('#')
+    ) {
+        throw new McpConfigError(
+            'DEPLOYER_AGENT_API_URL must not include a query string or fragment.'
+        )
+    }
     return url.toString().replace(/\/+$/u, '')
 }

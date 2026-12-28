@@ -1,15 +1,11 @@
-import { and, eq, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    platformBackupSchedules,
-    type PlatformBackupScheduleRow,
-} from '@deployer/schema/global/platform/platform-backup'
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformBackupScheduleRow } from '@deployer/schema/global/platform/platform-backup'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
+
+import { callOrchestratorPlatform } from '../../platform-audit/repositories/platform-internal.client'
 
 /** The singleton: the schema's CHECK constraint admits no other id. */
 export const PLATFORM_BACKUP_SCHEDULE_ID = 'default'
@@ -22,9 +18,6 @@ export type BackupScheduleUpdate = {
     readonly drillAfter: boolean
     readonly updatedBy: string | null
 }
-
-/** A safe sentence never grows past this; the column is for a reason, not a stack. */
-const SAFE_ERROR_MAX_LENGTH = 1_000
 
 /**
  * When the schedule next becomes due.
@@ -72,7 +65,7 @@ export type BackupScheduleRepositoryShape = {
     readonly read: () => Effect.Effect<
         PlatformBackupScheduleRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
 
     /**
@@ -85,13 +78,17 @@ export type BackupScheduleRepositoryShape = {
     readonly ensure: () => Effect.Effect<
         PlatformBackupScheduleRow,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
 
     /** Replace the schedule; the row's own columns are the single source. */
     readonly update: (
         input: BackupScheduleUpdate
-    ) => Effect.Effect<PlatformBackupScheduleRow, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        PlatformBackupScheduleRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
 
     /**
      * Claim the tick lease in ONE statement.
@@ -104,28 +101,28 @@ export type BackupScheduleRepositoryShape = {
     readonly claimLease: (input: {
         readonly owner: string
         readonly ttlMs: number
-    }) => Effect.Effect<boolean, StorageFailure, DatabasePort>
+    }) => Effect.Effect<boolean, StorageFailure, ServiceClients | PlatformSecret>
 
     /** Release the lease, but only when this tick still owns it. */
     readonly releaseLease: (
         owner: string
-    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
 
     /** Record that a tick started, before the runtime is called. */
     readonly markAttempt: (
         at: Date
-    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
 
     /** Record an archive-producing success and clear the previous error. */
     readonly markSuccess: (input: {
         readonly at: Date
         readonly backupId: string
-    }) => Effect.Effect<void, StorageFailure, DatabasePort>
+    }) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
 
     /** Record a safe failure sentence without touching `last_success_at`. */
     readonly markError: (
         error: string
-    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
 }
 
 export class BackupScheduleRepository extends Context.Service<
@@ -134,211 +131,74 @@ export class BackupScheduleRepository extends Context.Service<
 >()('bff/BackupScheduleRepository') {
     static readonly live = class BackupScheduleRepositoryImpl implements BackupScheduleRepositoryShape {
         read(): ReturnType<BackupScheduleRepositoryShape['read']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(platformBackupSchedules)
-                        .where(
-                            eq(
-                                platformBackupSchedules.id,
-                                PLATFORM_BACKUP_SCHEDULE_ID
-                            )
-                        )
-                        .limit(1)
-                    return rows[0] ?? null
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client.readBackupSchedule({})
+            )
         }
 
         ensure(): ReturnType<BackupScheduleRepositoryShape['ensure']> {
-            return Effect.gen({ self: this }, function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const inserted = await db
-                        .insert(platformBackupSchedules)
-                        .values({ id: PLATFORM_BACKUP_SCHEDULE_ID })
-                        .onConflictDoNothing()
-                        .returning()
-                    const row = inserted[0]
-                    if (row !== undefined) return row
-                    const rows = await db
-                        .select()
-                        .from(platformBackupSchedules)
-                        .where(
-                            eq(
-                                platformBackupSchedules.id,
-                                PLATFORM_BACKUP_SCHEDULE_ID
-                            )
-                        )
-                        .limit(1)
-                    const existing = rows[0]
-                    if (existing === undefined) {
-                        throw new Error(
-                            'The platform backup schedule row could not be created'
-                        )
-                    }
-                    return existing
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client.ensureBackupSchedule({})
+            )
         }
 
         update(
             input: BackupScheduleUpdate
         ): ReturnType<BackupScheduleRepositoryShape['update']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const now = new Date()
-                    const rows = await db
-                        .insert(platformBackupSchedules)
-                        .values({
-                            id: PLATFORM_BACKUP_SCHEDULE_ID,
-                            enabled: input.enabled,
-                            intervalSeconds: input.intervalSeconds,
-                            retentionKeep: input.retentionKeep,
-                            drillAfter: input.drillAfter,
-                            updatedBy: input.updatedBy,
-                            updatedAt: now,
-                        })
-                        .onConflictDoUpdate({
-                            target: platformBackupSchedules.id,
-                            set: {
-                                enabled: input.enabled,
-                                intervalSeconds: input.intervalSeconds,
-                                retentionKeep: input.retentionKeep,
-                                drillAfter: input.drillAfter,
-                                updatedBy: input.updatedBy,
-                                updatedAt: now,
-                            },
-                        })
-                        .returning()
-                    const written = rows[0]
-                    if (written === undefined) {
-                        throw new Error(
-                            'The platform backup schedule upsert returned no row'
-                        )
-                    }
-                    return written
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client.updateBackupSchedule(input)
+            )
         }
 
         claimLease(
             input: Parameters<BackupScheduleRepositoryShape['claimLease']>[0]
         ): ReturnType<BackupScheduleRepositoryShape['claimLease']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async (db) => {
-                    const result = await db.execute(sql`
-                        UPDATE "platform_backup_schedules"
-                        SET
-                            "lease_owner" = ${input.owner},
-                            "lease_until" = now() + ${`${String(input.ttlMs)} milliseconds`}::interval,
-                            "updated_at" = now()
-                        WHERE "id" = ${PLATFORM_BACKUP_SCHEDULE_ID}
-                            AND "enabled"
-                            AND (
-                                "lease_until" IS NULL
-                                OR "lease_until" < now()
-                            )
-                        RETURNING "id"
-                    `)
-                    return result.rows.length > 0
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client
+                    .claimBackupScheduleLease(input)
+                    .pipe(Effect.map((result) => result.claimed))
+            )
         }
 
         releaseLease(
             owner: string
         ): ReturnType<BackupScheduleRepositoryShape['releaseLease']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async (db) => {
-                    await db
-                        .update(platformBackupSchedules)
-                        .set({
-                            leaseOwner: null,
-                            leaseUntil: null,
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            and(
-                                eq(
-                                    platformBackupSchedules.id,
-                                    PLATFORM_BACKUP_SCHEDULE_ID
-                                ),
-                                eq(platformBackupSchedules.leaseOwner, owner)
-                            )
-                        )
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client
+                    .releaseBackupScheduleLease({ owner })
+                    .pipe(Effect.asVoid)
+            )
         }
 
         markAttempt(
             at: Date
         ): ReturnType<BackupScheduleRepositoryShape['markAttempt']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async (db) => {
-                    await db
-                        .update(platformBackupSchedules)
-                        .set({ lastAttemptAt: at, updatedAt: at })
-                        .where(
-                            eq(
-                                platformBackupSchedules.id,
-                                PLATFORM_BACKUP_SCHEDULE_ID
-                            )
-                        )
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client.markBackupScheduleAttempt({ at }).pipe(Effect.asVoid)
+            )
         }
 
         markSuccess(
             input: Parameters<BackupScheduleRepositoryShape['markSuccess']>[0]
         ): ReturnType<BackupScheduleRepositoryShape['markSuccess']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async (db) => {
-                    await db
-                        .update(platformBackupSchedules)
-                        .set({
-                            lastSuccessAt: input.at,
-                            lastBackupId: input.backupId,
-                            lastError: null,
-                            updatedAt: input.at,
-                        })
-                        .where(
-                            eq(
-                                platformBackupSchedules.id,
-                                PLATFORM_BACKUP_SCHEDULE_ID
-                            )
-                        )
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client
+                    .markBackupScheduleSuccess({
+                        at: input.at,
+                        backupId: input.backupId,
+                    })
+                    .pipe(Effect.asVoid)
+            )
         }
 
         markError(
             error: string
         ): ReturnType<BackupScheduleRepositoryShape['markError']> {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async (db) => {
-                    await db
-                        .update(platformBackupSchedules)
-                        .set({
-                            lastError: error.slice(0, SAFE_ERROR_MAX_LENGTH),
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            eq(
-                                platformBackupSchedules.id,
-                                PLATFORM_BACKUP_SCHEDULE_ID
-                            )
-                        )
-                })
-            })
+            return callOrchestratorPlatform((client) =>
+                client
+                    .markBackupScheduleError({ error })
+                    .pipe(Effect.asVoid)
+            )
         }
     }
 }

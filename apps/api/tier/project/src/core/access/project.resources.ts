@@ -12,6 +12,7 @@ export const Member = defineResource('member', { scope: 'project' })
 export const EnvVar = defineResource('env.var', { scope: 'project' })
 export const Template = defineResource('template', { scope: 'project' })
 export const ProjectDomain = defineResource('domain', { scope: 'project' })
+export const Settings = defineResource('settings', { scope: 'platform' })
 
 export const Service = defineResource('service', {
     scope: 'service',

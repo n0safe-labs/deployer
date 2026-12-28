@@ -1,9 +1,12 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import { RuntimeProjectAccessModule } from '../../../../core/project-access/runtime-project-access.module'
+import { ServiceClients } from '@deployer/shared/server'
 
-import { RuntimeDb } from '../../../../core/database/runtime-db'
 
 import { BucketCredentialIssuerPort } from './bucket-credential-issuer.port'
 import { StorageBucketLookupPort } from './bucket-lookup.port'
@@ -14,8 +17,15 @@ import {
     resolveObjectStorageConfig,
     type ObjectStorageConfig,
 } from './object-storage/object-storage.config'
+import {
+    createDeploymentPeerReads,
+    DEPLOYMENT_PEER_READS,
+} from '../../peer-reads/deployment-peer-reads'
 import { StorageBucketController } from './storage-bucket.controller'
-import { StorageBucketRepository } from './storage-bucket.repository'
+import {
+    StorageBucketRepository,
+    StorageBucketRepositoryImpl,
+} from './storage-bucket.repository'
 import { StorageBucketService } from './storage-bucket.service'
 
 /**
@@ -32,11 +42,10 @@ import { StorageBucketService } from './storage-bucket.service'
  * compose both without a circular import.
  */
 export class StorageBucketsModule extends createModuleContext({
-    imports: [DatabaseModule, ProjectCoreModule, EnvModule],
+    imports: [DatabaseModule, RuntimeProjectAccessModule, EnvModule],
     controllers: [StorageBucketController],
     providers: [
         effectHostProvider(),
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         {
             provide: ObjectStorageConfigPort,
             useFactory: (env: EnvService): ObjectStorageConfig =>
@@ -72,8 +81,15 @@ export class StorageBucketsModule extends createModuleContext({
             inject: [ObjectStorageConfigPort],
         },
         {
+            provide: DEPLOYMENT_PEER_READS,
+            useFactory: createDeploymentPeerReads,
+            inject: [ServiceClients, PlatformSecret],
+        },
+        {
             provide: StorageBucketRepository,
-            useValue: StorageBucketRepository.live,
+            useFactory: (peer: PeerReads) =>
+                new StorageBucketRepositoryImpl(peer),
+            inject: [DEPLOYMENT_PEER_READS],
         },
         {
             provide: StorageBucketService,
@@ -84,5 +100,5 @@ export class StorageBucketsModule extends createModuleContext({
             useExisting: StorageBucketService,
         },
     ],
-    exports: [StorageBucketService, StorageBucketLookupPort],
-}) {}
+    exports: [StorageBucketService, StorageBucketLookupPort, DEPLOYMENT_PEER_READS],
+}, DatabasePort) {}

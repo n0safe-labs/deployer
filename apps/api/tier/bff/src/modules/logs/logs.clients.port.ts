@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 /**
  * The runtime and project reads the log explorer composes.
@@ -11,5 +11,5 @@ import type { ServiceClientRegistry } from '@/clients/service-registry'
  */
 export class LogsClientsPort extends Context.Service<
     LogsClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/LogsClientsPort') {}

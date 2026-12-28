@@ -1,7 +1,8 @@
 import { Logger } from '@nestjs/common'
-import { Duration, Effect, Fiber, Schedule, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, Schedule, Stream } from 'effect'
 
 import type { LogDrainTestResult } from '@deployer/runtime-contracts'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { LogDrainBatcher } from './log-drain.batcher'
 import { syntheticLogDrainRecord } from './log-drain.payloads'
@@ -33,13 +34,15 @@ export type LogDrainDispatcherShape = {
     readonly record: (record: LogDrainRecord) => void
     readonly snapshot: () => LogDrainQueueSnapshot
     readonly refresh: () => void
-    readonly sendTest: (drainId: string) => Promise<LogDrainTestResult>
+    readonly sendTest: (
+        drainId: string
+    ) => Effect.Effect<LogDrainTestResult, LogDrainNotFoundError | StorageFailure>
 }
 
 export type LogDrainDispatcherDeps = {
     readonly sender?: LogDrainSenderShape
     readonly now?: () => number
-    readonly sleep?: (ms: number) => Promise<void>
+    readonly sleep?: (ms: number) => Effect.Effect<void>
     readonly tickMs?: number
     readonly cacheTtlMs?: number
     readonly maxQueueSize?: number
@@ -52,6 +55,13 @@ export type LogDrainDispatcherDeps = {
      * or queue-backed stream so a flush can be observed without a real timer.
      */
     readonly ticks?: Stream.Stream<unknown>
+    /**
+     * Whether the in-memory dispatch loop runs. Defaults to true; the API
+     * request-path records and the standalone runtime worker app/service both keep
+     * it enabled so their batches are flushed. Callers may set it to false to
+     * disable the loop.
+     */
+    readonly runTick?: boolean
 }
 
 const DEFAULT_TICK_MS = 500
@@ -60,6 +70,10 @@ const DEFAULT_MAX_QUEUE = 5_000
 const DEFAULT_MAX_ATTEMPTS = 4
 const DEFAULT_BACKOFF_BASE_MS = 500
 const DEFAULT_BACKOFF_MAX_MS = 30_000
+
+type InFlightDelivery = {
+    fiber: Fiber.Fiber<void> | null
+}
 
 /**
  * The in-process log-drain pipeline.
@@ -85,7 +99,7 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
     private readonly batcher: LogDrainBatcher
     private readonly sender: LogDrainSenderShape
     private readonly now: () => number
-    private readonly sleep: (ms: number) => Promise<void>
+    private readonly sleep: (ms: number) => Effect.Effect<void>
     private readonly tickMs: number
     private readonly cacheTtlMs: number
     private readonly maxAttempts: number
@@ -93,14 +107,15 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
     private readonly backoffMaxMs: number
     private readonly warn: (message: string) => void
     private readonly ticks: Stream.Stream<unknown>
+    private readonly runTick: boolean
     private readonly logger = new Logger('LogDrainDispatcher')
-    private readonly inFlight = new Map<string, Promise<void>>()
+    private readonly inFlight = new Map<string, InFlightDelivery>()
     private readonly maxQueueSize: number
     private tickFiber: Fiber.Fiber<void> | null = null
     private cached: LogDrainDestination[] | null = null
     private loadedAt = 0
     private destinationsAvailable = true
-    private flushing: Promise<void> | null = null
+    private flushing: Deferred.Deferred<void> | null = null
     private stopped = false
 
     constructor(
@@ -112,8 +127,7 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         this.sender = deps.sender ?? new LogDrainSender.live()
         this.now = deps.now ?? Date.now
         this.sleep =
-            deps.sleep ??
-            ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+            deps.sleep ?? ((ms) => Effect.sleep(Duration.millis(ms)))
         this.tickMs = deps.tickMs ?? DEFAULT_TICK_MS
         this.cacheTtlMs = deps.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
         this.maxAttempts = deps.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
@@ -122,6 +136,7 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         this.ticks =
             deps.ticks ??
             Stream.fromSchedule(Schedule.spaced(Duration.millis(this.tickMs)))
+        this.runTick = deps.runTick ?? true
         this.warn =
             deps.warn ??
             ((message) => {
@@ -135,22 +150,29 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
      * schedule and releases it.
      */
     onModuleInit(): void {
+        if (!this.runTick) return
         if (this.tickFiber !== null) return
         this.tickFiber = Effect.runFork(
             Stream.runForEach(this.ticks, () =>
-                Effect.promise(() => this.flushNow().catch(() => undefined))
+                this.flushNow().pipe(Effect.catch(() => Effect.void))
             )
         )
     }
 
     async onModuleDestroy(): Promise<void> {
+        if (!this.runTick) {
+            this.stopped = true
+            return
+        }
         const fiber = this.tickFiber
         this.tickFiber = null
         // Interruption waits for the pass in flight, so the final flush below never races it.
         if (fiber !== null) await Effect.runPromise(Fiber.interrupt(fiber))
         // Flush once before refusing new work; a drain that cannot answer in time is
         // still only a delivery-ledger failure.
-        await this.flushNow().catch(() => undefined)
+        await Effect.runPromise(
+            this.flushNow().pipe(Effect.catch(() => Effect.void))
+        )
         this.stopped = true
     }
 
@@ -178,161 +200,202 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
     }
 
     /** Drain the queue now and wait for every scheduled batch. Used by tests and shutdown. */
-    async flushNow(): Promise<void> {
-        if (this.flushing !== null) {
-            await this.flushing
-            return
-        }
-        this.flushing = this.tick().finally(() => {
-            this.flushing = null
+    flushNow(): Effect.Effect<void> {
+        return Effect.gen({ self: this }, function* () {
+            const active = this.flushing
+            if (active !== null) {
+                yield* Deferred.await(active)
+                return
+            }
+            const gate = yield* Deferred.make<void>()
+            this.flushing = gate
+            yield* Effect.gen({ self: this }, function* () {
+                yield* this.tick()
+                const pending = [...this.inFlight.values()]
+                    .map((entry) => entry.fiber)
+                    .filter(
+                        (fiber): fiber is Fiber.Fiber<void> => fiber !== null
+                    )
+                yield* Effect.forEach(
+                    pending,
+                    (fiber) => Fiber.await(fiber),
+                    { discard: true }
+                )
+            }).pipe(
+                Effect.ensuring(
+                    Effect.suspend(() => {
+                        if (this.flushing === gate) this.flushing = null
+                        return Deferred.succeed(gate, undefined)
+                    }).pipe(Effect.asVoid)
+                )
+            )
         })
-        await this.flushing
-        await Promise.allSettled([...this.inFlight.values()])
     }
 
-    async sendTest(drainId: string): Promise<LogDrainTestResult> {
-        const drain = await this.store.findById(drainId)
-        if (drain === null) throw new LogDrainNotFoundError(drainId)
-        const record = syntheticLogDrainRecord(new Date(this.now()))
-        let result: LogDrainSenderResult
-        try {
-            result = await this.sender.send(drain, [record])
-        } catch {
-            result = {
-                delivered: false,
-                statusCode: null,
-                error: 'request failed',
-            }
-        }
-        const at = new Date(this.now())
-        try {
-            await this.store.insertDelivery({
-                drainId,
-                status: result.delivered ? 'delivered' : 'failed',
-                batchSize: 1,
-                attempts: 1,
+    sendTest(
+        drainId: string
+    ): ReturnType<LogDrainDispatcherShape['sendTest']> {
+        return Effect.gen({ self: this }, function* () {
+            const drain = yield* this.store.findById(drainId)
+            if (drain === null)
+                return yield* Effect.fail(new LogDrainNotFoundError(drainId))
+            const record = syntheticLogDrainRecord(new Date(this.now()))
+            const result = yield* this.attempt({
+                destination: drain,
+                records: [record],
+            })
+            const at = new Date(this.now())
+            yield* this.store
+                .insertDelivery({
+                    drainId,
+                    status: result.delivered ? 'delivered' : 'failed',
+                    batchSize: 1,
+                    attempts: 1,
+                    statusCode: result.statusCode,
+                    error: result.error,
+                    firstAttemptAt: at,
+                    lastAttemptAt: at,
+                    deliveredAt: result.delivered ? at : null,
+                })
+                .pipe(
+                    Effect.catch((error) => {
+                        this.warn(
+                            `Log drain test for ${drainId} could not record its delivery: ${bounded(
+                                messageOf(error)
+                            )}`
+                        )
+                        return Effect.void
+                    })
+                )
+            return {
+                delivered: result.delivered,
                 statusCode: result.statusCode,
                 error: result.error,
-                firstAttemptAt: at,
-                lastAttemptAt: at,
-                deliveredAt: result.delivered ? at : null,
-            })
-        } catch (error) {
-            this.warn(
-                `Log drain test for ${drainId} could not record its delivery: ${bounded(
-                    error instanceof Error ? error.message : String(error)
-                )}`
-            )
-        }
-        return {
-            delivered: result.delivered,
-            statusCode: result.statusCode,
-            error: result.error,
-            at: at.toISOString(),
-        }
+                at: at.toISOString(),
+            }
+        })
     }
 
-    private async tick(): Promise<void> {
-        if (this.stopped) return
-        // No queued or buffered line: there is nothing to flush and no reason to poll
-        // the drain table on an idle tick.
-        if (this.batcher.depth() === 0) return
-        const destinations = await this.currentDestinations()
-        if (!this.destinationsAvailable) return
-        const batches = this.batcher.takeDue(destinations, this.now())
-        for (const batch of batches) this.schedule(batch)
+    private tick(): Effect.Effect<void> {
+        return Effect.gen({ self: this }, function* () {
+            if (this.stopped) return
+            // No queued or buffered line: there is nothing to flush and no reason to poll
+            // the drain table on an idle tick.
+            if (this.batcher.depth() === 0) return
+            const destinations = yield* this.currentDestinations()
+            if (!this.destinationsAvailable) return
+            const batches = this.batcher.takeDue(destinations, this.now())
+            for (const batch of batches) this.schedule(batch)
+        })
     }
 
     private schedule(batch: LogDrainBatch): void {
         const id = batch.destination.id
-        const previous = this.inFlight.get(id) ?? Promise.resolve()
-        const run = previous.then(
-            () => this.deliver(batch),
-            () => this.deliver(batch)
-        )
-        this.inFlight.set(id, run)
-        void run
-            .finally(() => {
-                if (this.inFlight.get(id) === run) this.inFlight.delete(id)
-            })
-            .catch(() => undefined)
-    }
-
-    private async deliver(batch: LogDrainBatch): Promise<void> {
-        const startedAt = new Date(this.now())
-        let deliveryId: string
-        try {
-            const row = await this.store.insertDelivery({
-                drainId: batch.destination.id,
-                status: 'retrying',
-                batchSize: batch.records.length,
-                attempts: 0,
-                statusCode: null,
-                error: null,
-                firstAttemptAt: startedAt,
-                lastAttemptAt: startedAt,
-                deliveredAt: null,
-            })
-            deliveryId = row.id
-        } catch (error) {
-            this.warn(
-                `Log drain batch for '${batch.destination.id}' could not open a delivery row: ${bounded(
-                    error instanceof Error ? error.message : String(error)
-                )}`
-            )
-            return
-        }
-
-        for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
-            const result = await this.attempt(batch)
-            const finalFailure =
-                !result.delivered && attempt >= this.maxAttempts
-            const status = result.delivered
-                ? 'delivered'
-                : finalFailure
-                  ? 'dead-letter'
-                  : 'retrying'
-            const at = new Date(this.now())
-            try {
-                await this.store.updateDelivery(deliveryId, {
-                    status,
-                    attempts: attempt,
-                    statusCode: result.statusCode,
-                    error: result.error,
-                    lastAttemptAt: at,
-                    deliveredAt: result.delivered ? at : null,
+        const previous = this.inFlight.get(id)?.fiber ?? null
+        const entry: InFlightDelivery = { fiber: null }
+        const delivery =
+            previous === null
+                ? this.deliver(batch)
+                : Effect.flatMap(Fiber.await(previous), () =>
+                      this.deliver(batch)
+                  )
+        const effect = delivery.pipe(
+            Effect.ensuring(
+                Effect.sync(() => {
+                    if (this.inFlight.get(id) === entry)
+                        this.inFlight.delete(id)
                 })
-            } catch (error) {
-                this.warn(
-                    `Log drain delivery '${deliveryId}' could not be updated: ${bounded(
-                        error instanceof Error ? error.message : String(error)
-                    )}`
-                )
-            }
-
-            if (result.delivered) return
-            if (finalFailure) {
-                this.warn(
-                    `Log drain '${batch.destination.name}' dead-lettered ${String(
-                        batch.records.length
-                    )} line(s) after ${String(attempt)} attempt(s)`
-                )
-                return
-            }
-            await this.sleep(this.backoff(attempt))
-        }
+            )
+        )
+        this.inFlight.set(id, entry)
+        entry.fiber = Effect.runFork(effect)
     }
 
-    private async attempt(batch: LogDrainBatch): Promise<LogDrainSenderResult> {
-        try {
-            return await this.sender.send(batch.destination, batch.records)
-        } catch {
-            return {
-                delivered: false,
-                statusCode: null,
-                error: 'request failed',
+    private deliver(batch: LogDrainBatch): Effect.Effect<void> {
+        return Effect.gen({ self: this }, function* () {
+            const startedAt = new Date(this.now())
+            const deliveryId = yield* this.store
+                .insertDelivery({
+                    drainId: batch.destination.id,
+                    status: 'retrying',
+                    batchSize: batch.records.length,
+                    attempts: 0,
+                    statusCode: null,
+                    error: null,
+                    firstAttemptAt: startedAt,
+                    lastAttemptAt: startedAt,
+                    deliveredAt: null,
+                })
+                .pipe(
+                    Effect.map((row) => row.id),
+                    Effect.catch((error) => {
+                        this.warn(
+                            `Log drain batch for '${batch.destination.id}' could not open a delivery row: ${bounded(
+                                messageOf(error)
+                            )}`
+                        )
+                        return Effect.succeed(null)
+                    })
+                )
+            if (deliveryId === null) return
+
+            for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+                const result = yield* this.attempt(batch)
+                const finalFailure =
+                    !result.delivered && attempt >= this.maxAttempts
+                const status = result.delivered
+                    ? 'delivered'
+                    : finalFailure
+                      ? 'dead-letter'
+                      : 'retrying'
+                const at = new Date(this.now())
+                yield* this.store
+                    .updateDelivery(deliveryId, {
+                        status,
+                        attempts: attempt,
+                        statusCode: result.statusCode,
+                        error: result.error,
+                        lastAttemptAt: at,
+                        deliveredAt: result.delivered ? at : null,
+                    })
+                    .pipe(
+                        Effect.catch((error) => {
+                            this.warn(
+                                `Log drain delivery '${deliveryId}' could not be updated: ${bounded(
+                                    messageOf(error)
+                                )}`
+                            )
+                            return Effect.void
+                        })
+                    )
+
+                if (result.delivered) return
+                if (finalFailure) {
+                    this.warn(
+                        `Log drain '${batch.destination.name}' dead-lettered ${String(
+                            batch.records.length
+                        )} line(s) after ${String(attempt)} attempt(s)`
+                    )
+                    return
+                }
+                yield* this.sleep(this.backoff(attempt))
             }
-        }
+        })
+    }
+
+    private attempt(batch: LogDrainBatch): Effect.Effect<LogDrainSenderResult> {
+        return Effect.tryPromise({
+            try: () => this.sender.send(batch.destination, batch.records),
+            catch: (error) => error,
+        }).pipe(
+            Effect.catch(() =>
+                Effect.succeed({
+                    delivered: false,
+                    statusCode: null,
+                    error: 'request failed',
+                })
+            )
+        )
     }
 
     private backoff(attempt: number): number {
@@ -342,25 +405,34 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
         )
     }
 
-    private async currentDestinations(): Promise<LogDrainDestination[]> {
-        const now = this.now()
-        if (this.cached !== null && now - this.loadedAt < this.cacheTtlMs)
-            return this.cached
-        try {
-            this.cached = await this.store.list()
-            this.destinationsAvailable = true
-        } catch (error) {
-            this.destinationsAvailable = this.cached !== null
-            this.warn(
-                `Log drain destinations could not be read: ${bounded(
-                    error instanceof Error ? error.message : String(error)
-                )}`
+    private currentDestinations(): Effect.Effect<LogDrainDestination[]> {
+        return Effect.gen({ self: this }, function* () {
+            const now = this.now()
+            if (this.cached !== null && now - this.loadedAt < this.cacheTtlMs)
+                return this.cached
+            const listed = yield* this.store.list().pipe(
+                Effect.catch((error) => {
+                    this.destinationsAvailable = this.cached !== null
+                    this.warn(
+                        `Log drain destinations could not be read: ${bounded(
+                            messageOf(error)
+                        )}`
+                    )
+                    return Effect.succeed(null)
+                })
             )
-        }
-        this.loadedAt = now
-        return this.cached ?? []
+            if (listed !== null) {
+                this.cached = listed
+                this.destinationsAvailable = true
+            }
+            this.loadedAt = now
+            return this.cached ?? []
+        })
     }
 }
+
+const messageOf = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error)
 
 const bounded = (value: string): string =>
     redactLogLine(value.length <= 300 ? value : `${value.slice(0, 300)}…`)

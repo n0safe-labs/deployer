@@ -25,9 +25,10 @@ import {
 import type {
     BillingInvoiceRow,
     BillingInvoiceStatus,
-} from '@deployer/schema/global/billing/invoice'
-import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+} from '../../repositories/invoice.repository'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { attempt, newOutcomes } from '../../../settings/read-outcome'
 import {
@@ -161,7 +162,7 @@ class InvoiceServiceImpl {
     ): Effect.Effect<
         BillingInvoiceList,
         StorageFailure,
-        InvoiceRepository | DatabasePort
+        InvoiceRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* InvoiceRepository
@@ -178,7 +179,10 @@ class InvoiceServiceImpl {
     ): Effect.Effect<
         BillingInvoiceDetail,
         StorageFailure | BillingNotFoundError,
-        InvoiceRepository | BillingAccountRepository | DatabasePort
+        | InvoiceRepository
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const invoice = yield* this.findInvoice(id)
@@ -192,10 +196,11 @@ class InvoiceServiceImpl {
         BillingInvoicePreview,
         StorageFailure | BillingNotFoundError | BillingValidationError,
         | InvoiceRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingAccountRepository
         | CostAllocationRepository
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             const computed = yield* this.compute(query)
@@ -238,10 +243,11 @@ class InvoiceServiceImpl {
         | BillingValidationError
         | BillingConflictError,
         | InvoiceRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingAccountRepository
         | CostAllocationRepository
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* InvoiceRepository
@@ -323,7 +329,10 @@ class InvoiceServiceImpl {
         | BillingNotFoundError
         | BillingConflictError
         | BillingValidationError,
-        InvoiceRepository | BillingAccountRepository | DatabasePort
+        | InvoiceRepository
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* InvoiceRepository
@@ -399,8 +408,9 @@ class InvoiceServiceImpl {
         | BillingConflictError
         | BillingDependencyMissingError,
         | InvoiceRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingAccountRepository
-        | DatabasePort
         | StripeProvider
     > {
         return Effect.gen({ self: this }, function* () {
@@ -425,7 +435,10 @@ class InvoiceServiceImpl {
     ): Effect.Effect<
         BillingInvoiceDetail,
         StorageFailure | BillingNotFoundError | BillingConflictError,
-        InvoiceRepository | BillingAccountRepository | DatabasePort
+        | InvoiceRepository
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* InvoiceRepository
@@ -466,7 +479,10 @@ class InvoiceServiceImpl {
     ): Effect.Effect<
         BillingInvoiceDetail,
         StorageFailure | BillingNotFoundError | BillingConflictError,
-        InvoiceRepository | BillingAccountRepository | DatabasePort
+        | InvoiceRepository
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* InvoiceRepository
@@ -512,8 +528,9 @@ class InvoiceServiceImpl {
         | BillingDependencyMissingError
         | BillingProviderError,
         | InvoiceRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingAccountRepository
-        | DatabasePort
         | StripeProvider
     > {
         return Effect.gen({ self: this }, function* () {
@@ -635,7 +652,10 @@ class InvoiceServiceImpl {
     ): Effect.Effect<
         BillingFile,
         StorageFailure | BillingNotFoundError,
-        InvoiceRepository | BillingAccountRepository | DatabasePort
+        | InvoiceRepository
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const detail = yield* this.get(id)
@@ -714,7 +734,10 @@ class InvoiceServiceImpl {
     }): Effect.Effect<
         BillingProviderEventResult,
         StorageFailure | BillingConflictError | BillingNotFoundError,
-        InvoiceRepository | BillingAccountRepository | DatabasePort
+        | InvoiceRepository
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* InvoiceRepository
@@ -847,7 +870,7 @@ class InvoiceServiceImpl {
     ): Effect.Effect<
         BillingInvoiceRow,
         StorageFailure | BillingNotFoundError,
-        InvoiceRepository | DatabasePort
+        InvoiceRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* InvoiceRepository
@@ -867,7 +890,10 @@ class InvoiceServiceImpl {
     ): Effect.Effect<
         BillingInvoiceDetail,
         StorageFailure,
-        InvoiceRepository | BillingAccountRepository | DatabasePort
+        | InvoiceRepository
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* InvoiceRepository
@@ -894,10 +920,11 @@ class InvoiceServiceImpl {
         InvoiceComputation,
         StorageFailure | BillingNotFoundError | BillingValidationError,
         | InvoiceRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingAccountRepository
         | CostAllocationRepository
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen(function* () {
             const accounts = yield* BillingAccountRepository
@@ -942,11 +969,11 @@ class InvoiceServiceImpl {
             if (window === null) {
                 notChecked.add('metering:retention')
             } else {
-                const runtime = clients.effectFor(
+                const runtime = clients.bindEffect(
                     'runtime',
                     runtimeMeteringContract
                 )
-                const projects = clients.effectFor('project', projectContract)
+                const projects = clients.bindEffect('project', projectContract)
                 const outcomes = newOutcomes<'metering' | 'projects'>()
                 const [read, page] = yield* Effect.all(
                     [
@@ -1143,7 +1170,10 @@ class InvoiceServiceImpl {
     ): Effect.Effect<
         BillingInvoiceRow,
         StorageFailure | BillingNotFoundError | BillingConflictError,
-        InvoiceRepository | BillingAccountRepository | DatabasePort
+        | InvoiceRepository
+        | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* InvoiceRepository

@@ -103,7 +103,7 @@ export class Enrollment extends Context.Service<Enrollment, EnrollmentShape>()(
                 const databaseUrl = yield* config.databaseUrl()
                 if (databaseUrl === null || databaseUrl.length === 0) {
                     return yield* new FleetNotSetUp({
-                        reason: 'This node has no database URL to hand over: run its setup first',
+                        reason: 'This node has no global ops database URL to hand over: run its setup first',
                     })
                 }
                 const ring = yield* config.platformSecretRing()

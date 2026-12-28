@@ -8,9 +8,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { BuildServerSelector } from '../../../build-servers/build-server.selector'
 import { BuildServerConfigStore } from '../../../build-servers/build-server.store'
@@ -165,8 +165,8 @@ const createService = (
             ),
             Effect.provideService(BuildServerConfigStore, {} as never),
             // The credential service yields these when it runs; this fake does not read them.
-            Effect.provideService(RuntimeDb, {} as never),
-            Effect.provideService(RuntimeDatabasePort, {} as never),
+            Effect.provideService(DatabasePort, {} as never),
+            Effect.provideService(PlatformDatabasePort, {} as never),
             Effect.provideService(
                 GitlabCredentials,
                 (gitlabCredentials ?? {

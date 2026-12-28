@@ -17,14 +17,18 @@ import { getSharedApiRuntimeContext } from '@/e2e/runtime'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 
 /**
  * Transactions against a REAL Postgres: commit, rollback, and cancellation of a running statement.
  *
- * A fake pool proves the statement order (see `makePgDb`'s unit spec); only a server can prove the
- * things this layer exists for: that a rolled-back write is really gone, and that interrupting a
- * fiber stops the query on the server instead of leaving it running on an orphaned connection.
+ * A fake pool proves the statement order (see the storage/databaseTransaction unit spec); only a
+ * server can prove the things this layer exists for: that a rolled-back write is really gone, and
+ * that interrupting a fiber stops the query on the server instead of leaving it running on an
+ * orphaned connection.
  */
 /** The slice of the shared `pg.Pool` these tests read. */
 type Pool = {
@@ -33,19 +37,18 @@ type Pool = {
     readonly idleCount: number
 }
 
-describe('ProjectDb e2e: transactions and cancellation', () => {
+describe('project database e2e: transactions and cancellation', () => {
     let db: GlobalDatabaseServiceShape['db']
     let pool: Pool
     let ownerId: string
     const probe = `tx_probe_${randomUUID().replaceAll('-', '')}`
 
     const withDb = <A, E>(
-        effect: Effect.Effect<A, E, DatabasePort | ProjectDb | ProjectStore>
+        effect: Effect.Effect<A, E, DatabasePort | ProjectStore>
     ) =>
         Effect.runPromise(
             effect.pipe(
                 Effect.provideService(ProjectStore, ProjectStore.live),
-                Effect.provideService(ProjectDb, ProjectDb.live),
                 Effect.provideService(DatabasePort, { db })
             )
         )
@@ -76,23 +79,16 @@ describe('ProjectDb e2e: transactions and cancellation', () => {
 
     it("commits a transaction's writes together", async () => {
         await withDb(
-            Effect.gen(function* () {
-                const database = yield* ProjectDb
-                yield* database.transaction(
-                    Effect.gen(function* () {
-                        yield* database.use((tx) =>
-                            tx.execute(
-                                sql.raw(`insert into ${probe} values ('a')`)
-                            )
-                        )
-                        yield* database.use((tx) =>
-                            tx.execute(
-                                sql.raw(`insert into ${probe} values ('b')`)
-                            )
-                        )
-                    })
-                )
-            })
+            projectTransaction((tx) =>
+                Effect.gen(function* () {
+                    yield* tx.execute(
+                        sql.raw(`insert into ${probe} values ('a')`)
+                    )
+                    yield* tx.execute(
+                        sql.raw(`insert into ${probe} values ('b')`)
+                    )
+                })
+            )
         )
         expect(await countProbe()).toBe(2)
     })
@@ -100,21 +96,16 @@ describe('ProjectDb e2e: transactions and cancellation', () => {
     it('rolls every write back when the body fails', async () => {
         const before = await countProbe()
         const exit = await withDb(
-            Effect.gen(function* () {
-                const database = yield* ProjectDb
-                return yield* Effect.exit(
-                    database.transaction(
-                        Effect.gen(function* () {
-                            yield* database.use((tx) =>
-                                tx.execute(
-                                    sql.raw(`insert into ${probe} values ('c')`)
-                                )
-                            )
-                            return yield* Effect.fail('abort')
-                        })
-                    )
+            Effect.exit(
+                projectTransaction((tx) =>
+                    Effect.gen(function* () {
+                        yield* tx.execute(
+                            sql.raw(`insert into ${probe} values ('c')`)
+                        )
+                        return yield* Effect.fail('abort')
+                    })
                 )
-            })
+            )
         )
         expect(Exit.isFailure(exit)).toBe(true)
         expect(await countProbe()).toBe(before)
@@ -127,18 +118,13 @@ describe('ProjectDb e2e: transactions and cancellation', () => {
         const started = Date.now()
         const elapsed = await withDb(
             Effect.gen(function* () {
-                const database = yield* ProjectDb
                 const fiber = yield* Effect.forkChild(
-                    database.transaction(
+                    projectTransaction((tx) =>
                         Effect.gen(function* () {
-                            yield* database.use((tx) =>
-                                tx.execute(
-                                    sql.raw(`insert into ${probe} values ('d')`)
-                                )
+                            yield* tx.execute(
+                                sql.raw(`insert into ${probe} values ('d')`)
                             )
-                            yield* database.use((tx) =>
-                                tx.execute(sql`select pg_sleep(30)`)
-                            )
+                            yield* tx.execute(sql`select pg_sleep(30)`)
                         })
                     )
                 )
@@ -173,10 +159,14 @@ describe('ProjectDb e2e: transactions and cancellation', () => {
             })
         )
 
-        const events = await db
-            .select()
-            .from(localEventOutbox)
-            .where(and(eq(localEventOutbox.topic, 'project.created')))
+        const events = await withDb(
+            projectStorage((queryDb) =>
+                queryDb
+                    .select()
+                    .from(localEventOutbox)
+                    .where(and(eq(localEventOutbox.topic, 'project.created')))
+            )
+        )
         expect(
             events.some((event) =>
                 JSON.stringify(event.payload).includes(created.id)
@@ -190,7 +180,14 @@ describe('ProjectDb e2e: transactions and cancellation', () => {
             })
         )
         expect(
-            await db.select().from(projects).where(eq(projects.id, created.id))
+            await withDb(
+                projectStorage((queryDb) =>
+                    queryDb
+                        .select()
+                        .from(projects)
+                        .where(eq(projects.id, created.id))
+                )
+            )
         ).toHaveLength(0)
     }, 30_000)
 })

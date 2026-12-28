@@ -1,19 +1,24 @@
-import { createModuleContext, EffectHost } from '@deployer/nest-effect'
-import type { EffectHostShape } from '@deployer/nest-effect'
+import { createModuleContext } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { LocalEventOutboxDispatcherService } from '@deployer/shared/core/modules/events/outbox/local-event-outbox-dispatcher.service'
-import { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
+import { HealthWorkerTasksController } from './controllers/health-worker-tasks.controller'
 import { ServiceHealthRepository } from './repositories/service-health.repository'
 import { ServiceHealthEventPort } from './service-health.ports'
 import { ServiceHealthService } from './services/service-health/service-health.service'
 import { ServiceHealthNodeProbe } from './services/service-health-node-probe.service'
 import { ServiceHealthProbe } from './services/service-health-probe/service-health-probe.service'
-import { ServiceHealthScheduler } from './services/service-health-scheduler/service-health-scheduler'
 import { ServiceHealthTargets } from './services/service-health-targets.service'
 import { StatusCheckTargets } from './status-check-targets/status-check-targets.service'
-
-import type { Context } from 'effect'
 
 /**
  * Service health probes.
@@ -52,40 +57,49 @@ import type { Context } from 'effect'
  * Alerts are outbox domain events on TRANSITIONS only. The first unhealthy observation
  * counts as a failure transition; recovery is only `service.up` after an observed
  * unhealthy row. The identity service's existing notification dispatcher consumes
- * `service.down`/`service.up`, calls `planAlertRuleChannels` with the
- * `service_health_configs` row, opens/resolves the existing `notification_incidents`
- * record and applies its 15-minute cooldown. This module does not import NotificationsModule
- * or dispatch directly. Events are emitted only when the service's config row has
- * `alertOnFailure` true (the row is created with default true when absent; an existing
- * row's alert fields are never overwritten). The envelope is
+ * `service.down`/`service.up`, calls `planAlertRuleChannels` with the event's
+ * `alertConfig` (the `service_health_configs` alert columns, read here), opens/resolves
+ * the existing `notification_incidents` record and applies its 15-minute cooldown. This
+ * module does not import NotificationsModule or dispatch directly. Events are emitted
+ * only when the service's config row has `alertOnFailure` true (the row is created with
+ * default true when absent; an existing row's alert fields are never overwritten). The
+ * envelope is
  * `{ eventId, aggregateType: 'service', aggregateId: serviceId,
  * eventType: 'service.down'|'service.up', version: '1', occurredAt,
- * payload: { serviceId, projectId, service, status, checkedAt, httpStatus, latencyMs } }`
- * and never includes a response body, webhook URL or secret.
+ * payload: { serviceId, projectId, service, status, checkedAt, httpStatus, latencyMs,
+ * alertConfig: { alertOnFailure, alertWebhookUrl, alertEmail } } }`
+ * and never includes a response body or a secret beyond those three alert columns.
  *
- * ── WHY `StatusCheckTargets` AND `PlatformRoutesSource` ARE PROVIDED HERE ───
- * `StatusChecksModule` would instantiate a second status scheduler, and
- * `CorePlatformIngressModule` would pull the mesh-agent supervision (and its Docker
- * dependency) into this app for one read-only route source. This module needs only
- * the resolver class, over the same `PlatformRoutesSource` the ingress publishes.
+ * ── WHY `StatusCheckTargets` IS PROVIDED HERE ──────────────────────────────
+ * `StatusChecksModule` would instantiate a second status scheduler. This module needs
+ * only the resolver class, which reads verified domain mappings from project and the
+ * container-service map from runtime through its peer client.
  */
 export class ServiceHealthProbeModule extends createModuleContext({
+    controllers: [HealthWorkerTasksController],
     providers: [
         {
-            provide: PlatformRoutesSource,
-            useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
-            ) => new PlatformRoutesSource.live(database),
-            inject: [DatabasePort],
-        },
-        {
             provide: ServiceHealthRepository,
-            useClass: ServiceHealthRepository.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new ServiceHealthRepository.live(
+                    new PeerReads(services, secrets, 'svc-health')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         // The published-route resolver, without the status checker's scheduler.
         {
             provide: StatusCheckTargets,
-            useClass: StatusCheckTargets.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new StatusCheckTargets.live(
+                    new PeerReads(services, secrets, 'svc-health')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: ServiceHealthTargets,
@@ -108,12 +122,6 @@ export class ServiceHealthProbeModule extends createModuleContext({
             provide: ServiceHealthEventPort,
             useExisting: LocalEventOutboxDispatcherService,
         },
-        {
-            provide: ServiceHealthScheduler,
-            useFactory: (host: EffectHostShape) =>
-                new ServiceHealthScheduler.live(host),
-            inject: [EffectHost],
-        },
     ],
     exports: [ServiceHealthService],
-}) {}
+}, DatabasePort) {}

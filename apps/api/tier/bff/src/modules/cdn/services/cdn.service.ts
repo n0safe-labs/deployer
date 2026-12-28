@@ -25,7 +25,7 @@ class CdnServiceImpl {
     private runtime() {
         return Effect.gen(function* () {
             const clients = yield* CdnClientsPort
-            return clients.effectFor('runtime', cdnRuntimeContract)
+            return clients.bindEffect('runtime', cdnRuntimeContract)
         })
     }
 

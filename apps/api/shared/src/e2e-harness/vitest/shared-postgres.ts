@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
 import Dockerode from 'dockerode'
-import { Pool } from 'pg'
 
 import { getErrorMessage } from '@n0safe-labs/errors'
 
+import { runTestPgQuery } from '../shared-api-runtime/test-pg-client'
 import { SHARED_POSTGRES_CONNECTION_URI_ENV } from '../shared-api-runtime/types'
 
 /**
@@ -56,21 +56,23 @@ function closeDockerClient(docker: Dockerode): void {
     modem.close?.()
 }
 
+/**
+ * Test-only Postgres readiness probe. Runs `SELECT 1` through a short-lived
+ * scoped Effect PgClient (one connection, bounded connect/acquire); the scope
+ * closes the pool after every attempt, so retries never leave sockets open.
+ */
 async function waitForPostgresReady(connectionUri: string): Promise<void> {
     const deadline = Date.now() + 180_000
     let lastError: Error | null = null
 
     while (Date.now() < deadline) {
-        const pool = new Pool({ connectionString: connectionUri, max: 1 })
         try {
-            await pool.query('SELECT 1')
+            await runTestPgQuery(connectionUri, 'SELECT 1')
             return
         } catch (error) {
             lastError =
                 error instanceof Error ? error : new Error(String(error))
             await new Promise((resolve) => setTimeout(resolve, 500))
-        } finally {
-            await pool.end().catch(() => undefined)
         }
     }
 

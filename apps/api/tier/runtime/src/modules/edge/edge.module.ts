@@ -1,8 +1,15 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
-
-import { RuntimeDb } from '../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { EdgeFunctionController } from './controllers/edge-function.controller'
 import { EdgeFunctionProviderPort } from './edge.provider'
@@ -14,24 +21,44 @@ import { EdgeFunctionService } from './services/edge-function.service'
  *
  * The provider is a port with a live HTTP adapter; a module-level swap (or an
  * absent credential set) changes the outcome, never the definition's stored
- * state. `ProjectCoreModule` supplies the project-access rule every procedure
- * delegates to.
+ * state. Project scope and membership are read through the project peer contract.
  *
  * Register in `apps/api/tier/runtime/src/app.module.ts` beside `AutomationModule`.
  */
-export class EdgeModule extends createModuleContext({
-    imports: [DatabaseModule, ProjectCoreModule],
-    controllers: [EdgeFunctionController],
-    providers: [
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
-        {
-            provide: EdgeFunctionRepository,
-            useClass: EdgeFunctionRepository.live,
-        },
-        {
-            provide: EdgeFunctionProviderPort,
-            useClass: EdgeFunctionProviderPort.live,
-        },
-        { provide: EdgeFunctionService, useClass: EdgeFunctionService.live },
-    ],
-}) {}
+export class EdgeModule extends createModuleContext(
+    {
+        imports: [DatabaseModule],
+        controllers: [EdgeFunctionController],
+        providers: [
+            // The repository yields the shared `DatabasePort` when a method
+            // runs; `DatabaseModule` exports it, and it is extra context here.
+            {
+                provide: EdgeFunctionRepository,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new EdgeFunctionRepository.live(
+                        new PeerReads(services, secrets, 'svc-runtime')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+            {
+                provide: EdgeFunctionProviderPort,
+                useClass: EdgeFunctionProviderPort.live,
+            },
+            {
+                provide: EdgeFunctionService,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new EdgeFunctionService.live(
+                        new PeerReads(services, secrets, 'svc-runtime')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
+        ],
+    },
+    DatabasePort
+) {}

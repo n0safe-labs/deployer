@@ -1,6 +1,15 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 import { AuditDomainModule } from '@identity/modules/audit/audit.module'
 import { StepUpDomainModule } from '@identity/modules/step-up/step-up.module'
 
@@ -59,7 +68,14 @@ export class RoleDomainModule extends createModuleContext(
             { provide: RoleRepository, useClass: RoleRepository.live },
             {
                 provide: ProjectAccessService,
-                useClass: ProjectAccessService.live,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new ProjectAccessService.live(
+                        new PeerReads(services, secrets, 'svc-identity')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
             },
             {
                 provide: InvitationRepository,

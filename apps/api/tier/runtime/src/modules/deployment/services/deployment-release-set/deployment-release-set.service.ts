@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, type Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { PlatformRole } from '@deployer/auth'
 import type { DeploymentStatus } from '@deployer/contracts-entities'
-import type { EffectHostShape } from '@deployer/nest-effect'
 import type {
     DeploymentReleaseSet,
     DeploymentReleaseSetCreateInput,
@@ -19,7 +18,6 @@ import type {
 } from '@deployer/runtime-contracts/modules/deployment/cascade'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     RuntimeForbidden,
     RuntimeInvalid,
@@ -35,6 +33,7 @@ import {
 import type { DeploymentServiceShape } from '../deployment/deployment.service'
 import type {
     DeploymentRun,
+    DeploymentRunRepositoryRequirements,
     DeploymentRunRepositoryShape,
 } from '../../repositories/deployment-run.repository'
 import type { DeploymentRepository } from '../../repositories/deployment.repository'
@@ -250,22 +249,46 @@ function summaryStatusOf(run: DeploymentRun): DeploymentReleaseSetStatus {
  * client retry inside one runtime process, not across replicas or restarts. Durable dedupe would
  * need a unique constraint on the run row.
  */
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
+
+export type DeploymentReleaseSetRequirements =
+    | DeploymentRunRepositoryRequirements
+    | RequirementsOf<ReturnType<DeploymentServiceShape['deployCascade']>>
+    | RequirementsOf<
+          ReturnType<DeploymentServiceShape['assertServiceWriteAccess']>
+      >
+    | RequirementsOf<ReturnType<DeploymentServiceShape['assertReadAccess']>>
+    | RequirementsOf<ReturnType<DeploymentServiceShape['getDeploymentById']>>
+
 export type DeploymentReleaseSetServiceShape = {
     readonly create: (
         input: DeploymentReleaseSetCreateInput,
         requesterId: string,
         requesterPlatformRole: PlatformRole | null
-    ) => Effect.Effect<DeploymentReleaseSet, unknown>
+    ) => Effect.Effect<
+        DeploymentReleaseSet,
+        unknown,
+        DeploymentReleaseSetRequirements
+    >
     readonly get: (
         releaseSetId: string,
         requesterId: string,
         requesterPlatformRole: PlatformRole | null
-    ) => Effect.Effect<DeploymentReleaseSet, unknown>
+    ) => Effect.Effect<
+        DeploymentReleaseSet,
+        unknown,
+        DeploymentReleaseSetRequirements
+    >
     readonly list: (
         input: DeploymentReleaseSetListInput,
         requesterId: string,
         requesterPlatformRole: PlatformRole | null
-    ) => Effect.Effect<DeploymentReleaseSetListResult, unknown>
+    ) => Effect.Effect<
+        DeploymentReleaseSetListResult,
+        unknown,
+        DeploymentReleaseSetRequirements
+    >
 }
 
 export class DeploymentReleaseSetService extends Context.Service<
@@ -279,7 +302,7 @@ export class DeploymentReleaseSetService extends Context.Service<
             private readonly deployments: DeploymentReleaseSetDeployments,
             private readonly repository: DeploymentRepository,
             private readonly runs: DeploymentRunRepositoryShape,
-            private readonly host: EffectHostShape
+            _host?: unknown
         ) {}
 
         create(
@@ -287,13 +310,15 @@ export class DeploymentReleaseSetService extends Context.Service<
             requesterId: string,
             requesterPlatformRole: PlatformRole | null
         ): ReturnType<DeploymentReleaseSetServiceShape['create']> {
-            return attempt(async () => {
+            return Effect.gen({ self: this }, function* () {
                 const requested = uniqueServiceIds(input.serviceIds)
                 const firstRequested = requested[0]
                 if (firstRequested === undefined) {
-                    throw new RuntimeInvalid({
-                        reason: 'A release set must name at least one service',
-                    })
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: 'A release set must name at least one service',
+                        })
+                    )
                 }
                 const fingerprint = fingerprintOf({
                     serviceIds: requested,
@@ -307,9 +332,11 @@ export class DeploymentReleaseSetService extends Context.Service<
                     )
                     if (cached !== null) {
                         if (cached.fingerprint !== fingerprint) {
-                            throw new RuntimeInvalid({
-                                reason: `Idempotency key '${input.idempotencyKey}' was already used for a different release set`,
-                            })
+                            return yield* Effect.fail(
+                                new RuntimeInvalid({
+                                    reason: `Idempotency key '${input.idempotencyKey}' was already used for a different release set`,
+                                })
+                            )
                         }
                         return cached.releaseSet
                     }
@@ -319,39 +346,43 @@ export class DeploymentReleaseSetService extends Context.Service<
                 let projectId: string | null = null
                 for (const serviceId of requested) {
                     const serviceProjectId =
-                        await this.repository.getServiceProjectId(serviceId)
+                        yield* this.repository.getServiceProjectId(serviceId)
                     if (serviceProjectId === null) {
-                        throw new RuntimeNotFound({
-                            reason: `Service '${serviceId}' not found`,
-                        })
+                        return yield* Effect.fail(
+                            new RuntimeNotFound({
+                                reason: `Service '${serviceId}' not found`,
+                            })
+                        )
                     }
                     if (projectId === null) {
                         projectId = serviceProjectId
                         continue
                     }
                     if (serviceProjectId !== projectId) {
-                        throw new RuntimeInvalid({
-                            reason: `Release set services must belong to one project: '${firstRequested}' is in project '${projectId}', but '${serviceId}' is in project '${serviceProjectId}'`,
-                        })
+                        return yield* Effect.fail(
+                            new RuntimeInvalid({
+                                reason: `Release set services must belong to one project: '${firstRequested}' is in project '${projectId}', but '${serviceId}' is in project '${serviceProjectId}'`,
+                            })
+                        )
                     }
                 }
                 if (projectId === null) {
-                    throw new RuntimeNotFound({
-                        reason: `Service '${firstRequested}' not found`,
-                    })
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Service '${firstRequested}' not found`,
+                        })
+                    )
                 }
 
-                const edges = await this.collectDependencyEdges(
+                const edges = yield* this.collectDependencyEdges(
                     requested,
                     projectId
                 )
                 for (const serviceId of requested) {
-                    await this.host.runUnwrapped(
-                        this.deployments.assertServiceWriteAccess(
-                            serviceId,
-                            requesterId,
-                            requesterPlatformRole
-                        )
+                    yield* this.deployments.assertServiceWriteAccess(
+                        serviceId,
+                        requesterId,
+                        requesterPlatformRole
                     )
                 }
 
@@ -360,12 +391,14 @@ export class DeploymentReleaseSetService extends Context.Service<
                     edges,
                 })
                 if (plan.waves.length === 0) {
-                    throw new RuntimeInvalid({
-                        reason: 'A release set must name at least one deployable service',
-                    })
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: 'A release set must name at least one deployable service',
+                        })
+                    )
                 }
 
-                const names = await this.resolveServiceNames(plan)
+                const names = yield* this.resolveServiceNames(plan)
                 const plannedWaves: PlannedReleaseSetWave[] = plan.waves.map(
                     (wave, index) => ({
                         index,
@@ -389,68 +422,65 @@ export class DeploymentReleaseSetService extends Context.Service<
                 }
                 // THE identity row, written before anything is queued: a crash after this point still
                 // leaves a set the caller can read and a run the ledger can reconcile.
-                const run = await this.host.runUnwrapped(
-                    this.runs.createRun({
-                        id: releaseSetId,
-                        kind: 'cascade',
-                        rootServiceId: firstRequested,
-                        environment: input.environment,
-                        plan: initialPlan,
-                        actor: { userId: requesterId },
-                    })
-                )
+                const run = yield* this.runs.createRun({
+                    id: releaseSetId,
+                    kind: 'cascade',
+                    rootServiceId: firstRequested,
+                    environment: input.environment,
+                    plan: initialPlan,
+                    actor: { userId: requesterId },
+                })
 
                 const deploymentsByService = new Map<string, string>()
-                try {
-                    for (const root of this.executionRoots(
-                        requested,
-                        edges,
-                        plan
-                    )) {
-                        const trigger: DeploymentTriggerInput = {
-                            serviceId: root,
-                            environment: input.environment,
-                            ...(input.environmentId === undefined
-                                ? {}
-                                : { environmentId: input.environmentId }),
-                        }
-                        const result = await this.host.runUnwrapped(
-                            this.deployments.deployCascade(
-                                trigger,
-                                requesterId,
-                                requesterPlatformRole
-                            )
-                        )
-                        for (const wave of result.waves) {
-                            for (const entry of wave.deployments) {
-                                // First cascade wins: a shared dependency is reported by the first
-                                // root that triggered it (see the class JSDoc limitation).
-                                if (
-                                    !deploymentsByService.has(entry.serviceId)
-                                ) {
-                                    deploymentsByService.set(
-                                        entry.serviceId,
-                                        entry.deploymentId
-                                    )
+                const cascaded = yield* Effect.result(
+                    Effect.gen({ self: this }, function* () {
+                        for (const root of this.executionRoots(
+                            requested,
+                            edges,
+                            plan
+                        )) {
+                            const trigger: DeploymentTriggerInput = {
+                                serviceId: root,
+                                environment: input.environment,
+                                ...(input.environmentId === undefined
+                                    ? {}
+                                    : { environmentId: input.environmentId }),
+                            }
+                            const result =
+                                yield* this.deployments.deployCascade(
+                                    trigger,
+                                    requesterId,
+                                    requesterPlatformRole
+                                )
+                            for (const wave of result.waves) {
+                                for (const entry of wave.deployments) {
+                                    // First cascade wins: a shared dependency is reported by the first
+                                    // root that triggered it (see the class JSDoc limitation).
+                                    if (
+                                        !deploymentsByService.has(entry.serviceId)
+                                    ) {
+                                        deploymentsByService.set(
+                                            entry.serviceId,
+                                            entry.deploymentId
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                } catch (error) {
+                    })
+                )
+                if (Result.isFailure(cascaded)) {
                     // The trigger failed; the waves it already queued keep running. The wrapper row
                     // says "failed" so a later read reports what actually happened per member.
+                    const error = cascaded.failure
                     const reason = failureMessage(error)
-                    try {
-                        await this.host.runUnwrapped(
-                            this.runs.updateRun(releaseSetId, {
-                                status: 'failed',
-                                error: reason,
-                            })
-                        )
-                    } catch {
-                        // The trigger failure is the one the caller sees.
-                    }
-                    throw error
+                    yield* this.runs
+                        .updateRun(releaseSetId, {
+                            status: 'failed',
+                            error: reason,
+                        })
+                        .pipe(Effect.catch(() => Effect.void))
+                    return yield* Effect.fail(error)
                 }
 
                 const waves = plannedWaves.map((wave) => ({
@@ -462,15 +492,13 @@ export class DeploymentReleaseSetService extends Context.Service<
                     })),
                 }))
                 const services = waves.flatMap((wave) => [...wave.members])
-                await this.host.runUnwrapped(
-                    this.runs.updateRun(releaseSetId, {
-                        plan: {
-                            ...initialPlan,
-                            waves,
-                            services,
-                        },
-                    })
-                )
+                yield* this.runs.updateRun(releaseSetId, {
+                    plan: {
+                        ...initialPlan,
+                        waves,
+                        services,
+                    },
+                })
 
                 const releaseSet: DeploymentReleaseSet = {
                     releaseSetId,
@@ -511,25 +539,23 @@ export class DeploymentReleaseSetService extends Context.Service<
             requesterId: string,
             requesterPlatformRole: PlatformRole | null
         ): ReturnType<DeploymentReleaseSetServiceShape['get']> {
-            return attempt(async () => {
-                const run = await this.host.runUnwrapped(
-                    this.runs.findRun(releaseSetId)
-                )
+            return Effect.gen({ self: this }, function* () {
+                const run = yield* this.runs.findRun(releaseSetId)
                 const plan = run === null ? null : readReleaseSetPlan(run.plan)
                 if (run === null || plan === null) {
-                    throw new RuntimeNotFound({
-                        reason: `Release set '${releaseSetId}' not found`,
-                    })
-                }
-                await this.host.runUnwrapped(
-                    this.deployments.assertReadAccess(
-                        { projectId: plan.projectId },
-                        requesterId,
-                        requesterPlatformRole
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Release set '${releaseSetId}' not found`,
+                        })
                     )
+                }
+                yield* this.deployments.assertReadAccess(
+                    { projectId: plan.projectId },
+                    requesterId,
+                    requesterPlatformRole
                 )
 
-                const { waves, members } = await this.resolvePlanMembers(plan)
+                const { waves, members } = yield* this.resolvePlanMembers(plan)
                 const status = aggregateStatus(members)
 
                 let finishedRun = run
@@ -541,23 +567,16 @@ export class DeploymentReleaseSetService extends Context.Service<
                 ) {
                     const desired =
                         status === 'succeeded' ? 'succeeded' : 'failed'
-                    try {
-                        const updated = await this.host.runUnwrapped(
-                            this.runs.updateRun(releaseSetId, {
-                                status: desired,
-                                error:
-                                    status === 'succeeded'
-                                        ? null
-                                        : terminalFailureMessage(
-                                              status,
-                                              members
-                                          ),
-                            })
-                        )
-                        if (updated !== null) finishedRun = updated
-                    } catch {
-                        // Reading the set must answer even when its bookkeeping cannot.
-                    }
+                    const updated = yield* this.runs
+                        .updateRun(releaseSetId, {
+                            status: desired,
+                            error:
+                                status === 'succeeded'
+                                    ? null
+                                    : terminalFailureMessage(status, members),
+                        })
+                        .pipe(Effect.catch(() => Effect.succeed(null)))
+                    if (updated !== null) finishedRun = updated
                 }
 
                 const terminal = status !== 'queued' && status !== 'running'
@@ -579,32 +598,30 @@ export class DeploymentReleaseSetService extends Context.Service<
             requesterId: string,
             requesterPlatformRole: PlatformRole | null
         ): ReturnType<DeploymentReleaseSetServiceShape['list']> {
-            return attempt(async () => {
-                const runs = await this.host.runUnwrapped(
-                    this.runs.listReleaseSetRuns({
-                        ...(input.environment === undefined
-                            ? {}
-                            : { environment: input.environment }),
-                        limit: input.limit,
-                        offset: input.offset,
-                    })
-                )
+            return Effect.gen({ self: this }, function* () {
+                const runs = yield* this.runs.listReleaseSetRuns({
+                    ...(input.environment === undefined
+                        ? {}
+                        : { environment: input.environment }),
+                    limit: input.limit,
+                    offset: input.offset,
+                })
                 const items: DeploymentReleaseSetSummary[] = []
                 for (const run of runs) {
                     const plan = readReleaseSetPlan(run.plan)
                     if (plan === null) continue
-                    try {
-                        await this.host.runUnwrapped(
-                            this.deployments.assertReadAccess(
-                                { projectId: plan.projectId },
-                                requesterId,
-                                requesterPlatformRole
-                            )
+                    const access = yield* this.deployments
+                        .assertReadAccess(
+                            { projectId: plan.projectId },
+                            requesterId,
+                            requesterPlatformRole
                         )
-                    } catch (error) {
+                        .pipe(Effect.result)
+                    if (Result.isFailure(access)) {
+                        const error = access.failure
                         // A page is the caller's projects only; one unreadable project is skipped.
                         if (isAccessRefusal(error)) continue
-                        throw error
+                        return yield* Effect.fail(error)
                     }
 
                     let status = summaryStatusOf(run)
@@ -614,43 +631,48 @@ export class DeploymentReleaseSetService extends Context.Service<
                         // The wrapper row only flips when something reads the set; a completed set
                         // nobody opened would otherwise be listed as running forever. Resolve the
                         // members here, sequentially, for the rows that are still open.
-                        try {
-                            const { members } =
-                                await this.resolvePlanMembers(plan)
-                            const aggregate = aggregateStatus(members)
-                            if (
-                                aggregate !== 'queued' &&
-                                aggregate !== 'running'
-                            ) {
-                                status = aggregate
-                                let finishedRun = run
-                                try {
-                                    const updated =
-                                        await this.host.runUnwrapped(
-                                            this.runs.updateRun(run.id, {
-                                                status:
-                                                    aggregate === 'succeeded'
-                                                        ? 'succeeded'
-                                                        : 'failed',
-                                                error:
-                                                    aggregate === 'succeeded'
-                                                        ? null
-                                                        : terminalFailureMessage(
-                                                              aggregate,
-                                                              members
-                                                          ),
-                                            })
-                                        )
-                                    if (updated !== null) finishedRun = updated
-                                } catch {
-                                    // Bookkeeping is best effort: the computed status still stands,
-                                    // and the row's existing timestamp is the best finish time.
+                        const resolved = yield* Effect.gen(
+                            { self: this },
+                            function* () {
+                                const { members } =
+                                    yield* this.resolvePlanMembers(plan)
+                                const aggregate = aggregateStatus(members)
+                                if (
+                                    aggregate === 'queued' ||
+                                    aggregate === 'running'
+                                ) {
+                                    return null
                                 }
-                                finishedAt = finishedRun.updatedAt
+                                let finishedRun = run
+                                const updated = yield* this.runs
+                                    .updateRun(run.id, {
+                                        status:
+                                            aggregate === 'succeeded'
+                                                ? 'succeeded'
+                                                : 'failed',
+                                        error:
+                                            aggregate === 'succeeded'
+                                                ? null
+                                                : terminalFailureMessage(
+                                                      aggregate,
+                                                      members
+                                                  ),
+                                    })
+                                    .pipe(
+                                        Effect.catch(() =>
+                                            Effect.succeed(null)
+                                        )
+                                    )
+                                if (updated !== null) finishedRun = updated
+                                return {
+                                    status: aggregate,
+                                    finishedAt: finishedRun.updatedAt,
+                                }
                             }
-                        } catch {
-                            // A member read failed. The list is a screen: keep the stored status for
-                            // this row and keep going rather than blanking the page.
+                        ).pipe(Effect.catch(() => Effect.succeed(null)))
+                        if (resolved !== null) {
+                            status = resolved.status
+                            finishedAt = resolved.finishedAt
                         }
                     }
 
@@ -675,48 +697,52 @@ export class DeploymentReleaseSetService extends Context.Service<
          * policy: a cross-project edge is refused, and a reused/linked target is not deployed by the
          * set (it still travels on the edge, `deployable: false`, exactly as the cascade collects it).
          */
-        private async collectDependencyEdges(
+        private collectDependencyEdges(
             serviceIds: readonly string[],
             projectId: string
-        ): Promise<CascadeDependencyEdge[]> {
-            const edges: CascadeDependencyEdge[] = []
-            const seen = new Set<string>(serviceIds)
-            const pending = [...serviceIds]
-            while (pending.length > 0) {
-                const current = pending.shift()
-                if (current === undefined) continue
-                for (const dependency of await this.repository.getServiceDependencies(
-                    current
-                )) {
-                    if (dependency.dependsOnProjectId !== projectId) {
-                        throw new RuntimeInvalid({
-                            reason: `Service '${current}' depends on '${dependency.dependsOnServiceId}' in another project; a release set cannot deploy across project boundaries`,
-                        })
-                    }
-                    const targetConfig = isRecord(dependency.targetConfig)
-                        ? dependency.targetConfig
-                        : null
-                    const mode =
-                        typeof targetConfig?.mode === 'string'
-                            ? targetConfig.mode
+        ) {
+            return Effect.gen({ self: this }, function* () {
+                const edges: CascadeDependencyEdge[] = []
+                const seen = new Set<string>(serviceIds)
+                const pending = [...serviceIds]
+                while (pending.length > 0) {
+                    const current = pending.shift()
+                    if (current === undefined) continue
+                    const dependencies =
+                        yield* this.repository.getServiceDependencies(current)
+                    for (const dependency of dependencies) {
+                        if (dependency.dependsOnProjectId !== projectId) {
+                            return yield* Effect.fail(
+                                new RuntimeInvalid({
+                                    reason: `Service '${current}' depends on '${dependency.dependsOnServiceId}' in another project; a release set cannot deploy across project boundaries`,
+                                })
+                            )
+                        }
+                        const targetConfig = isRecord(dependency.targetConfig)
+                            ? dependency.targetConfig
                             : null
-                    const deployable =
-                        mode === null ||
-                        mode === 'isolated' ||
-                        mode === 'ephemeral'
-                    edges.push({
-                        serviceId: current,
-                        dependsOnServiceId: dependency.dependsOnServiceId,
-                        isRequired: dependency.isRequired && deployable,
-                        deployable,
-                    })
-                    if (!seen.has(dependency.dependsOnServiceId)) {
-                        seen.add(dependency.dependsOnServiceId)
-                        pending.push(dependency.dependsOnServiceId)
+                        const mode =
+                            typeof targetConfig?.mode === 'string'
+                                ? targetConfig.mode
+                                : null
+                        const deployable =
+                            mode === null ||
+                            mode === 'isolated' ||
+                            mode === 'ephemeral'
+                        edges.push({
+                            serviceId: current,
+                            dependsOnServiceId: dependency.dependsOnServiceId,
+                            isRequired: dependency.isRequired && deployable,
+                            deployable,
+                        })
+                        if (!seen.has(dependency.dependsOnServiceId)) {
+                            seen.add(dependency.dependsOnServiceId)
+                            pending.push(dependency.dependsOnServiceId)
+                        }
                     }
                 }
-            }
-            return edges
+                return edges
+            })
         }
 
         /**
@@ -765,73 +791,78 @@ export class DeploymentReleaseSetService extends Context.Service<
                 )
         }
 
-        private async resolveServiceNames(
-            plan: DeploymentReleaseSetPlan
-        ): Promise<Map<string, string | null>> {
-            const ids = [
-                ...new Set(
-                    plan.waves.flatMap((wave) =>
-                        wave.map((node) => node.serviceId)
-                    )
-                ),
-            ]
-            const names = new Map<string, string | null>()
-            await Promise.all(
-                ids.map(async (serviceId) => {
-                    names.set(
-                        serviceId,
-                        await this.repository.findServiceName(serviceId)
-                    )
-                })
-            )
-            return names
+        private resolveServiceNames(plan: DeploymentReleaseSetPlan) {
+            return Effect.gen({ self: this }, function* () {
+                const ids = [
+                    ...new Set(
+                        plan.waves.flatMap((wave) =>
+                            wave.map((node) => node.serviceId)
+                        )
+                    ),
+                ]
+                const names = new Map<string, string | null>()
+                yield* Effect.all(
+                    ids.map((serviceId) =>
+                        this.repository
+                            .findServiceName(serviceId)
+                            .pipe(
+                                Effect.map((name) => {
+                                    names.set(serviceId, name)
+                                })
+                            )
+                    ),
+                    { concurrency: 'unbounded' }
+                )
+                return names
+            })
         }
 
         /** Resolve every stored member against its deployment row, wave by wave, sequentially. */
-        private async resolvePlanMembers(plan: ReleaseSetPlan): Promise<{
-            readonly waves: DeploymentReleaseSetWave[]
-            readonly members: DeploymentReleaseSetMember[]
-        }> {
-            const waves: DeploymentReleaseSetWave[] = []
-            for (const wave of plan.waves) {
-                const members: DeploymentReleaseSetMember[] = []
-                for (const planned of wave.members) {
-                    members.push(await this.resolveMember(planned))
+        private resolvePlanMembers(plan: ReleaseSetPlan) {
+            return Effect.gen({ self: this }, function* () {
+                const waves: DeploymentReleaseSetWave[] = []
+                for (const wave of plan.waves) {
+                    const members: DeploymentReleaseSetMember[] = []
+                    for (const planned of wave.members) {
+                        members.push(yield* this.resolveMember(planned))
+                    }
+                    waves.push({ index: wave.index, members })
                 }
-                waves.push({ index: wave.index, members })
-            }
-            return { waves, members: waves.flatMap((wave) => wave.members) }
+                return {
+                    waves,
+                    members: waves.flatMap((wave) => wave.members),
+                }
+            })
         }
 
         /** Resolve one stored member against its deployment row, for a read of the set. */
-        private async resolveMember(
-            planned: PlannedReleaseSetMember
-        ): Promise<DeploymentReleaseSetMember> {
-            if (planned.deploymentId === null) {
-                return this.toContractMember(planned, {
-                    status: 'failed',
-                    error: 'deployment was not queued',
-                })
-            }
-            try {
-                const deployment = await this.host.runUnwrapped(
-                    this.deployments.getDeploymentById(planned.deploymentId)
-                )
-                return this.toContractMember(planned, {
-                    status: deployment.status,
-                    error: deployment.errorMessage ?? null,
-                })
-            } catch (error) {
-                // The run outlived its deployment row (retention, manual cleanup): report it instead
-                // of failing the whole set, because every other member is still readable.
-                if (error instanceof RuntimeNotFound) {
+        private resolveMember(planned: PlannedReleaseSetMember) {
+            return Effect.gen({ self: this }, function* () {
+                if (planned.deploymentId === null) {
                     return this.toContractMember(planned, {
                         status: 'failed',
-                        error: 'deployment record not found',
+                        error: 'deployment was not queued',
                     })
                 }
-                throw error
-            }
+                const resolved = yield* this.deployments
+                    .getDeploymentById(planned.deploymentId)
+                    .pipe(Effect.result)
+                if (Result.isFailure(resolved)) {
+                    // The run outlived its deployment row (retention, manual cleanup): report it instead
+                    // of failing the whole set, because every other member is still readable.
+                    if (resolved.failure instanceof RuntimeNotFound) {
+                        return this.toContractMember(planned, {
+                            status: 'failed',
+                            error: 'deployment record not found',
+                        })
+                    }
+                    return yield* Effect.fail(resolved.failure)
+                }
+                return this.toContractMember(planned, {
+                    status: resolved.success.status,
+                    error: resolved.success.errorMessage ?? null,
+                })
+            })
         }
 
         private toContractMember(

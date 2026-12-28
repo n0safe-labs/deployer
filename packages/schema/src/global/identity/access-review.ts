@@ -43,9 +43,10 @@ import { organization } from './organization'
  * "completed" while the access still exists; the item stays, the campaign
  * stays active, and the error is visible in the auditor export.
  *
- * Identity remains the only writer of the underlying grant tables. The BFF
- * writes these three tables (its own screens) and calls identity for the
- * revocation.
+ * Identity owns these three tables and remains the only writer of the
+ * underlying grant tables; the BFF composes the access-review screen and calls
+ * identity through its peer-only internal contract for both the row reads/
+ * writes and the revocation.
  */
 
 export const accessReviewCampaign = pgTable(

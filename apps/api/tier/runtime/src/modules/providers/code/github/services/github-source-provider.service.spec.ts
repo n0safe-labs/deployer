@@ -6,7 +6,10 @@ import { Effect } from 'effect'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
-import { GlobalDatabaseService } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import type { GitCredential } from '@deployer/shared/core/modules/git/services/git-credential/git-credential'
 import {
     GitService,
@@ -14,10 +17,6 @@ import {
 } from '@deployer/shared/core/modules/git/services/git.service'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { SourceGitPort } from '../../../providers.ports'
 import { BitbucketCredentials } from '../../bitbucket/services/bitbucket-credentials.service'
@@ -36,8 +35,8 @@ import {
 
 type Provider = GithubSourceProviderImpl
 
-/** The database this provider never reads: an uninitialised handle, so an accidental read throws. */
-const neverUsedDatabase = new GlobalDatabaseService.live()
+/** The database this provider never reads: an empty handle, so an accidental read throws. */
+const neverUsedDatabase = { db: {} } as unknown as DatabaseShape
 
 const SERVICE_ID = '00000000-0000-4000-8000-000000000001'
 
@@ -85,8 +84,7 @@ describe('GithubSourceProvider', () => {
                 forRepository: () => Effect.succeed(null),
             }),
             Effect.provideService(GitHubService, new GitHubService.live()),
-            Effect.provideService(RuntimeDb, RuntimeDb.live),
-            Effect.provideService(RuntimeDatabasePort, neverUsedDatabase),
+            Effect.provideService(DatabasePort, neverUsedDatabase),
             Effect.provideService(
                 UploadBundleRegistry,
                 new UploadBundleRegistry.live(

@@ -5,6 +5,7 @@ import {
     mkdirSync,
     readdirSync,
     readlinkSync,
+    realpathSync,
     renameSync,
     rmSync,
     statSync,
@@ -16,7 +17,12 @@ import { dirname, join, relative, sep } from 'node:path'
 
 import { Injectable } from '@nestjs/common'
 
-import { BuildFailedError, TurboGraphError } from '../../core/errors'
+import {
+    BuildFailedError,
+    TurboGraphError,
+    boundedTail,
+    failedTaskFromOutput,
+} from '../../core/errors'
 import { scopedLogger } from '../../core/logger'
 
 import { stripApplications } from '../graph-scope'
@@ -50,6 +56,503 @@ import type { TurboBuildPlan, UnionMember } from '../../core/schemas'
 export const DEFAULT_OUTPUT_ROOT = '/app/dep-output'
 
 /**
+ * Is this workspace directory an application container's workspace?
+ *
+ * Applications live under `apps/**` or `products/<category>/<product>/apps/**`.
+ * Turbo never builds or hashes them here (the image strip/filters exclude
+ * `apps/**`), so they are not published to the volume either: a union member
+ * whose dir is an application would have an empty volume target forever and
+ * make every boot look incomplete. Normalized to forward slashes so a Windows
+ * path cannot slip through.
+ */
+export function isApplicationWorkspaceDir(dir: string): boolean {
+    const normalized = dir
+        .replace(/\\/g, '/')
+        .replace(/^\.\//, '')
+        .replace(/^\/+/, '')
+        .replace(/\/+$/, '')
+    return /^(?:products\/[^/]+\/[^/]+\/)?apps(?:\/|$)/.test(normalized)
+}
+
+/** What a Turbo child process produced, for failure diagnostics. */
+export interface TurboRunResult {
+    readonly exitCode: number
+    readonly outputTail: string
+    readonly failedTask?: string
+}
+
+/** Minimal logger surface the Turbo output collector writes through. */
+export interface TurboLogSink {
+    info(message: string): void
+    debug(message: string): void
+    warn(message: string): void
+    error(message: string): void
+}
+
+export type TurboOutputStream = 'stdout' | 'stderr'
+
+export interface TurboOutputCollectorOptions {
+    /** Emit one summary per completed batch as soon as Turbo prints its summary. */
+    readonly watch?: boolean
+    /** Injectable clock so batch elapsed time is deterministic in tests. */
+    readonly now?: () => number
+    /** Per-task line buffer bound in characters. */
+    readonly maxTaskBufferChars?: number
+}
+
+export interface TurboOutputFinish {
+    readonly exitCode: number
+    /** Total spawn-to-close elapsed time in milliseconds. */
+    readonly elapsedMs?: number
+    /** Failed task id extracted by the unchanged `failedTaskFromOutput` logic. */
+    readonly failedTask?: string
+}
+
+interface ParsedTurboTaskLine {
+    readonly packageName: string
+    readonly taskName: string
+    readonly taskId: string
+    readonly message: string
+}
+
+interface BufferedTaskLine {
+    readonly line: string
+    readonly level?: 'warn' | 'error'
+}
+
+interface TaskOutputBuffer {
+    readonly lines: BufferedTaskLine[]
+    chars: number
+}
+
+interface TurboBatchStats {
+    readonly packages: Set<string>
+    readonly tasks: Set<string>
+    readonly failedIds: Set<string>
+    readonly errorTasks: Set<string>
+    cacheHits: number
+    cacheMisses: number
+    activity: boolean
+    turboTasks?: string
+    turboCached?: string
+    turboTime?: string
+    startedAt: number
+}
+
+const TURBO_ANSI_ESCAPE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
+const TURBO_PACKAGE_PATTERN =
+    '(?:@[A-Za-z0-9][A-Za-z0-9._-]*\\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z][A-Za-z0-9._-]*)'
+const TURBO_COLON_TASK = new RegExp(
+    `^[ \\t]*(${TURBO_PACKAGE_PATTERN}):([A-Za-z][A-Za-z0-9._:-]*): (.*)$`
+)
+const TURBO_HASH_TASK = new RegExp(
+    `^[ \\t]*(${TURBO_PACKAGE_PATTERN})#([A-Za-z][A-Za-z0-9._:-]*): (.*)$`
+)
+const TURBO_TASK_ID = /[@A-Za-z0-9][A-Za-z0-9._/@-]*#[A-Za-z0-9._:-]+/g
+
+function parseTurboTaskLine(plain: string): ParsedTurboTaskLine | undefined {
+    const colon = TURBO_COLON_TASK.exec(plain)
+    if (colon !== null) {
+        const packageName = colon[1]
+        const taskName = colon[2]
+        if (packageName !== undefined && taskName !== undefined) {
+            return {
+                packageName,
+                taskName,
+                taskId: `${packageName}#${taskName}`,
+                message: colon[3] ?? '',
+            }
+        }
+    }
+
+    const hash = TURBO_HASH_TASK.exec(plain)
+    if (hash !== null) {
+        const packageName = hash[1]
+        const taskName = hash[2]
+        if (packageName !== undefined && taskName !== undefined) {
+            return {
+                packageName,
+                taskName,
+                taskId: `${packageName}#${taskName}`,
+                message: hash[3] ?? '',
+            }
+        }
+    }
+
+    return undefined
+}
+
+function taskLineLevel(message: string): 'warn' | 'error' | undefined {
+    if (
+        /\b(?:ERROR|Failed)\b/.test(message) ||
+        /^\s*(?:error|Error)\b/.test(message) ||
+        /\berror TS\d+/.test(message) ||
+        /^\s*x\s+.*\bfailed\b/.test(message)
+    ) {
+        return 'error'
+    }
+    if (
+        /\b(?:WARNING|WARN)\b/.test(message) ||
+        /^\s*warning\b/.test(message)
+    ) {
+        return 'warn'
+    }
+    return undefined
+}
+
+function normalizeTaskId(value: string): string {
+    return value.trim().replace(/[:.,;)\]]+$/, '')
+}
+
+function extractTaskIds(text: string): string[] {
+    const matches = text.match(TURBO_TASK_ID) ?? []
+    return [
+        ...new Set(
+            matches.map(normalizeTaskId).filter((task) => task !== '')
+        ),
+    ]
+}
+
+function withoutTrailingCr(line: string): string {
+    return line.endsWith('\r') ? line.slice(0, -1) : line
+}
+
+function parseTurboTotal(value: string | undefined): number | undefined {
+    if (value === undefined) return undefined
+    const match = value.match(/(\d+)\s+total\b/)
+    return match?.[1] !== undefined ? Number(match[1]) : undefined
+}
+
+function parseTurboCached(value: string | undefined): {
+    readonly cached?: number
+    readonly total?: number
+} {
+    if (value === undefined) return {}
+    const cached = value.match(/(\d+)\s+cached\b/)
+    const total = value.match(/(\d+)\s+total\b/)
+    return {
+        ...(cached?.[1] !== undefined ? { cached: Number(cached[1]) } : {}),
+        ...(total?.[1] !== undefined ? { total: Number(total[1]) } : {}),
+    }
+}
+
+/**
+ * Turns raw Turbo stdout/stderr into a small structured stream through the logger.
+ *
+ * Per-package/task lines are buffered and emitted at DEBUG only; they are
+ * flushed at ERROR/WARN when their task fails, so compiler diagnostics stay
+ * visible without the wall of pkg-build chatter. Turbo's narrative, status and
+ * failure lines pass through at their matching levels, and one INFO summary per
+ * run (or per watch batch) carries task/package/cache/elapsed/failure counts.
+ */
+export class TurboOutputCollector {
+    private readonly lineRemainders: Record<TurboOutputStream, string> = {
+        stdout: '',
+        stderr: '',
+    }
+    private readonly taskBuffers = new Map<string, TaskOutputBuffer>()
+    private readonly sink: TurboLogSink
+    private readonly watch: boolean
+    private readonly now: () => number
+    private readonly maxTaskBufferChars: number
+    private batch: TurboBatchStats
+    private batchNumber = 1
+    private summariesEmitted = 0
+    private finished = false
+
+    constructor(
+        sink: TurboLogSink,
+        options: TurboOutputCollectorOptions = {}
+    ) {
+        this.sink = sink
+        this.watch = options.watch === true
+        this.now = options.now ?? ((): number => Date.now())
+        this.maxTaskBufferChars = options.maxTaskBufferChars ?? 64 * 1024
+        this.batch = this.newBatch()
+    }
+
+    /** Feed a raw stdout or stderr chunk. Partial lines are buffered per stream. */
+    write(chunk: string, stream: TurboOutputStream = 'stdout'): void {
+        if (this.finished || chunk === '') return
+        const combined = this.lineRemainders[stream] + chunk
+        const lines = combined.split('\n')
+        this.lineRemainders[stream] = lines.pop() ?? ''
+        for (const raw of lines) {
+            this.consumeLine(withoutTrailingCr(raw), stream)
+        }
+    }
+
+    /** Alias for {@link write}. */
+    push(chunk: string, stream: TurboOutputStream = 'stdout'): void {
+        this.write(chunk, stream)
+    }
+
+    /** Flush partial lines, failed-task buffers and the final summary. */
+    finish(options: TurboOutputFinish): void {
+        if (this.finished) return
+        this.finished = true
+
+        for (const stream of ['stdout', 'stderr'] as const) {
+            const remainder = this.lineRemainders[stream]
+            this.lineRemainders[stream] = ''
+            if (remainder !== '') {
+                this.consumeLine(withoutTrailingCr(remainder), stream)
+            }
+        }
+
+        const { exitCode } = options
+        if (exitCode !== 0) {
+            if (options.failedTask !== undefined) {
+                const taskId = normalizeTaskId(options.failedTask)
+                if (taskId !== '') this.batch.failedIds.add(taskId)
+            }
+            for (const taskId of this.batch.errorTasks) {
+                this.batch.failedIds.add(taskId)
+            }
+            for (const taskId of this.batch.failedIds) {
+                this.flushTask(taskId)
+            }
+        }
+
+        this.flushImportantTaskLines()
+
+        const hasActivity =
+            this.batch.activity || this.batch.failedIds.size > 0
+        if (hasActivity || this.summariesEmitted === 0) {
+            const elapsedMs =
+                options.elapsedMs ?? this.now() - this.batch.startedAt
+            this.emitSummary(exitCode, elapsedMs)
+        }
+    }
+
+    private newBatch(): TurboBatchStats {
+        return {
+            packages: new Set<string>(),
+            tasks: new Set<string>(),
+            failedIds: new Set<string>(),
+            errorTasks: new Set<string>(),
+            cacheHits: 0,
+            cacheMisses: 0,
+            activity: false,
+            startedAt: this.now(),
+        }
+    }
+
+    private consumeLine(line: string, stream: TurboOutputStream): void {
+        const plain = line.replace(TURBO_ANSI_ESCAPE, '')
+        if (plain.trim() === '') return
+
+        const task = parseTurboTaskLine(plain)
+        if (task !== undefined) {
+            this.consumeTaskLine(line, task)
+            return
+        }
+
+        const tasksMatch = plain.match(/^\s*Tasks:\s*(.*?)\s*$/)
+        if (tasksMatch !== null) {
+            this.batch.turboTasks = tasksMatch[1] ?? ''
+            this.batch.activity = true
+            this.sink.info(line)
+            return
+        }
+
+        const cachedMatch = plain.match(/^\s*Cached:\s*(.*?)\s*$/)
+        if (cachedMatch !== null) {
+            this.batch.turboCached = cachedMatch[1] ?? ''
+            this.batch.activity = true
+            this.sink.info(line)
+            return
+        }
+
+        const timeMatch = plain.match(/^\s*Time:\s*(.*?)\s*$/)
+        if (timeMatch !== null) {
+            this.batch.turboTime = timeMatch[1] ?? ''
+            this.batch.activity = true
+            this.sink.info(line)
+            if (this.watch) {
+                const failed =
+                    this.batch.failedIds.size > 0 ||
+                    this.batch.errorTasks.size > 0
+                this.emitSummary(
+                    failed ? 1 : 0,
+                    this.now() - this.batch.startedAt
+                )
+            }
+            return
+        }
+
+        const failedMatch = plain.match(/^\s*Failed:\s*(.*?)\s*$/)
+        if (failedMatch !== null) {
+            this.batch.activity = true
+            for (const taskId of extractTaskIds(failedMatch[1] ?? '')) {
+                this.batch.failedIds.add(taskId)
+                this.flushTask(taskId)
+            }
+            this.sink.error(line)
+            return
+        }
+
+        if (
+            /^\s*(?:[•·]\s*)?Running\s+\S+\s+in\s+\d+\s+packages?\b/i.test(plain)
+        ) {
+            if (this.batch.activity) {
+                const failed =
+                    this.batch.failedIds.size > 0 ||
+                    this.batch.errorTasks.size > 0
+                this.emitSummary(
+                    failed ? 1 : 0,
+                    this.now() - this.batch.startedAt
+                )
+            }
+            this.batch.startedAt = this.now()
+            this.sink.info(line)
+            return
+        }
+
+        if (/Packages in scope:/.test(plain)) {
+            this.sink.info(line)
+            return
+        }
+
+        const warning =
+            /^\s*(?:WARNING|WARN)\b/.test(plain) ||
+            /^\s*warning\s*:/.test(plain) ||
+            /\bWARNING\b/.test(plain)
+        const error =
+            /^\s*ERROR\b/.test(plain) ||
+            /^\s*error\s*:/.test(plain) ||
+            /^\s*x\s+/.test(plain) ||
+            /\bERROR\b/.test(plain) ||
+            /\bFailed\s*:/.test(plain)
+
+        if (warning || error) {
+            this.batch.activity = true
+            if (error) {
+                for (const taskId of extractTaskIds(plain)) {
+                    this.batch.failedIds.add(taskId)
+                    this.flushTask(taskId)
+                }
+                this.sink.error(line)
+            } else {
+                this.sink.warn(line)
+            }
+            return
+        }
+
+        if (stream === 'stderr') {
+            this.batch.activity = true
+            this.sink.error(line)
+            return
+        }
+
+        this.sink.info(line)
+    }
+
+    private consumeTaskLine(line: string, task: ParsedTurboTaskLine): void {
+        const { packageName, taskId, message } = task
+        this.batch.activity = true
+        this.batch.packages.add(packageName)
+        this.batch.tasks.add(taskId)
+
+        if (/\bcache hit\b/i.test(message)) this.batch.cacheHits += 1
+        else if (/\bcache miss\b/i.test(message)) this.batch.cacheMisses += 1
+
+        const level = taskLineLevel(message)
+        if (level === 'error') this.batch.errorTasks.add(taskId)
+
+        this.sink.debug(line)
+
+        let buffer = this.taskBuffers.get(taskId)
+        if (buffer === undefined) {
+            buffer = { lines: [], chars: 0 }
+            this.taskBuffers.set(taskId, buffer)
+        }
+        buffer.lines.push({
+            line,
+            ...(level !== undefined ? { level } : {}),
+        })
+        buffer.chars += line.length + 1
+        while (
+            buffer.chars > this.maxTaskBufferChars &&
+            buffer.lines.length > 1
+        ) {
+            const removed = buffer.lines.shift()
+            if (removed === undefined) break
+            buffer.chars -= removed.line.length + 1
+        }
+    }
+
+    private flushTask(taskId: string): void {
+        const buffer = this.taskBuffers.get(taskId)
+        if (buffer === undefined) return
+        this.taskBuffers.delete(taskId)
+        for (const entry of buffer.lines) {
+            if (entry.level === 'warn') this.sink.warn(entry.line)
+            else this.sink.error(entry.line)
+        }
+    }
+
+    private flushImportantTaskLines(): void {
+        for (const buffer of this.taskBuffers.values()) {
+            for (const entry of buffer.lines) {
+                if (entry.level === 'error') this.sink.error(entry.line)
+                else if (entry.level === 'warn') this.sink.warn(entry.line)
+            }
+        }
+        this.taskBuffers.clear()
+    }
+
+    private emitSummary(exitCode: number, elapsedMs: number): void {
+        const failedIds =
+            exitCode === 0 ? [] : [...this.batch.failedIds].sort()
+        const failedCount =
+            exitCode === 0 ? 0 : Math.max(1, failedIds.length)
+        const turboTasksTotal = parseTurboTotal(this.batch.turboTasks)
+        const parsedCached = parseTurboCached(this.batch.turboCached)
+        const derivedMisses =
+            parsedCached.cached !== undefined &&
+            parsedCached.total !== undefined
+                ? Math.max(0, parsedCached.total - parsedCached.cached)
+                : 0
+        const tasks = Math.max(this.batch.tasks.size, turboTasksTotal ?? 0)
+        const cacheHits = Math.max(
+            this.batch.cacheHits,
+            parsedCached.cached ?? 0
+        )
+        const cacheMisses = Math.max(this.batch.cacheMisses, derivedMisses)
+
+        const fields = [
+            `batch=${String(this.batchNumber)}`,
+            `tasks=${String(tasks)}`,
+            `packages=${String(this.batch.packages.size)}`,
+            `cacheHits=${String(cacheHits)}`,
+            `cacheMisses=${String(cacheMisses)}`,
+            `elapsedMs=${String(Math.max(0, Math.round(elapsedMs)))}`,
+            ...(this.batch.turboTasks !== undefined
+                ? [`turboTasks=${JSON.stringify(this.batch.turboTasks)}`]
+                : []),
+            ...(this.batch.turboCached !== undefined
+                ? [`turboCached=${JSON.stringify(this.batch.turboCached)}`]
+                : []),
+            ...(this.batch.turboTime !== undefined
+                ? [`turboTime=${JSON.stringify(this.batch.turboTime)}`]
+                : []),
+            `failed=${String(failedCount)}`,
+            ...(failedIds.length > 0
+                ? [`failedIds=${failedIds.join(',')}`]
+                : []),
+            `exitCode=${String(exitCode)}`,
+            `result=${exitCode === 0 ? 'ok' : 'failed'}`,
+        ]
+
+        this.sink.info(`turbo summary: ${fields.join(' ')}`)
+        this.summariesEmitted += 1
+        this.batchNumber += 1
+        this.batch = this.newBatch()
+    }
+}
+
+/**
  * Turbo's cache directory, as a child of the output root.
  *
  * Deliberately not the repository's `.turbo/cache`, so a build never unpacks
@@ -61,10 +564,12 @@ export const DEFAULT_OUTPUT_ROOT = '/app/dep-output'
  * for a host run, where no image was involved.
  *
  * ── WHAT THE CACHE MUST NOT DO ─────────────────────────────────────────
- * Turbo's restore follows a symlinked `outputs` entry rather than replacing it:
- * verified that a `dist/` symlinked into the shared volume receives the restored
- * files THROUGH the link and stays a link. So a cache hit publishes artifacts
- * instead of detaching the package — which is what makes a warm cache safe here.
+ * Turbo's restore REPLACES an `outputs` entry with the cached directory rather
+ * than writing through a symlink: verified on the dev stack, a replay turns
+ * each `dist/` link into a real directory and detaches the package from the
+ * volume. The cache is still safe because {@link TurboRunner.relinkOutputs}
+ * merges the restored tree back into the volume (newer files win) and restores
+ * the link after every build, after watch exits, and on the watch timer.
  */
 export function cacheDirFor(outputRoot: string): string {
     // ── PREFER THE CACHE THE IMAGE BUILT ────────────────────────────────────
@@ -184,6 +689,11 @@ export class TurboRunner {
         let allPublished = true
 
         for (const member of union) {
+            // Applications are outside Turbo's build graph; their targets never
+            // fill, so treating them as union members would report an
+            // incomplete volume on every boot.
+            if (isApplicationWorkspaceDir(member.dir)) continue
+
             const pkgPath = join(root, member.dir)
 
             if (!existsSync(join(pkgPath, 'package.json'))) {
@@ -229,12 +739,7 @@ export class TurboRunner {
             // the volume, so nothing is left to build.
             if (this.isDirEmpty(target)) allPublished = false
 
-            if (existing?.isSymbolicLink() || existing?.isDirectory()) {
-                rmSync(link, { recursive: true, force: true })
-            }
-            mkdirSync(dirname(link), { recursive: true })
-            symlinkSync(target, link)
-
+            this.replaceSymlink(link, target, existing)
             this.logger.info(`linked ${member.dir}/dist -> ${target}`)
         }
 
@@ -258,8 +763,9 @@ export class TurboRunner {
      * 23:22, and packages rebuilt at 00:26–00:56 never reached it. That is the
      * outage this method exists to recover from.
      *
-     * Called after a blocking build (which can replay too) and on a timer from
-     * {@link watch}. A real directory's contents are merged INTO the volume
+     * Called after a blocking build (which can replay too), on watch exit, and
+     * on the timer from {@link watch}; it logs one summary per call when
+     * anything changed. A real directory's contents are merged INTO the volume
      * first (newer files win, so a stale replay cannot roll a newer publish
      * back), then the directory is replaced by the link.
      *
@@ -285,6 +791,7 @@ export class TurboRunner {
         let unchanged = 0
 
         for (const member of union) {
+            if (isApplicationWorkspaceDir(member.dir)) continue
             const pkgPath = join(root, member.dir)
             if (!existsSync(join(pkgPath, 'package.json'))) continue
             if (!this.hasBuildScript(pkgPath)) continue
@@ -297,8 +804,7 @@ export class TurboRunner {
             const existing = lstatSync(link, { throwIfNoEntry: false })
 
             if (existing === undefined) {
-                mkdirSync(dirname(link), { recursive: true })
-                symlinkSync(target, link)
+                this.replaceSymlink(link, target)
                 created.push(member.name)
                 this.publishResolutionContext(root, [member], outputRoot)
                 continue
@@ -306,20 +812,18 @@ export class TurboRunner {
 
             // ── THE DETACH ──────────────────────────────────────────────────
             // A real directory here is never the intended state once
-            // `linkOutputs` has run; it means Turbo replaced the link.
+            // `linkOutputs` has run; it means Turbo replaced the link. Merge
+            // its contents into the volume first (newer files win, and files
+            // only in the volume are kept), then restore the link. Silence is
+            // deliberate: one summary per reconcile replaces a warning per
+            // package in the logs.
             if (existing.isDirectory() && !existing.isSymbolicLink()) {
-                if (Date.now() - existing.mtimeMs < settleMs) {
+                if (settleMs > 0 && Date.now() - existing.mtimeMs < settleMs) {
                     // A build is writing into it; the next tick retries.
                     continue
                 }
-                this.logger.warn(
-                    `${member.dir}/dist is a REAL directory where a symlink into ${outputRoot} is expected — ` +
-                        'a Turbo cache replay detached it from the shared volume. Re-publishing its ' +
-                        'contents and re-linking; consumers read the previous volume tree until this completes.'
-                )
                 this.mergeInto(link, target)
-                rmSync(link, { recursive: true, force: true })
-                symlinkSync(target, link)
+                this.replaceSymlink(link, target, existing)
                 relinked.push(member.name)
                 this.publishResolutionContext(root, [member], outputRoot)
                 continue
@@ -333,18 +837,24 @@ export class TurboRunner {
                     unchanged += 1
                     continue
                 }
-                rmSync(link, { force: true })
-                symlinkSync(target, link)
+                this.replaceSymlink(link, target, existing)
                 relinked.push(member.name)
                 this.publishResolutionContext(root, [member], outputRoot)
                 continue
             }
 
             // A regular file where `dist/` belongs — no contents to publish.
-            rmSync(link, { force: true })
-            symlinkSync(target, link)
+            this.replaceSymlink(link, target, existing)
             relinked.push(member.name)
             this.publishResolutionContext(root, [member], outputRoot)
+        }
+
+        if (relinked.length > 0 || created.length > 0) {
+            this.logger.info(
+                `reconciled published output: ${String(relinked.length)} re-linked, ` +
+                    `${String(created.length)} created, ` +
+                    `${String(unchanged)} unchanged`
+            )
         }
 
         return { relinked, created, unchanged }
@@ -367,6 +877,7 @@ export class TurboRunner {
         const stale: StaleOutput[] = []
 
         for (const member of union) {
+            if (isApplicationWorkspaceDir(member.dir)) continue
             const pkgPath = join(root, member.dir)
             if (!existsSync(join(pkgPath, 'package.json'))) continue
             if (!this.hasBuildScript(pkgPath)) continue
@@ -400,6 +911,62 @@ export class TurboRunner {
         }
 
         return stale
+    }
+
+    /**
+     * Packages whose published output is not usable by an application.
+     *
+     * Every eligible union member (not an application dir, present on disk,
+     * declares a build script) must have a non-empty volume target AND a `dist/`
+     * symlink that resolves to that target. Run immediately before the gate
+     * marker is written: a non-empty marker with a missing/empty/unlinked target
+     * would let applications start against artifacts that are not there.
+     *
+     * @returns names of packages failing either check; empty means verified.
+     */
+    verifyPublished(
+        root: string,
+        union: readonly UnionMember[],
+        outputRoot: string
+    ): string[] {
+        const missing: string[] = []
+
+        for (const member of union) {
+            if (isApplicationWorkspaceDir(member.dir)) continue
+            const pkgPath = join(root, member.dir)
+            if (!existsSync(join(pkgPath, 'package.json'))) continue
+            if (!this.hasBuildScript(pkgPath)) continue
+
+            const target = join(outputRoot, 'packages', member.name, 'dist')
+            const link = join(pkgPath, 'dist')
+            const linked =
+                lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() ===
+                true && this.linkResolvesTo(link, target)
+
+            if (!linked || !this.hasPublishedFiles(target)) {
+                missing.push(member.name)
+            }
+        }
+
+        return missing
+    }
+
+    /** True when `dir` exists, is a directory, and holds at least one entry. */
+    private hasPublishedFiles(dir: string): boolean {
+        try {
+            return statSync(dir).isDirectory() && readdirSync(dir).length > 0
+        } catch {
+            return false
+        }
+    }
+
+    /** Does `link` resolve (after following all links) to `target`? */
+    private linkResolvesTo(link: string, target: string): boolean {
+        try {
+            return realpathSync(link) === realpathSync(target)
+        } catch {
+            return false
+        }
     }
 
     /** Newest mtime under `seeds`, bounded. Symlinks are not followed. */
@@ -501,6 +1068,55 @@ export class TurboRunner {
         }
     }
 
+    /**
+     * Point `link` at `target` without leaving a half-created symlink behind.
+     *
+     * A symlink/file is replaced by renaming a prepared temporary link over it
+     * (atomic on POSIX). A real directory is moved aside first, then replaced,
+     * then removed; the old directory is restored if the swap fails.
+     */
+    private replaceSymlink(
+        link: string,
+        target: string,
+        existing = lstatSync(link, { throwIfNoEntry: false })
+    ): void {
+        mkdirSync(dirname(link), { recursive: true })
+        const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        const staging = `${link}.relink-tmp-${suffix}`
+        symlinkSync(target, staging)
+
+        let backup: string | undefined
+        try {
+            if (
+                existing?.isDirectory() === true &&
+                !existing.isSymbolicLink()
+            ) {
+                backup = `${link}.relink-old-${suffix}`
+                renameSync(link, backup)
+                try {
+                    renameSync(staging, link)
+                } catch (error) {
+                    try {
+                        renameSync(backup, link)
+                    } catch {
+                        // Best effort: the original error is the one worth surfacing.
+                    }
+                    backup = undefined
+                    throw error
+                }
+            } else {
+                renameSync(staging, link)
+            }
+        } catch (error) {
+            rmSync(staging, { force: true })
+            throw error
+        }
+
+        if (backup !== undefined) {
+            rmSync(backup, { recursive: true, force: true })
+        }
+    }
+
     /** Keep the volume's copied manifest in step with a rebuilt package. */
     private syncManifest(pkgPath: string, published: string): void {
         const from = join(pkgPath, 'package.json')
@@ -551,6 +1167,7 @@ export class TurboRunner {
         outputRoot: string
     ): void {
         for (const member of union) {
+            if (isApplicationWorkspaceDir(member.dir)) continue
             const pkgPath = join(root, member.dir)
             if (!existsSync(join(pkgPath, 'package.json'))) continue
             if (!this.hasBuildScript(pkgPath)) continue
@@ -641,11 +1258,13 @@ export class TurboRunner {
     }
 
     /**
-     * Run the union's build once.
+     * Run the union's build once, then re-link published outputs.
      *
-     * `PKG_BUILD_KEEP_DIST=1` is set by {@link run}; it must also be declared in
-     * `turbo.json`'s `passThroughEnv`, because Turbo defaults to strict env mode
-     * and strips variables it does not know.
+     * The relink runs in `finally`: a cache replay can detach `dist/` symlinks
+     * during a build that later exits non-zero, and the repair must still run
+     * before the failure propagates. A relink error is logged and never masks
+     * the original build/spawn error; on success it is rethrown so publication
+     * cannot silently regress.
      */
     async buildOnce(
         root: string,
@@ -661,14 +1280,33 @@ export class TurboRunner {
         ]
         this.logger.info(`building the union: turbo ${args.join(' ')}`)
 
-        const code = await this.run(root, args)
-        if (code !== 0) throw new BuildFailedError(args, code)
+        let primaryError: unknown
+        try {
+            const result = await this.run(root, args)
+            if (result.exitCode !== 0) {
+                primaryError = new BuildFailedError(args, result.exitCode, {
+                    task: result.failedTask,
+                    stderrTail: result.outputTail,
+                })
+            }
+        } catch (error) {
+            primaryError = error
+        }
 
-        // A cache hit inside this run replays by replacing `outputs` with a
-        // directory, so the volume may have been detached even though the build
-        // "succeeded". Put the links back before the caller writes the marker.
-        // No settle wait: the child process has exited, nothing can still write.
-        this.relinkOutputs(root, union, outputRoot, 0)
+        let relinkError: unknown
+        try {
+            this.relinkOutputs(root, union, outputRoot, 0)
+        } catch (error) {
+            relinkError = error
+            this.logger.error(
+                `failed to re-link published output after build: ${
+                    error instanceof Error ? error.message : String(error)
+                }`
+            )
+        }
+
+        if (primaryError !== undefined) throw primaryError
+        if (relinkError !== undefined) throw relinkError
     }
 
     /**
@@ -830,18 +1468,12 @@ export class TurboRunner {
             ...this.cacheFlags(cacheDir),
             ...this.scopeFlags(),
         ]
-        this.logger.info(`entering watch mode: turbo ${args.join(' ')}`)
+        this.logger.info(`watch command: turbo ${args.join(' ')}`)
 
         const reconcile = setInterval(() => {
             try {
-                const report = this.relinkOutputs(root, union, outputRoot)
-                if (report.relinked.length > 0 || report.created.length > 0) {
-                    this.logger.info(
-                        `reconciled published output: ${String(report.relinked.length)} re-linked, ` +
-                            `${String(report.created.length)} created, ` +
-                            `${String(report.unchanged)} unchanged`
-                    )
-                }
+                // relinkOutputs logs one summary only when it changed something.
+                this.relinkOutputs(root, union, outputRoot)
             } catch (err: unknown) {
                 // A transient failure (a build mid-rename) must not take the
                 // watcher down; the next tick retries.
@@ -851,12 +1483,30 @@ export class TurboRunner {
             }
         }, RELINK_INTERVAL_MS)
 
+        let result: TurboRunResult | undefined
+        let primaryError: unknown
         try {
-            const code = await this.run(root, args)
-            throw new BuildFailedError(args, code)
+            result = await this.run(root, args, { watch: true })
+        } catch (error) {
+            primaryError = error
         } finally {
             clearInterval(reconcile)
+            try {
+                this.relinkOutputs(root, union, outputRoot, 0)
+            } catch (error) {
+                this.logger.error(
+                    `failed to re-link published output after watch: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`
+                )
+            }
         }
+
+        if (primaryError !== undefined) throw primaryError
+        throw new BuildFailedError(args, result?.exitCode ?? 1, {
+            task: result?.failedTask,
+            stderrTail: result?.outputTail,
+        })
     }
 
     /**
@@ -888,34 +1538,25 @@ export class TurboRunner {
      * only to applications that are not enabled.
      */
     private scopeFlags(): string[] {
-        // ── ONE FILTER, MATCHING WHAT THE IMAGE BAKED ────────────────────────
+        // ── FILTERS MUST MATCH WHAT THE IMAGE BAKED ──────────────────────────
         // This used to emit one `--filter=./<dir>` per union member (~40 of
-        // them). The Dockerfile's bake uses a single
-        // `--filter='!./apps/**'`, and Turbo's task hash includes the resolved
-        // task graph — so the two selections produced DIFFERENT hashes for the
-        // same packages and `watch` could never reuse the baked entries:
+        // them). Turbo's task hash includes the resolved task graph, so a
+        // different selection gives different hashes and the baked entries can
+        // never be reused. The Dockerfile bake uses:
         //
-        //   initial build complete (...)          ← gate opened here (before this fix)
-        //   entering watch mode
-        //   • Running build in 40 packages
-        //   38 × "cache miss, executing …"
+        //   --filter='!./apps/**' --filter='!@n0safe-labs/pkg-build'
         //
-        // Those 38 rebuilds rewrote the shared volume while the application
-        // containers were compiling against it, which is what produced ~1400
-        // `Module not found` errors on a cold start and a dev server stuck on
-        // 500 until it was restarted.
-        //
-        // The union is "every workspace that is not an application", and the
-        // applications are already stripped from the workspace graph by
-        // `excludeApplicationsFromGraph`, so `!./apps/**` selects exactly the
-        // same set — with the hash the bake already cached. The union parameter
-        // was dropped rather than kept unused: the membership decision belongs to
-        // the caller, and the FILTER form is what has to agree with the image.
-        return ['--filter=!./apps/**']
+        // It builds @n0safe-labs/pkg-build directly first (its own build
+        // bootstraps every package build), then excludes it from the parallel
+        // bake. Runtime must exclude it too or watch rebuilds pkg-build itself
+        // and every other hash differs from the bake. The filters are asserted
+        // against both Dockerfile sources in the spec.
+        return ['--filter=!./apps/**', '--filter=!@n0safe-labs/pkg-build']
     }
 
     /**
-     * Run Turbo, streaming its output, and resolve with the exit code.
+     * Run Turbo, aggregating its output through the structured logger, and
+     * resolve with the exit code.
      *
      * Turbo is invoked as `bun <wrapper>` rather than by executing the wrapper
      * directly, for two measured reasons:
@@ -930,21 +1571,99 @@ export class TurboRunner {
      * the package installer, which blocks on an interactive prompt when the
      * version is not cached, and there is no TTY in the container to answer it.
      */
-    private run(cwd: string, args: readonly string[]): Promise<number> {
+    private run(
+        cwd: string,
+        args: readonly string[],
+        options: { readonly watch?: boolean } = {}
+    ): Promise<TurboRunResult> {
         const wrapper = this.turboWrapper(cwd)
 
         return new Promise((resolve, reject) => {
+            const startedAt = Date.now()
+            const collector = new TurboOutputCollector(
+                {
+                    info: (line) => {
+                        this.logger.info(line)
+                    },
+                    debug: (line) => {
+                        this.logger.debug(line)
+                    },
+                    warn: (line) => {
+                        this.logger.warn(line)
+                    },
+                    error: (line) => {
+                        this.logger.error(line)
+                    },
+                },
+                { watch: options.watch === true }
+            )
+
             const child = spawn(process.execPath, ['--bun', wrapper, ...args], {
                 cwd,
-                stdio: 'inherit',
-                env: { ...process.env, PKG_BUILD_KEEP_DIST: '1' },
+                stdio: ['ignore', 'pipe', 'pipe'],
+                env: process.env,
             })
 
-            child.on('error', reject)
-            child.on('exit', (code, signal) => {
+            let tail = ''
+            let lineRemainder = ''
+            let seenTask: string | undefined
+            let settled = false
+
+            const consume = (text: string): void => {
+                tail = boundedTail(tail + text)
+                const combined = lineRemainder + text
+                const lines = combined.split(/\r?\n/)
+                lineRemainder = boundedTail(lines.pop() ?? '')
+                for (const line of lines) {
+                    const task = failedTaskFromOutput(line)
+                    if (task !== undefined) seenTask = task
+                }
+            }
+
+            const pipe = (
+                source: NodeJS.ReadableStream | null,
+                stream: TurboOutputStream
+            ): void => {
+                source?.on('data', (chunk: Buffer | string) => {
+                    const text =
+                        typeof chunk === 'string'
+                            ? chunk
+                            : chunk.toString('utf8')
+                    consume(text)
+                    collector.write(text, stream)
+                })
+            }
+
+            pipe(child.stdout, 'stdout')
+            pipe(child.stderr, 'stderr')
+
+            child.on('error', (error) => {
+                if (settled) return
+                settled = true
+                reject(error)
+            })
+
+            child.on('close', (code, signal) => {
+                if (settled) return
+                settled = true
+                if (lineRemainder !== '') {
+                    const task = failedTaskFromOutput(lineRemainder)
+                    if (task !== undefined) seenTask = task
+                }
+                const failedTask = failedTaskFromOutput(tail) ?? seenTask
                 // A signal means something killed it (compose shutdown), which is
                 // not a build failure and should not be reported as one.
-                resolve(signal !== null ? 0 : (code ?? 1))
+                const exitCode = signal !== null ? 0 : (code ?? 1)
+                collector.finish({
+                    exitCode,
+                    elapsedMs: Date.now() - startedAt,
+                    ...(failedTask !== undefined ? { failedTask } : {}),
+                })
+                resolve({
+                    exitCode,
+                    outputTail: tail,
+                    ...(failedTask !== undefined ? { failedTask } : {}),
+                })
             })
         })
     }

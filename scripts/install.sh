@@ -78,7 +78,8 @@ Options:
   -h, --help       this text
 
 Images: set DEPLOYER_SVC_ORCHESTRATOR_IMAGE, DEPLOYER_SETUP_IMAGE,
-DEPLOYER_BFF_IMAGE, DEPLOYER_SVC_{HEALTH,IDENTITY,PROJECT,FLEET,RUNTIME}_IMAGE,
+DEPLOYER_BFF_IMAGE, DEPLOYER_SVC_{HEALTH,IDENTITY,PROJECT,FLEET,RUNTIME,JOBS,AGENT}_IMAGE,
+DEPLOYER_WORKER_{EXECUTION,DELIVERY,MAINTENANCE,RECONCILIATION}_IMAGE,
 DEPLOYER_WEB_IMAGE, DEPLOYER_DOC_IMAGE and NODE_AGENT_IMAGE to pull a release.
 With any of them unset the installer builds from the checkout (`--build`).
 
@@ -355,6 +356,12 @@ IMAGE_VARS=(
     DEPLOYER_SVC_PROJECT_IMAGE
     DEPLOYER_SVC_FLEET_IMAGE
     DEPLOYER_SVC_RUNTIME_IMAGE
+    DEPLOYER_SVC_JOBS_IMAGE
+    DEPLOYER_SVC_AGENT_IMAGE
+    DEPLOYER_WORKER_EXECUTION_IMAGE
+    DEPLOYER_WORKER_DELIVERY_IMAGE
+    DEPLOYER_WORKER_MAINTENANCE_IMAGE
+    DEPLOYER_WORKER_RECONCILIATION_IMAGE
     DEPLOYER_WEB_IMAGE
     DEPLOYER_DOC_IMAGE
     NODE_AGENT_IMAGE
@@ -436,17 +443,12 @@ compose() {
     #
     # The prod stack consumes the console image as `MANAGED_WEB_APP_IMAGE`
     # (producer + orchestrator env), while the release variable is
-    # `DEPLOYER_WEB_IMAGE`. The install job similarly defaults to a local
-    # identity tag; a registry release must use the pulled identity digest.
-    # Bridge both here so `--no-build` cannot fall back to a local tag that no
-    # release pulled.
-    local web_image install_image
+    # `DEPLOYER_WEB_IMAGE`. Bridge them here so `--no-build` cannot fall back
+    # to a local tag that no release pulled.
+    local web_image
     web_image=$(image_ref MANAGED_WEB_APP_IMAGE)
     [ -n "$web_image" ] || web_image=$(image_ref DEPLOYER_WEB_IMAGE)
-    install_image=$(image_ref DEPLOYER_INSTALL_IMAGE)
-    [ -n "$install_image" ] || install_image=$(image_ref DEPLOYER_SVC_IDENTITY_IMAGE)
     MANAGED_WEB_APP_IMAGE="$web_image" \
-        DEPLOYER_INSTALL_IMAGE="$install_image" \
         docker compose \
         --project-name "$PROJECT_NAME" \
         --env-file "$ENV_FILE" \
@@ -556,8 +558,9 @@ onboarding run; the wizard refuses an unclaimed trigger and probe):
 
     http://${wizard_host}/${claim_query}
 
-If you lose the link, it is in \`.env\` as SETUP_CLAIM_TOKEN and in
-\`docker compose ... logs setup-prod\`.
+If you lose the link, the token is in \`.env\` as SETUP_CLAIM_TOKEN (or the
+environment/installer output); the setup log masks it as \`?claim=<redacted>\`
+and shows only its source and a short fingerprint.
 
 Watch the run:
     docker compose --env-file ${ENV_FILE} -f ${COMPOSE_FILE} logs -f setup-prod

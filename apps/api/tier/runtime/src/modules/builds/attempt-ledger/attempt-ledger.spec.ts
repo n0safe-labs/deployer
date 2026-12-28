@@ -1,9 +1,9 @@
 import { PgDialect } from 'drizzle-orm/pg-core'
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 import type { SQL } from 'drizzle-orm'
 
 import { buildAttempts } from '@deployer/schema/global/runtime/build-attempt'
-import { services } from '@deployer/schema/global/project/deployment'
 
 import {
     BUILD_ATTEMPT_TERMINAL_STATES,
@@ -49,7 +49,7 @@ function fakeDb(plan: FakePlan) {
             state.wheres.push(fragment)
             return chain
         },
-        limit: () => Promise.resolve(plan.selectRows ?? []),
+        limit: () => Effect.succeed(plan.selectRows ?? []),
         insert: (table: unknown) => {
             mode = 'insert'
             state.tables.push(table)
@@ -72,14 +72,14 @@ function fakeDb(plan: FakePlan) {
         returning: () => {
             if (mode === 'insert') {
                 const row = (plan.insertRows ?? [])[0]
-                return Promise.resolve(row === undefined ? [] : [row])
+                return Effect.succeed(row === undefined ? [] : [row])
             }
             if (mode === 'update') {
                 const row = (plan.updateRows ?? [])[state.updates]
                 state.updates += 1
-                return Promise.resolve(row === undefined ? [] : row)
+                return Effect.succeed(row === undefined ? [] : row)
             }
-            return Promise.resolve([])
+            return Effect.succeed([])
         },
     }
     return { db: chain as unknown as GlobalDatabase, state }
@@ -118,19 +118,37 @@ describe('attempt ledger', () => {
             ],
         })
 
-        const opened = await openBuildAttempt(fake.db, {
-            deploymentId: DEPLOYMENT_ID,
-            serviceId: SERVICE_ID,
-            builderRequested: 'nixpacks',
-            sourceRef: 'abc123',
-        })
+        const opened = await Effect.runPromise(
+            openBuildAttempt(
+                fake.db,
+                {
+                    deploymentId: DEPLOYMENT_ID,
+                    serviceId: SERVICE_ID,
+                    builderRequested: 'nixpacks',
+                    sourceRef: 'abc123',
+                },
+                {
+                    call: () =>
+                        Effect.succeed({
+                            services: [
+                                {
+                                    id: SERVICE_ID,
+                                    projectId: PROJECT_ID,
+                                    builderConfig: {
+                                        buildServerLabel: 'builder-eu',
+                                    },
+                                },
+                            ],
+                        }),
+                } as never
+            )
+        )
 
         expect(opened.attempt.id).toBe(ATTEMPT_ID)
         expect(opened.attempt.state).toBe('running')
         expect(opened.projectId).toBe(PROJECT_ID)
         expect(opened.buildServerLabel).toBe('builder-eu')
-        expect(fake.state.tables[0]).toBe(services)
-        expect(fake.state.tables[1]).toBe(buildAttempts)
+        expect(fake.state.tables[0]).toBe(buildAttempts)
         expect(fake.state.inserted[0]).toMatchObject({
             deploymentId: DEPLOYMENT_ID,
             serviceId: SERVICE_ID,
@@ -146,14 +164,16 @@ describe('attempt ledger', () => {
 
     it('guards the terminal write to a non-terminal row and returns null when it refused', async () => {
         const fake = fakeDb({ updateRows: [[]] })
-        const finished = await finishBuildAttempt(fake.db, ATTEMPT_ID, {
-            state: 'succeeded',
-            image: 'deployer/web:1-dockerfile',
-            imageDigest: 'sha256:abc',
-            failure: null,
-            startedAt: '2026-12-13T10:00:00.000Z',
-            completedAt: new Date('2026-12-13T10:00:30.000Z'),
-        })
+        const finished = await Effect.runPromise(
+            finishBuildAttempt(fake.db, ATTEMPT_ID, {
+                state: 'succeeded',
+                image: 'deployer/web:1-dockerfile',
+                imageDigest: 'sha256:abc',
+                failure: null,
+                startedAt: '2026-12-13T10:00:00.000Z',
+                completedAt: new Date('2026-12-13T10:00:30.000Z'),
+            })
+        )
 
         expect(finished).toBeNull()
         const query = dialect.sqlToQuery(state0(fake.state.wheres))
@@ -186,11 +206,15 @@ describe('attempt ledger', () => {
             },
             startedAt: '2026-12-13T10:00:00.000Z',
         }
-        const first = await finishBuildAttempt(fake.db, ATTEMPT_ID, input)
-        const second = await finishBuildAttempt(fake.db, ATTEMPT_ID, {
-            ...input,
-            state: 'succeeded',
-        })
+        const first = await Effect.runPromise(
+            finishBuildAttempt(fake.db, ATTEMPT_ID, input)
+        )
+        const second = await Effect.runPromise(
+            finishBuildAttempt(fake.db, ATTEMPT_ID, {
+                ...input,
+                state: 'succeeded',
+            })
+        )
 
         expect(first).not.toBeNull()
         expect(second).toBeNull()
@@ -203,11 +227,13 @@ describe('attempt ledger', () => {
 
     it('guards detection writes too, so a late detection cannot rewrite a finished attempt', async () => {
         const fake = fakeDb({ updateRows: [[]] })
-        const recorded = await recordBuildDetection(fake.db, ATTEMPT_ID, {
-            builder: 'dockerfile',
-            builderRequested: null,
-            builderReason: 'Dockerfile at the root',
-        })
+        const recorded = await Effect.runPromise(
+            recordBuildDetection(fake.db, ATTEMPT_ID, {
+                builder: 'dockerfile',
+                builderRequested: null,
+                builderReason: 'Dockerfile at the root',
+            })
+        )
 
         expect(recorded).toBeNull()
         expect(dialect.sqlToQuery(state0(fake.state.wheres)).sql).toMatch(

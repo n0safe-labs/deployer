@@ -6,7 +6,7 @@
  *
  * Covers:
  *   1. Fresh node → checkConfigAndEmit (no config) → wizard available
- *   2. SETUP_AUTO → auto-configuration → pool ready
+ *   2. Local initialization → persisted configuration
  *   3. Local initialization flow via triggerInitialize + getInitializeStream
  *   4. Already-configured guard (re-initialization rejected)
  *   5. Mesh URL resolution from local cache
@@ -16,7 +16,7 @@
  *   9. Cleanup and teardown
  */
 
-import { Effect } from 'effect'
+import { Cause, Effect, Fiber } from 'effect'
 import { Observable } from 'rxjs'
 import {
     describe,
@@ -139,8 +139,19 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
             nodeConfigRepository: mockNodeConfigRepo as never,
             // The flows are mocked with no requirements, so the bare runtime is enough here.
             host: {
-                runUnwrapped: (effect: Effect.Effect<unknown, unknown>) =>
-                    Effect.runPromise(effect),
+                runUnwrapped: async (effect: Effect.Effect<unknown, unknown>) => {
+                    const exit = await Effect.runPromiseExit(effect)
+                    if (exit._tag === 'Failure') throw Cause.squash(exit.cause)
+                    return exit.value
+                },
+                fork: (_label: string, effect: Effect.Effect<void>) => {
+                    const fiber = Effect.runFork(effect)
+                    return () =>
+                        Effect.runPromise(Fiber.interrupt(fiber)).then(
+                            () => undefined,
+                            () => undefined
+                        )
+                },
             } as never,
             // The flows are mocked as Promises (they are async work); the service sees them as Effects.
             localInitializationService: {
@@ -209,14 +220,14 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
             expect(status.configuredAt).toBeNull()
         })
 
-        it('checkConfigAndEmit does NOT emit when no config and no SETUP_AUTO', async () => {
+        it('checkConfigAndEmit does NOT emit when no config', async () => {
             // Should not throw errors
             await expect(service.checkConfigAndEmit()).resolves.toBeUndefined()
             // Should not have upserted anything
             expect(mockNodeConfigRepo.upsert).not.toHaveBeenCalled()
         })
 
-        it('waitForSetup never resolves when no config (no background mesh, no SETUP_DATABASE_URL)', async () => {
+        it('waitForSetup never resolves when no config', async () => {
             // Temporarily remove SETUP_DATABASE_URL from env to test the blocking path
             const dbUrl = process.env.SETUP_DATABASE_URL
             delete process.env.SETUP_DATABASE_URL
@@ -240,17 +251,14 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
     })
 
     // ═════════════════════════════════════════════════════════════════════════
-    //  SCENARIO 2: SETUP_AUTO
+    //  SCENARIO 2: LOCAL INITIALIZATION
     // ═════════════════════════════════════════════════════════════════════════
 
-    describe('Scenario 2: SETUP_AUTO', () => {
+    describe('Scenario 2: Local initialization', () => {
         beforeEach(() => {
             mockNodeConfigRepo._clear()
-            mockEnvService._set('SETUP_AUTO', 'true')
             // Emulate the real LocalInitializationService: persist a configured row
-            // and return the completion handle. (The boot-time SETUP_AUTO branch is
-            // owned by OrchestratorService → SetupDevService → triggerInitialize, so
-            // the tests below drive triggerInitialize directly.)
+            // and return the completion handle.
             mockLocalInit.initialize = vi.fn(() => {
                 mockNodeConfigRepo.upsert({
                     nodeId: TEST_NODE_ID,
@@ -502,9 +510,8 @@ describe('Startup Flow Integration', { timeout: 30_000 }, () => {
             expect(state.needsSetup).toBe(true)
         })
 
-        it('not_started → completed (dev auto-setup)', async () => {
+        it('not_started → completed (local setup)', async () => {
             mockNodeConfigRepo._clear()
-            mockEnvService._set('SETUP_AUTO', 'true')
             // Need the emulating local-init mock in this scenario too.
             mockLocalInit.initialize = vi.fn(() => {
                 mockNodeConfigRepo.upsert({

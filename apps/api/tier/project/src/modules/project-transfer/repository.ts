@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { githubDeploymentRules } from '@deployer/schema/global/fleet/github-provider'
 import {
     projects,
     services,
@@ -32,13 +31,16 @@ import {
     groupSettingAllows,
     groupSettings,
 } from '@deployer/schema/global/project/group'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import {
-    serviceSchedules,
-    type ScheduleStepDefinition,
-} from '@deployer/schema/global/runtime/schedule'
+    PeerReads,
+    fleetInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { ProjectDb } from '@project/core/database/project-db'
+import { projectStorage } from '@project/core/database/project-db'
 
 import { slugOf, uniqueSlug } from '../group/repositories/group.repository'
 import { ProjectConflict } from '../project/domain/project/project.errors'
@@ -46,30 +48,98 @@ import { toDto } from '../service/repositories/service.repository'
 
 import type {
     ProjectTransferSnapshot,
-    TransferDeploymentRuleSnapshot,
     TransferGroupSnapshot,
-    TransferScheduleSnapshot,
     TransferServiceSnapshot,
 } from './document'
+
+const PEER_READS_MAX_IDS = 500
+
+function chunksOf<T>(items: readonly T[]): T[][] {
+    const chunks: T[][] = []
+    for (let index = 0; index < items.length; index += PEER_READS_MAX_IDS) {
+        chunks.push(items.slice(index, index + PEER_READS_MAX_IDS))
+    }
+    return chunks
+}
+
+function asStorageFailure<A, E>(
+    effect: Effect.Effect<A, E | StorageFailure>
+): Effect.Effect<A, StorageFailure> {
+    return Effect.mapError(effect, (cause) =>
+        cause instanceof StorageFailure ? cause : new StorageFailure({ cause })
+    )
+}
+
+type RuntimeScheduleRow = {
+    id: string
+    serviceId: string
+    name: string
+    enabled: boolean
+    scheduleKind: 'cron' | 'interval'
+    expression: string
+    timezone: string
+    overlap: 'skip' | 'allow' | 'replace'
+    command: string | null
+    steps:
+        | readonly {
+              name: string
+              image?: string | null
+              command?: string | null
+              env?: Record<string, string> | null
+              timeoutSeconds?: number | null
+          }[]
+        | null
+    retries: number
+    timeoutSeconds: number
+    ttlSeconds: number
+}
+
+function loadScheduleRows(
+    peerReads: PeerReads | undefined,
+    serviceIds: readonly string[]
+): Effect.Effect<RuntimeScheduleRow[], StorageFailure> {
+    if (serviceIds.length === 0) return Effect.succeed([])
+    return Effect.gen(function* () {
+        const peer = yield* requirePeerReads(peerReads)
+        const results = yield* Effect.forEach(
+            chunksOf(serviceIds),
+            (idsChunk) =>
+                asStorageFailure(
+                    peer.call(
+                        'runtime',
+                        runtimeInternalReadsContract,
+                        (client) =>
+                            client.schedulesByServiceIds({
+                                serviceIds: idsChunk,
+                            })
+                    )
+                )
+        )
+        return results.flatMap((result) => result.rows)
+    })
+}
 
 /**
  * The SQL behind export, import and move.
  *
- * Every write here runs on `ProjectDb`, so it joins the import's one transaction
- * (nested service/project writes become savepoints on the same connection). Reads
- * used only for a response may read the shared pool; reads used to plan a write
- * must go through `ProjectDb` so they see rows the same transaction just wrote.
+ * Every write here runs through `projectStorage`, so it joins the import's one
+ * transaction (nested service/project writes become savepoints on the same
+ * connection). Reads used only for a response may read the shared pool; reads
+ * used to plan a write must go through `projectStorage` so they see rows the
+ * same transaction just wrote.
  */
 export class ProjectTransferRepositoryImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     // ========================================
     // EXPORT
     // ========================================
 
     /** Everything one project's document needs, in the order the document reads it. */
     readSnapshot(projectId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const project = yield* database.use((db) =>
+            const project = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(projects)
@@ -88,7 +158,7 @@ export class ProjectTransferRepositoryImpl {
                 )
             }
 
-            const ownerGroups = yield* database.use((db) =>
+            const ownerGroups = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -113,7 +183,7 @@ export class ProjectTransferRepositoryImpl {
             const settingRows =
                 scopedGroupIds.length === 0
                     ? []
-                    : yield* database.use((db) =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupSettings)
@@ -124,7 +194,7 @@ export class ProjectTransferRepositoryImpl {
             const allowRows =
                 scopedGroupIds.length === 0
                     ? []
-                    : yield* database.use((db) =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupSettingAllows)
@@ -138,7 +208,7 @@ export class ProjectTransferRepositoryImpl {
             const groupEnvironmentRows =
                 scopedGroupIds.length === 0
                     ? []
-                    : yield* database.use((db) =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupEnvironments)
@@ -153,7 +223,7 @@ export class ProjectTransferRepositoryImpl {
             const blueprintRows =
                 scopedGroupIds.length === 0
                     ? []
-                    : yield* database.use((db) =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(groupBlueprints)
@@ -165,7 +235,7 @@ export class ProjectTransferRepositoryImpl {
                               )
                       )
 
-            const environmentRows = yield* database.use((db) =>
+            const environmentRows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environments)
@@ -176,7 +246,7 @@ export class ProjectTransferRepositoryImpl {
             const variableRows =
                 environmentIds.length === 0
                     ? []
-                    : yield* database.use((db) =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(environmentVariables)
@@ -192,7 +262,7 @@ export class ProjectTransferRepositoryImpl {
                               .orderBy(asc(environmentVariables.key))
                       )
 
-            const serviceRows = yield* database.use((db) =>
+            const serviceRows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(services)
@@ -201,23 +271,7 @@ export class ProjectTransferRepositoryImpl {
             )
             const serviceIds = serviceRows.map((service) => service.id)
 
-            const scheduleRows =
-                serviceIds.length === 0
-                    ? []
-                    : yield* database.use((db) =>
-                          db
-                              .select()
-                              .from(serviceSchedules)
-                              .where(
-                                  inArray(
-                                      serviceSchedules.serviceId,
-                                      serviceIds
-                                  )
-                              )
-                              .orderBy(asc(serviceSchedules.name))
-                      )
-
-            const projectDomainRows = yield* database.use((db) =>
+            const projectDomainRows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(projectDomains)
@@ -228,7 +282,7 @@ export class ProjectTransferRepositoryImpl {
             const mappingRows =
                 projectDomainIds.length === 0
                     ? []
-                    : yield* database.use((db) =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(serviceDomainMappings)
@@ -243,18 +297,10 @@ export class ProjectTransferRepositoryImpl {
                 projectDomainRows.map((row) => [row.id, row.domain])
             )
 
-            const ruleRows = yield* database.use((db) =>
-                db
-                    .select()
-                    .from(githubDeploymentRules)
-                    .where(eq(githubDeploymentRules.projectId, projectId))
-                    .orderBy(desc(githubDeploymentRules.priority))
-            )
-
             const linkRows =
                 serviceIds.length === 0
                     ? []
-                    : yield* database.use((db) =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(serviceEnvironments)
@@ -268,7 +314,7 @@ export class ProjectTransferRepositoryImpl {
             const dependencyRows =
                 serviceIds.length === 0
                     ? []
-                    : yield* database.use((db) =>
+                    : yield* projectStorage((db) =>
                           db
                               .select()
                               .from(serviceDependencies)
@@ -279,6 +325,17 @@ export class ProjectTransferRepositoryImpl {
                                   )
                               )
                       )
+
+            const scheduleRows = yield* loadScheduleRows(
+                peerReads,
+                serviceIds
+            )
+            const peer = yield* requirePeerReads(peerReads)
+            const { rules: ruleRows } = yield* asStorageFailure(
+                peer.call('fleet', fleetInternalReadsContract, (client) =>
+                    client.deploymentRulesByProject({ projectId })
+                )
+            )
 
             const snapshot: ProjectTransferSnapshot = {
                 project: {
@@ -367,12 +424,12 @@ export class ProjectTransferRepositoryImpl {
                     description: row.description,
                     priority: row.priority,
                     isActive: row.isActive,
-                    event: row.event as 'push' | 'pull_request' | 'tag',
+                    event: row.event,
                     branchPattern: row.branchPattern,
                     tagPattern: row.tagPattern,
                     pathConditions: row.pathConditions,
                     customCondition: row.customCondition,
-                    action: row.action as 'deploy' | 'preview' | 'skip',
+                    action: row.action,
                     deploymentStrategy: row.deploymentStrategy,
                     customStrategyScript: row.customStrategyScript,
                     bypassCache: row.bypassCache,
@@ -404,8 +461,7 @@ export class ProjectTransferRepositoryImpl {
         projectName: string
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [existing] = yield* database.use((db) =>
+            const [existing] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -419,7 +475,7 @@ export class ProjectTransferRepositoryImpl {
             )
             if (existing) return existing
 
-            let [root] = yield* database.use((db) =>
+            let [root] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -433,7 +489,7 @@ export class ProjectTransferRepositoryImpl {
                     .limit(1)
             )
             if (!root) {
-                const [created] = yield* database.use((db) =>
+                const [created] = yield* projectStorage((db) =>
                     db
                         .insert(groups)
                         .values({
@@ -455,7 +511,7 @@ export class ProjectTransferRepositoryImpl {
                     })
                 )
             }
-            const siblings = yield* database.use((db) =>
+            const siblings = yield* projectStorage((db) =>
                 db
                     .select({ slug: groups.slug })
                     .from(groups)
@@ -471,7 +527,7 @@ export class ProjectTransferRepositoryImpl {
                 slugOf(projectName) || 'project',
                 siblings.map((row) => row.slug)
             )
-            const [created] = yield* database.use((db) =>
+            const [created] = yield* projectStorage((db) =>
                 db
                     .insert(groups)
                     .values({
@@ -497,8 +553,7 @@ export class ProjectTransferRepositoryImpl {
 
     findProjectGroup(projectId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -517,8 +572,7 @@ export class ProjectTransferRepositoryImpl {
     /** The project row on the transaction's connection (sees a project created in it). */
     projectById(projectId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(projects)
@@ -536,8 +590,7 @@ export class ProjectTransferRepositoryImpl {
 
     countServices(projectId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select({ id: services.id })
                     .from(services)
@@ -549,8 +602,7 @@ export class ProjectTransferRepositoryImpl {
 
     childGroupBySlug(parentId: string, slug: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -569,8 +621,7 @@ export class ProjectTransferRepositoryImpl {
 
     projectDomainIdByName(projectId: string, domain: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select({ id: projectDomains.id })
                     .from(projectDomains)
@@ -588,8 +639,7 @@ export class ProjectTransferRepositoryImpl {
 
     findGroup(groupId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -608,8 +658,7 @@ export class ProjectTransferRepositoryImpl {
     /** A group name's siblings, on the transaction's connection (so in-tx groups count). */
     childGroupSlugs(parentId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select({ slug: groups.slug })
                     .from(groups)
@@ -633,8 +682,7 @@ export class ProjectTransferRepositoryImpl {
         description: string | null
     }) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .insert(groups)
                     .values({
@@ -666,9 +714,8 @@ export class ProjectTransferRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             if (settings.length === 0) return
-            const database = yield* ProjectDb
             for (const setting of settings) {
-                const [existing] = yield* database.use((db) =>
+                const [existing] = yield* projectStorage((db) =>
                     db
                         .select({ id: groupSettings.id })
                         .from(groupSettings)
@@ -693,7 +740,7 @@ export class ProjectTransferRepositoryImpl {
                     }
                     continue
                 }
-                yield* database.use((db) =>
+                yield* projectStorage((db) =>
                     db.insert(groupSettings).values({
                         groupId,
                         key: setting.key,
@@ -716,9 +763,8 @@ export class ProjectTransferRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             if (allows.length === 0) return
-            const database = yield* ProjectDb
             for (const allow of allows) {
-                yield* database.use((db) =>
+                yield* projectStorage((db) =>
                     db
                         .insert(groupSettingAllows)
                         .values({
@@ -744,9 +790,8 @@ export class ProjectTransferRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             if (rows.length === 0) return
-            const database = yield* ProjectDb
             for (const row of rows) {
-                yield* database.use((db) =>
+                yield* projectStorage((db) =>
                     db
                         .insert(groupEnvironments)
                         .values({ groupId, ...row })
@@ -761,8 +806,7 @@ export class ProjectTransferRepositoryImpl {
         blueprint: NonNullable<TransferGroupSnapshot['blueprint']>
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .insert(groupBlueprints)
                     .values({ groupId, ...blueprint })
@@ -777,8 +821,7 @@ export class ProjectTransferRepositoryImpl {
     /** Environments on the transaction's connection, including ones created moments ago. */
     listEnvironments(projectId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            return yield* database.use((db) =>
+            return yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environments)
@@ -808,9 +851,8 @@ export class ProjectTransferRepositoryImpl {
         }
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
             const row = data.metadata ?? {}
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .update(environments)
                     .set({
@@ -833,8 +875,7 @@ export class ProjectTransferRepositoryImpl {
 
     listServiceNames(projectId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select({ name: services.name })
                     .from(services)
@@ -845,39 +886,36 @@ export class ProjectTransferRepositoryImpl {
     }
 
     listScheduleNames(serviceId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
-                db
-                    .select({ name: serviceSchedules.name })
-                    .from(serviceSchedules)
-                    .where(eq(serviceSchedules.serviceId, serviceId))
-            )
+            const rows = yield* loadScheduleRows(peerReads, [serviceId])
             return new Set(rows.map((row) => row.name))
         })
     }
 
     scheduleNamesByProject(projectId: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const serviceRows = yield* projectStorage((db) =>
                 db
-                    .select({
-                        serviceName: services.name,
-                        scheduleName: serviceSchedules.name,
-                    })
-                    .from(serviceSchedules)
-                    .innerJoin(
-                        services,
-                        eq(services.id, serviceSchedules.serviceId)
-                    )
+                    .select({ id: services.id, name: services.name })
+                    .from(services)
                     .where(eq(services.projectId, projectId))
+            )
+            const serviceNameById = new Map(
+                serviceRows.map((row) => [row.id, row.name])
+            )
+            const rows = yield* loadScheduleRows(
+                peerReads,
+                serviceRows.map((row) => row.id)
             )
             const byService = new Map<string, Set<string>>()
             for (const row of rows) {
-                const set = byService.get(row.serviceName) ?? new Set<string>()
-                set.add(row.scheduleName)
-                byService.set(row.serviceName, set)
+                const serviceName = serviceNameById.get(row.serviceId)
+                if (serviceName === undefined) continue
+                const set = byService.get(serviceName) ?? new Set<string>()
+                set.add(row.name)
+                byService.set(serviceName, set)
             }
             return byService
         })
@@ -885,8 +923,7 @@ export class ProjectTransferRepositoryImpl {
 
     listDomainNames(projectId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select({ domain: projectDomains.domain })
                     .from(projectDomains)
@@ -898,8 +935,7 @@ export class ProjectTransferRepositoryImpl {
 
     listProjectDomains(projectId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            return yield* database.use((db) =>
+            return yield* projectStorage((db) =>
                 db
                     .select({
                         id: projectDomains.id,
@@ -914,8 +950,7 @@ export class ProjectTransferRepositoryImpl {
     /** Every group id below (and including) a root, from one owner's group rows. */
     groupTree(ownerId: string, rootId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -933,8 +968,7 @@ export class ProjectTransferRepositoryImpl {
 
     setServiceGroup(serviceId: string, groupId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .update(services)
                     .set({ groupId, updatedAt: new Date() })
@@ -946,88 +980,6 @@ export class ProjectTransferRepositoryImpl {
     // ========================================
     // IMPORT WRITES
     // ========================================
-
-    insertSchedules(
-        serviceId: string,
-        schedules: readonly {
-            name: string
-            enabled: boolean
-            kind: 'cron' | 'interval'
-            expression: string
-            timezone: string
-            overlap: 'skip' | 'allow' | 'replace'
-            command: string | null
-            steps: TransferScheduleSnapshot['steps']
-            retries: number
-            timeoutSeconds: number
-            ttlSeconds: number
-        }[]
-    ) {
-        return Effect.gen(function* () {
-            if (schedules.length === 0) return
-            const database = yield* ProjectDb
-            for (const schedule of schedules) {
-                yield* database.use((db) =>
-                    db.insert(serviceSchedules).values({
-                        serviceId,
-                        name: schedule.name,
-                        enabled: schedule.enabled,
-                        scheduleKind: schedule.kind,
-                        expression: schedule.expression,
-                        timezone: schedule.timezone,
-                        overlap: schedule.overlap,
-                        command: schedule.command,
-                        steps:
-                            schedule.steps === null
-                                ? null
-                                : (schedule.steps as ScheduleStepDefinition[]),
-                        retries: schedule.retries,
-                        timeoutSeconds: schedule.timeoutSeconds,
-                        ttlSeconds: schedule.ttlSeconds,
-                    })
-                )
-            }
-        })
-    }
-
-    insertDeploymentRules(
-        projectId: string,
-        rules: readonly Omit<
-            TransferDeploymentRuleSnapshot,
-            'id' | 'projectId'
-        >[]
-    ) {
-        return Effect.gen(function* () {
-            if (rules.length === 0) return
-            const database = yield* ProjectDb
-            for (const rule of rules) {
-                yield* database.use((db) =>
-                    db.insert(githubDeploymentRules).values({
-                        projectId,
-                        name: rule.name,
-                        description: rule.description,
-                        priority: rule.priority,
-                        isActive: rule.isActive,
-                        event: rule.event,
-                        branchPattern: rule.branchPattern,
-                        tagPattern: rule.tagPattern,
-                        pathConditions: rule.pathConditions,
-                        customCondition: rule.customCondition,
-                        action: rule.action,
-                        deploymentStrategy: rule.deploymentStrategy as
-                            | 'standard'
-                            | 'blue-green'
-                            | 'canary'
-                            | 'rolling'
-                            | 'custom'
-                            | null,
-                        customStrategyScript: rule.customStrategyScript,
-                        bypassCache: rule.bypassCache,
-                    })
-                )
-            }
-        })
-    }
 
     insertProjectDomains(
         projectId: string,
@@ -1044,9 +996,8 @@ export class ProjectTransferRepositoryImpl {
                 isPrimary: boolean
             }[] = []
             if (domains.length === 0) return created
-            const database = yield* ProjectDb
             for (const domain of domains) {
-                const [row] = yield* database.use((db) =>
+                const [row] = yield* projectStorage((db) =>
                     db
                         .insert(projectDomains)
                         .values({
@@ -1085,9 +1036,8 @@ export class ProjectTransferRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             if (mappings.length === 0) return
-            const database = yield* ProjectDb
             for (const mapping of mappings) {
-                yield* database.use((db) =>
+                yield* projectStorage((db) =>
                     db
                         .insert(serviceDomainMappings)
                         .values(mapping)
@@ -1103,8 +1053,7 @@ export class ProjectTransferRepositoryImpl {
         isRequired: boolean
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .insert(serviceDependencies)
                     .values({ serviceId, dependsOnServiceId, isRequired })
@@ -1116,8 +1065,7 @@ export class ProjectTransferRepositoryImpl {
     /** Environment-layer rows already stored for one environment. */
     existingEnvironmentVariables(environmentId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select({ key: environmentVariables.key })
                     .from(environmentVariables)
@@ -1141,8 +1089,7 @@ export class ProjectTransferRepositoryImpl {
 
     findServiceRow(serviceId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(services)
@@ -1156,8 +1103,7 @@ export class ProjectTransferRepositoryImpl {
     /** The project a group belongs to: walk up to the first row carrying `project_id`. */
     projectOfGroup(groupId: string, ownerId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(groups)
@@ -1185,13 +1131,12 @@ export class ProjectTransferRepositoryImpl {
 
     listServicesInGroupTree(groupId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const groupRows = yield* database.use((db) =>
+            const groupRows = yield* projectStorage((db) =>
                 db.select().from(groups)
             )
             const ids = groupIdsBelow(groupRows, groupId)
             if (ids.size === 0) return []
-            return yield* database.use((db) =>
+            return yield* projectStorage((db) =>
                 db
                     .select()
                     .from(services)
@@ -1202,8 +1147,7 @@ export class ProjectTransferRepositoryImpl {
 
     listChildServices(serviceId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            return yield* database.use((db) =>
+            return yield* projectStorage((db) =>
                 db
                     .select()
                     .from(services)
@@ -1214,8 +1158,7 @@ export class ProjectTransferRepositoryImpl {
 
     updateServiceName(serviceId: string, name: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .update(services)
                     .set({ name, updatedAt: new Date() })
@@ -1231,8 +1174,7 @@ export class ProjectTransferRepositoryImpl {
         name?: string
     }) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .update(services)
                     .set({
@@ -1252,8 +1194,7 @@ export class ProjectTransferRepositoryImpl {
     deleteServiceDomainMappings(serviceIds: readonly string[]) {
         return Effect.gen(function* () {
             if (serviceIds.length === 0) return
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .delete(serviceDomainMappings)
                     .where(
@@ -1276,8 +1217,7 @@ export class ProjectTransferRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             if (serviceIds.length === 0) return
-            const database = yield* ProjectDb
-            const rows = yield* database.use((db) =>
+            const rows = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environmentVariables)
@@ -1287,7 +1227,7 @@ export class ProjectTransferRepositoryImpl {
             )
             if (rows.length === 0) return
             const sourceIds = new Set(rows.map((row) => row.environmentId))
-            const sourceEnvironments = yield* database.use((db) =>
+            const sourceEnvironments = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environments)
@@ -1310,7 +1250,7 @@ export class ProjectTransferRepositoryImpl {
                 const targetId =
                     name === undefined ? undefined : targetIdByName.get(name)
                 if (targetId === undefined) {
-                    yield* database.use((db) =>
+                    yield* projectStorage((db) =>
                         db
                             .delete(environmentVariables)
                             .where(eq(environmentVariables.id, row.id))
@@ -1318,7 +1258,7 @@ export class ProjectTransferRepositoryImpl {
                     continue
                 }
                 if (targetId === row.environmentId) continue
-                yield* database.use((db) =>
+                yield* projectStorage((db) =>
                     db
                         .update(environmentVariables)
                         .set({ environmentId: targetId, updatedAt: new Date() })
@@ -1338,8 +1278,7 @@ export class ProjectTransferRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             if (serviceIds.length === 0) return
-            const database = yield* ProjectDb
-            const edges = yield* database.use((db) =>
+            const edges = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(serviceDependencies)
@@ -1361,7 +1300,7 @@ export class ProjectTransferRepositoryImpl {
                     edge.dependsOnServiceId,
                 ])
             )
-            const endpoints = yield* database.use((db) =>
+            const endpoints = yield* projectStorage((db) =>
                 db
                     .select({
                         id: services.id,
@@ -1382,7 +1321,7 @@ export class ProjectTransferRepositoryImpl {
                 ) {
                     continue
                 }
-                yield* database.use((db) =>
+                yield* projectStorage((db) =>
                     db
                         .delete(serviceDependencies)
                         .where(eq(serviceDependencies.id, edge.id))
@@ -1393,8 +1332,7 @@ export class ProjectTransferRepositoryImpl {
 
     updateGroupParent(groupId: string, parentId: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .update(groups)
                     .set({ parentId, updatedAt: new Date() })
@@ -1408,8 +1346,7 @@ export class ProjectTransferRepositoryImpl {
         identity: { name: string; slug: string }
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .update(groups)
                     .set({ ...identity, updatedAt: new Date() })
@@ -1421,8 +1358,7 @@ export class ProjectTransferRepositoryImpl {
     setServicesProject(serviceIds: readonly string[], projectId: string) {
         return Effect.gen(function* () {
             if (serviceIds.length === 0) return
-            const database = yield* ProjectDb
-            yield* database.use((db) =>
+            yield* projectStorage((db) =>
                 db
                     .update(services)
                     .set({ projectId, updatedAt: new Date() })
@@ -1442,8 +1378,7 @@ export class ProjectTransferRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             if (serviceIds.length === 0) return
-            const database = yield* ProjectDb
-            const links = yield* database.use((db) =>
+            const links = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(serviceEnvironments)
@@ -1455,7 +1390,7 @@ export class ProjectTransferRepositoryImpl {
             const sourceEnvironmentIds = new Set(
                 links.map((link) => link.environmentId)
             )
-            const sourceEnvironments = yield* database.use((db) =>
+            const sourceEnvironments = yield* projectStorage((db) =>
                 db
                     .select()
                     .from(environments)
@@ -1479,14 +1414,14 @@ export class ProjectTransferRepositoryImpl {
                     name === undefined ? undefined : targetIdByName.get(name)
                 if (targetId === link.environmentId) continue
                 if (targetId === undefined) {
-                    yield* database.use((db) =>
+                    yield* projectStorage((db) =>
                         db
                             .delete(serviceEnvironments)
                             .where(eq(serviceEnvironments.id, link.id))
                     )
                     continue
                 }
-                yield* database.use((db) =>
+                yield* projectStorage((db) =>
                     db
                         .update(serviceEnvironments)
                         .set({ environmentId: targetId, updatedAt: new Date() })
@@ -1498,8 +1433,7 @@ export class ProjectTransferRepositoryImpl {
 
     countServiceNameConflict(projectId: string, name: string) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const [row] = yield* database.use((db) =>
+            const [row] = yield* projectStorage((db) =>
                 db
                     .select({ id: services.id })
                     .from(services)

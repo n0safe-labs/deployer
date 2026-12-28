@@ -28,10 +28,11 @@ import {
  * format version inside decides how to read it.
  *
  * ── WHY THE HAND-MAINTAINED DDL AND THIS FILE MUST AGREE ───────────────────
- * The runtime migrator reads `migrations/global/20261210152000_0139_compliance_evidence_dsar`.
- * Drizzle uses this file for typed queries. A column that exists in one and not
- * the other is a runtime failure that the compiler cannot see, so every column,
- * default and CHECK below has a counterpart in that migration.
+ * The authoritative DDL is the platform baseline
+ * `migrations/services/platform/20261214020000_0000_baseline/migration.sql` (the old
+ * global migration was removed). Drizzle uses this file for typed queries. A column
+ * that exists in one and not the other is a runtime failure that the compiler cannot
+ * see, so every column, default and CHECK below has a counterpart in that baseline.
  */
 
 /** What the list screen can render without parsing the full payload. */
@@ -45,7 +46,7 @@ export type ComplianceBundleSummary = {
     readonly chainOk: boolean
 }
 
-/** The closed signature vocabulary; mirrors the CHECK in migration 0139. */
+/** The closed signature vocabulary; mirrors the CHECK in the platform baseline. */
 export type ComplianceSignatureAlgorithm = 'hmac-sha256' | 'sha256-unkeyed'
 
 /** One source recorded on a DSAR request: read, or explicitly unavailable. */
@@ -55,7 +56,7 @@ export type DsarSourceRecord = {
     readonly reason?: string
 }
 
-/** The closed erasure refusal vocabulary; mirrors the CHECK in migration 0139. */
+/** The closed erasure refusal vocabulary; mirrors the CHECK in the platform baseline. */
 export type DsarRefusalCodeRecord =
     | 'legal-hold'
     | 'sole-organization-owner'

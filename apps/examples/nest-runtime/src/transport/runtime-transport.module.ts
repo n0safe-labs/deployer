@@ -18,8 +18,13 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 import {
+    runtimeConfigContract,
     runtimeDiscoveryContract,
+    runtimeFlagsContract,
+    runtimeJobsContract,
+    runtimeLogsContract,
     runtimeMetaContract,
+    runtimeMetricsContract,
 } from '@deployer/runtime-app-contracts'
 
 import { RuntimeController } from '../runtime/controllers/runtime.controller'
@@ -40,6 +45,11 @@ import type { AnyRouter } from '@orpc/server'
 export const runtimeAppContract = oc.router({
     meta: runtimeMetaContract,
     discovery: runtimeDiscoveryContract,
+    config: runtimeConfigContract,
+    flags: runtimeFlagsContract,
+    logs: runtimeLogsContract,
+    metrics: runtimeMetricsContract,
+    jobs: runtimeJobsContract,
 })
 
 /**
@@ -85,8 +95,8 @@ export const RUNTIME_ROUTER = Symbol('example-nest-runtime:router')
             // `useClass` suffices (the health precedent's
             // `{ provide: Tag, useClass: Tag.live }` form) — no factory is
             // needed to adapt a Promise face onto the Effect shape. Its
-            // constructor default reads `RUNTIME_EXAMPLE_TOKEN` when Nest
-            // instantiates it.
+            // constructor defaults read `RUNTIME_EXAMPLE_TOKEN` and
+            // `RUNTIME_EXAMPLE_TOKEN_NO_LOGS` when Nest instantiates it.
             provide: UnixAuthProvider,
             useClass: TokenVerifier,
         },
@@ -116,6 +126,25 @@ export const RUNTIME_ROUTER = Symbol('example-nest-runtime:router')
                     discovery: {
                         resolve: controller.resolve(),
                         list: controller.list(),
+                    },
+                    config: {
+                        get: controller.config(),
+                    },
+                    flags: {
+                        evaluate: controller.flags(),
+                    },
+                    logs: {
+                        query: controller.logs(),
+                        stream: controller.stream(),
+                    },
+                    metrics: {
+                        snapshot: controller.metrics(),
+                    },
+                    jobs: {
+                        list: controller.jobs(),
+                        listRuns: controller.jobRuns(),
+                        enqueue: controller.jobEnqueue(),
+                        get: controller.jobGet(),
                     },
                 }
                 return router

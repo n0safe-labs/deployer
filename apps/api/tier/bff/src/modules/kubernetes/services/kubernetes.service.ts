@@ -11,7 +11,7 @@ import { KubernetesClientsPort } from '../kubernetes.clients.port'
 function runtime() {
     return Effect.gen(function* () {
         const clients = yield* KubernetesClientsPort
-        return clients.effectFor('runtime', runtimeContract).kubernetesClusters
+        return clients.bindEffect('runtime', runtimeContract).kubernetesClusters
     })
 }
 

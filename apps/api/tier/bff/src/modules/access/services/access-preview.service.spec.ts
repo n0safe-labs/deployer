@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import { accessSimulateContract } from '@deployer/bff-contracts'
+import { ServiceClients } from '@deployer/shared/server'
 
-import { ServiceClients } from '@/clients/service-clients'
 import {
     IdentityReadsPort,
     ProjectReadsPort,

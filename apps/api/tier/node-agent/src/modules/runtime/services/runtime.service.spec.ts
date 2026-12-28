@@ -5,6 +5,7 @@ import type { WorkloadPrincipal } from '@deployer/effect-unix'
 
 import {
     DockerEngine,
+    DockerEngineError,
     type ContainerLogOptions,
     type ContainerLogSummary,
     type DockerEngineShape,
@@ -14,7 +15,6 @@ import {
     MeshDirectoryRepository,
     type MeshDirectoryRepositoryShape,
 } from '../../mesh/repositories/directory.repository'
-import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 import {
     MeshDirectory,
     type MeshDirectoryShape,
@@ -28,6 +28,7 @@ import { NodeIdentity } from '../../mesh/services/node-identity.service'
 import { RuntimeService } from './runtime.service'
 
 import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
+import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 
 const FIXED_NOW = 1_700_000_000_000
 const FAR_FUTURE = 4_102_444_800_000
@@ -120,6 +121,19 @@ async function* framesOf(
     for (const value of values) yield value
 }
 
+async function collect<T>(lines: AsyncIterable<T>): Promise<T[]> {
+    const collected: T[] = []
+    for await (const line of lines) collected.push(line)
+    return collected
+}
+
+/** Bounded poll: closing a stream is fire-and-forget, so it lands on a later microtask. */
+async function eventually(check: () => boolean): Promise<void> {
+    for (let attempt = 0; attempt < 50 && !check(); attempt += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    }
+}
+
 type LogCall = {
     readonly id: string
     readonly options: ContainerLogOptions
@@ -130,14 +144,42 @@ const engineOver = (
     options: {
         readonly containers?: readonly ContainerLogSummary[]
         readonly framesById?: Readonly<Record<string, readonly LogFrame[]>>
+        readonly streamsById?: Readonly<
+            Record<string, () => AsyncGenerator<LogFrame>>
+        >
+        readonly failedIds?: readonly string[]
         readonly logCalls?: LogCall[]
+        readonly samplesById?: Readonly<
+            Record<string, Record<string, unknown> | null>
+        >
+        readonly statsCalls?: string[]
     } = {}
 ): DockerEngineShape => ({
     inspectContainer: () => Effect.succeed(null),
     listContainers: () => Effect.succeed([...(options.containers ?? [])]),
+    containerStats: (id) => {
+        options.statsCalls?.push(id)
+        const sample = options.samplesById?.[id]
+        return sample === undefined || sample === null
+            ? Effect.fail(
+                  new DockerEngineError({
+                      status: 500,
+                      message: `no stats sample for ${id}`,
+                  })
+              )
+            : Effect.succeed(sample)
+    },
     containerLogs: (id, logOptions) => {
         options.logCalls?.push({ id, options: logOptions ?? {} })
-        return Effect.succeed(framesOf(...(options.framesById?.[id] ?? [])))
+        if (options.failedIds?.includes(id) === true) {
+            return Effect.fail(
+                new DockerEngineError({ status: 500, message: 'boom' })
+            )
+        }
+        return Effect.succeed(
+            options.streamsById?.[id]?.() ??
+                framesOf(...(options.framesById?.[id] ?? []))
+        )
     },
     execInContainer: () =>
         Effect.succeed({ exitCode: 0, output: '', timedOut: false }),
@@ -152,6 +194,33 @@ const engineOver = (
     pullImage: () => Effect.void,
     networkExists: () => Effect.succeed(false),
     findPortHolder: () => Effect.succeed(null),
+})
+
+/** One raw engine sample: the fields the resource math reads, and nothing
+ * else, so a test varies one figure without rebuilding the payload.
+ */
+const statsPayload = (
+    options: {
+        readonly totalUsage?: number
+        readonly previousTotalUsage?: number
+        readonly systemUsage?: number
+        readonly previousSystemUsage?: number
+        readonly usage?: number
+        readonly limit?: number
+    } = {}
+): Record<string, unknown> => ({
+    cpu_stats: {
+        cpu_usage: { total_usage: options.totalUsage ?? 0 },
+        system_cpu_usage: options.systemUsage ?? 0,
+    },
+    precpu_stats: {
+        cpu_usage: { total_usage: options.previousTotalUsage ?? 0 },
+        system_cpu_usage: options.previousSystemUsage ?? 0,
+    },
+    memory_stats: {
+        usage: options.usage ?? 0,
+        limit: options.limit ?? 0,
+    },
 })
 
 const container = (
@@ -210,7 +279,15 @@ describe('RuntimeService', () => {
             protocolVersion: 1,
             minProtocolVersion: 1,
             maxProtocolVersion: 1,
-            features: ['identity', 'discovery', 'logs'],
+            features: [
+                'identity',
+                'discovery',
+                'config',
+                'flags',
+                'logs',
+                'metrics',
+                'jobs',
+            ],
         })
     })
 
@@ -487,5 +564,225 @@ describe('RuntimeService', () => {
             'stamped',
             'unstamped',
         ])
+    })
+
+    it("follows only the caller deployment's containers with the replay window", async () => {
+        const logCalls: LogCall[] = []
+        const engine = engineOver({
+            containers: [
+                container({ id: 'c1' }),
+                container({
+                    id: 'c2',
+                    labels: { 'deployer.deployment_id': 'dep-2' },
+                }),
+            ],
+            streamsById: {
+                c1: () =>
+                    framesOf(
+                        frame('stdout', '2026-01-01T00:00:00.000Z first'),
+                        frame('stdout', '2026-01-01T00:00:01.000Z second')
+                    ),
+                c2: () =>
+                    framesOf(frame('stdout', '2026-01-01T00:00:00.000Z other')),
+            },
+            logCalls,
+        })
+
+        const lines = await collect(
+            await run(
+                [],
+                new RuntimeService.live().streamLogs('dep-1', {
+                    tail: 5,
+                    since: new Date('2026-01-01T00:00:00.999Z'),
+                }),
+                engine
+            )
+        )
+
+        expect(lines.map((line) => line.text)).toEqual(['first', 'second'])
+        expect(lines.every((line) => line.containerId === 'c1')).toBe(true)
+        expect(logCalls).toEqual([
+            {
+                id: 'c1',
+                options: {
+                    follow: true,
+                    timestamps: true,
+                    tail: 5,
+                    since: '1767225600',
+                },
+            },
+        ])
+    })
+
+    it('returns an iterator that ends immediately when the deployment has no containers here', async () => {
+        const logCalls: LogCall[] = []
+        const lines = await collect(
+            await run(
+                [],
+                new RuntimeService.live().streamLogs('dep-1', { tail: 10 }),
+                engineOver({
+                    containers: [
+                        container({
+                            id: 'c1',
+                            labels: { 'deployer.deployment_id': 'dep-2' },
+                        }),
+                        container({ id: 'c2', labels: {} }),
+                    ],
+                    logCalls,
+                })
+            )
+        )
+
+        expect(lines).toEqual([])
+        expect(logCalls).toEqual([])
+    })
+
+    it('closes the streams it already opened when another open fails', async () => {
+        const closed: string[] = []
+
+        const openedStream = (): AsyncGenerator<LogFrame> => {
+            async function* frames(): AsyncGenerator<LogFrame> {
+                try {
+                    await Promise.resolve()
+                    yield frame('stdout', '2026-01-01T00:00:00.000Z first')
+                } finally {
+                    closed.push('c1')
+                }
+            }
+            const iterator = frames()
+            // The engine delivers as soon as a stream opens, so this reader is
+            // suspended at its first `yield` when the other open fails.
+            void iterator.next()
+            return iterator
+        }
+
+        const error = await run(
+            [],
+            Effect.flip(
+                new RuntimeService.live().streamLogs('dep-1', { tail: 1 })
+            ),
+            engineOver({
+                containers: [container({ id: 'c1' }), container({ id: 'c2' })],
+                streamsById: { c1: openedStream },
+                failedIds: ['c2'],
+            })
+        )
+
+        await eventually(() => closed.includes('c1'))
+
+        expect(error).toBeInstanceOf(DockerEngineError)
+        expect(error.message).toBe('boom')
+        expect(closed).toEqual(['c1'])
+    })
+
+    it('computes CPU percent from the two samples and rounds to two decimals, sorted by container name', async () => {
+        const snapshot = await run(
+            [],
+            new RuntimeService.live().metrics('dep-1'),
+            engineOver({
+                containers: [
+                    container({ id: 'c2', names: ['web.2'] }),
+                    container({ id: 'c1', names: ['api.1'] }),
+                ],
+                samplesById: {
+                    c1: statsPayload({
+                        totalUsage: 112.345,
+                        previousTotalUsage: 100,
+                        systemUsage: 1000,
+                        previousSystemUsage: 900,
+                        usage: 2048,
+                        limit: 4096,
+                    }),
+                    c2: statsPayload({
+                        totalUsage: 150,
+                        previousTotalUsage: 100,
+                        systemUsage: 1000,
+                        previousSystemUsage: 900,
+                        usage: 1024,
+                        limit: 4096,
+                    }),
+                },
+            })
+        )
+
+        expect(
+            snapshot.containers.map((sample) => sample.containerName)
+        ).toEqual(['api.1', 'web.2'])
+        expect(snapshot.containers[0]).toMatchObject({
+            cpuUsage: 12.35,
+            memoryUsage: 2048,
+            memoryLimit: 4096,
+        })
+        expect(snapshot.containers[1]?.cpuUsage).toBe(50)
+        for (const sample of snapshot.containers) {
+            expect(sample.at).toBe(snapshot.at)
+        }
+        expect(Number.isNaN(Date.parse(snapshot.at))).toBe(false)
+    })
+
+    it('omits a container whose stats read fails', async () => {
+        const calls: string[] = []
+        const snapshot = await run(
+            [],
+            new RuntimeService.live().metrics('dep-1'),
+            engineOver({
+                containers: [
+                    container({ id: 'c1', names: ['api.1'] }),
+                    container({ id: 'c2', names: ['web.1'] }),
+                ],
+                samplesById: {
+                    c1: statsPayload({
+                        totalUsage: 150,
+                        previousTotalUsage: 100,
+                        systemUsage: 1000,
+                        previousSystemUsage: 900,
+                    }),
+                },
+                statsCalls: calls,
+            })
+        )
+
+        expect(snapshot.containers.map((sample) => sample.containerId)).toEqual(
+            ['c1']
+        )
+        expect(calls.sort()).toEqual(['c1', 'c2'])
+    })
+
+    it('answers an empty snapshot without reading stats when the deployment has no containers on this node', async () => {
+        const calls: string[] = []
+        const snapshot = await run(
+            [],
+            new RuntimeService.live().metrics('dep-1'),
+            engineOver({
+                containers: [
+                    container({
+                        id: 'c1',
+                        labels: { 'deployer.deployment_id': 'dep-2' },
+                    }),
+                    container({ id: 'c2', labels: {} }),
+                ],
+                statsCalls: calls,
+            })
+        )
+
+        expect(snapshot.containers).toEqual([])
+        expect(calls).toEqual([])
+        expect(Number.isNaN(Date.parse(snapshot.at))).toBe(false)
+    })
+
+    it('answers an empty snapshot when every stats read fails', async () => {
+        const snapshot = await run(
+            [],
+            new RuntimeService.live().metrics('dep-1'),
+            engineOver({
+                containers: [
+                    container({ id: 'c1', names: ['api.1'] }),
+                    container({ id: 'c2', names: ['api.2'] }),
+                ],
+                samplesById: { c1: null, c2: null },
+            })
+        )
+
+        expect(snapshot.containers).toEqual([])
     })
 })

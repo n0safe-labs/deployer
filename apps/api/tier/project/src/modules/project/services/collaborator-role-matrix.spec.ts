@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 import type { CoreEventSyncShape } from '@project/core/ports/core-event-sync.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
@@ -104,7 +103,6 @@ describe('collaborator role matrix (PROJ-155)', () => {
     let repository: Fakes<ProjectStoreShape>
 
     type Deps =
-        | ProjectDb
         | ProjectStore
         | ProjectEventService
         | CoreEventSync
@@ -136,7 +134,6 @@ describe('collaborator role matrix (PROJ-155)', () => {
                     serviceConfigFromRecord: () => ({}),
                 } as unknown as RuntimeConfigurationAccessorShape),
                 Effect.provideService(DatabasePort, { db: {} as never }),
-                Effect.provideService(ProjectDb, {} as never),
                 Effect.provideService(ApprovalGuard, {
                     require: () => Effect.void,
                 } as unknown as ApprovalGuard['Service'])

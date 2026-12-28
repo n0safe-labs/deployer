@@ -6,10 +6,8 @@ import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import type { S3Fetch, S3FetchResponse } from '@deployer/capabilities'
 import type { StorageBucketView } from '@deployer/runtime-contracts/modules/storage-buckets'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { ObjectStorageConfigPort } from '../../deployment/storage/buckets/object-storage-config.port'
 import { ObjectStorageUnavailable } from '../../deployment/storage/buckets/object-storage-unavailable.error'
@@ -226,8 +224,7 @@ function run<A, E, R>(
             // The bucket service's method types name the tags its real impl
             // yields; the fakes above never use them, but the program's
             // environment still has to name them.
-            Effect.provideService(RuntimeDb, {} as never),
-            Effect.provideService(RuntimeDatabasePort, {} as never),
+            Effect.provideService(DatabasePort, { db: {} } as never),
             Effect.provideService(StorageBucketRepository, {} as never)
         ) as unknown as Effect.Effect<A, E>
     )

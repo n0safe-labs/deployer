@@ -80,7 +80,7 @@ function makeService(
 }
 
 describe('BootstrapIngressService ingress spec', () => {
-    it('runs the same JSON access-log capture as the platform ingress', () => {
+    it('runs the same JSON access-log policy as the platform ingress', () => {
         const { service } = makeService()
         const args = (service as unknown as { command(): string[] }).command()
 
@@ -89,11 +89,49 @@ describe('BootstrapIngressService ingress spec', () => {
                 '--accesslog=true',
                 '--accesslog.format=json',
                 '--accesslog.fields.headers.defaultmode=drop',
+                '--accesslog.fields.queryparameters.defaultmode=drop',
                 '--accesslog.fields.headers.names.User-Agent=keep',
                 '--accesslog.fields.headers.names.X-Request-Id=keep',
-                '--accesslog.fields.headers.names.Authorization=keep',
+                '--accesslog.fields.headers.names.X-Forwarded-For=keep',
+                '--accesslog.fields.headers.names.X-Real-Ip=keep',
+                '--accesslog.fields.headers.names.Content-Type=keep',
+                '--accesslog.fields.headers.names.Accept=keep',
+                '--accesslog.fields.headers.names.Content-Length=keep',
             ])
         )
+        const captured = args.filter((arg) =>
+            arg.startsWith('--accesslog.fields.headers.names.')
+        )
+        expect(captured).toHaveLength(7)
+        for (const arg of captured) {
+            expect(arg).not.toMatch(
+                /authorization|cookie|set-cookie|token|api[-_]?key|secret|referer|location/i
+            )
+        }
+    })
+
+    it('rejects all encoded separators/control characters on the web entrypoint', () => {
+        const { service } = makeService()
+        const args = (service as unknown as { command(): string[] }).command()
+
+        for (const option of [
+            'allowencodedslash',
+            'allowencodedbackslash',
+            'allowencodednullcharacter',
+            'allowencodedsemicolon',
+            'allowencodedpercent',
+            'allowencodedquestionmark',
+            'allowencodedhash',
+        ]) {
+            expect(args).toContain(
+                `--entrypoints.web.http.encodedcharacters.${option}=false`
+            )
+        }
+        const encoded = args.filter((arg) =>
+            arg.includes('.http.encodedcharacters.')
+        )
+        expect(encoded).toHaveLength(7)
+        expect(encoded.some((arg) => arg.endsWith('=true'))).toBe(false)
     })
 })
 

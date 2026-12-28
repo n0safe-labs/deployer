@@ -15,16 +15,36 @@
  *
  * `BITBUCKET-WIRING.md` has the exact snippets.
  */
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
+
 import { BitbucketCredentials } from './services/bitbucket-credentials.service'
 import { BitbucketSourceProvider } from './services/bitbucket-source-provider.service'
 
 export const BITBUCKET_PROVIDERS = [
-    { provide: BitbucketCredentials, useClass: BitbucketCredentials.live },
+    {
+        provide: BitbucketCredentials,
+        useFactory: (
+            services: ServiceClientRegistry,
+            secrets: PlatformSecretShape
+        ) =>
+            new BitbucketCredentials.live(
+                new PeerReads(services, secrets, 'svc-runtime')
+            ),
+        inject: [ServiceClients, PlatformSecret],
+    },
     {
         provide: BitbucketSourceProvider,
         useClass: BitbucketSourceProvider.live,
     },
-] as const
+]
 
 export const BITBUCKET_CODE_PROVIDER_REGISTRATION = {
     sourceType: 'bitbucket',

@@ -24,16 +24,55 @@ export interface SessionCredentialFacts {
         readonly totp: boolean
         readonly passkey: boolean
     }
+    /**
+     * Authoritative effective organization: the key's org for API-key requests, the session row's
+     * `activeOrganizationId` for browser sessions. Absent means unknown (leave the session as-is).
+     */
+    readonly organizationId?: string | null
 }
 
 /** The subset of a Better Auth session this module rewrites; structural so the package stays free of the app's types. */
 export interface SessionLike {
-    readonly session: { readonly id: string }
+    readonly session: {
+        readonly id: string
+        readonly activeOrganizationId?: string | null
+        readonly organizationId?: string | null
+    }
     readonly user: {
         readonly role?: string | null
         readonly twoFactorEnabled?: boolean | null
+        readonly organizationId?: unknown
         readonly [key: string]: unknown
     }
+}
+
+/** Same opaque id shape as tenant-context: a letter or digit first, then `_`/`-`, at most 64 chars. */
+const ORGANIZATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+function normalizedOrganizationId(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    return ORGANIZATION_ID_PATTERN.test(trimmed) ? trimmed : null
+}
+
+/** The effective organization on a session-like value: `activeOrganizationId` first, then `organizationId`. */
+export function sessionOrganizationIdOf(
+    value:
+        | {
+              readonly session?: {
+                  readonly activeOrganizationId?: unknown
+                  readonly organizationId?: unknown
+              } | null
+          }
+        | null
+        | undefined
+): string | null {
+    const session = value?.session
+    if (session === null || session === undefined) return null
+    return (
+        normalizedOrganizationId(session.activeOrganizationId) ??
+        normalizedOrganizationId(session.organizationId)
+    )
 }
 
 /** The `user.credential` a resolved API-key session carries. Never the secret. */
@@ -109,7 +148,16 @@ export function applySessionCredential<T extends SessionLike>(
             permissions: apiKey.permissions ?? [],
         } satisfies SessionApiKeyCredential
     }
-    return { ...session, user }
+    const nextSession =
+        facts.organizationId === undefined
+            ? session.session
+            : {
+                  ...session.session,
+                  activeOrganizationId: normalizedOrganizationId(
+                      facts.organizationId
+                  ),
+              }
+    return { ...session, user, session: nextSession }
 }
 
 /**
@@ -122,10 +170,14 @@ export function applySessionCredential<T extends SessionLike>(
 export function fallbackSessionFacts(
     session: SessionLike
 ): SessionCredentialFacts {
+    const organizationId = normalizedOrganizationId(
+        session.session.activeOrganizationId
+    )
     return {
         mfa: {
             totp: session.user.twoFactorEnabled === true,
             passkey: false,
         },
+        ...(organizationId === null ? {} : { organizationId }),
     }
 }

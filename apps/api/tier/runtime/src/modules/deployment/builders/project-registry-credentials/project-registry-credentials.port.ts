@@ -6,8 +6,8 @@ import {
     type RegistryCredential,
 } from '@deployer/docker'
 
-import type { RuntimeDb } from '../../../../core/database/runtime-db'
-import type { RuntimeDatabasePort } from '../../../../core/database/runtime-db'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 
 /**
  * C05 — per-PROJECT registry credentials, as consumed by the builder.
@@ -17,11 +17,11 @@ import type { RuntimeDatabasePort } from '../../../../core/database/runtime-db'
  *   projectRegistryCredentialsForService(serviceId)
  *   projectRegistryCredentialForImage(serviceId, image)
  *
- * both as Effects requiring `RuntimeDb | RuntimeDatabasePort`. This module is
- * the builder's one seam to them. It is loaded LAZILY because the registry
- * bundle may land after the builder in the wave: a missing module is a typed
- * "no project credentials" answer (`[]` / `null`), never a broken build, and a
- * present module is called directly with no adaptation.
+ * both as Effects requiring `DatabasePort`. This module is
+ * the builder's one seam to them. It is loaded LAZILY via a literal dynamic
+ * import so `bun build --compile` bundles the real module: a failed load is a
+ * typed "no project credentials" answer (`[]` / `null`), never a broken build,
+ * and a present module is called directly with no adaptation.
  *
  * Merge rule: a project credential WINS for its host, because a project's own
  * pull/push secret is the narrower scope. Platform credentials fill the hosts
@@ -30,42 +30,35 @@ import type { RuntimeDatabasePort } from '../../../../core/database/runtime-db'
 
 type ProjectRegistryCredentialModule = {
     readonly projectRegistryCredentialsForService?: (
-        serviceId: string
+        serviceId: string,
+        peer?: PeerReads
     ) => Effect.Effect<
         readonly RegistryCredential[],
         unknown,
-        RuntimeDb | RuntimeDatabasePort
+        DatabasePort
     >
     readonly projectRegistryCredentialForImage?: (
         serviceId: string,
-        image: string
+        image: string,
+        peer?: PeerReads
     ) => Effect.Effect<
         RegistryCredential | null,
         unknown,
-        RuntimeDb | RuntimeDatabasePort
+        DatabasePort
     >
 }
 
 // From `modules/deployment/builders/project-registry-credentials/` the
 // registry bundle is three levels up:
 // `modules/registry/project-registry-credentials/project-registry-credentials`.
-// (One level up from the old flat `builders/` location resolved to the
-// nonexistent `modules/deployment/registry/…`, and the catch below then
-// cached "no module" forever — platform credentials silently, every build.)
-const MODULE_SPECIFIER =
-    '../../../registry/project-registry-credentials/project-registry-credentials'
-
+// The specifier is a literal so `bun build --compile` bundles the module.
 let cached: ProjectRegistryCredentialModule | null | undefined
 
 async function loadModule(): Promise<ProjectRegistryCredentialModule | null> {
     if (cached !== undefined) return cached
     try {
-        // A variable specifier keeps the type checker from requiring the W2
-        // file while it is still landing; the runtime import is unchanged.
-        const specifier: string = MODULE_SPECIFIER
-        const imported = (await import(
-            /* @vite-ignore */ specifier
-        )) as ProjectRegistryCredentialModule
+        const imported =
+            (await import('../../../registry/project-registry-credentials/project-registry-credentials')) as ProjectRegistryCredentialModule
         cached =
             typeof imported.projectRegistryCredentialsForService ===
                 'function' ||
@@ -113,17 +106,18 @@ export function mergeRegistryCredentials(
 
 /** Every project credential usable for this service; `[]` when the registry bundle is absent. */
 export function projectRegistryCredentialsForServiceFromModule(
-    serviceId: string
+    serviceId: string,
+    peer?: PeerReads
 ): Effect.Effect<
     readonly RegistryCredential[],
     never,
-    RuntimeDb | RuntimeDatabasePort
+    DatabasePort
 > {
     return Effect.gen(function* () {
         const loaded = yield* Effect.promise(() => loadModule())
         const load = loaded?.projectRegistryCredentialsForService
         if (load === undefined) return []
-        return yield* load(serviceId).pipe(
+        return yield* load(serviceId, peer).pipe(
             Effect.catchCause((cause) =>
                 Effect.logWarning(
                     `Project registry credentials for service '${serviceId}' could not be read (${String(cause)}); using platform credentials only`
@@ -136,17 +130,18 @@ export function projectRegistryCredentialsForServiceFromModule(
 /** The project credential serving `image`, or null when the project has none. */
 export function projectRegistryCredentialForImageFromModule(
     serviceId: string,
-    image: string
+    image: string,
+    peer?: PeerReads
 ): Effect.Effect<
     RegistryCredential | null,
     never,
-    RuntimeDb | RuntimeDatabasePort
+    DatabasePort
 > {
     return Effect.gen(function* () {
         const loaded = yield* Effect.promise(() => loadModule())
         const load = loaded?.projectRegistryCredentialForImage
         if (load === undefined) return null
-        return yield* load(serviceId, image).pipe(
+        return yield* load(serviceId, image, peer).pipe(
             Effect.catchCause((cause) =>
                 Effect.logWarning(
                     `The project registry credential for ${imageRegistryHost(image)} could not be read (${String(cause)}); falling back to the platform credential`

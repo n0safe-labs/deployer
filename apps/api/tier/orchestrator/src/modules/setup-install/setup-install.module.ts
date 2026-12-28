@@ -7,18 +7,16 @@ import { OrchestrationStreamService } from '@/modules/setup-progress/services/or
 import { InstallJobService } from './install-job/install-job.service'
 
 /**
- * The one-shot install job (setup v2, phase B).
+ * In-process local install provisioning (setup v2).
  *
- * Provides `InstallJobService` and nothing else: no database, no auth. That is
- * the point of the job — the orchestrator installs the platform without ever
- * holding a connection to it (docs/architecture/14-orchestrator.md §14.2).
+ * Provides `InstallJobService` and nothing else: no database, no auth. It runs
+ * the local provisioning path in-process (`runLocalProvisioning` +
+ * `ServiceDatabaseProvisioner`) on the operator's timeline, and is deployed by
+ * `HandoverModule` for local installs.
  *
  * `DockerEngine` is not imported here: `CoreDockerModule` is global (registered
  * by `SetupClusterModule`), exactly as for `SetupIngressModule`. The progress
- * module is imported because the job reports on the operator's timeline.
- *
- * Inert unless `ORCHESTRATOR_RUNS_INSTALL` is truthy: constructing the service
- * reads no environment, and the image is demanded only when a job actually runs.
+ * module is imported because the install reports on the operator's timeline.
  */
 export class SetupInstallModule extends createModuleContext({
     imports: [SetupProgressModule],

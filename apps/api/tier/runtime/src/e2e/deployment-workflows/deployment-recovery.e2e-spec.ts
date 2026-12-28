@@ -68,35 +68,43 @@ describe('deployment recovery e2e', () => {
             },
             null
         )
-        expect((await harness.repository.findById(from.id))?.status).toBe(
-            'success'
-        )
+        expect(
+            (
+                await Effect.runPromise(
+                    harness.repository.findById(from.id)
+                )
+            )?.status
+        ).toBe('success')
 
         // The sealed release to go back to.
         const targetId = randomUUID()
-        const target = await harness.repository.create({
-            id: targetId,
-            serviceId,
-            triggeredBy: harness.ownerId,
-            environment: 'production',
-            sourceType: 'custom',
-            sourceConfig: {
-                sourceType: 'custom',
-                customData: { containerImage: targetImage },
-            },
-            releaseManifest: sealedManifest({
-                deploymentId: targetId,
+        const target = await Effect.runPromise(
+            harness.repository.create({
+                id: targetId,
                 serviceId,
-                image: targetImage,
-                actorUserId: harness.ownerId,
-            }),
-        })
+                triggeredBy: harness.ownerId,
+                environment: 'production',
+                sourceType: 'custom',
+                sourceConfig: {
+                    sourceType: 'custom',
+                    customData: { containerImage: targetImage },
+                },
+                releaseManifest: sealedManifest({
+                    deploymentId: targetId,
+                    serviceId,
+                    image: targetImage,
+                    actorUserId: harness.ownerId,
+                }),
+            })
+        )
         const targetName = `e2e-target-${target.id.slice(0, 8)}`
-        await harness.repository.persistBuildArtifacts(target.id, {
-            status: 'success',
-            containerImage: targetImage,
-            containerName: targetName,
-        })
+        await Effect.runPromise(
+            harness.repository.persistBuildArtifacts(target.id, {
+                status: 'success',
+                containerImage: targetImage,
+                containerName: targetName,
+            })
+        )
 
         const rollback = await harness.deployment.rollbackDeployment(
             from.id,
@@ -128,7 +136,9 @@ describe('deployment recovery e2e', () => {
             result: {},
         })
 
-        const rolledBack = await harness.repository.findById(rollback.id)
+        const rolledBack = await Effect.runPromise(
+            harness.repository.findById(rollback.id)
+        )
         expect(rolledBack?.status).toBe('success')
         expect(rolledBack?.containerImage).toBe(targetImage)
         // A revert is a redeploy, never a rebuild.
@@ -191,14 +201,18 @@ describe('deployment recovery e2e', () => {
 
     it('settles a stranded non-terminal row on restart, leaving no stuck deployment (DEPLOY-016)', async () => {
         const stranded = await seedDeployment(harness, { serviceId })
-        await harness.repository.updateStatus(stranded.id, 'deploying')
+        await Effect.runPromise(
+            harness.repository.updateStatus(stranded.id, 'deploying')
+        )
 
         const reconciled = await harness.effectRuntime.runPromise(
             harness.reconciliation.reconcileOrphanedInFlightDeployments()
         )
         expect(reconciled).toContain(stranded.id)
 
-        const settled = await harness.repository.findById(stranded.id)
+        const settled = await Effect.runPromise(
+            harness.repository.findById(stranded.id)
+        )
         expect(settled?.status).toBe('failed')
         expect(settled?.errorMessage ?? '').toBeTruthy()
     })

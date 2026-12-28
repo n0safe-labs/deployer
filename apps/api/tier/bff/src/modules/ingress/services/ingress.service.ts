@@ -34,7 +34,7 @@ type PreviewInput = {
 function fleetClient() {
     return Effect.gen(function* () {
         const clients = yield* IngressClientsPort
-        return clients.effectFor('fleet', fleetIngressContract)
+        return clients.bindEffect('fleet', fleetIngressContract)
     })
 }
 

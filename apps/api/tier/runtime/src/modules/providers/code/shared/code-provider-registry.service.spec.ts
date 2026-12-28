@@ -5,12 +5,9 @@ import path from 'node:path'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 import { SourceGitPort } from '../../providers.ports'
 import { BitbucketCredentials } from '../bitbucket/services/bitbucket-credentials.service'
 import { BitbucketSourceProvider } from '../bitbucket/services/bitbucket-source-provider.service'
@@ -69,8 +66,7 @@ describe('CodeProviderRegistry', () => {
                 Effect.provideService(GitlabCredentials, {} as never),
                 Effect.provideService(GiteaCredentials, {} as never),
                 Effect.provideService(GitHubService, {} as never),
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never),
+                Effect.provideService(DatabasePort, { db: {} } as never),
                 Effect.provideService(UploadBundleRegistry, {} as never)
             )
         )

@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { AnalyticsReportNotFound } from '../domain/analytics/analytics.errors'
 import { AnalyticsRepository } from '../repositories/analytics.repository'
@@ -79,7 +81,9 @@ describe('AnalyticsService', () => {
         service = provideTo(new AnalyticsService.live(), (effect) =>
             effect.pipe(
                 Effect.provideService(AnalyticsRepository, repo as never),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(DatabasePort, {} as never),
+                Effect.provideService(PlatformSecret, {} as never),
+                Effect.provideService(ServiceClients, {} as never)
             )
         )
     })

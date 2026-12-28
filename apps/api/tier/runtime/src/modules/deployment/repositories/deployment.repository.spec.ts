@@ -1,7 +1,8 @@
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { Effect } from 'effect'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
+import { platformPlans } from '@deployer/schema/global/platform/app-config'
 import {
     deploymentRollbacks,
     deployments,
@@ -9,19 +10,6 @@ import {
 } from '@deployer/schema/global/runtime/deployment'
 import { deploymentQueueJobs } from '@deployer/schema/global/runtime/deployment-queue'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
-
-const tx = vi.hoisted((): { value: unknown } => ({ value: undefined }))
-
-// The repository wraps `updateStatus` in a transaction; the guard itself is a WHERE fragment, so the
-// transaction machinery is replaced by a pass-through that runs the body against a fake handle.
-vi.mock('../../../core/database/runtime-db', () => ({
-    runtimeDbOver: () => ({
-        use: (fn: (value: never) => Promise<unknown>) =>
-            Effect.promise(() => fn(tx.value as never)),
-        transaction: (effect: Effect.Effect<unknown, unknown, unknown>) =>
-            effect,
-    }),
-}))
 
 import {
     DeploymentRepository,
@@ -38,27 +26,41 @@ const dialect = new PgDialect()
  */
 function makeFakeDb(rows: unknown[]) {
     const where: unknown[] = []
-    const chain = {
+    type FakeChain = {
+        update: () => FakeChain
+        set: () => FakeChain
+        where: (fragment: unknown) => FakeChain
+        returning: () => Effect.Effect<unknown[]>
+        insert: () => FakeChain
+        values: () => Effect.Effect<undefined>
+        transaction: <A, E, R>(
+            run: (tx: FakeChain) => Effect.Effect<A, E, R>
+        ) => Effect.Effect<A, E, R>
+    }
+    const chain = {} as FakeChain
+    Object.assign(chain, {
         update: () => chain,
         set: () => chain,
         where: (fragment: unknown) => {
             where.push(fragment)
             return chain
         },
-        returning: () => Promise.resolve(rows),
+        returning: () => Effect.succeed(rows),
         insert: () => chain,
-        values: () => Promise.resolve(undefined),
-    }
+        values: () => Effect.succeed(undefined),
+        transaction: <A, E, R>(
+            run: (tx: FakeChain) => Effect.Effect<A, E, R>
+        ) => Effect.suspend(() => run(chain)),
+        *[Symbol.iterator]() {
+            yield Effect.succeed(undefined)
+        },
+    })
     return { db: chain, where }
 }
 
 const whereSql = (fragment: unknown) => dialect.sqlToQuery(fragment as never)
 
 describe('DeploymentRepository — terminal state guards (DEPLOY-018)', () => {
-    beforeEach(() => {
-        tx.value = undefined
-    })
-
     it('guards every status write with the non-terminal predicate only', () => {
         const query = whereSql(deploymentNotTerminal())
 
@@ -73,14 +75,15 @@ describe('DeploymentRepository — terminal state guards (DEPLOY-018)', () => {
 
     it('refuses a status update for a row already in a terminal state', async () => {
         const fake = makeFakeDb([]) // 0 rows: the guard refused the transition
-        tx.value = fake.db
         const repository = new DeploymentRepository({
             db: fake.db,
         } as never)
 
-        const updated = await repository.updateStatus(
-            '11111111-1111-4111-8111-111111111111',
-            'success'
+        const updated = await Effect.runPromise(
+            repository.updateStatus(
+                '11111111-1111-4111-8111-111111111111',
+                'success'
+            )
         )
 
         expect(updated).toBeNull()
@@ -92,14 +95,15 @@ describe('DeploymentRepository — terminal state guards (DEPLOY-018)', () => {
 
     it('guards persistBuildArtifacts when it carries a status', async () => {
         const fake = makeFakeDb([])
-        tx.value = fake.db
         const repository = new DeploymentRepository({
             db: fake.db,
         } as never)
 
-        const updated = await repository.persistBuildArtifacts(
-            '11111111-1111-4111-8111-111111111111',
-            { status: 'building', phase: 'building' }
+        const updated = await Effect.runPromise(
+            repository.persistBuildArtifacts(
+                '11111111-1111-4111-8111-111111111111',
+                { status: 'building', phase: 'building' }
+            )
         )
 
         expect(updated).toBeNull()
@@ -108,14 +112,15 @@ describe('DeploymentRepository — terminal state guards (DEPLOY-018)', () => {
 
     it('leaves metadata-only writes unguarded so a post-success probe can still record its result', async () => {
         const fake = makeFakeDb([])
-        tx.value = fake.db
         const repository = new DeploymentRepository({
             db: fake.db,
         } as never)
 
-        await repository.persistBuildArtifacts(
-            '11111111-1111-4111-8111-111111111111',
-            { metadata: { stage: 'active' } }
+        await Effect.runPromise(
+            repository.persistBuildArtifacts(
+                '11111111-1111-4111-8111-111111111111',
+                { metadata: { stage: 'active' } }
+            )
         )
 
         expect(whereSql(fake.where[0]).sql).not.toMatch(/not in/i)
@@ -123,10 +128,6 @@ describe('DeploymentRepository — terminal state guards (DEPLOY-018)', () => {
 })
 
 describe('DeploymentRepository — queue claim ownership (DEPLOY-019)', () => {
-    beforeEach(() => {
-        tx.value = undefined
-    })
-
     it('turns a lock token into a metadata CAS on the owning attempt', () => {
         const query = whereSql(deploymentClaimedBy('lock-attempt-1'))
 
@@ -139,16 +140,17 @@ describe('DeploymentRepository — queue claim ownership (DEPLOY-019)', () => {
         // The row is owned by attempt 2 (`queueClaim.lockToken = 'lock-attempt-2'`), so attempt 1's guarded
         // UPDATE matches nothing and the repository reports a refused write.
         const fake = makeFakeDb([])
-        tx.value = fake.db
         const repository = new DeploymentRepository({
             db: fake.db,
         } as never)
 
-        const updated = await repository.updateStatus(
-            '11111111-1111-4111-8111-111111111111',
-            'failed',
-            { stage: 'failed' },
-            deploymentClaimedBy('lock-attempt-1')
+        const updated = await Effect.runPromise(
+            repository.updateStatus(
+                '11111111-1111-4111-8111-111111111111',
+                'failed',
+                { stage: 'failed' },
+                deploymentClaimedBy('lock-attempt-1')
+            )
         )
 
         expect(updated).toBeNull()
@@ -165,10 +167,12 @@ describe('DeploymentRepository — queue claim ownership (DEPLOY-019)', () => {
             db: fake.db,
         } as never)
 
-        await repository.updateMetadata(
-            '11111111-1111-4111-8111-111111111111',
-            { stage: 'building' },
-            deploymentClaimedBy('lock-attempt-1')
+        await Effect.runPromise(
+            repository.updateMetadata(
+                '11111111-1111-4111-8111-111111111111',
+                { stage: 'building' },
+                deploymentClaimedBy('lock-attempt-1')
+            )
         )
 
         const query = whereSql(fake.where[0])
@@ -184,9 +188,17 @@ describe('DeploymentRepository — release artifact digest (DEPLOY-005)', () => 
             select: (fields: unknown) => FakeChain
             from: (table: unknown) => FakeChain
             where: (fragment: unknown) => FakeChain
-            limit: (count: number) => Promise<{ releaseManifest: unknown }[]>
+            limit: (
+                count: number
+            ) => Effect.Effect<{ releaseManifest: unknown }[]>
             update: (table: unknown) => FakeChain
             set: (values: Record<string, unknown>) => FakeChain
+            insert: (table: unknown) => FakeChain
+            values: (values: Record<string, unknown>) => FakeChain
+            onConflictDoUpdate: (config: unknown) => Effect.Effect<undefined>
+            transaction: <A, E, R>(
+                run: (tx: FakeChain) => Effect.Effect<A, E, R>
+            ) => Effect.Effect<A, E, R>
         }
         const chain = {} as FakeChain
         Object.assign(chain, {
@@ -194,23 +206,33 @@ describe('DeploymentRepository — release artifact digest (DEPLOY-005)', () => 
             from: () => chain,
             where: () => chain,
             limit: () =>
-                Promise.resolve([{ releaseManifest: { planHash: 'h' } }]),
+                Effect.succeed([{ releaseManifest: { planHash: 'h' } }]),
             update: () => chain,
             set: (values: Record<string, unknown>) => {
                 assigned = values
                 return chain
             },
+            insert: () => chain,
+            values: () => chain,
+            onConflictDoUpdate: () => Effect.succeed(undefined),
+            transaction: <A, E, R>(
+                run: (tx: FakeChain) => Effect.Effect<A, E, R>
+            ) => Effect.suspend(() => run(chain)),
+            *[Symbol.iterator]() {
+                yield Effect.succeed(undefined)
+            },
         })
-        tx.value = chain
         const repository = new DeploymentRepository({ db: chain } as never)
 
-        await repository.recordReleaseArtifact(
-            '11111111-1111-4111-8111-111111111111',
-            {
-                image: `ghcr.io/acme/app@sha256:${'a'.repeat(64)}`,
-                digest: `sha256:${'a'.repeat(64)}`,
-                recordedAt: '2026-11-18T00:00:00.000Z',
-            }
+        await Effect.runPromise(
+            repository.recordReleaseArtifact(
+                '11111111-1111-4111-8111-111111111111',
+                {
+                    image: `ghcr.io/acme/app@sha256:${'a'.repeat(64)}`,
+                    digest: `sha256:${'a'.repeat(64)}`,
+                    recordedAt: '2026-11-18T00:00:00.000Z',
+                }
+            )
         )
 
         expect(assigned).toEqual({
@@ -234,7 +256,9 @@ describe('DeploymentRepository — environment promotion ledger', () => {
         let insertedValues: Record<string, unknown> | undefined
         type FakeChain = {
             insert: (table: unknown) => FakeChain
-            values: (values: Record<string, unknown>) => Promise<void>
+            values: (
+                values: Record<string, unknown>
+            ) => Effect.Effect<undefined>
         }
         const chain = {} as FakeChain
         Object.assign(chain, {
@@ -244,21 +268,25 @@ describe('DeploymentRepository — environment promotion ledger', () => {
             },
             values: (values: Record<string, unknown>) => {
                 insertedValues = values
-                return Promise.resolve()
+                return Effect.succeed(undefined)
             },
         })
         const repository = new DeploymentRepository({ db: chain } as never)
 
-        await repository.recordEnvironmentPromotion({
-            sourceEnvironmentId: '11111111-1111-4111-8111-111111111111',
-            targetEnvironmentId: '22222222-2222-4222-8222-222222222222',
-            serviceId: '33333333-3333-4333-8333-333333333333',
-            status: 'pending',
-            promotedBy: 'user-1',
-            sourceDeploymentId: '44444444-4444-4444-8444-444444444444',
-            targetDeploymentId: '55555555-5555-4555-8555-555555555555',
-            metadata: { reason: 'rehearsal', approvalRequired: true },
-        })
+        await Effect.runPromise(
+            repository.recordEnvironmentPromotion({
+                sourceEnvironmentId: '11111111-1111-4111-8111-111111111111',
+                targetEnvironmentId: '22222222-2222-4222-8222-222222222222',
+                serviceId: '33333333-3333-4333-8333-333333333333',
+                status: 'pending',
+                promotedBy: 'user-1',
+                sourceDeploymentId:
+                    '44444444-4444-4444-8444-444444444444',
+                targetDeploymentId:
+                    '55555555-5555-4555-8555-555555555555',
+                metadata: { reason: 'rehearsal', approvalRequired: true },
+            })
+        )
 
         expect(insertedTable).toBe(environmentPromotions)
         expect(insertedValues).toEqual({
@@ -282,7 +310,7 @@ describe('DeploymentRepository — rollback history', () => {
             select: () => FakeSelect
             from: () => FakeSelect
             where: (fragment: unknown) => FakeSelect
-            orderBy: (fragment: unknown) => Promise<unknown[]>
+            orderBy: (fragment: unknown) => Effect.Effect<unknown[]>
         }
         const chain = {} as FakeSelect
         Object.assign(chain, {
@@ -294,13 +322,13 @@ describe('DeploymentRepository — rollback history', () => {
             },
             orderBy: (fragment: unknown) => {
                 orderBy.push(fragment)
-                return Promise.resolve([])
+                return Effect.succeed([])
             },
         })
         const repository = new DeploymentRepository({ db: chain } as never)
         const deploymentId = '11111111-1111-4111-8111-111111111111'
 
-        await repository.findRollbacks(deploymentId)
+        await Effect.runPromise(repository.findRollbacks(deploymentId))
 
         // The dashboard copy says the ledger "involves" the deployment: both the attempt it
         // rolled back FROM and the attempt it rolled back TO match.
@@ -393,17 +421,21 @@ describe('DeploymentRepository — atomic rollback attempt', () => {
             select: (fields: unknown) => FakeTx
             from: (table: unknown) => FakeTx
             where: (fragment: unknown) => FakeTx
-            limit: (count: number) => Promise<{ id: string }[]>
+            limit: (count: number) => Effect.Effect<{ id: string }[]>
             insert: (table: unknown) => FakeTx
             values: (values: Record<string, unknown>) => FakeTx
-            returning: () => Promise<unknown[]>
+            returning: () => Effect.Effect<unknown[]>
+            onConflictDoUpdate: (config: unknown) => Effect.Effect<undefined>
+            transaction: <A, E, R>(
+                run: (tx: FakeTx) => Effect.Effect<A, E, R>
+            ) => Effect.Effect<A, E, R>
         }
         const chain = {} as FakeTx
         Object.assign(chain, {
             select: () => chain,
             from: () => chain,
             where: () => chain,
-            limit: () => Promise.resolve([{ id: deploymentRow.serviceId }]),
+            limit: () => Effect.succeed([{ id: deploymentRow.serviceId }]),
             insert: (table: unknown) => {
                 currentTable = table
                 return chain
@@ -414,44 +446,52 @@ describe('DeploymentRepository — atomic rollback attempt', () => {
             },
             returning: () => {
                 if (currentTable === deployments)
-                    return Promise.resolve([deploymentRow])
+                    return Effect.succeed([deploymentRow])
                 if (currentTable === deploymentRollbacks)
-                    return Promise.resolve([rollbackRow])
+                    return Effect.succeed([rollbackRow])
                 if (currentTable === deploymentQueueJobs)
-                    return Promise.resolve([jobRow])
-                return Promise.resolve([])
+                    return Effect.succeed([jobRow])
+                return Effect.succeed([])
+            },
+            onConflictDoUpdate: () => Effect.succeed(undefined),
+            transaction: <A, E, R>(
+                run: (tx: FakeTx) => Effect.Effect<A, E, R>
+            ) => Effect.suspend(() => run(chain)),
+            *[Symbol.iterator]() {
+                yield Effect.succeed(undefined)
             },
         })
-        tx.value = chain
         const repository = new DeploymentRepository({ db: chain } as never)
 
-        const result = await repository.createRollbackAttempt({
-            deployment: {
-                id: deploymentId,
-                serviceId: deploymentRow.serviceId,
-                triggeredBy: 'user-1',
-                environment: 'production',
-                sourceType: 'github',
-                metadata: { rollbackFrom: fromDeploymentId },
-            },
-            rollback: {
-                id: rollbackId,
-                fromDeploymentId,
-                toDeploymentId: deploymentId,
-                triggeredBy: 'user-1',
-                reason: 'operator asked',
-                metadata: { targetDeploymentId: deploymentId },
-            },
-            job: {
-                idempotencyKey: `rollback:${rollbackId}`,
-                payload: jobPayload,
-                maxAttempts: 5,
-                metadata: {
-                    reason: 'deployment_rollback',
-                    source: 'deployment.rollback',
+        const result = await Effect.runPromise(
+            repository.createRollbackAttempt({
+                deployment: {
+                    id: deploymentId,
+                    serviceId: deploymentRow.serviceId,
+                    triggeredBy: 'user-1',
+                    environment: 'production',
+                    sourceType: 'github',
+                    metadata: { rollbackFrom: fromDeploymentId },
                 },
-            },
-        })
+                rollback: {
+                    id: rollbackId,
+                    fromDeploymentId,
+                    toDeploymentId: deploymentId,
+                    triggeredBy: 'user-1',
+                    reason: 'operator asked',
+                    metadata: { targetDeploymentId: deploymentId },
+                },
+                job: {
+                    idempotencyKey: `rollback:${rollbackId}`,
+                    payload: jobPayload,
+                    maxAttempts: 5,
+                    metadata: {
+                        reason: 'deployment_rollback',
+                        source: 'deployment.rollback',
+                    },
+                },
+            })
+        )
 
         expect(inserted.map((entry) => entry.table)).toEqual([
             deployments,
@@ -497,5 +537,96 @@ describe('DeploymentRepository — atomic rollback attempt', () => {
                 payload: jobPayload,
             })
         )
+    })
+})
+
+
+describe('DeploymentRepository — platform plan fallback database split', () => {
+    function fakeDb(rowsByTable: Map<unknown, unknown[]>) {
+        const tables: unknown[] = []
+        let currentRows: unknown[] = []
+        const chain = {
+            select: () => chain,
+            from: (table: unknown) => {
+                tables.push(table)
+                currentRows = rowsByTable.get(table) ?? []
+                return chain
+            },
+            where: () => chain,
+            limit: () => Effect.succeed(currentRows),
+        }
+        return { db: chain, tables }
+    }
+
+    it('loads the plan from PlatformDatabasePort without touching the runtime handle', async () => {
+        const platform = fakeDb(
+            new Map([
+                [
+                    platformPlans,
+                    [
+                        {
+                            id: 'pro',
+                            name: 'Pro',
+                            description: null,
+                            seats: 5,
+                            projects: 10,
+                            services: 20,
+                            concurrency: 3,
+                            deploysPerMonth: 100,
+                            storageBytes: 1000,
+                            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+                            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+                        },
+                    ],
+                ],
+            ])
+        )
+        const peer = {
+            call: () =>
+                Effect.succeed({
+                    seed: {
+                        project: { planId: 'pro', settings: null },
+                        service: {
+                            name: 'api',
+                            projectId: 'project-1',
+                            projectName: 'Project',
+                        },
+                        groupLineage: [],
+                        groupSettings: [],
+                        serviceSettings: [],
+                    },
+                }),
+        }
+        const brokenRuntimeDatabase = {
+            get db(): never {
+                throw new Error(
+                    'The plan fallback must not read platform_plans from DatabasePort'
+                )
+            },
+        }
+        const repository = new DeploymentRepository(
+            brokenRuntimeDatabase as never,
+            undefined,
+            undefined,
+            { db: platform.db } as never,
+            peer as never
+        )
+
+        const seed = await Effect.runPromise(
+            repository.getRuntimeConfigurationSeed('service-1')
+        )
+
+        expect(seed?.plan).toEqual({
+            id: 'pro',
+            entitlements: {
+                seats: 5,
+                projects: 10,
+                services: 20,
+                concurrency: 3,
+                deploysPerMonth: 100,
+                storageBytes: 1000,
+            },
+        })
+        expect(platform.tables).toEqual([platformPlans])
     })
 })

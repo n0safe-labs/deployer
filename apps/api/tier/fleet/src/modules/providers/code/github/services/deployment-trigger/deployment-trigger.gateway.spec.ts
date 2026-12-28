@@ -24,7 +24,7 @@ async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
 
 describe('DeploymentTriggerGateway', () => {
     const triggerFromEvent = vi.fn()
-    const systemActorClientFor = vi.fn(() => ({ triggerFromEvent }))
+    const systemActorEffectFor = vi.fn(() => ({ triggerFromEvent }))
     const secret = vi.fn<() => string | null>()
     // The fakes need nothing from the context beyond what is provided here.
     const gateway = provideTo(
@@ -32,7 +32,7 @@ describe('DeploymentTriggerGateway', () => {
         (effect) =>
             effect.pipe(
                 Effect.provideService(SystemActorClients, {
-                    systemActorClientFor,
+                    systemActorEffectFor,
                 } as unknown as SystemActorClientsShape),
                 Effect.provideService(PlatformSecret, {
                     get: () => Effect.sync(secret),
@@ -51,12 +51,14 @@ describe('DeploymentTriggerGateway', () => {
     })
 
     it('calls runtime with a claim runtime accepts, naming the source and delivery', async () => {
-        triggerFromEvent.mockResolvedValue({
-            dispatched: true,
-            sourceId: 'github-push',
-            deploymentId: 'd',
-            reason: null,
-        })
+        triggerFromEvent.mockReturnValue(
+            Effect.succeed({
+                dispatched: true,
+                sourceId: 'github-push',
+                deploymentId: 'd',
+                reason: null,
+            })
+        )
 
         const result = await run(
             gateway.relay({
@@ -67,7 +69,7 @@ describe('DeploymentTriggerGateway', () => {
             })
         )
 
-        const [service, , token] = systemActorClientFor.mock
+        const [service, , token] = systemActorEffectFor.mock
             .calls[0] as unknown as [string, unknown, string]
         expect(service).toBe('runtime')
         expect(verifySystemActorClaim(token, SECRET, 'runtime')).toMatchObject({
@@ -101,7 +103,7 @@ describe('DeploymentTriggerGateway', () => {
 
     it("lets the runtime's own refusal through unchanged", async () => {
         const refusal = new Error('runtime said no')
-        triggerFromEvent.mockRejectedValue(refusal)
+        triggerFromEvent.mockReturnValue(Effect.fail(refusal))
 
         await expect(
             run(

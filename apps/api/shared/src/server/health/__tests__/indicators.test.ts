@@ -16,29 +16,26 @@ import { MemoryHealthIndicator } from '../indicators/memory.indicator'
 import { MigrationsHealthIndicator } from '../indicators/migrations.indicator'
 import { RedisHealthIndicator } from '../indicators/redis.indicator'
 
-import type { Pool } from 'pg'
-
 /** The status a result reports for its own key. */
 function statusOf(result: Record<string, { status: string }>): string {
     return Object.values(result)[0]?.status ?? 'missing'
 }
 
 describe('DatabaseHealthIndicator', () => {
-    it('reports up with the server version when the pool answers', async () => {
-        const pool = {
-            query: vi.fn(() =>
-                Promise.resolve({
-                    rows: [
-                        {
-                            version:
-                                'PostgreSQL 16.4 (Debian 16.4-1) on x86_64-pc-linux-gnu',
-                        },
+    it('reports up with the server version when the client answers', async () => {
+        const client = {
+            queryTextValues: vi.fn(() =>
+                Effect.succeed({
+                    values: [
+                        [
+                            'PostgreSQL 16.4 (Debian 16.4-1) on x86_64-pc-linux-gnu',
+                        ],
                     ],
                 })
             ),
         }
         const indicator = new DatabaseHealthIndicator.live(
-            pool as unknown as never
+            client as unknown as never
         )
 
         const result = await Effect.runPromise(indicator.check())
@@ -51,13 +48,13 @@ describe('DatabaseHealthIndicator', () => {
     })
 
     it('reports down with a classification when the connection is refused', async () => {
-        const pool = {
-            query: vi.fn(() =>
-                Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1:5432'))
+        const client = {
+            queryTextValues: vi.fn(() =>
+                Effect.fail(new Error('connect ECONNREFUSED 127.0.0.1:5432'))
             ),
         }
         const indicator = new DatabaseHealthIndicator.live(
-            pool as unknown as never
+            client as unknown as never
         )
 
         const result = await Effect.runPromise(indicator.check())
@@ -67,11 +64,11 @@ describe('DatabaseHealthIndicator', () => {
     })
 
     it('never throws — a down dependency is an answer, not an error', async () => {
-        const pool = {
-            query: vi.fn(() => Promise.reject(new Error('boom'))),
+        const client = {
+            queryTextValues: vi.fn(() => Effect.fail(new Error('boom'))),
         }
         const indicator = new DatabaseHealthIndicator.live(
-            pool as unknown as never
+            client as unknown as never
         )
 
         await expect(
@@ -79,10 +76,10 @@ describe('DatabaseHealthIndicator', () => {
         ).resolves.toBeDefined()
     })
 
-    it('reports down with guidance when no pool is bound', async () => {
+    it('reports down with guidance when no client is bound', async () => {
         // `@Optional()` injects `undefined`, and a service that declared the
         // database without wiring it must get an actionable message — not a
-        // TypeError from reading `query` off undefined.
+        // TypeError from reading `queryTextValues` off undefined.
         const indicator = new DatabaseHealthIndicator.live(undefined)
 
         const result = await Effect.runPromise(indicator.check())
@@ -94,15 +91,15 @@ describe('DatabaseHealthIndicator', () => {
 
 describe('MigrationsHealthIndicator', () => {
     it('reports up with the applied count', async () => {
-        const pool = {
-            query: vi.fn(() =>
-                Promise.resolve({
-                    rows: [{ applied: 38, latest: '2026-10-01' }],
+        const client = {
+            queryTextValues: vi.fn(() =>
+                Effect.succeed({
+                    values: [['38', '2026-10-01']],
                 })
             ),
         }
         const indicator = new MigrationsHealthIndicator.live(
-            pool as unknown as never
+            client as unknown as never
         )
 
         const result = await Effect.runPromise(indicator.check())
@@ -114,13 +111,13 @@ describe('MigrationsHealthIndicator', () => {
     it('reports down when nothing has been migrated', async () => {
         // The case reachability cannot catch: the database is up and every real
         // query would fail with `relation ... does not exist`.
-        const pool = {
-            query: vi.fn(() =>
-                Promise.resolve({ rows: [{ applied: 0, latest: null }] })
+        const client = {
+            queryTextValues: vi.fn(() =>
+                Effect.succeed({ values: [['0', null]] })
             ),
         }
         const indicator = new MigrationsHealthIndicator.live(
-            pool as unknown as never
+            client as unknown as never
         )
 
         const result = await Effect.runPromise(indicator.check())
@@ -130,13 +127,13 @@ describe('MigrationsHealthIndicator', () => {
     })
 
     it("coerces a string count rather than trusting a truthy '0'", async () => {
-        const pool = {
-            query: vi.fn(() =>
-                Promise.resolve({ rows: [{ applied: '0', latest: null }] })
+        const client = {
+            queryTextValues: vi.fn(() =>
+                Effect.succeed({ values: [['0', null]] })
             ),
         }
         const indicator = new MigrationsHealthIndicator.live(
-            pool as unknown as never
+            client as unknown as never
         )
 
         const result = await Effect.runPromise(indicator.check())
@@ -145,15 +142,17 @@ describe('MigrationsHealthIndicator', () => {
     })
 
     describe('with an expected count (a service on its own database)', () => {
-        const poolWith = (applied: number) => ({
-            query: vi.fn(() =>
-                Promise.resolve({ rows: [{ applied, latest: '2026-11-19' }] })
+        const clientWith = (applied: number) => ({
+            queryTextValues: vi.fn(() =>
+                Effect.succeed({
+                    values: [[String(applied), '2026-11-19']],
+                })
             ),
         })
 
         it('is down while migrations are still pending, saying how many', async () => {
             const indicator = new MigrationsHealthIndicator.live(
-                poolWith(2) as unknown as Pool,
+                clientWith(2) as unknown as never,
                 3
             )
 
@@ -167,7 +166,7 @@ describe('MigrationsHealthIndicator', () => {
 
         it('is up once every expected migration is applied, reporting the expectation', async () => {
             const indicator = new MigrationsHealthIndicator.live(
-                poolWith(3) as unknown as Pool,
+                clientWith(3) as unknown as never,
                 3
             )
 
@@ -179,7 +178,7 @@ describe('MigrationsHealthIndicator', () => {
 
         it('keeps the original rule without an expectation: at least one applied is enough', async () => {
             const indicator = new MigrationsHealthIndicator.live(
-                poolWith(2) as unknown as Pool
+                clientWith(2) as unknown as never
             )
 
             const result = await Effect.runPromise(indicator.check())
@@ -190,9 +189,9 @@ describe('MigrationsHealthIndicator', () => {
     })
 
     it('explains a missing journal table instead of relaying the raw error', async () => {
-        const pool = {
-            query: vi.fn(() =>
-                Promise.reject(
+        const client = {
+            queryTextValues: vi.fn(() =>
+                Effect.fail(
                     new Error(
                         'relation "drizzle.__drizzle_migrations" does not exist'
                     )
@@ -200,7 +199,7 @@ describe('MigrationsHealthIndicator', () => {
             ),
         }
         const indicator = new MigrationsHealthIndicator.live(
-            pool as unknown as never
+            client as unknown as never
         )
 
         const result = await Effect.runPromise(indicator.check())
@@ -239,50 +238,95 @@ describe('RedisHealthIndicator', () => {
 })
 
 describe('MemoryHealthIndicator', () => {
-    it('reports the heap ratio and RSS, and a status consistent with the ratio', async () => {
+    it('reports heap ratio and RSS, and a status consistent with the real ceiling', async () => {
         const indicator = new MemoryHealthIndicator.live()
 
         const result = await Effect.runPromise(indicator.check())
         const detail = Object.values(result)[0]
 
-        // ── WHY THIS DOES NOT ASSERT `up` ───────────────────────────────────────
-        // This indicator reads the REAL process heap, so its status depends on how much
-        // memory the worker happens to be holding. Asserting `up` unconditionally made the
-        // test pass in isolation (14/14) and FAIL in a full run, because the other 900+
-        // tests in the same worker inflate the heap past the threshold — a green suite that
-        // turns red purely because of what ran before it.
-        //
-        // The contract worth pinning is that the fields are present and the status AGREES
-        // with the ratio it reports, which is true on any machine and under any load. The
-        // threshold logic itself is covered by the ratio/status relationship below rather
-        // than by the host's current memory pressure.
-        expect(['up', 'degraded', 'down']).toContain(statusOf(result))
+        // This indicator reads the REAL process, so its status depends on the host's heap
+        // and cgroup. Pin the fields and the ceiling contract instead of assuming `up`.
+        expect(['up', 'down']).toContain(statusOf(result))
+        expect(detail?.threshold).toBe(0.95)
         expect(detail?.heapRatio).toEqual(expect.any(Number))
-        expect(detail?.rssMb).toEqual(expect.any(Number))
         expect(detail?.heapUsedMb).toEqual(expect.any(Number))
+        expect(detail?.heapTotalMb).toEqual(expect.any(Number))
+        expect(detail?.rssMb).toEqual(expect.any(Number))
+        expect(detail?.consecutiveOverThreshold).toEqual(expect.any(Number))
 
-        // A ratio inside the healthy band must not be reported as down, and vice versa —
-        // this is the part that would actually catch a broken comparison.
-        const ratio = detail?.heapRatio as number
-        if (ratio >= 0 && ratio < 0.75) {
-            expect(statusOf(result)).not.toBe('down')
+        // Without a readable cgroup limit the check is informational: heap ratio alone
+        // must never make it down. With a limit, only a high RSS/limit ratio can.
+        if (detail?.containerRatio === undefined) {
+            expect(detail).not.toHaveProperty('containerLimitMb')
+            expect(statusOf(result)).toBe('up')
+        } else {
+            expect(detail?.containerLimitMb).toEqual(expect.any(Number))
+            const containerRatio = detail.containerRatio as number
+            if (containerRatio < 0.95) {
+                expect(statusOf(result)).not.toBe('down')
+            }
         }
     })
 
+    const mb = 1024 * 1024
     /** A fake sample so the threshold is driven, not the worker's real heap. */
-    const sample = (ratio: number): NodeJS.MemoryUsage => ({
-        rss: 120,
-        heapTotal: 100,
-        heapUsed: ratio * 100,
+    const sample = ({
+        rssMb = 120,
+        heapUsedMb = 50,
+        heapTotalMb = 100,
+    }: {
+        rssMb?: number
+        heapUsedMb?: number
+        heapTotalMb?: number
+    } = {}): NodeJS.MemoryUsage => ({
+        rss: rssMb * mb,
+        heapTotal: heapTotalMb * mb,
+        heapUsed: heapUsedMb * mb,
         external: 0,
         arrayBuffers: 0,
     })
 
-    const indicatorAt = (usage: () => NodeJS.MemoryUsage) =>
-        new MemoryHealthIndicator.live(usage, () => Promise.resolve(undefined))
+    const indicatorWith = (
+        usage: () => NodeJS.MemoryUsage,
+        limitMb: number | undefined
+    ) =>
+        new MemoryHealthIndicator.live(usage, () =>
+            Promise.resolve(limitMb === undefined ? undefined : limitMb * mb)
+        )
 
-    it('stays up through two over-threshold samples, then reports down on the third', async () => {
-        const indicator = indicatorAt(() => sample(0.96))
+    it('stays informational and up when no cgroup limit exists even if heapRatio > 1', async () => {
+        // Bun can report heapTotal < heapUsed; without a real cgroup ceiling that must
+        // never drive the indicator down or accumulate over-threshold samples.
+        const indicator = indicatorWith(
+            () => sample({ rssMb: 200, heapUsedMb: 148, heapTotalMb: 140 }),
+            undefined
+        )
+
+        for (let index = 0; index < 5; index += 1) {
+            const result = await Effect.runPromise(indicator.check())
+            expect(statusOf(result)).toBe('up')
+        }
+
+        const result = await Effect.runPromise(indicator.check())
+        const detail = Object.values(result)[0]
+        expect(statusOf(result)).toBe('up')
+        expect(detail).toMatchObject({
+            threshold: 0.95,
+            heapRatio: 1.057,
+            heapUsedMb: 148,
+            heapTotalMb: 140,
+            rssMb: 200,
+            consecutiveOverThreshold: 0,
+        })
+        expect(detail).not.toHaveProperty('containerLimitMb')
+        expect(detail).not.toHaveProperty('containerRatio')
+    })
+
+    it('stays up through two RSS-over-limit samples, then reports down on the third with metrics and threshold', async () => {
+        const indicator = indicatorWith(
+            () => sample({ rssMb: 96, heapUsedMb: 60, heapTotalMb: 100 }),
+            100
+        )
 
         const first = await Effect.runPromise(indicator.check())
         const second = await Effect.runPromise(indicator.check())
@@ -291,23 +335,50 @@ describe('MemoryHealthIndicator', () => {
         expect(statusOf(first)).toBe('up')
         expect(statusOf(second)).toBe('up')
         expect(statusOf(third)).toBe('down')
-        expect(Object.values(third)[0]?.message).toContain(
-            'consecutive samples'
-        )
+        expect(Object.values(first)[0]).toMatchObject({
+            threshold: 0.95,
+            heapRatio: 0.6,
+            heapUsedMb: 60,
+            heapTotalMb: 100,
+            rssMb: 96,
+            containerLimitMb: 100,
+            containerRatio: 0.96,
+            consecutiveOverThreshold: 1,
+        })
+        expect(Object.values(third)[0]).toMatchObject({
+            threshold: 0.95,
+            containerRatio: 0.96,
+            consecutiveOverThreshold: 3,
+        })
+        const message = String(Object.values(third)[0]?.message)
+        expect(message).toContain('container/RSS ratio is at 96%')
+        expect(message).toContain('threshold 95%')
+        expect(message).toContain('3 consecutive samples')
+        expect(message).toContain('heap ratio 60%')
     })
 
-    it('resets the counter when a sample is under the threshold', async () => {
-        let ratio = 0.96
-        const indicator = indicatorAt(() => sample(ratio))
+    it('resets the counter when a sample is under the container threshold', async () => {
+        let rssMb = 96
+        const indicator = indicatorWith(
+            () => sample({ rssMb, heapUsedMb: 60, heapTotalMb: 100 }),
+            100
+        )
 
         expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
-        expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
+        expect(
+            Object.values(
+                await Effect.runPromise(indicator.check())
+            )[0]?.consecutiveOverThreshold
+        ).toBe(2)
 
         // One healthy sample clears the run, so the two spikes after it are not enough.
-        ratio = 0.5
-        expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
+        rssMb = 50
+        const healthy = await Effect.runPromise(indicator.check())
+        expect(statusOf(healthy)).toBe('up')
+        expect(Object.values(healthy)[0]?.consecutiveOverThreshold).toBe(0)
+        expect(Object.values(healthy)[0]?.containerRatio).toBe(0.5)
 
-        ratio = 0.96
+        rssMb = 96
         expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
         expect(statusOf(await Effect.runPromise(indicator.check()))).toBe('up')
         expect(statusOf(await Effect.runPromise(indicator.check()))).toBe(

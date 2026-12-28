@@ -13,17 +13,9 @@ import type {
     PlatformAlert,
     PlatformAlertCode,
 } from '@deployer/bff-contracts'
-import { eventDefinition } from '@deployer/shared/core/modules/notifications/index'
-import type {
-    AlertRuleDefinition,
-    AlertRuleMatch as EvaluatedAlertRuleMatch,
-    AlertSignal,
-    AlertSilenceDefinition,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    AlertRuleRow,
-    AlertSilenceRow,
-} from '@deployer/shared/core/modules/notifications/index'
+import { eventDefinition } from '@deployer/shared/core/modules/notifications/events.registry'
+import type { AlertRuleDefinition, AlertRuleMatch as EvaluatedAlertRuleMatch, AlertSignal, AlertSilenceDefinition } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
+import type { AlertRuleRow, AlertSilenceRow } from './remote/types'
 
 import type { AlertRuleConditionRow } from './repositories/alert-evaluator.repository'
 

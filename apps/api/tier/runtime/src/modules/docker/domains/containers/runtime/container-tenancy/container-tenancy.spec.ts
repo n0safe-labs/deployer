@@ -14,7 +14,7 @@ import {
     runWithTenant,
 } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { RuntimeDatabasePort } from '../../../../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ContainerTenancy } from './container-tenancy'
 
@@ -42,7 +42,7 @@ const databaseOf = (input: {
             from: (table: unknown) => ({
                 where: () => ({
                     limit: () =>
-                        Promise.resolve(
+                        Effect.succeed(
                             table === services
                                 ? input.serviceOrganizationId === null ||
                                   input.serviceOrganizationId === undefined
@@ -85,7 +85,7 @@ const runWith = (
                     projectAccess as never
                 ),
                 Effect.provideService(ProjectAccessRepository, {} as never),
-                Effect.provideService(RuntimeDatabasePort, database as never)
+                Effect.provideService(DatabasePort, database as never)
             )
     )
 

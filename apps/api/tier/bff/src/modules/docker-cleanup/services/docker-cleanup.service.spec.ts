@@ -20,17 +20,17 @@ function makeService(
             )
         ),
     }
-    const effectFor = vi.fn((name: string) =>
+    const bindEffect = vi.fn((name: string) =>
         name === 'fleet' ? fleet : { cleanup: runtime }
     )
     const service = provideTo(new DockerCleanupService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(DockerCleanupClientsPort, {
-                effectFor,
+                bindEffect,
             } as never)
         )
     )
-    return { service, effectFor, runtime, fleet }
+    return { service, bindEffect, runtime, fleet }
 }
 
 describe('the Docker-cleanup forwarding surface', () => {
@@ -41,7 +41,7 @@ describe('the Docker-cleanup forwarding surface', () => {
             policy: vi.fn(() => Effect.succeed(policy)),
             status: vi.fn(() => Effect.succeed(status)),
         }
-        const { service, effectFor } = makeService(runtime)
+        const { service, bindEffect } = makeService(runtime)
 
         await expect(Effect.runPromise(service.policy({}))).resolves.toBe(
             policy
@@ -50,7 +50,7 @@ describe('the Docker-cleanup forwarding surface', () => {
             status
         )
 
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
         expect(runtime.policy).toHaveBeenCalledWith({})
         expect(runtime.status).toHaveBeenCalledWith({})
     })

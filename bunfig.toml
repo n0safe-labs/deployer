@@ -13,11 +13,16 @@ globalStore = true
 
 
 [lint]
+# Bun 1.5 standardizes the built-in lint/fmt/check tooling for the whole repo:
+# `bun lint`, `bun fmt` and `bun check` are the repo standards (no raw ESLint,
+# Prettier or tsc CLI). `bun lint` is type-aware by default via this key.
 typeAware = true
 # Nearest `bunfig.toml` with a `[lint]` section wins, so every workspace under this
 # repo inherits these defaults while keeping its own `eslint.config.ts` policy.
 # A workspace that needs something different adds its own `bunfig.toml`; the
 # per-workspace ESLint config still takes precedence over `[lint.rules]` here.
+# Formatting policy lives in the root `prettier.config.ts`; do not add a `[fmt]`
+# section here — it would override that file.
 #
 # `@darraghor/nestjs-typed` ships two rules that call `getTypeAtLocation`, and a
 # rule that runs in JavaScript cannot reach Bun's type information. Without this
@@ -31,8 +36,8 @@ allowUnsupported = true
 
 # Ignore build output that a workspace may not have listed itself. `bun lint`
 # already skips `node_modules` and everything in `.gitignore` (which covers
-# `dist/`), so this only guards the cases where a workspace lints its own
-# generated directories.
+# `dist/` and `*.tsbuildinfo`), so this only guards the cases where a workspace
+# lints its own generated directories.
 ignorePatterns = [
     "**/dist/**",
     "**/.next/**",

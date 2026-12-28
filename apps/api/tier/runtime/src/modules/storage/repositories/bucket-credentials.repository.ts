@@ -6,8 +6,14 @@ import {
     type BucketCredentialOrigin,
     type BucketCredentialStatus,
 } from '@deployer/schema/global/runtime/bucket-policy'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    StorageFailure,
+    databaseTransaction,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 
 /**
@@ -35,8 +41,6 @@ export type BucketCredentialRotationInput = {
     readonly issuedAt: Date
     readonly issuedBy: string
 }
-
-export type BucketCredentialRepositoryShape = BucketCredentialRepositoryImpl
 
 function wrap<A, E, R>(
     label: string,
@@ -72,30 +76,37 @@ function toRecord(
 }
 
 export class BucketCredentialRepositoryImpl {
+    private use<A, E>(
+        run: (db: GlobalDatabase) => Effect.Effect<A, E>
+    ): Effect.Effect<A, StorageFailure, DatabasePort> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, run)
+        })
+    }
+
     list(bucketId: string) {
         return wrap(
             'Failed to list the bucket credentials',
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
+            this.use((db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select()
                         .from(bucketCredentials)
                         .where(eq(bucketCredentials.bucketId, bucketId))
                         .orderBy(desc(bucketCredentials.issuedAt))
                     return rows.map(toRecord)
                 })
-            })
+            )
         )
     }
 
     find(bucketId: string, accessKeyId: string) {
         return wrap(
             'Failed to read the bucket credential',
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+            this.use((db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
                         .select()
                         .from(bucketCredentials)
                         .where(
@@ -107,7 +118,7 @@ export class BucketCredentialRepositoryImpl {
                         .limit(1)
                     return row === undefined ? null : toRecord(row)
                 })
-            })
+            )
         )
     }
 
@@ -121,11 +132,11 @@ export class BucketCredentialRepositoryImpl {
         return wrap(
             'Failed to record the bucket credential rotation',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const now = new Date()
-                return yield* database.use(async (db) =>
-                    db.transaction(async (tx) => {
-                        const [created] = await tx
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* tx
                             .insert(bucketCredentials)
                             .values({
                                 bucketId: input.bucketId,
@@ -151,11 +162,15 @@ export class BucketCredentialRepositoryImpl {
                             })
                             .returning()
                         if (created === undefined) {
-                            throw new Error(
-                                'The rotated bucket credential was not recorded'
+                            return yield* Effect.fail(
+                                new StorageFailure({
+                                    cause: new Error(
+                                        'The rotated bucket credential was not recorded'
+                                    ),
+                                })
                             )
                         }
-                        const revoked = await tx
+                        const revoked = yield* tx
                             .update(bucketCredentials)
                             .set({ status: 'revoked', revokedAt: now })
                             .where(
@@ -189,10 +204,9 @@ export class BucketCredentialRepositoryImpl {
     revoke(bucketId: string, accessKeyId: string, revokedAt: Date) {
         return wrap(
             'Failed to revoke the bucket credential',
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [updated] = await db
+            this.use((db) =>
+                Effect.gen(function* () {
+                    const [updated] = yield* db
                         .update(bucketCredentials)
                         .set({ status: 'revoked', revokedAt })
                         .where(
@@ -203,7 +217,7 @@ export class BucketCredentialRepositoryImpl {
                         )
                         .returning()
                     if (updated !== undefined) return toRecord(updated)
-                    const [existing] = await db
+                    const [existing] = yield* db
                         .select()
                         .from(bucketCredentials)
                         .where(
@@ -215,10 +229,15 @@ export class BucketCredentialRepositoryImpl {
                         .limit(1)
                     return existing === undefined ? null : toRecord(existing)
                 })
-            })
+            )
         )
     }
 }
+
+export type BucketCredentialRepositoryShape = Pick<
+    BucketCredentialRepositoryImpl,
+    'list' | 'find' | 'recordRotation' | 'revoke'
+>
 
 export class BucketCredentialRepository extends Context.Service<
     BucketCredentialRepository,

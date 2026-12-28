@@ -31,9 +31,6 @@ describe('toComposeRelease', () => {
         expect(release.env.DEPLOYER_SCANNER_RUNNER_IMAGE).toBe(
             manifest.images.scannerRunner.ref
         )
-        expect(release.env.DEPLOYER_INSTALL_IMAGE).toBe(
-            manifest.images.identity.ref
-        )
         expect(release.env.DEPLOYER_IMAGE_SOURCE).toBe('registry')
         expect(release.env.DEPLOYER_RELEASE_VERSION).toBe('1.4.2')
         for (const key of PLATFORM_IMAGE_KEYS) {
@@ -100,6 +97,12 @@ describe('toComposeRelease', () => {
             project: 'DEPLOYER_SVC_PROJECT_VERSION',
             fleet: 'DEPLOYER_SVC_FLEET_VERSION',
             runtime: 'DEPLOYER_SVC_RUNTIME_VERSION',
+            jobs: 'DEPLOYER_SVC_JOBS_VERSION',
+            agent: 'DEPLOYER_SVC_AGENT_VERSION',
+            workerExecution: 'DEPLOYER_WORKER_EXECUTION_VERSION',
+            workerDelivery: 'DEPLOYER_WORKER_DELIVERY_VERSION',
+            workerMaintenance: 'DEPLOYER_WORKER_MAINTENANCE_VERSION',
+            workerReconciliation: 'DEPLOYER_WORKER_RECONCILIATION_VERSION',
         })
     })
 

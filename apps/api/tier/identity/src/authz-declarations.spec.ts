@@ -30,6 +30,18 @@ import { UserController } from './modules/user/controllers/user.controller'
  * mount (`AUTHZ-012`, `SEC-064`).
  */
 const userAudit = auditController(new UserController(), 'user')
+const organizationAudit = auditController(
+    new OrganizationController(),
+    'organization'
+)
+const organizationMemberAudit = auditController(
+    new OrganizationMemberController(),
+    'organization.members'
+)
+const organizationInvitationAudit = auditController(
+    new OrganizationInvitationController(),
+    'organization.invitations'
+)
 const converted: AccessAudit[] = [
     userAudit,
     auditController(new ApiKeyController(), 'apiKey'),
@@ -37,12 +49,9 @@ const converted: AccessAudit[] = [
     auditController(new AuditController(), 'audit'),
     auditController(new ApprovalController(), 'approval'),
     auditController(new InvitationController(), 'invitation'),
-    auditController(new OrganizationController(), 'organization'),
-    auditController(new OrganizationMemberController(), 'organization.members'),
-    auditController(
-        new OrganizationInvitationController(),
-        'organization.invitations'
-    ),
+    organizationAudit,
+    organizationMemberAudit,
+    organizationInvitationAudit,
     auditController(new RoleController(), 'role'),
     auditController(new AnalyticsController(), 'analytics'),
     auditController(new PushController(), 'push'),
@@ -129,6 +138,37 @@ describe('identity authz declarations', () => {
         // every converted path is a real contract procedure: a rename must not strand a declaration
         expect(
             userAudit.declared.filter((path) => !paths.includes(path))
+        ).toEqual([])
+    })
+
+    it('declares the organization controllers as self-checked, with only invitation preview public', () => {
+        for (const audit of [
+            organizationAudit,
+            organizationMemberAudit,
+            organizationInvitationAudit,
+        ]) {
+            expect(audit.undeclared).toEqual([])
+            expect(audit.deferred).toEqual([])
+            expect(audit.ambiguous).toEqual([])
+            expect(audit.delegated).toEqual([])
+        }
+        expect(organizationAudit.declared).toHaveLength(6)
+        expect(organizationMemberAudit.declared).toHaveLength(5)
+        expect(organizationInvitationAudit.declared).toHaveLength(6)
+        expect(organizationAudit.publicSurface).toEqual([])
+        expect(organizationMemberAudit.publicSurface).toEqual([])
+        expect(organizationInvitationAudit.publicSurface).toEqual([
+            {
+                path: 'organization.invitations.preview',
+                reason: 'organization invitation preview: the hashed, single-use, expiring token is the credential and the answer only greets the recipient',
+            },
+        ])
+        expect(
+            [
+                ...organizationAudit.declared,
+                ...organizationMemberAudit.declared,
+                ...organizationInvitationAudit.declared,
+            ].filter((path) => !paths.includes(path))
         ).toEqual([])
     })
 

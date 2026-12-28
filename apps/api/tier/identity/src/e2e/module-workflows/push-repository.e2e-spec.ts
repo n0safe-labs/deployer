@@ -39,18 +39,20 @@ describe('Push repository e2e: the SQL rules', () => {
     const newUser = async (overrides: { banned?: boolean } = {}) => {
         const id = `e2e-push-${randomUUID()}`
         const now = new Date()
-        await db.insert(user).values({
-            id,
-            name: id,
-            email: `${id}@example.test`,
-            emailVerified: true,
-            createdAt: now,
-            updatedAt: now,
-            role: 'viewer',
-            ...(overrides.banned === undefined
-                ? {}
-                : { banned: overrides.banned }),
-        })
+        await Effect.runPromise(
+            db.insert(user).values({
+                id,
+                name: id,
+                email: `${id}@example.test`,
+                emailVerified: true,
+                createdAt: now,
+                updatedAt: now,
+                role: 'viewer',
+                ...(overrides.banned === undefined
+                    ? {}
+                    : { banned: overrides.banned }),
+            })
+        )
         return id
     }
 

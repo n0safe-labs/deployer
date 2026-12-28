@@ -4,6 +4,7 @@ import {
     ClusterNodeInventoryRepository,
     type ClusterNodeInventoryRepositoryShape,
 } from '@deployer/node-state'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import {
     CoreEventStreamPoolService,
@@ -49,8 +50,10 @@ import { RegionFailoverService } from './services/region-failover/region-failove
  * factory from its collaborators, with its lifetime (first load, the Docker event subscription) declared in its shape and run
  * by `serviceLifecycle`. Its streams are RxJS, which stays the streaming surface.
  *
- * `NodeEvacuationService` is the other stateful provider: its grace timers, cooldowns and last sweep live in the
- * instance, and `serviceLifecycle` forks its automatic pass. The manual trigger and the status read share that state.
+ * `NodeTransitionSubscriber` is a continuous event-stream consumer (not a periodic timer), so its lifecycle stays bound in
+ * the API process. `NodeEvacuationService` keeps its in-memory grace timers, cooldowns and last sweep; the one-shot
+ * `node-evacuation-sweep` worker task calls `sweepOnce({ trigger: 'automatic' })` on its schedule. Its provider stays
+ * stateful for the status read, manual trigger and task sweep.
  */
 export class ClusterModule extends createModuleContext({
     // `SwarmCoreModule` exports the config tags the swarm services now yield too, which is what the
@@ -118,6 +121,8 @@ export class ClusterModule extends createModuleContext({
                 CoreEventStreamPoolService,
             ],
         },
+        // Intentionally UNGATED: `ClusterController` streaming endpoints need the live in-memory
+        // hub in the API, and `NodeTransitionSubscriber` consumes the same event stream.
         // Binds the hub's first load and its Docker event subscription to the app's lifecycle.
         serviceLifecycle(ClusterEvents),
         {
@@ -128,11 +133,12 @@ export class ClusterModule extends createModuleContext({
             ) => new NodeTransitionSubscriber.live(events, outbox),
             inject: [ClusterEvents, LocalEventOutboxDispatcherService],
         },
+        // Continuous process-local event-stream consumer, not a periodic timer: stays bound in the API.
         serviceLifecycle(NodeTransitionSubscriber),
         { provide: ClusterService, useClass: ClusterService.live },
         // B05: the failover ledger and the decision service. The repository yields the fleet DB
         // handle when a method runs, so the module provides both tags.
-        { provide: FleetDb, useValue: FleetDb.live },
+        { provide: FleetDb, useExisting: DatabasePort },
         {
             provide: RegionFailoverDecisionRepository,
             useClass: RegionFailoverDecisionRepository.live,
@@ -141,13 +147,18 @@ export class ClusterModule extends createModuleContext({
             provide: RegionFailoverService,
             useClass: RegionFailoverService.live,
         },
-        // FEAT-036: observes unhealthy nodes on a cadence and force-updates their stateless
+        // FEAT-036: observes unhealthy nodes on the worker task cadence and force-updates their stateless
         // workloads. The state (grace timers, cooldowns, last sweep) is the service's constructor
-        // state, so the module wires nothing beyond the tag and its lifecycle.
+        // state; the one-shot `node-evacuation-sweep` worker task drives the sweep.
         {
             provide: NodeEvacuationService,
             useClass: NodeEvacuationService.live,
         },
-        serviceLifecycle(NodeEvacuationService),
+    ],
+    exports: [
+        NodeEvacuationService,
+        SwarmClusterPort,
+        NodeInventoryPort,
+        NodeEventPort,
     ],
 }) {}

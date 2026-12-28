@@ -19,15 +19,17 @@ import {
     registerAppInstanceContract,
     revokeAppInstanceContract,
 } from '@deployer/fleet-contracts'
+import { identityInternalContract } from '@deployer/identity-contracts'
 import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
 import { standardErrorOptions } from '@deployer/orpc-utils'
 import { rateLimit } from '@deployer/rate-limit'
+import { identityInternalToken } from '@deployer/shared/core/authz/identity-internal-token'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
-import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/auth-core.service'
 import {
     AppInstanceService,
     STALE_AFTER_MS,
 } from '@deployer/shared/core/modules/platform-ingress/services/app-instance.service'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { Settings } from '@/core/access/fleet.resources'
 
@@ -54,19 +56,32 @@ export class PlatformController {
             )
             .effect(function* ({ input, errors }) {
                 const appInstances = yield* AppInstanceService
-                const authCore = yield* AuthCoreService
-                // Verify the account exists on THIS API — the anti-abuse boundary:
-                // only legitimate account holders can introduce web instances.
-                yield* Effect.tryPromise(() =>
-                    authCore.api.signInEmail({
-                        body: { email: input.email, password: input.password },
+                const clients = yield* ServiceClients
+
+                // Verify the account on identity — the anti-abuse boundary: only
+                // legitimate account holders can introduce web instances. The
+                // claim is minted per call and proves a peer asked; identity
+                // still verifies the credential itself.
+                const verified = yield* Effect.gen(function* () {
+                    const token = yield* identityInternalToken({
+                        source: 'svc-fleet',
                     })
-                ).pipe(
+                    return yield* clients
+                        .systemActorEffectFor(
+                            'identity',
+                            identityInternalContract,
+                            token
+                        )
+                        .verifyCredential({
+                            email: input.email,
+                            password: input.password,
+                        })
+                }).pipe(
                     Effect.catch((error) =>
                         // Log the underlying cause (request-id correlated) — never swallow infrastructure failures as
-                        // "bad credentials".
+                        // "bad credentials". The password is never logged.
                         Effect.logError(
-                            `credential verification failed: ${error.cause instanceof Error ? error.cause.message : String(error.cause)}`
+                            `credential verification failed: ${error instanceof Error ? error.message : String(error)}`
                         ).pipe(
                             Effect.andThen(
                                 Effect.fail(
@@ -81,6 +96,19 @@ export class PlatformController {
                         )
                     )
                 )
+
+                // Unknown email, wrong password and rate limited are ONE answer:
+                // the caller cannot tell them apart (nor learn the account id).
+                if (!verified.valid) {
+                    return yield* Effect.fail(
+                        errors.UNAUTHORIZED(
+                            standardErrorOptions(
+                                'unauthorized',
+                                'Invalid account credentials'
+                            )
+                        )
+                    )
+                }
 
                 const minted = yield* appInstances.create({
                     label: input.instanceLabel,

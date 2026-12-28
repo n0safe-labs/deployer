@@ -3,20 +3,47 @@
 #
 # The new operator dashboard (`apps/dashboard`). Same image recipe as the web
 # app — `Dockerfile.app.dev` is generic over APP / APP_SRC_DIR — and the same
-# file-sync rules, so an edit on the host reaches the container and Next's HMR.
-# It calls the SAME API through the SAME BFF; nothing here is dashboard-specific
-# except the names and the absence of the old app's instance registration.
+# file-sync rules.
+#
+# Production-build standalone mode, NOT an HMR dev server: the container runs
+# declarative routing + `next build` with NODE_ENV=production, copies static
+# assets and public files into the standalone output the same way
+# Dockerfile.dashboard.prod does, then serves the standalone server. Source
+# edits are synced into the container but do not hot-reload; restart the
+# container to rebuild and serve them:
+#   docker compose -f infra/docker/compose/docker-compose.dev.yml \
+#     restart dashboard-dev
 # =====================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
     dashboard:
-        restart: always
-        # The Turbopack dev server currently stalls on the first request in this
-        # image (high CPU, no compile output). Webpack dev is the same app and
-        # keeps HMR; switch back once Turbopack is healthy here.
+        restart: on-failure
+        logging: *logging
+        # Always build on start: a restart after a synced source edit produces
+        # fresh `.next/standalone` output. Build-if-missing would keep a stale
+        # build across restarts and hide source edits, so this trades restart
+        # time for correctness in the production-build dev mode. `next dev`
+        # stalls on the first request in this image, so the standalone build is
+        # the deliberate dev fallback.
         command:
             - sh
             - -lc
-            - cd /app/apps/dashboard && if [ ! -f .next/BUILD_ID ]; then NODE_ENV=production bun --bun next build; fi; bun --bun next start -H 0.0.0.0 -p ${DASHBOARD_PORT:-3100}
+            - |
+                set -e
+                cd /app/apps/dashboard
+                export NODE_ENV=production
+                bun --bun scripts/run-declarative-routing.ts build
+                bun --bun next build
+                mkdir -p .next/standalone/apps/dashboard/.next
+                rm -rf .next/standalone/apps/dashboard/.next/static .next/standalone/apps/dashboard/public
+                cp -a .next/static .next/standalone/apps/dashboard/.next/static
+                cp -a public .next/standalone/apps/dashboard/public
+                exec bun .next/standalone/apps/dashboard/server.js
         dns:
             - 8.8.8.8
             - 8.8.4.4
@@ -31,12 +58,17 @@ services:
                 - APP_SRC_DIR=dashboard
                 - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
         environment:
-            NODE_ENV: development
+            # Consistent for `next build` and the standalone server; avoids the
+            # non-standard NODE_ENV warning from running production output under
+            # development. Request logging is handled by the dashboard logger.
+            NODE_ENV: production
             NODE_OPTIONS: --dns-result-order=ipv4first
             APP_DIR: /app
             DEP_OUTPUT_ROOT: /app/dep-output
             WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
             DASHBOARD_PORT: ${DASHBOARD_PORT:-3100}
+            HOSTNAME: 0.0.0.0
+            PORT: ${DASHBOARD_PORT:-3100}
             # Server-side (Next SSR) reaches bff over the compose network.
             API_URL: http://bff:${BFF_PORT:-3007}
             # Browser-side: bff's public hostname, routed by Traefik. Deliberately NOT the shared
@@ -44,43 +76,45 @@ services:
             NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api.deployer.localhost}
             # "Open in the previous dashboard" buttons on sections not yet ported.
             NEXT_PUBLIC_LEGACY_DASHBOARD_URL: ${NEXT_PUBLIC_APP_URL:-http://web.deployer.localhost}
-            # Dev HMR cross-origin allowlist. No deployment domain belongs here: `next.config.ts`
-            # also reads the hostnames the ingress FILE publishes (the console and API routers),
-            # so a console reached through any lane/domain is allowed without editing this list.
-            NEXT_ALLOWED_DEV_ORIGINS: ${DASHBOARD_ALLOWED_DEV_ORIGINS:-web.deployer.localhost,*.deployer.localhost}
-            # The generated ingress routes, read-only: their `Host(...)` names are the hosts this
-            # console is actually published on, which is what dev's origin check needs.
+            # The generated ingress routes, read-only: `next.config.ts` reads their `Host(...)`
+            # names while loading config.
             TRAEFIK_CONFIG_BASE_PATH: ${TRAEFIK_CONFIG_BASE_PATH:-/app/traefik-configs}
-            WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
-            CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
             TURBO_TOKEN: ${TURBO_TOKEN:-}
             TURBO_TEAM: ${TURBO_TEAM:-}
+        healthcheck:
+            # `/health` is liveness: 200 whenever Next answers, even if the API
+            # is down (DL-004). Print curl exit/status/body on failure (R2.2).
+            test: 'out=$$(curl -sS --fail-with-body --max-time 4 -w "\nHTTP %{http_code} %{reason_phrase}" http://127.0.0.1:$${PORT:-3100}/health 2>&1); rc=$$?; if [ $$rc -ne 0 ]; then printf "healthcheck dashboard /health failed (curl exit %s): %s\n" "$$rc" "$$out" >&2; exit $$rc; fi'
+            interval: 30s
+            timeout: 5s
+            retries: 5
+            # Covers the first production build (declarative routing + next build).
+            start_period: 180s
         volumes:
             - bun_cache_dev:/root/.bun/install/cache
             - turbo_cache_dev:/root/.cache/turbo
-            # Turbopack filesystem cache; only `cache/` is mounted so the dist-dir lock
-            # stays on the container layer (see the web variant for the reasoning).
-            - dashboard_next_cache_dev:/app/apps/dashboard/.next/dev/cache
+            # Next build/server cache; the production-build mode regenerates the
+            # build output on every container start.
+            - dashboard_next_cache_dev:/app/apps/dashboard/.next/cache
             # The shared internal-package output, written by `dependency-builder`. READ-ONLY.
             - dep_output_dev:/app/dep-output:ro
             # The ingress routes the platform publishes (READ-ONLY). `next.config.ts` reads the
-            # `Host(...)` names from here so dev's HMR origin check follows the domains the
-            # stack actually serves, instead of a domain hardcoded in this file.
+            # `Host(...)` names from here while loading config.
             - ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}:/app/traefik-configs:ro
         develop:
             watch:
-                # Restart when Docker Compose configuration changes.
+                # Restart when Docker Compose configuration changes; the restart
+                # reruns the production build and standalone server.
                 # NOTE the `common/` segment: this file lives at
                 # infra/docker/compose/common/dashboard/, and a rule pointing at
-                # infra/docker/compose/web/ matches nothing, so editing the watch config
-                # itself never took effect until the stack was restarted by hand.
+                # infra/docker/compose/web/ matches nothing.
                 - action: restart
                   path: ../../../../..
                   target: /app
                   include:
                       - infra/docker/compose/common/dashboard/docker-compose.config.dev.yml
                       - infra/docker/compose/docker-compose.services.dev.yml
-                      - infra/docker/compose/docker-compose.dashboard.dev.yml
+                      - infra/docker/compose/docker-compose.dev.yml
                 # Rebuild when critical dependency or config files change
                 - action: rebuild
                   path: ../../../../..
@@ -101,9 +135,10 @@ services:
                       - tooling/**/package.json
                       - vendor/**/package.json
                       - infra/**/package.json
-                # Sync source code excluding node_modules and build artifacts
+                # Sync source code into the container. No HMR: edits land here,
+                # then a dashboard-dev restart reruns the production build.
                 - action: sync
-                  initial_sync: true
+                  initial_sync: false
                   path: ../../../../..
                   target: /app
                   ignore:
@@ -113,7 +148,7 @@ services:
                       - package-lock.json
                       - yarn.lock
                       - pnpm-lock.yaml
-                      - '**/dist/'
+                      - '**/dist/**'
                       # Build OUTPUT folders only. A bare "**/build/" also matched the `build` ROUTE
                       # (app/(app)/projects/[projectId]/services/[serviceId]/build/), the same trap as
                       # `logs` below, so the service Build tab never reached the container.

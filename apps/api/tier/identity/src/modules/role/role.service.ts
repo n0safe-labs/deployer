@@ -36,7 +36,10 @@ import {
     permissionsOfRole,
 } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
@@ -630,6 +633,11 @@ function assertScopeManager(
     })
 }
 
+/** Database failures die at the service boundary, keeping the role failure union unchanged. */
+const stored = <A, R>(
+    effect: Effect.Effect<A, StorageFailure, R>
+): Effect.Effect<A, never, R> => effect.pipe(Effect.orDie)
+
 /** The caller's rank: the code table first, then a custom role's stored rank. */
 function actorRank(
     repository: RoleRepository['Service'],
@@ -638,7 +646,7 @@ function actorRank(
     return Effect.gen(function* () {
         const declared = platformRoleRank(actorRole)
         if (declared >= 0) return declared
-        const row = yield* repository.findPlatformByName(actorRole)
+        const row = yield* stored(repository.findPlatformByName(actorRole))
         return row?.rank ?? -1
     })
 }
@@ -705,13 +713,13 @@ export class RoleService extends Context.Service<
         isKnownPlatformRole(
             name: string
         ): ReturnType<RoleServiceShape['isKnownPlatformRole']> {
-            return this.repository.isKnownPlatformRole(name)
+            return stored(this.repository.isKnownPlatformRole(name))
         }
 
         platformRole(
             name: string
         ): ReturnType<RoleServiceShape['platformRole']> {
-            return this.repository.findPlatformByName(name)
+            return stored(this.repository.findPlatformByName(name))
         }
 
         list(
@@ -729,7 +737,7 @@ export class RoleService extends Context.Service<
                     scope === undefined
                         ? undefined
                         : scopeKindOfRoleScope(scope)
-                const rows = yield* repository.list(kind)
+                const rows = yield* stored(repository.list(kind))
                 return rows.map(viewOf)
             })
         }
@@ -764,7 +772,9 @@ export class RoleService extends Context.Service<
                     yield* assertScopeManager(actor, scope, role.resourceId)
                 }
 
-                const duplicate = yield* repository.findByName(role.name)
+                const duplicate = yield* stored(
+                    repository.findByName(role.name)
+                )
                 if (duplicate !== null) {
                     return yield* Effect.fail(
                         new RoleInvalid({
@@ -773,8 +783,8 @@ export class RoleService extends Context.Service<
                     )
                 }
 
-                const existing = yield* repository.list(
-                    scopeKindOfRoleScope(scope)
+                const existing = yield* stored(
+                    repository.list(scopeKindOfRoleScope(scope))
                 )
                 const mine = yield* actorPermissionsAt(
                     actor,
@@ -801,17 +811,19 @@ export class RoleService extends Context.Service<
                     )
                 }
 
-                const created = yield* repository.create({
-                    name: role.name,
-                    scope: scopeKindOfRoleScope(scope),
-                    resourceId: role.resourceId,
-                    rank: role.rank,
-                    label: role.label,
-                    description: role.description,
-                    color: role.color,
-                    isSystem: false,
-                    permissions: [...role.permissions],
-                })
+                const created = yield* stored(
+                    repository.create({
+                        name: role.name,
+                        scope: scopeKindOfRoleScope(scope),
+                        resourceId: role.resourceId,
+                        rank: role.rank,
+                        label: role.label,
+                        description: role.description,
+                        color: role.color,
+                        isSystem: false,
+                        permissions: [...role.permissions],
+                    })
+                )
 
                 const audit = yield* AuditService
                 yield* audit.record({
@@ -840,7 +852,7 @@ export class RoleService extends Context.Service<
                 yield* this.assertWriter(actor.role)
                 yield* this.assertStepUp()
 
-                const current = yield* repository.findById(id)
+                const current = yield* stored(repository.findById(id))
                 if (current === null)
                     return yield* Effect.fail(new RoleNotFound({ id }))
                 if (current.isSystem) {
@@ -874,10 +886,12 @@ export class RoleService extends Context.Service<
                     )
                 }
                 if (changingTarget) {
-                    const [live, holders] = yield* Effect.all([
-                        repository.countLiveAssignments(id),
-                        repository.countUsersWithRole(current.name),
-                    ])
+                    const [live, holders] = yield* stored(
+                        Effect.all([
+                            repository.countLiveAssignments(id),
+                            repository.countUsersWithRole(current.name),
+                        ])
+                    )
                     if (live + holders > 0) {
                         return yield* Effect.fail(
                             new RoleInvalid({
@@ -902,8 +916,8 @@ export class RoleService extends Context.Service<
                     rank
                 )
 
-                const existing = yield* repository.list(
-                    scopeKindOfRoleScope(scope)
+                const existing = yield* stored(
+                    repository.list(scopeKindOfRoleScope(scope))
                 )
                 const mine = yield* actorPermissionsAt(actor, scope, resourceId)
                 yield* assertRolePermissions({
@@ -919,27 +933,31 @@ export class RoleService extends Context.Service<
                         })),
                 })
 
-                const updated = yield* repository.update(id, {
-                    ...(patch.rank === undefined ? {} : { rank: patch.rank }),
-                    ...(patch.label === undefined
-                        ? {}
-                        : { label: patch.label }),
-                    ...(patch.description === undefined
-                        ? {}
-                        : { description: patch.description }),
-                    ...(patch.color === undefined
-                        ? {}
-                        : { color: patch.color }),
-                    ...(patch.permissions === undefined
-                        ? {}
-                        : { permissions: patch.permissions }),
-                    ...(changingTarget
-                        ? {
-                              scope: scopeKindOfRoleScope(scope),
-                              resourceId,
-                          }
-                        : {}),
-                })
+                const updated = yield* stored(
+                    repository.update(id, {
+                        ...(patch.rank === undefined
+                            ? {}
+                            : { rank: patch.rank }),
+                        ...(patch.label === undefined
+                            ? {}
+                            : { label: patch.label }),
+                        ...(patch.description === undefined
+                            ? {}
+                            : { description: patch.description }),
+                        ...(patch.color === undefined
+                            ? {}
+                            : { color: patch.color }),
+                        ...(patch.permissions === undefined
+                            ? {}
+                            : { permissions: patch.permissions }),
+                        ...(changingTarget
+                            ? {
+                                  scope: scopeKindOfRoleScope(scope),
+                                  resourceId,
+                              }
+                            : {}),
+                    })
+                )
                 if (updated === null) {
                     return yield* Effect.fail(new RoleNotFound({ id }))
                 }
@@ -967,7 +985,7 @@ export class RoleService extends Context.Service<
                 yield* this.assertWriter(actor.role)
                 yield* this.assertStepUp()
 
-                const current = yield* repository.findById(id)
+                const current = yield* stored(repository.findById(id))
                 if (current === null)
                     return yield* Effect.fail(new RoleNotFound({ id }))
                 if (current.isSystem) {
@@ -978,10 +996,12 @@ export class RoleService extends Context.Service<
                     )
                 }
 
-                const [assignments, holders] = yield* Effect.all([
-                    repository.countLiveAssignments(id),
-                    repository.countUsersWithRole(current.name),
-                ])
+                const [assignments, holders] = yield* stored(
+                    Effect.all([
+                        repository.countLiveAssignments(id),
+                        repository.countUsersWithRole(current.name),
+                    ])
+                )
                 if (assignments + holders > 0) {
                     return yield* Effect.fail(
                         new RoleInvalid({
@@ -992,7 +1012,7 @@ export class RoleService extends Context.Service<
 
                 // The delete refuses while an account or a live grant still names it, and bumps
                 // the epoch, in the repository's own transaction.
-                const outcome = yield* repository.delete(id)
+                const outcome = yield* stored(repository.delete(id))
                 if (outcome === 'held') {
                     return yield* Effect.fail(
                         new RoleInvalid({
@@ -1025,7 +1045,7 @@ export class RoleService extends Context.Service<
                         new RoleForbidden({ reason: 'actor lacks role:read' })
                     )
                 }
-                const rows = yield* repository.listAssignments(filter)
+                const rows = yield* stored(repository.listAssignments(filter))
                 return rows.map(assignmentView)
             })
         }
@@ -1037,7 +1057,7 @@ export class RoleService extends Context.Service<
                 yield* this.assertAssigner(actor.role)
                 yield* this.assertStepUp()
 
-                const role = yield* repository.findById(input.roleId)
+                const role = yield* stored(repository.findById(input.roleId))
                 if (role === null)
                     return yield* Effect.fail(
                         new RoleNotFound({ id: input.roleId })
@@ -1136,8 +1156,8 @@ export class RoleService extends Context.Service<
                 }
 
                 if (input.subjectType === 'user') {
-                    const existingRole = yield* repository.userRole(
-                        input.subjectId
+                    const existingRole = yield* stored(
+                        repository.userRole(input.subjectId)
                     )
                     if (existingRole === null) {
                         return yield* Effect.fail(
@@ -1183,18 +1203,20 @@ export class RoleService extends Context.Service<
                     }
                 }
 
-                const assigned = yield* repository.assign({
-                    subjectType: input.subjectType,
-                    subjectId: input.subjectId,
-                    roleId: role.id,
-                    scope: scopeKindOfRoleScope(scope),
-                    scopeId: input.scopeId,
-                    grantedBy: actor.userId,
-                    effect,
-                    expiresAt,
-                    condition: input.condition ?? null,
-                    reason: reason.length === 0 ? null : reason,
-                })
+                const assigned = yield* stored(
+                    repository.assign({
+                        subjectType: input.subjectType,
+                        subjectId: input.subjectId,
+                        roleId: role.id,
+                        scope: scopeKindOfRoleScope(scope),
+                        scopeId: input.scopeId,
+                        grantedBy: actor.userId,
+                        effect,
+                        expiresAt,
+                        condition: input.condition ?? null,
+                        reason: reason.length === 0 ? null : reason,
+                    })
+                )
                 if (assigned === null) {
                     return yield* Effect.fail(
                         new RoleNotFound({ id: input.roleId })
@@ -1229,11 +1251,13 @@ export class RoleService extends Context.Service<
                 yield* this.assertAssigner(actor.role)
                 yield* this.assertStepUp()
 
-                const assignment = yield* repository.findAssignmentById(id)
+                const assignment = yield* stored(
+                    repository.findAssignmentById(id)
+                )
                 if (assignment === null) {
                     return yield* Effect.fail(new RoleNotFound({ id }))
                 }
-                const outcome = yield* repository.unassign(id)
+                const outcome = yield* stored(repository.unassign(id))
                 if (outcome === 'missing') {
                     return yield* Effect.fail(new RoleNotFound({ id }))
                 }
@@ -1276,9 +1300,11 @@ export class RoleService extends Context.Service<
                     scope,
                     input.scopeId
                 )
-                const assignments = yield* repository.listAssignments({
-                    subjectId: input.subjectId,
-                })
+                const assignments = yield* stored(
+                    repository.listAssignments({
+                        subjectId: input.subjectId,
+                    })
+                )
                 const grants: ScopedRoleGrant[] = assignments.map((row) => ({
                     id: row.id,
                     role: row.roleName,
@@ -1299,11 +1325,13 @@ export class RoleService extends Context.Service<
                         input.scopeId
                     )
                     if (projectId !== null) {
-                        const parent = yield* repository.listAssignments({
-                            subjectId: input.subjectId,
-                            scope: 'project',
-                            scopeId: projectId,
-                        })
+                        const parent = yield* stored(
+                            repository.listAssignments({
+                                subjectId: input.subjectId,
+                                scope: 'project',
+                                scopeId: projectId,
+                            })
+                        )
                         grants.push(
                             ...parent.map((row) => ({
                                 id: `${row.id}:inherited`,
@@ -1358,7 +1386,7 @@ export class RoleService extends Context.Service<
                     scope === undefined
                         ? undefined
                         : scopeKindOfRoleScope(scope)
-                const rows = yield* repository.listTemplates(kind)
+                const rows = yield* stored(repository.listTemplates(kind))
                 const views =
                     rows.length === 0
                         ? fallbackTemplateViews(scope)
@@ -1386,7 +1414,7 @@ export class RoleService extends Context.Service<
                 }
 
                 const template =
-                    (yield* repository.findTemplateBySlug(slug)) ??
+                    (yield* stored(repository.findTemplateBySlug(slug))) ??
                     fallbackTemplateViews(undefined).find(
                         (candidate) => candidate.slug === slug
                     )
@@ -1395,7 +1423,9 @@ export class RoleService extends Context.Service<
                 }
 
                 const role =
-                    roleId === null ? null : yield* repository.findById(roleId)
+                    roleId === null
+                        ? null
+                        : yield* stored(repository.findById(roleId))
                 if (roleId !== null && role === null) {
                     return yield* Effect.fail(new RoleNotFound({ id: roleId }))
                 }
@@ -1428,8 +1458,8 @@ export class RoleService extends Context.Service<
                     scope,
                     role?.resourceId ?? null
                 )
-                const existing = yield* repository.list(
-                    scopeKindOfRoleScope(scope)
+                const existing = yield* stored(
+                    repository.list(scopeKindOfRoleScope(scope))
                 )
                 const current = role === null ? [] : [...role.permissions]
                 const accepted: Permission[] = []
@@ -1545,7 +1575,9 @@ export class RoleService extends Context.Service<
                         })
                     )
 
-                const subjectRole = yield* repository.userRole(input.subjectId)
+                const subjectRole = yield* stored(
+                    repository.userRole(input.subjectId)
+                )
                 const builtIn = yield* this.builtInPermissions(
                     input.subjectId,
                     scope,
@@ -1636,14 +1668,16 @@ export class RoleService extends Context.Service<
                 }
 
                 // The admin drawer reads this table; the append is also the retention write.
-                yield* repository.appendDecisions(
-                    decisionEntriesOf({
-                        subjectId: input.subjectId,
-                        actorRole: subjectRole,
-                        scope,
-                        scopeId: input.scopeId,
-                        decisions,
-                    })
+                yield* stored(
+                    repository.appendDecisions(
+                        decisionEntriesOf({
+                            subjectId: input.subjectId,
+                            actorRole: subjectRole,
+                            scope,
+                            scopeId: input.scopeId,
+                            decisions,
+                        })
+                    )
                 )
                 return explanation
             })
@@ -1723,7 +1757,9 @@ export class RoleService extends Context.Service<
                 let simulatedRole: RoleRow | null = null
                 let permissions: string[] = directPermissions
                 if (change.roleId !== null) {
-                    simulatedRole = yield* repository.findById(change.roleId)
+                    simulatedRole = yield* stored(
+                        repository.findById(change.roleId)
+                    )
                     if (simulatedRole === null) {
                         return yield* Effect.fail(
                             new RoleNotFound({ id: change.roleId })
@@ -1859,7 +1895,9 @@ export class RoleService extends Context.Service<
                     }
                 }
 
-                const subjectRole = yield* repository.userRole(input.subjectId)
+                const subjectRole = yield* stored(
+                    repository.userRole(input.subjectId)
+                )
                 const builtIn = yield* this.builtInPermissions(
                     input.subjectId,
                     scope,
@@ -1963,7 +2001,7 @@ export class RoleService extends Context.Service<
                         new RoleForbidden({ reason: 'actor lacks role:read' })
                     )
                 }
-                const rows = yield* repository.recentDecisions(limit)
+                const rows = yield* stored(repository.recentDecisions(limit))
                 return {
                     items: rows.map((row) => ({
                         id: row.id,
@@ -2002,8 +2040,8 @@ export class RoleService extends Context.Service<
         > {
             const repository = this.repository
             return Effect.gen(function* () {
-                const rows = yield* repository.listSubjectGrants(
-                    input.subjectId
+                const rows = yield* stored(
+                    repository.listSubjectGrants(input.subjectId)
                 )
                 const grants: EvaluatedGrant[] = []
                 // The built-in pseudo-grant carries the SCOPED set (platform role ∪
@@ -2126,7 +2164,7 @@ export class RoleService extends Context.Service<
         > {
             const repository = this.repository
             return Effect.gen(function* () {
-                const roleName = yield* repository.userRole(subjectId)
+                const roleName = yield* stored(repository.userRole(subjectId))
                 const platform: readonly Permission[] =
                     roleName === null ? [] : permissionsOfRole(roleName)
                 if (scope === 'global') return platform
@@ -2160,7 +2198,7 @@ export class RoleService extends Context.Service<
         > {
             const repository = this.repository
             return Effect.gen(function* () {
-                const catalogue = yield* repository.loadCatalogue()
+                const catalogue = yield* stored(repository.loadCatalogue())
                 installRoleSnapshot(
                     catalogue.epoch,
                     catalogue.roles,

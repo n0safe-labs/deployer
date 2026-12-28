@@ -11,9 +11,9 @@
 import {
     type ProcedureContract,
     type ContractBuilder,
-    type ProcedureContractBuilderWithInput,
-    type ProcedureContractBuilderWithOutput,
-    type ProcedureContractBuilderWithInputOutput,
+    type ContractBuilderWithInput,
+    type ContractBuilderWithOutput,
+    type ContractBuilderWithInputOutput,
     type AnyProcedureContract,
 } from '@orpc/contract'
 
@@ -28,9 +28,9 @@ import type { OpenAPIMeta } from '@orpc/openapi'
  */
 export type AnyContractBuilder =
     | ContractBuilder<any>
-    | ProcedureContractBuilderWithInput<any, any>
-    | ProcedureContractBuilderWithOutput<any, any>
-    | ProcedureContractBuilderWithInputOutput<any, any, any>
+    | ContractBuilderWithInput<any, any>
+    | ContractBuilderWithOutput<any, any>
+    | ContractBuilderWithInputOutput<any, any, any>
 
 /**
  * Union type representing any ORPC procedure or builder.

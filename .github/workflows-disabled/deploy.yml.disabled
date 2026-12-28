@@ -67,7 +67,7 @@ on:
 env:
   REGISTRY: ghcr.io
   # Must match the Dockerfile base image.
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.5.0"
   # Root of the product inside the checkout. `.` once this is its own repository.
   PRODUCT_DIR: ${{ vars.DEPLOYER_PRODUCT_DIR || '.' }}
 

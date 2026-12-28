@@ -4,6 +4,10 @@
  * The framework itself (lifecycle, registry, drift control) is `@deployer/supervision`.
  */
 export {
+    SupervisorOrchestrator,
+    type SupervisorOrchestratorShape,
+} from '@deployer/supervision'
+export {
     SupervisorEventBus,
     type SupervisorEventBusFacade,
 } from './supervisor-event.bus'

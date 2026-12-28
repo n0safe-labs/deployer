@@ -1,17 +1,15 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import {
     deploymentRunResources,
     deploymentRuns,
 } from '@deployer/schema/global/runtime/deployment-run'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+    DatabasePort,
+    storage,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 type RunRow = typeof deploymentRuns.$inferSelect
 type ResourceRow = typeof deploymentRunResources.$inferSelect
@@ -79,8 +77,7 @@ const toResource = (row: ResourceRow): DeploymentRunResource => ({
  * loser as `null` instead of throwing.
  */
 /** The database tags a method yields when it runs. */
-export type DeploymentRunRepositoryRequirements =
-    RuntimeDb | RuntimeDatabasePort
+export type DeploymentRunRepositoryRequirements = DatabasePort
 
 export type DeploymentRunRepositoryShape = {
     readonly createRun: (input: {
@@ -93,7 +90,7 @@ export type DeploymentRunRepositoryShape = {
         readonly actor: Record<string, unknown> | null
     }) => Effect.Effect<
         DeploymentRun,
-        DbError,
+        StorageFailure,
         DeploymentRunRepositoryRequirements
     >
     /** Null when another live run already owns `resourceId` (the database refused the claim). */
@@ -106,14 +103,14 @@ export type DeploymentRunRepositoryShape = {
         readonly deploymentId: string | null
     }) => Effect.Effect<
         DeploymentRunResource | null,
-        DbError,
+        StorageFailure,
         DeploymentRunRepositoryRequirements
     >
     readonly listResources: (
         runId: string
     ) => Effect.Effect<
         DeploymentRunResource[],
-        DbError,
+        StorageFailure,
         DeploymentRunRepositoryRequirements
     >
     /** Releases every owned resource still held by the run; returns the rows it released. */
@@ -121,14 +118,14 @@ export type DeploymentRunRepositoryShape = {
         runId: string
     ) => Effect.Effect<
         DeploymentRunResource[],
-        DbError,
+        StorageFailure,
         DeploymentRunRepositoryRequirements
     >
     readonly findRun: (
         runId: string
     ) => Effect.Effect<
         DeploymentRun | null,
-        DbError,
+        StorageFailure,
         DeploymentRunRepositoryRequirements
     >
     readonly updateRun: (
@@ -140,7 +137,7 @@ export type DeploymentRunRepositoryShape = {
         }
     ) => Effect.Effect<
         DeploymentRun | null,
-        DbError,
+        StorageFailure,
         DeploymentRunRepositoryRequirements
     >
     /**
@@ -153,107 +150,125 @@ export type DeploymentRunRepositoryShape = {
         readonly offset: number
     }) => Effect.Effect<
         DeploymentRun[],
-        DbError,
+        StorageFailure,
         DeploymentRunRepositoryRequirements
     >
 }
 
 export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape {
-    private use<A>(
-        run: (db: GlobalDatabase) => Promise<A>
-    ): Effect.Effect<A, DbError, DeploymentRunRepositoryRequirements> {
-        return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(run)
-        })
-    }
-
     createRun(
         input: Parameters<DeploymentRunRepositoryShape['createRun']>[0]
     ): ReturnType<DeploymentRunRepositoryShape['createRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .insert(deploymentRuns)
-                .values({
-                    ...(input.id === undefined ? {} : { id: input.id }),
-                    kind: input.kind,
-                    rootServiceId: input.rootServiceId,
-                    environment: input.environment,
-                    plan: input.plan,
-                    actor: input.actor,
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                        const [row] = yield* db
+                            .insert(deploymentRuns)
+                            .values({
+                                ...(input.id === undefined ? {} : { id: input.id }),
+                                kind: input.kind,
+                                rootServiceId: input.rootServiceId,
+                                environment: input.environment,
+                                plan: input.plan,
+                                actor: input.actor,
+                            })
+                            .returning()
+                        if (row === undefined)
+                            return yield* new StorageFailure({
+                                    cause: new Error('deployment run wrote no row'),
+                                })
+                        return toRun(row)
                 })
-                .returning()
-            if (row === undefined)
-                throw new Error('deployment run wrote no row')
-            return toRun(row)
+            )
         })
     }
 
     claimResource(
         input: Parameters<DeploymentRunRepositoryShape['claimResource']>[0]
     ): ReturnType<DeploymentRunRepositoryShape['claimResource']> {
-        return this.use(async (db) => {
-            const rows = await db
-                .insert(deploymentRunResources)
-                .values({
-                    runId: input.runId,
-                    dependencyKey: input.dependencyKey,
-                    mode: input.mode,
-                    owned: input.owned,
-                    resourceId: input.resourceId,
-                    deploymentId: input.deploymentId,
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                        const rows = yield* db
+                            .insert(deploymentRunResources)
+                            .values({
+                                runId: input.runId,
+                                dependencyKey: input.dependencyKey,
+                                mode: input.mode,
+                                owned: input.owned,
+                                resourceId: input.resourceId,
+                                deploymentId: input.deploymentId,
+                            })
+                            // Any unique index (live owned resource, or run+key) refuses a duplicate claim;
+                            // the row then does not exist, which is the honest "lost the race" answer.
+                            .onConflictDoNothing()
+                            .returning()
+                        const row = rows[0]
+                        return row === undefined ? null : toResource(row)
                 })
-                // Any unique index (live owned resource, or run+key) refuses a duplicate claim;
-                // the row then does not exist, which is the honest "lost the race" answer.
-                .onConflictDoNothing()
-                .returning()
-            const row = rows[0]
-            return row === undefined ? null : toResource(row)
+            )
         })
     }
 
     listResources(
         runId: string
     ): ReturnType<DeploymentRunRepositoryShape['listResources']> {
-        return this.use(async (db) => {
-            const rows = await db
-                .select()
-                .from(deploymentRunResources)
-                .where(eq(deploymentRunResources.runId, runId))
-            return rows.map(toResource)
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(deploymentRunResources)
+                            .where(eq(deploymentRunResources.runId, runId))
+                        return rows.map(toResource)
+                })
+            )
         })
     }
 
     releaseOwnedResources(
         runId: string
     ): ReturnType<DeploymentRunRepositoryShape['releaseOwnedResources']> {
-        return this.use(async (db) => {
-            const now = new Date()
-            const rows = await db
-                .update(deploymentRunResources)
-                .set({ releasedAt: now })
-                .where(
-                    and(
-                        eq(deploymentRunResources.runId, runId),
-                        eq(deploymentRunResources.owned, true),
-                        isNull(deploymentRunResources.releasedAt)
-                    )
-                )
-                .returning()
-            return rows.map(toResource)
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                        const now = new Date()
+                        const rows = yield* db
+                            .update(deploymentRunResources)
+                            .set({ releasedAt: now })
+                            .where(
+                                and(
+                                    eq(deploymentRunResources.runId, runId),
+                                    eq(deploymentRunResources.owned, true),
+                                    isNull(deploymentRunResources.releasedAt)
+                                )
+                            )
+                            .returning()
+                        return rows.map(toResource)
+                })
+            )
         })
     }
 
     findRun(
         runId: string
     ): ReturnType<DeploymentRunRepositoryShape['findRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select()
-                .from(deploymentRuns)
-                .where(eq(deploymentRuns.id, runId))
-                .limit(1)
-            return row === undefined ? null : toRun(row)
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(deploymentRuns)
+                            .where(eq(deploymentRuns.id, runId))
+                            .limit(1)
+                        return row === undefined ? null : toRun(row)
+                })
+            )
         })
     }
 
@@ -261,51 +276,61 @@ export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape
         runId: string,
         patch: Parameters<DeploymentRunRepositoryShape['updateRun']>[1]
     ): ReturnType<DeploymentRunRepositoryShape['updateRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .update(deploymentRuns)
-                .set({
-                    ...(patch.status === undefined
-                        ? {}
-                        : { status: patch.status }),
-                    ...(patch.error === undefined
-                        ? {}
-                        : { error: patch.error }),
-                    ...(patch.plan === undefined ? {} : { plan: patch.plan }),
-                    updatedAt: new Date(),
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                        const [row] = yield* db
+                            .update(deploymentRuns)
+                            .set({
+                                ...(patch.status === undefined
+                                    ? {}
+                                    : { status: patch.status }),
+                                ...(patch.error === undefined
+                                    ? {}
+                                    : { error: patch.error }),
+                                ...(patch.plan === undefined ? {} : { plan: patch.plan }),
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(deploymentRuns.id, runId))
+                            .returning()
+                        return row === undefined ? null : toRun(row)
                 })
-                .where(eq(deploymentRuns.id, runId))
-                .returning()
-            return row === undefined ? null : toRun(row)
+            )
         })
     }
 
     listReleaseSetRuns(
         input: Parameters<DeploymentRunRepositoryShape['listReleaseSetRuns']>[0]
     ): ReturnType<DeploymentRunRepositoryShape['listReleaseSetRuns']> {
-        return this.use(async (db) => {
-            const releaseSet = sql`${deploymentRuns.plan}->>'releaseSet' = 'true'`
-            const rows = await db
-                .select()
-                .from(deploymentRuns)
-                .where(
-                    and(
-                        eq(deploymentRuns.kind, 'cascade'),
-                        releaseSet,
-                        ...(input.environment === undefined
-                            ? []
-                            : [
-                                  eq(
-                                      deploymentRuns.environment,
-                                      input.environment
-                                  ),
-                              ])
-                    )
-                )
-                .orderBy(desc(deploymentRuns.createdAt))
-                .limit(input.limit)
-                .offset(input.offset)
-            return rows.map(toRun)
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                        const releaseSet = sql`${deploymentRuns.plan}->>'releaseSet' = 'true'`
+                        const rows = yield* db
+                            .select()
+                            .from(deploymentRuns)
+                            .where(
+                                and(
+                                    eq(deploymentRuns.kind, 'cascade'),
+                                    releaseSet,
+                                    ...(input.environment === undefined
+                                        ? []
+                                        : [
+                                              eq(
+                                                  deploymentRuns.environment,
+                                                  input.environment
+                                              ),
+                                          ])
+                                )
+                            )
+                            .orderBy(desc(deploymentRuns.createdAt))
+                            .limit(input.limit)
+                            .offset(input.offset)
+                        return rows.map(toRun)
+                })
+            )
         })
     }
 }

@@ -69,7 +69,7 @@ class RequestsServiceImpl implements RequestsServiceShape {
     screen(query: RequestsQuery): ReturnType<RequestsServiceShape['screen']> {
         return Effect.gen(function* () {
             const clients = yield* RequestsClientsPort
-            const runtime = clients.effectFor('runtime', requestsContract)
+            const runtime = clients.bindEffect('runtime', requestsContract)
             const outcomes = newOutcomes<RequestsSourceName>()
             const read = yield* attempt(
                 outcomes,
@@ -117,7 +117,7 @@ class RequestsServiceImpl implements RequestsServiceShape {
     ): ReturnType<RequestsServiceShape['stream']> {
         return Effect.gen(function* () {
             const clients = yield* RequestsClientsPort
-            const runtime = clients.effectFor('runtime', requestsContract)
+            const runtime = clients.bindEffect('runtime', requestsContract)
             const observable = yield* runtime.stream({ query })
             return Stream.fromAsyncIterable(
                 toAsyncIteratorFromObservable(observable),
@@ -131,7 +131,7 @@ class RequestsServiceImpl implements RequestsServiceShape {
     detail(id: string): ReturnType<RequestsServiceShape['detail']> {
         return Effect.gen(function* () {
             const clients = yield* RequestsClientsPort
-            const runtime = clients.effectFor('runtime', requestsContract)
+            const runtime = clients.bindEffect('runtime', requestsContract)
             return yield* runtime.detail({ params: { id } })
         })
     }

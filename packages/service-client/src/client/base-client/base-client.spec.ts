@@ -1,11 +1,12 @@
+import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { BaseClient } from './base-client'
 
-import type { ServiceClient, ServiceClientBinder } from '../types'
+import type { ServiceClientBinder } from '../types'
 
 /**
- * A procedure stand-in: CALLABLE, and carrying the library's `~orpc` marker.
+ * A procedure stand-in: CALLABLE, returning a lazy Effect, and carrying the library's `~orpc` marker.
  *
  * ── WHY BOTH ────────────────────────────────────────────────────────────────
  * The two halves of the design key on different things, and a fixture has to satisfy
@@ -21,7 +22,7 @@ import type { ServiceClient, ServiceClientBinder } from '../types'
  */
 function makeProcedure(label: string) {
     const fn = vi.fn((...args: unknown[]) =>
-        Promise.resolve({ called: label, args })
+        Effect.succeed({ called: label, args })
     )
     return Object.assign(fn, {
         '~orpc': { route: { path: `/${label}`, method: 'POST' } },
@@ -43,21 +44,18 @@ function makeContract() {
 }
 
 /**
- * A binder whose client IS the contract.
+ * A binder whose Effect client IS the contract.
  *
- * This stands in for the oRPC client, which is a Proxy that resolves any path through
- * the contract. Using the contract directly makes a call PROVE which leaf was reached
- * — the recording function on the other end names it.
+ * This stands in for the oRPC Effect client, which is a Proxy that resolves any path
+ * through the contract. Using the contract directly makes a call PROVE which leaf was
+ * reached — the recording function on the other end names it. `bind` throws because
+ * `BaseClient` is Effect-only and must never fall back to the deprecated Promise client.
  */
 function makeBinder(client: unknown): ServiceClientBinder {
     return {
         bind: () => {
-            const bound = client as Record<string, unknown> & { raw?: unknown }
-            bound.raw = client
-            return bound as unknown as ServiceClient<never>
+            throw new Error('BaseClient must bind through bindEffect')
         },
-        // `effect` is derived from the same bound client, so the fixture reuses it:
-        // `createEffectClient` is a pass-through over the procedures at runtime.
         bindEffect: () => client as never,
     }
 }
@@ -79,19 +77,27 @@ class TestClient extends BaseClient {
 function alias<K extends string>(
     client: unknown,
     name: K
-): (...args: unknown[]) => Promise<unknown> {
-    return (client as Record<K, (...args: unknown[]) => Promise<unknown>>)[name]
+): (...args: unknown[]) => Effect.Effect<unknown, unknown> {
+    return (
+        client as Record<
+            K,
+            (...args: unknown[]) => Effect.Effect<unknown, unknown>
+        >
+    )[name]
 }
 
 describe('BaseClient', () => {
     describe('root aliases', () => {
-        it('exposes a nested procedure under its own name at the root', async () => {
+        it('exposes a nested procedure under its own name at the root as an Effect', async () => {
             const contract = makeContract()
             const client = new TestClient(makeBinder(contract))
 
             const call = alias(client, 'find')
             expect(typeof call).toBe('function')
-            await call()
+            await expect(Effect.runPromise(call())).resolves.toEqual({
+                called: 'user.find',
+                args: [],
+            })
 
             // The decisive assertion: calling the ROOT alias must reach the NESTED
             // procedure — not another leaf that happens to share a name.
@@ -105,7 +111,7 @@ describe('BaseClient', () => {
 
             const call = alias(client, 'getApiUsage')
             expect(typeof call).toBe('function')
-            await call()
+            await Effect.runPromise(call())
 
             expect(contract.analytics.deep.getApiUsage).toHaveBeenCalledTimes(1)
         })
@@ -114,7 +120,7 @@ describe('BaseClient', () => {
             const contract = makeContract()
             const client = new TestClient(makeBinder(contract))
 
-            await alias(client, 'topLevel')()
+            await Effect.runPromise(alias(client, 'topLevel')())
             expect(contract.topLevel).toHaveBeenCalledTimes(1)
         })
 
@@ -122,7 +128,7 @@ describe('BaseClient', () => {
             const contract = makeContract()
             const client = new TestClient(makeBinder(contract))
 
-            await alias(client, 'find')('the-input')
+            await Effect.runPromise(alias(client, 'find')('the-input'))
             expect(contract.user.find).toHaveBeenCalledWith('the-input')
         })
 
@@ -134,21 +140,16 @@ describe('BaseClient', () => {
             const selfAware = Object.assign(
                 function (this: unknown) {
                     seen.push(this)
-                    return Promise.resolve(null)
+                    return Effect.succeed(null)
                 },
                 { '~orpc': { route: { path: '/self', method: 'GET' } } }
             )
 
             const binder: ServiceClientBinder = {
                 bind: () => {
-                    const bound = {
-                        group: { probe: selfAware },
-                        raw: {},
-                    } as unknown as Record<string, unknown>
-                    bound.raw = bound
-                    return bound as unknown as ServiceClient<never>
+                    throw new Error('BaseClient must bind through bindEffect')
                 },
-                bindEffect: () => ({}) as never,
+                bindEffect: () => ({ group: { probe: selfAware } }) as never,
             }
 
             class ProbeClient extends BaseClient {
@@ -160,10 +161,10 @@ describe('BaseClient', () => {
                 }
             }
 
-            await alias(new ProbeClient(), 'probe')()
+            await Effect.runPromise(alias(new ProbeClient(), 'probe')())
 
             expect(seen).toHaveLength(1)
-            // Bound to SOMETHING (not loose undefined), which is what `bind` provides.
+            // Bound to SOMETHING (not loose undefined), which is what `bindEffect` provides.
             expect(seen[0]).toBeDefined()
         })
     })
@@ -200,6 +201,14 @@ describe('BaseClient', () => {
                 'topLevel',
             ])
         })
+
+        it('exposes the cached Effect raw client through raw and effect', () => {
+            const contract = makeContract()
+            const client = new TestClient(makeBinder(contract))
+
+            expect(client.raw).toBe(contract)
+            expect(client.effect).toBe(client.raw)
+        })
     })
 
     describe('resilience', () => {
@@ -208,7 +217,9 @@ describe('BaseClient', () => {
             // Constructing a client must not throw over a procedure the service has not got
             // yet; the missing alias is simply absent.
             const binder: ServiceClientBinder = {
-                bind: () => ({ raw: {} }) as unknown as ServiceClient<never>,
+                bind: () => {
+                    throw new Error('BaseClient must bind through bindEffect')
+                },
                 bindEffect: () => ({}) as never,
             }
 

@@ -12,7 +12,6 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { services, projects } from '@deployer/schema/global/project/deployment'
 import {
     traefikServiceConfigs,
     traefikDomainRoutes,
@@ -34,6 +33,11 @@ import {
 } from '@deployer/schema/global/traefik/index'
 
 import { DatabasePort, storage } from '../../database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '../../peer-reads/peer-reads'
 
 import type {
     CreateServiceConfigInput,
@@ -45,33 +49,82 @@ import type {
     CreateMiddlewareInput,
 } from '../interfaces'
 
+const PEER_READ_LIMIT = 500
+
+const chunksOf = <A>(items: readonly A[], size: number): A[][] => {
+    const chunks: A[][] = []
+    for (let index = 0; index < items.length; index += size)
+        chunks.push(items.slice(index, index + size))
+    return chunks
+}
+
+const projectNamesById = (peer: PeerReads, ids: readonly string[]) =>
+    Effect.gen(function* () {
+        const names = new Map<string, string>()
+        for (const batch of chunksOf([...new Set(ids)], PEER_READ_LIMIT)) {
+            const result = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.projectRefs({
+                        ids: batch,
+                        limit: batch.length,
+                    })
+            )
+            for (const project of result.projects)
+                names.set(project.id, project.name)
+        }
+        return names
+    })
+
+const withProjectNames = <Row extends { readonly projectId: string | null }>(
+    peer: PeerReads | undefined,
+    rows: readonly Row[]
+) =>
+    Effect.gen(function* () {
+        const ids = rows.flatMap((row) =>
+            row.projectId === null ? [] : [row.projectId]
+        )
+        if (ids.length === 0)
+            return rows.map((row) => ({ ...row, projectName: null }))
+        const peerReads = yield* requirePeerReads(peer)
+        const names = yield* projectNamesById(peerReads, ids)
+        return rows.map((row) => ({
+            ...row,
+            projectName:
+                row.projectId === null
+                    ? null
+                    : (names.get(row.projectId) ?? null),
+        }))
+    })
+
 /** The Traefik tables' data access. Every method yields `DatabasePort` when it runs and
  * fails with `StorageFailure`. */
 class TraefikRepositoryImpl {
-    getProjectIdByName(projectName: string) {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [result] = await db
-                    .select({ id: projects.id })
-                    .from(projects)
-                    .where(eq(projects.name, projectName))
-                    .limit(1)
+    constructor(private readonly peer?: PeerReads) {}
 
-                return result?.id ?? null
-            })
+    getProjectIdByName(projectName: string) {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const result = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.projectRefs({ name: projectName, limit: 1 })
+            )
+            return result.projects[0]?.id ?? null
         })
     }
 
     createServiceConfig(input: CreateServiceConfigInput) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const fullDomain = input.subdomain
                     ? `${input.subdomain}.${input.domain}`
                     : input.domain
 
-                const [config] = await db
+                const [config] = yield* db
                     .insert(traefikServiceConfigs)
                     .values({
                         ...input,
@@ -82,42 +135,42 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return config ?? null
-            })
+            }))
         })
     }
 
     getServiceConfig(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [config] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [config] = yield* db
                     .select()
                     .from(traefikServiceConfigs)
                     .where(eq(traefikServiceConfigs.id, id))
 
                 return config
-            })
+            }))
         })
     }
 
     getServiceConfigByServiceId(serviceId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [config] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [config] = yield* db
                     .select()
                     .from(traefikServiceConfigs)
                     .where(eq(traefikServiceConfigs.serviceId, serviceId))
 
                 return config
-            })
+            }))
         })
     }
 
     getAllServiceConfigs(isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const query = db
                     .select()
                     .from(traefikServiceConfigs)
@@ -127,15 +180,15 @@ class TraefikRepositoryImpl {
                     query.where(eq(traefikServiceConfigs.isActive, isActive))
                 }
 
-                return await query
-            })
+                return yield* query
+            }))
         })
     }
 
     getServiceConfigsByDomain(domain: string, isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions = [eq(traefikServiceConfigs.domain, domain)]
 
                 if (isActive !== undefined) {
@@ -144,32 +197,35 @@ class TraefikRepositoryImpl {
                     )
                 }
 
-                return await db
+                return yield* db
                     .select()
                     .from(traefikServiceConfigs)
                     .where(and(...conditions))
                     .orderBy(desc(traefikServiceConfigs.createdAt))
-            })
+            }))
         })
     }
 
     getServiceConfigsByProject(projectId: string, isActive?: boolean) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                // Get all services for the project first
-                const projectServices = await db
-                    .select({ id: services.id })
-                    .from(services)
-                    .where(eq(services.projectId, projectId))
+            const peer = yield* requirePeerReads(this.peer)
+            const projectServices = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({ projectId, limit: PEER_READ_LIMIT })
+            )
 
-                const serviceIds = projectServices.map((service) => service.id)
+            const serviceIds = projectServices.services.map(
+                (service) => service.id
+            )
 
-                if (serviceIds.length === 0) {
-                    return []
-                }
+            if (serviceIds.length === 0) {
+                return []
+            }
 
-                // Get all Traefik configurations for these services
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions = [
                     inArray(traefikServiceConfigs.serviceId, serviceIds),
                 ]
@@ -180,12 +236,12 @@ class TraefikRepositoryImpl {
                     )
                 }
 
-                return await db
+                return yield* db
                     .select()
                     .from(traefikServiceConfigs)
                     .where(and(...conditions))
                     .orderBy(desc(traefikServiceConfigs.createdAt))
-            })
+            }))
         })
     }
 
@@ -199,53 +255,53 @@ class TraefikRepositoryImpl {
     deleteServiceConfigsByServiceId(serviceId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const removed = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const removed = yield* db
                     .delete(traefikServiceConfigs)
                     .where(eq(traefikServiceConfigs.serviceId, serviceId))
                     .returning({ id: traefikServiceConfigs.id })
                 return removed.map((row) => row.id)
-            })
+            }))
         })
     }
 
     deleteServiceConfig(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 // First delete dependent records to avoid foreign key constraints
 
                 // Delete config files that reference this service config
-                await db
+                yield* db
                     .delete(traefikConfigFiles)
                     .where(eq(traefikConfigFiles.configId, id))
 
                 // Delete domain routes that reference this service config
-                await db
+                yield* db
                     .delete(traefikDomainRoutes)
                     .where(eq(traefikDomainRoutes.configId, id))
 
                 // Delete service targets that reference this service config
-                await db
+                yield* db
                     .delete(traefikServiceTargets)
                     .where(eq(traefikServiceTargets.configId, id))
 
                 // Now delete the service config itself
-                const [deletedConfig] = await db
+                const [deletedConfig] = yield* db
                     .delete(traefikServiceConfigs)
                     .where(eq(traefikServiceConfigs.id, id))
                     .returning()
 
                 return deletedConfig
-            })
+            }))
         })
     }
 
     updateConfigSyncStatus(configId: string, lastSyncedAt: Date) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikServiceConfigs)
                     .set({
                         lastSyncedAt,
@@ -255,7 +311,7 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
@@ -265,8 +321,8 @@ class TraefikRepositoryImpl {
     updateTraefikConfigSyncStatus(configId: string, lastSyncedAt: Date) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikConfigs)
                     .set({
                         lastSyncedAt,
@@ -278,7 +334,7 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
@@ -288,8 +344,8 @@ class TraefikRepositoryImpl {
     markTraefikConfigSyncFailed(configId: string, errorMessage: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikConfigs)
                     .set({
                         syncStatus: 'failed',
@@ -300,15 +356,15 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
     createDomainRoute(input: CreateDomainRouteInput) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [route] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [route] = yield* db
                     .insert(traefikDomainRoutes)
                     .values({
                         ...input,
@@ -318,34 +374,34 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return route
-            })
+            }))
         })
     }
 
     getDomainRoutesByConfigId(configId: string, isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions = [eq(traefikDomainRoutes.configId, configId)]
 
                 if (isActive !== undefined) {
                     conditions.push(eq(traefikDomainRoutes.isActive, isActive))
                 }
 
-                return await db
+                return yield* db
                     .select()
                     .from(traefikDomainRoutes)
                     .where(and(...conditions))
                     .orderBy(desc(traefikDomainRoutes.priority))
-            })
+            }))
         })
     }
 
     updateDomainRoute(id: string, input: Partial<CreateDomainRouteInput>) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikDomainRoutes)
                     .set({
                         ...input,
@@ -355,29 +411,29 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
     deleteDomainRoute(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [deleted] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [deleted] = yield* db
                     .delete(traefikDomainRoutes)
                     .where(eq(traefikDomainRoutes.id, id))
                     .returning()
 
                 return deleted
-            })
+            }))
         })
     }
 
     createServiceTarget(input: CreateServiceTargetInput) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [target] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [target] = yield* db
                     .insert(traefikServiceTargets)
                     .values({
                         ...input,
@@ -387,14 +443,14 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return target
-            })
+            }))
         })
     }
 
     getServiceTargetsByConfigId(configId: string, isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions = [
                     eq(traefikServiceTargets.configId, configId),
                 ]
@@ -405,20 +461,20 @@ class TraefikRepositoryImpl {
                     )
                 }
 
-                return await db
+                return yield* db
                     .select()
                     .from(traefikServiceTargets)
                     .where(and(...conditions))
                     .orderBy(desc(traefikServiceTargets.weight))
-            })
+            }))
         })
     }
 
     updateServiceTarget(id: string, input: Partial<CreateServiceTargetInput>) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikServiceTargets)
                     .set({
                         ...input,
@@ -428,7 +484,7 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
@@ -438,8 +494,8 @@ class TraefikRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikServiceTargets)
                     .set({
                         healthStatus,
@@ -450,29 +506,29 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
     deleteServiceTarget(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [deleted] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [deleted] = yield* db
                     .delete(traefikServiceTargets)
                     .where(eq(traefikServiceTargets.id, id))
                     .returning()
 
                 return deleted
-            })
+            }))
         })
     }
 
     createSSLCertificate(input: CreateSSLCertificateInput) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [certificate] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [certificate] = yield* db
                     .insert(traefikSSLCertificates)
                     .values({
                         ...input,
@@ -482,14 +538,14 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return certificate
-            })
+            }))
         })
     }
 
     getSSLCertificatesByConfigId(configId: string, isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions = [
                     eq(traefikSSLCertificates.configId, configId),
                 ]
@@ -500,23 +556,23 @@ class TraefikRepositoryImpl {
                     )
                 }
 
-                return await db
+                return yield* db
                     .select()
                     .from(traefikSSLCertificates)
                     .where(and(...conditions))
                     .orderBy(desc(traefikSSLCertificates.notAfter))
-            })
+            }))
         })
     }
 
     getExpiringCertificates(days = 30) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const expiryThreshold = new Date()
                 expiryThreshold.setDate(expiryThreshold.getDate() + days)
 
-                return await db
+                return yield* db
                     .select()
                     .from(traefikSSLCertificates)
                     .where(
@@ -527,7 +583,7 @@ class TraefikRepositoryImpl {
                         )
                     )
                     .orderBy(asc(traefikSSLCertificates.notAfter))
-            })
+            }))
         })
     }
 
@@ -537,8 +593,8 @@ class TraefikRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikSSLCertificates)
                     .set({
                         ...input,
@@ -548,29 +604,29 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
     deleteSSLCertificate(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [deleted] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [deleted] = yield* db
                     .delete(traefikSSLCertificates)
                     .where(eq(traefikSSLCertificates.id, id))
                     .returning()
 
                 return deleted
-            })
+            }))
         })
     }
 
     createConfigFile(input: CreateConfigFileInput) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [file] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [file] = yield* db
                     .insert(traefikConfigFiles)
                     .values({
                         ...input,
@@ -581,34 +637,34 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return file
-            })
+            }))
         })
     }
 
     getConfigFilesByConfigId(configId: string, isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions = [eq(traefikConfigFiles.configId, configId)]
 
                 if (isActive !== undefined) {
                     conditions.push(eq(traefikConfigFiles.isActive, isActive))
                 }
 
-                return await db
+                return yield* db
                     .select()
                     .from(traefikConfigFiles)
                     .where(and(...conditions))
                     .orderBy(desc(traefikConfigFiles.createdAt))
-            })
+            }))
         })
     }
 
     getConfigFilesByStatus(status: 'pending' | 'synced' | 'error') {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikConfigFiles)
                     .where(
@@ -618,7 +674,7 @@ class TraefikRepositoryImpl {
                         )
                     )
                     .orderBy(desc(traefikConfigFiles.createdAt))
-            })
+            }))
         })
     }
 
@@ -634,8 +690,8 @@ class TraefikRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikConfigFiles)
                     .set({
                         ...input,
@@ -645,7 +701,7 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
@@ -656,8 +712,8 @@ class TraefikRepositoryImpl {
     ) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikConfigFiles)
                     .set({
                         syncStatus,
@@ -670,29 +726,29 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
     deleteConfigFile(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [deleted] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [deleted] = yield* db
                     .delete(traefikConfigFiles)
                     .where(eq(traefikConfigFiles.id, id))
                     .returning()
 
                 return deleted
-            })
+            }))
         })
     }
 
     createMiddleware(input: CreateMiddlewareInput) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [middleware] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [middleware] = yield* db
                     .insert(traefikMiddlewares)
                     .values({
                         ...input,
@@ -702,14 +758,14 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return middleware
-            })
+            }))
         })
     }
 
     getMiddlewares(serviceId?: string, isGlobal?: boolean, isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions: SQL[] = []
 
                 if (serviceId !== undefined) {
@@ -725,40 +781,40 @@ class TraefikRepositoryImpl {
                 }
 
                 if (conditions.length > 0) {
-                    return await db
+                    return yield* db
                         .select()
                         .from(traefikMiddlewares)
                         .where(and(...conditions))
                         .orderBy(desc(traefikMiddlewares.createdAt))
                 } else {
-                    return await db
+                    return yield* db
                         .select()
                         .from(traefikMiddlewares)
                         .orderBy(desc(traefikMiddlewares.createdAt))
                 }
-            })
+            }))
         })
     }
 
     getMiddleware(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [middleware] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [middleware] = yield* db
                     .select()
                     .from(traefikMiddlewares)
                     .where(eq(traefikMiddlewares.id, id))
 
                 return middleware
-            })
+            }))
         })
     }
 
     updateMiddleware(id: string, input: Partial<CreateMiddlewareInput>) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [updated] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [updated] = yield* db
                     .update(traefikMiddlewares)
                     .set({
                         ...input,
@@ -768,29 +824,29 @@ class TraefikRepositoryImpl {
                     .returning()
 
                 return updated
-            })
+            }))
         })
     }
 
     deleteMiddleware(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [deleted] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [deleted] = yield* db
                     .delete(traefikMiddlewares)
                     .where(eq(traefikMiddlewares.id, id))
                     .returning()
 
                 return deleted
-            })
+            }))
         })
     }
 
     getServiceConfigsNeedingSync() {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikServiceConfigs)
                     .where(
@@ -807,35 +863,31 @@ class TraefikRepositoryImpl {
                         )
                     )
                     .orderBy(desc(traefikServiceConfigs.updatedAt))
-            })
+            }))
         })
     }
 
     getServiceById(serviceId: string) {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [service] = await db
-                    .select()
-                    .from(services)
-                    .where(eq(services.id, serviceId))
-
-                return service
-            })
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const result = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ ids: [serviceId] })
+            )
+            return result.services[0] ?? null
         })
     }
 
     getProjectById(projectId: string) {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [project] = await db
-                    .select()
-                    .from(projects)
-                    .where(eq(projects.id, projectId))
-
-                return project
-            })
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const result = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectRefs({ ids: [projectId] })
+            )
+            return result.projects[0] ?? null
         })
     }
 
@@ -843,19 +895,21 @@ class TraefikRepositoryImpl {
      * Get all projects for file system structure
      */
     getAllProjects() {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
-                    .select({
-                        id: projects.id,
-                        name: projects.name,
-                        createdAt: projects.createdAt,
-                        updatedAt: projects.updatedAt,
-                    })
-                    .from(projects)
-                    .orderBy(asc(projects.name))
-            })
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const result = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectRefs({ limit: PEER_READ_LIMIT })
+            )
+            return result.projects
+                .map((project) => ({
+                    id: project.id,
+                    name: project.name,
+                    createdAt: project.createdAt,
+                    updatedAt: project.updatedAt,
+                }))
+                .sort((a, b) => a.name.localeCompare(b.name))
         })
     }
 
@@ -865,13 +919,13 @@ class TraefikRepositoryImpl {
     getAllConfigFiles(isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions =
                     isActive !== undefined
                         ? [eq(traefikConfigFiles.isActive, isActive)]
                         : []
 
-                return await db
+                return yield* db
                     .select({
                         id: traefikConfigFiles.id,
                         configId: traefikConfigFiles.configId,
@@ -892,7 +946,7 @@ class TraefikRepositoryImpl {
                         conditions.length > 0 ? and(...conditions) : undefined
                     )
                     .orderBy(asc(traefikConfigFiles.relativePath))
-            })
+            }))
         })
     }
 
@@ -900,16 +954,46 @@ class TraefikRepositoryImpl {
      * Get config files by project for file system structure
      */
     getConfigFilesByProject(projectId: string, isActive?: boolean) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const conditions = [eq(services.projectId, projectId)]
+            const peer = yield* requirePeerReads(this.peer)
+            const projectServices = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({ projectId, limit: PEER_READ_LIMIT })
+            )
+            if (projectServices.services.length === 0) return []
+
+            const projectResult = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectRefs({ ids: [projectId] })
+            )
+            const projectName = projectResult.projects[0]?.name
+            if (projectName === undefined) return []
+
+            const serviceNames = new Map(
+                projectServices.services.map((service) => [
+                    service.id,
+                    service.name,
+                ])
+            )
+
+            const rows = yield* storage(database, (db) => {
+                const conditions = [
+                    inArray(traefikServiceConfigs.serviceId, [
+                        ...serviceNames.keys(),
+                    ]),
+                ]
 
                 if (isActive !== undefined) {
-                    conditions.push(eq(traefikConfigFiles.isActive, isActive))
+                    conditions.push(
+                        eq(traefikConfigFiles.isActive, isActive)
+                    )
                 }
 
-                return await db
+                return db
                     .select({
                         id: traefikConfigFiles.id,
                         configId: traefikConfigFiles.configId,
@@ -924,8 +1008,7 @@ class TraefikRepositoryImpl {
                         syncStatus: traefikConfigFiles.syncStatus,
                         createdAt: traefikConfigFiles.createdAt,
                         updatedAt: traefikConfigFiles.updatedAt,
-                        serviceName: services.name,
-                        projectName: projects.name,
+                        serviceId: traefikServiceConfigs.serviceId,
                     })
                     .from(traefikConfigFiles)
                     .innerJoin(
@@ -935,13 +1018,15 @@ class TraefikRepositoryImpl {
                             traefikServiceConfigs.id
                         )
                     )
-                    .innerJoin(
-                        services,
-                        eq(traefikServiceConfigs.serviceId, services.id)
-                    )
-                    .innerJoin(projects, eq(services.projectId, projects.id))
                     .where(and(...conditions))
                     .orderBy(asc(traefikConfigFiles.relativePath))
+            })
+
+            return rows.flatMap(({ serviceId, ...row }) => {
+                const serviceName = serviceNames.get(serviceId)
+                return serviceName === undefined
+                    ? []
+                    : [{ ...row, serviceName, projectName }]
             })
         })
     }
@@ -952,7 +1037,7 @@ class TraefikRepositoryImpl {
     getConfigFileByPath(relativePath: string, isActive?: boolean) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
+            return yield* storage(database, (db) => Effect.gen(function* () {
                 const conditions = [
                     eq(traefikConfigFiles.relativePath, relativePath),
                 ]
@@ -961,35 +1046,49 @@ class TraefikRepositoryImpl {
                     conditions.push(eq(traefikConfigFiles.isActive, isActive))
                 }
 
-                const [configFile] = await db
+                const [configFile] = yield* db
                     .select()
                     .from(traefikConfigFiles)
                     .where(and(...conditions))
 
                 return configFile
-            })
+            }))
         })
     }
 
     createNewSslCertificate(data: Omit<CreateTraefikSslCertificate, 'id'>) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [certificate] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [certificate] = yield* db
                     .insert(traefikSSLCertificates)
                     .values(data)
                     .returning()
                 return certificate
-            })
+            }))
         })
     }
 
     getNewSslCertificatesByProject(projectId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                // Get SSL certificates by joining with service configs and services to find those belonging to a project
-                return await db
+            const peer = yield* requirePeerReads(this.peer)
+            const projectServices = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({ projectId, limit: PEER_READ_LIMIT })
+            )
+            const serviceById = new Map(
+                projectServices.services.map((service) => [
+                    service.id,
+                    service,
+                ])
+            )
+            if (serviceById.size === 0) return []
+
+            const rows = yield* storage(database, (db) =>
+                db
                     .select()
                     .from(traefikSSLCertificates)
                     .innerJoin(
@@ -999,171 +1098,188 @@ class TraefikRepositoryImpl {
                             traefikServiceConfigs.id
                         )
                     )
-                    .innerJoin(
-                        services,
-                        eq(traefikServiceConfigs.serviceId, services.id)
+                    .where(
+                        inArray(traefikServiceConfigs.serviceId, [
+                            ...serviceById.keys(),
+                        ])
                     )
-                    .where(eq(services.projectId, projectId))
                     .orderBy(asc(traefikSSLCertificates.domain))
-            })
+            )
+
+            return rows.flatMap(
+                ({ traefik_ssl_certificates, traefik_service_configs }) => {
+                    const service = serviceById.get(
+                        traefik_service_configs.serviceId
+                    )
+                    return service === undefined
+                        ? []
+                        : [
+                              {
+                                  traefik_ssl_certificates,
+                                  traefik_service_configs,
+                                  services: service,
+                              },
+                          ]
+                }
+            )
         })
     }
 
     getAllNewSslCertificates() {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikSSLCertificates)
                     .orderBy(asc(traefikSSLCertificates.domain))
-            })
+            }))
         })
     }
 
     createNewMiddleware(data: Omit<CreateTraefikMiddleware, 'id'>) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [middleware] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [middleware] = yield* db
                     .insert(traefikMiddleware)
                     .values(data)
                     .returning()
                 return middleware
-            })
+            }))
         })
     }
 
     getNewMiddlewareByProject(projectId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikMiddleware)
                     .where(eq(traefikMiddleware.projectId, projectId))
                     .orderBy(asc(traefikMiddleware.middlewareName))
-            })
+            }))
         })
     }
 
     getGlobalNewMiddleware() {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikMiddleware)
                     .where(eq(traefikMiddleware.isGlobal, true))
                     .orderBy(asc(traefikMiddleware.middlewareName))
-            })
+            }))
         })
     }
 
     getAllNewMiddleware() {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikMiddleware)
                     .orderBy(asc(traefikMiddleware.middlewareName))
-            })
+            }))
         })
     }
 
     createPlugin(data: Omit<CreateTraefikPlugin, 'id'>) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [plugin] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [plugin] = yield* db
                     .insert(traefikPlugins)
                     .values(data)
                     .returning()
                 return plugin
-            })
+            }))
         })
     }
 
     getPluginsByProject(projectId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikPlugins)
                     .where(eq(traefikPlugins.projectId, projectId))
                     .orderBy(asc(traefikPlugins.pluginName))
-            })
+            }))
         })
     }
 
     getAllPlugins() {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikPlugins)
                     .orderBy(asc(traefikPlugins.pluginName))
-            })
+            }))
         })
     }
 
     createStaticFile(data: Omit<CreateTraefikStaticFile, 'id'>) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [staticFile] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [staticFile] = yield* db
                     .insert(traefikStaticFiles)
                     .values(data)
                     .returning()
                 return staticFile
-            })
+            }))
         })
     }
 
     getStaticFilesByProject(projectId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikStaticFiles)
                     .where(eq(traefikStaticFiles.projectId, projectId))
                     .orderBy(asc(traefikStaticFiles.relativePath))
-            })
+            }))
         })
     }
 
     getAllStaticFiles() {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikStaticFiles)
                     .orderBy(asc(traefikStaticFiles.relativePath))
-            })
+            }))
         })
     }
 
     deleteStaticFile(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                yield* db
                     .delete(traefikStaticFiles)
                     .where(eq(traefikStaticFiles.id, id))
-            })
+            }))
         })
     }
 
     getStaticFileByPath(projectId: string, relativePath: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [staticFile] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [staticFile] = yield* db
                     .select()
                     .from(traefikStaticFiles)
                     .where(
@@ -1173,85 +1289,85 @@ class TraefikRepositoryImpl {
                         )
                     )
                 return staticFile
-            })
+            }))
         })
     }
 
     createBackup(data: Omit<CreateTraefikBackup, 'id'>) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [backup] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [backup] = yield* db
                     .insert(traefikBackups)
                     .values(data)
                     .returning()
                 return backup
-            })
+            }))
         })
     }
 
     getBackupsByProject(projectId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikBackups)
                     .where(eq(traefikBackups.projectId, projectId))
                     .orderBy(desc(traefikBackups.createdAt))
-            })
+            }))
         })
     }
 
     getAllBackups() {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikBackups)
                     .orderBy(desc(traefikBackups.createdAt))
-            })
+            }))
         })
     }
 
     getTraefikConfigsByProject(projectId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikConfigs)
                     .where(eq(traefikConfigs.projectId, projectId))
                     .orderBy(asc(traefikConfigs.configName))
-            })
+            }))
         })
     }
 
     getTraefikConfigById(configId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [result] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [result] = yield* db
                     .select()
                     .from(traefikConfigs)
                     .where(eq(traefikConfigs.id, configId))
                     .limit(1)
 
                 return result ?? null
-            })
+            }))
         })
     }
 
     getAllTraefikConfigs() {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                return await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                return yield* db
                     .select()
                     .from(traefikConfigs)
                     .orderBy(asc(traefikConfigs.configName))
-            })
+            }))
         })
     }
 
@@ -1260,26 +1376,26 @@ class TraefikRepositoryImpl {
      * (configs where updatedAt > lastSyncedAt OR lastSyncedAt IS NULL)
      */
     getTraefikConfigsNeedingSync(isActive = true) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const baseConditions = [
-                    eq(traefikConfigs.requiresFile, true), // Only sync configs that require files
-                    // Either never synced OR updated since last sync
-                    or(
-                        isNull(traefikConfigs.lastSyncedAt),
-                        gt(
-                            traefikConfigs.updatedAt,
-                            traefikConfigs.lastSyncedAt
-                        )
-                    ),
-                ]
+            const baseConditions = [
+                eq(traefikConfigs.requiresFile, true), // Only sync configs that require files
+                // Either never synced OR updated since last sync
+                or(
+                    isNull(traefikConfigs.lastSyncedAt),
+                    gt(
+                        traefikConfigs.updatedAt,
+                        traefikConfigs.lastSyncedAt
+                    )
+                ),
+            ]
 
-                if (isActive) {
-                    baseConditions.push(eq(traefikConfigs.isActive, true))
-                }
+            if (isActive) {
+                baseConditions.push(eq(traefikConfigs.isActive, true))
+            }
 
-                return await db
+            const rows = yield* storage(database, (db) =>
+                db
                     .select({
                         id: traefikConfigs.id,
                         configName: traefikConfigs.configName,
@@ -1299,16 +1415,12 @@ class TraefikRepositoryImpl {
                         isActive: traefikConfigs.isActive,
                         createdAt: traefikConfigs.createdAt,
                         updatedAt: traefikConfigs.updatedAt,
-                        projectName: projects.name, // Include project name for path generation
                     })
                     .from(traefikConfigs)
-                    .leftJoin(
-                        projects,
-                        eq(traefikConfigs.projectId, projects.id)
-                    ) // Left join for standalone configs
                     .where(and(...baseConditions))
                     .orderBy(desc(traefikConfigs.updatedAt))
-            })
+            )
+            return yield* withProjectNames(this.peer, rows)
         })
     }
 
@@ -1316,27 +1428,27 @@ class TraefikRepositoryImpl {
      * Get Traefik configs that need syncing for a specific project
      */
     getTraefikConfigsNeedingSyncByProject(projectId: string, isActive = true) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const baseConditions = [
-                    eq(traefikConfigs.projectId, projectId),
-                    eq(traefikConfigs.requiresFile, true), // Only sync configs that require files
-                    // Either never synced OR updated since last sync
-                    or(
-                        isNull(traefikConfigs.lastSyncedAt),
-                        gt(
-                            traefikConfigs.updatedAt,
-                            traefikConfigs.lastSyncedAt
-                        )
-                    ),
-                ]
+            const baseConditions = [
+                eq(traefikConfigs.projectId, projectId),
+                eq(traefikConfigs.requiresFile, true), // Only sync configs that require files
+                // Either never synced OR updated since last sync
+                or(
+                    isNull(traefikConfigs.lastSyncedAt),
+                    gt(
+                        traefikConfigs.updatedAt,
+                        traefikConfigs.lastSyncedAt
+                    )
+                ),
+            ]
 
-                if (isActive) {
-                    baseConditions.push(eq(traefikConfigs.isActive, true))
-                }
+            if (isActive) {
+                baseConditions.push(eq(traefikConfigs.isActive, true))
+            }
 
-                return await db
+            const rows = yield* storage(database, (db) =>
+                db
                     .select({
                         id: traefikConfigs.id,
                         configName: traefikConfigs.configName,
@@ -1356,16 +1468,12 @@ class TraefikRepositoryImpl {
                         isActive: traefikConfigs.isActive,
                         createdAt: traefikConfigs.createdAt,
                         updatedAt: traefikConfigs.updatedAt,
-                        projectName: projects.name, // Include project name for path generation
                     })
                     .from(traefikConfigs)
-                    .leftJoin(
-                        projects,
-                        eq(traefikConfigs.projectId, projects.id)
-                    ) // Left join for project name
                     .where(and(...baseConditions))
                     .orderBy(desc(traefikConfigs.updatedAt))
-            })
+            )
+            return yield* withProjectNames(this.peer, rows)
         })
     }
 
@@ -1373,27 +1481,27 @@ class TraefikRepositoryImpl {
      * Get standalone Traefik configs that need syncing
      */
     getStandaloneTraefikConfigsNeedingSync(isActive = true) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const baseConditions = [
-                    eq(traefikConfigs.storageType, 'standalone'),
-                    eq(traefikConfigs.requiresFile, true), // Only sync configs that require files
-                    // Either never synced OR updated since last sync
-                    or(
-                        isNull(traefikConfigs.lastSyncedAt),
-                        gt(
-                            traefikConfigs.updatedAt,
-                            traefikConfigs.lastSyncedAt
-                        )
-                    ),
-                ]
+            const baseConditions = [
+                eq(traefikConfigs.storageType, 'standalone'),
+                eq(traefikConfigs.requiresFile, true), // Only sync configs that require files
+                // Either never synced OR updated since last sync
+                or(
+                    isNull(traefikConfigs.lastSyncedAt),
+                    gt(
+                        traefikConfigs.updatedAt,
+                        traefikConfigs.lastSyncedAt
+                    )
+                ),
+            ]
 
-                if (isActive) {
-                    baseConditions.push(eq(traefikConfigs.isActive, true))
-                }
+            if (isActive) {
+                baseConditions.push(eq(traefikConfigs.isActive, true))
+            }
 
-                return await db
+            const rows = yield* storage(database, (db) =>
+                db
                     .select({
                         id: traefikConfigs.id,
                         configName: traefikConfigs.configName,
@@ -1413,29 +1521,25 @@ class TraefikRepositoryImpl {
                         isActive: traefikConfigs.isActive,
                         createdAt: traefikConfigs.createdAt,
                         updatedAt: traefikConfigs.updatedAt,
-                        projectName: projects.name, // Should be null for standalone configs
                     })
                     .from(traefikConfigs)
-                    .leftJoin(
-                        projects,
-                        eq(traefikConfigs.projectId, projects.id)
-                    ) // Left join (null for standalone)
                     .where(and(...baseConditions))
                     .orderBy(desc(traefikConfigs.updatedAt))
-            })
+            )
+            return yield* withProjectNames(this.peer, rows)
         })
     }
 
     getStaticConfigByProject(projectId: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [config] = await db
+            return yield* storage(database, (db) => Effect.gen(function* () {
+                const [config] = yield* db
                     .select()
                     .from(traefikStaticConfigs)
                     .where(eq(traefikStaticConfigs.projectId, projectId))
                 return config
-            })
+            }))
         })
     }
 

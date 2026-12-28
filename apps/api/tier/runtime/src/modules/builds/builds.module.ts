@@ -1,10 +1,21 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
-import { RuntimeDatabaseModule } from '../../core/database/database.module'
-import { RuntimeDb } from '../../core/database/runtime-db'
 import { BuildServersModule } from '../build-servers/build-servers.module'
 import { RegistryCredentials } from '../runners/registry-credentials.service'
 import { BuilderRegistry } from '../deployment/builders/builder-registry/builder-registry.service'
@@ -25,28 +36,32 @@ import { BuildsService } from './builds.service'
 /**
  * C05 — the build ledger's read surface and its capability probe.
  *
- * The module reads the runtime tables directly (`RuntimeDatabaseModule`), checks
- * project membership through `ProjectCoreModule`, and reports the build-server
- * configuration from `BuildServersModule`. The builder registry is assembled
- * here from the REAL strategies so `capabilities` answers with the same
- * `isAvailable()`/reason the deploy path enforces; it is not a second catalog.
+ * The module reads the runtime tables directly (`DatabaseModule`), checks
+ * project membership through the project peer contract, and reports the
+ * build-server configuration from `BuildServersModule`. The builder registry is
+ * assembled here from the REAL strategies so `capabilities` answers with the
+ * same `isAvailable()`/reason the deploy path enforces; it is not a second catalog.
  *
  * Register in `apps/api/tier/runtime/src/app.module.ts`.
  */
 export class BuildsModule extends createModuleContext({
     imports: [
         CoreDockerModule,
-        RuntimeDatabaseModule,
-        ProjectCoreModule,
+        DatabaseModule,
         BuildServersModule,
     ],
     controllers: [BuildsController],
     providers: [
-        // The ledger yields this tag when a method runs, so the module binds it.
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         {
             provide: RegistryCredentials,
-            useClass: RegistryCredentials.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new RegistryCredentials.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: BuilderRegistry,
@@ -73,10 +88,20 @@ export class BuildsModule extends createModuleContext({
                 ]),
             inject: [DockerEngine],
         },
-        { provide: BuildsService, useClass: BuildsService.live },
+        {
+            provide: BuildsService,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new BuildsService.live(
+                    new PeerReads(services, secrets, 'svc-runtime')
+                ),
+            inject: [ServiceClients, PlatformSecret],
+        },
         {
             provide: BuildCapabilitiesService,
             useClass: BuildCapabilitiesService.live,
         },
     ],
-}) {}
+}, DatabasePort, PlatformDatabasePort) {}

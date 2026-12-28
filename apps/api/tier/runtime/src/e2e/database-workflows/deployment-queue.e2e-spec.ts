@@ -8,7 +8,6 @@ import {
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { runtimeDbOver } from '@/core/database/runtime-db'
 import { getSharedApiRuntimeContext } from '@/e2e/runtime'
 import {
     DeploymentQueueRepository,
@@ -30,7 +29,7 @@ describe('DeploymentQueueRepository e2e', () => {
             }).pipe(
                 Effect.provideService(
                     DeploymentQueueRepository,
-                    new DeploymentQueueRepository.live(runtimeDbOver(database))
+                    new DeploymentQueueRepository.live({ db: database.db })
                 )
             )
         )

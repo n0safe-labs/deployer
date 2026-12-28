@@ -66,7 +66,7 @@ class RegistriesServiceImpl {
     list() {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry
@@ -78,7 +78,7 @@ class RegistriesServiceImpl {
     create(input: RegistryCreateBody) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry
@@ -89,7 +89,7 @@ class RegistriesServiceImpl {
     update(id: string, body: RegistryUpdateBody) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry
@@ -109,7 +109,7 @@ class RegistriesServiceImpl {
     private dependantsOf(id: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry
@@ -197,7 +197,7 @@ class RegistriesServiceImpl {
                 )
             }
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry
@@ -210,7 +210,7 @@ class RegistriesServiceImpl {
     check(id: string) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry
@@ -234,7 +234,7 @@ class RegistriesServiceImpl {
     embeddedStatus() {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'runtime',
                 runtimeContract
             ).registry
@@ -245,7 +245,7 @@ class RegistriesServiceImpl {
     embeddedEnable() {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'runtime',
                 runtimeContract
             ).registry
@@ -256,7 +256,7 @@ class RegistriesServiceImpl {
     embeddedDisable() {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'runtime',
                 runtimeContract
             ).registry
@@ -267,7 +267,7 @@ class RegistriesServiceImpl {
     embeddedRotate() {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'runtime',
                 runtimeContract
             ).registry
@@ -278,7 +278,7 @@ class RegistriesServiceImpl {
     embeddedTest() {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'runtime',
                 runtimeContract
             ).registry
@@ -300,7 +300,7 @@ class RegistriesServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry
@@ -340,7 +340,7 @@ class RegistriesServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry
@@ -370,7 +370,7 @@ class RegistriesServiceImpl {
     manifest(id: string, input: { repository: string; reference: string }) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor(
+            const registry = clients.bindEffect(
                 'fleet',
                 providersContract
             ).registry

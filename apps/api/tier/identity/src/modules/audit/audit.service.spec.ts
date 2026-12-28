@@ -1,4 +1,4 @@
-import { Effect, Layer } from 'effect'
+import { Cause, Effect, Exit, Layer } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -45,11 +45,13 @@ const page = (rows: AuditRow[], hasMore = false): AuditPage => ({
 describe('AuditService', () => {
     const list = vi.fn()
     const listAll = vi.fn()
+    const appendExact = vi.fn()
 
     beforeEach(() => {
         vi.clearAllMocks()
         list.mockImplementation(() => Effect.succeed(page([row()])))
         listAll.mockImplementation(() => Effect.succeed([row()]))
+        appendExact.mockImplementation(() => Effect.succeed(42))
     })
 
     /** The service over a fake repository, run as one actor. */
@@ -71,12 +73,14 @@ describe('AuditService', () => {
                             list,
                             listAll,
                             append: () => Effect.void,
+                            appendExact,
                         } satisfies AuditRepositoryShape)
                     ),
                     Layer.succeed(AuditRepository, {
                         list,
                         listAll,
                         append: () => Effect.void,
+                        appendExact,
                     } as AuditRepositoryShape),
                     Layer.succeed(
                         CurrentActor,
@@ -204,11 +208,60 @@ describe('AuditService', () => {
         })
     })
 
+    it('appends an exact peer event and returns the inserted id', async () => {
+        const event = {
+            action: 'incident-note',
+            actorId: 'user-1',
+            targetId: 'service:1@1',
+            detail: { body: 'note', resourceKey: 'service:1' },
+        }
+
+        const result = await Effect.runPromise(
+            new AuditService.live({
+                list,
+                listAll,
+                append: () => Effect.void,
+                appendExact,
+            } satisfies AuditRepositoryShape)
+                .appendExact(event)
+                .pipe(Effect.provideService(DatabasePort, {} as never))
+        )
+
+        expect(result).toEqual({ id: 42 })
+        expect(appendExact).toHaveBeenCalledWith(event)
+    })
+
+    it('propagates a peer append failure instead of swallowing it', async () => {
+        const failure = new Error('audit db down')
+        appendExact.mockImplementation(() => Effect.fail(failure))
+
+        const exit = await Effect.runPromiseExit(
+            new AuditService.live({
+                list,
+                listAll,
+                append: () => Effect.void,
+                appendExact,
+            } satisfies AuditRepositoryShape)
+                .appendExact({
+                    action: 'incident-ack',
+                    actorId: 'user-1',
+                    targetId: 'service:1@1',
+                    detail: {},
+                })
+                .pipe(Effect.provideService(DatabasePort, {} as never))
+        )
+
+        expect(Exit.isFailure(exit)).toBe(true)
+        if (!Exit.isFailure(exit)) return
+        expect(Cause.squash(exit.cause)).toBe(failure)
+    })
+
     it('never lets a failed append escape into the mutation it describes', async () => {
         const service = new AuditService.live({
             list,
             listAll,
             append: () => Effect.die('audit db down'),
+            appendExact,
         })
 
         await expect(

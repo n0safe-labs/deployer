@@ -2,12 +2,10 @@ import { createGlobalModule, effectHostProvider } from '@deployer/nest-effect'
 
 import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
-import { TraefikCoreModule } from '../traefik/traefik.module'
 
 import { ProjectDomainRepository } from './repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from './repositories/service-domain-mapping.repository'
 import { DomainConflictService } from './services/domain-conflict/domain-conflict.service'
-import { DomainRoutingService } from './services/domain-routing/domain-routing.service'
 import { DomainVerificationService } from './services/domain-verification/domain-verification.service'
 
 import type { ProjectDomainRepositoryShape } from './repositories/project-domain.repository'
@@ -18,9 +16,11 @@ import type { Context } from 'effect'
  *
  * Provides ONLY domain services and repositories. NO controllers (they live in the feature module).
  *
- * Services: DomainVerificationService (DNS ownership, hourly sweep), DomainConflictService (subdomain conflicts),
- * ServiceDomainMappingService (service ↔ domain mappings), DomainRoutingService (mappings → Traefik routes).
+ * Services: DomainVerificationService (DNS ownership, hourly sweep), DomainConflictService (subdomain conflicts).
  * Repositories: ProjectDomainRepository, ServiceDomainMappingRepository.
+ *
+ * Routing/resync lives with its owner: fleet owns ingress routes, project calls
+ * fleet through `fleetInternalContract.ingressSyncServiceRoutes`.
  *
  * The stateless ones are constants (`X.live`) that read their ports per call.
  *
@@ -33,7 +33,7 @@ import type { Context } from 'effect'
  * serves read paths) without the timer.
  */
 export const CoreDomainModule = createGlobalModule({
-    imports: [DatabaseModule, TraefikCoreModule],
+    imports: [DatabaseModule],
     controllers: [],
     providers: [
         effectHostProvider(),
@@ -55,7 +55,6 @@ export const CoreDomainModule = createGlobalModule({
             provide: DomainConflictService,
             useValue: new DomainConflictService.live(),
         },
-        { provide: DomainRoutingService, useClass: DomainRoutingService.live },
         {
             provide: DomainVerificationService,
             useFactory: (
@@ -68,7 +67,6 @@ export const CoreDomainModule = createGlobalModule({
     exports: [
         DomainVerificationService,
         DomainConflictService,
-        DomainRoutingService,
         ProjectDomainRepository,
         ServiceDomainMappingRepository,
     ],

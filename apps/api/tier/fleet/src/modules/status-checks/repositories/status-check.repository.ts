@@ -1,12 +1,5 @@
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
+import { and, desc, gte, inArray, lt, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
-
-import { services } from '@deployer/schema/global/project/deployment'
-import {
-    DatabasePort,
-    StorageFailure,
-    storage,
-} from '@deployer/shared/core/modules/database/storage'
 
 import {
     statusCheckConfigs,
@@ -14,7 +7,17 @@ import {
     type StatusCheckConfigRow,
     type StatusCheckSampleInsert,
     type StatusCheckSampleRow,
-} from '../status-checks.tables'
+} from '@deployer/schema/global/fleet/status-checks'
+import {
+    DatabasePort,
+    StorageFailure,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 /** Counts for one window, as the store produced them. */
 export type StatusCheckWindowCounts = {
@@ -39,15 +42,13 @@ export type StatusCheckRepositoryShape = {
             readonly name: string
             readonly isActive: boolean
         }[],
-        StorageFailure,
-        DatabasePort
+        StorageFailure
     >
     readonly findService: (
         serviceId: string
     ) => Effect.Effect<
         { readonly id: string; readonly name: string } | null,
-        StorageFailure,
-        DatabasePort
+        StorageFailure
     >
     readonly setEnabled: (
         serviceId: string,
@@ -88,6 +89,8 @@ export class StatusCheckRepository extends Context.Service<
     StatusCheckRepositoryShape
 >()('fleet/StatusCheckRepository') {
     static readonly live = class StatusCheckRepositoryImpl implements StatusCheckRepositoryShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         listConfigs(
             serviceIds?: readonly string[]
         ): ReturnType<StatusCheckRepositoryShape['listConfigs']> {
@@ -114,35 +117,39 @@ export class StatusCheckRepository extends Context.Service<
         listServices(
             serviceIds: readonly string[]
         ): ReturnType<StatusCheckRepositoryShape['listServices']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
                 if (serviceIds.length === 0) return []
-                const database = yield* DatabasePort
-                return yield* storage(database, (db) =>
-                    db
-                        .select({
-                            id: services.id,
-                            name: services.name,
-                            isActive: services.isActive,
-                        })
-                        .from(services)
-                        .where(inArray(services.id, [...serviceIds]))
+                const peer = yield* requirePeerReads(peerReads)
+                const { services } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) =>
+                        client.serviceRefs({ ids: [...serviceIds] })
                 )
+                return services.map((service) => ({
+                    id: service.id,
+                    name: service.name,
+                    isActive: service.isActive,
+                }))
             })
         }
 
         findService(
             serviceId: string
         ): ReturnType<StatusCheckRepositoryShape['findService']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                const rows = yield* storage(database, (db) =>
-                    db
-                        .select({ id: services.id, name: services.name })
-                        .from(services)
-                        .where(eq(services.id, serviceId))
-                        .limit(1)
+                const peer = yield* requirePeerReads(peerReads)
+                const { services } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) => client.serviceRefs({ ids: [serviceId] })
                 )
-                return rows[0] ?? null
+                const service = services[0]
+                return service === undefined
+                    ? null
+                    : { id: service.id, name: service.name }
             })
         }
 

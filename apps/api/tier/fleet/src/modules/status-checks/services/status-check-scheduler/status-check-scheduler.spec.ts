@@ -1,49 +1,29 @@
-import { Effect, Fiber } from 'effect'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Logger } from '@nestjs/common'
+import { Effect } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
 
-import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
 import {
     STATUS_CHECK_SWEEP_LEASE,
-    StatusCheckScheduler,
     statusCheckSweep,
 } from './status-check-scheduler'
 import { StatusChecksService } from '../status-checks/status-checks.service'
 
-/** A host that records the program instead of running it. */
-function fakeHost() {
-    const forks: { label: string; effect: unknown }[] = []
-    const stop = vi.fn(() => Promise.resolve())
-    const host = {
-        fork: vi.fn((label: string, effect: unknown) => {
-            forks.push({ label, effect })
-            return stop
-        }),
-    } as unknown as EffectHostShape
-    return { host, forks, stop }
-}
-
-async function runUntil(
-    effect: unknown,
-    done: () => boolean,
-    ceilingMs = 5_000
-): Promise<void> {
-    const fiber = Effect.runFork(effect as Effect.Effect<void>)
-    const deadline = Date.now() + ceilingMs
-    while (!done() && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 5))
-    }
-    await Effect.runPromise(Fiber.interrupt(fiber))
-}
-
-async function runSweep(acquires: boolean): Promise<{
+async function runSweep(
+    acquires: boolean,
+    acquireError?: unknown
+): Promise<{
     readonly runOnce: ReturnType<typeof vi.fn>
     readonly tryAcquire: ReturnType<typeof vi.fn>
 }> {
     const runOnce = vi.fn(() => Effect.void)
     const isLeader = vi.fn(() => acquires)
-    const tryAcquire = vi.fn(() => Effect.succeed(acquires))
+    const tryAcquire = vi.fn(() =>
+        acquireError === undefined
+            ? Effect.succeed(acquires)
+            : Effect.fail(acquireError)
+    )
     await Effect.runPromise(
         statusCheckSweep().pipe(
             Effect.provideService(StatusChecksService, {
@@ -71,62 +51,37 @@ describe('statusCheckSweep lease gating', () => {
         expect(tryAcquire).toHaveBeenCalledWith(STATUS_CHECK_SWEEP_LEASE)
         expect(runOnce).not.toHaveBeenCalled()
     })
-})
 
-describe('StatusCheckScheduler', () => {
-    beforeEach(() => {
-        vi.clearAllMocks()
-    })
+    it('warns once for repeated identical lease failures with a sanitized cause and keeps retrying', async () => {
+        const warn = vi
+            .spyOn(Logger.prototype, 'warn')
+            .mockImplementation(() => undefined)
+        try {
+            const error = new Error(
+                'lease denied postgres://u:supersecret@db/fleet password=hunter2'
+            )
+            const first = await runSweep(false, error)
+            const second = await runSweep(false, error)
+            expect(first.runOnce).not.toHaveBeenCalled()
+            expect(second.runOnce).not.toHaveBeenCalled()
+            expect(warn).toHaveBeenCalledTimes(1)
+            const message = String(warn.mock.calls[0]?.[0])
+            expect(message).toContain('lease acquire failed:')
+            expect(message).not.toContain('supersecret')
+            expect(message).not.toContain('hunter2')
 
-    it('forks exactly one loop, even when start is called again', () => {
-        const { host, forks } = fakeHost()
-        const scheduler = new StatusCheckScheduler.live(
-            host,
-            1_000,
-            10_000,
-            () => Effect.void
-        )
-        scheduler.start()
-        scheduler.start()
-        expect(forks.map((fork) => fork.label)).toEqual([
-            'fleet/status-check-scheduler',
-        ])
-    })
+            const changed = await runSweep(
+                false,
+                new Error('lease denied 2')
+            )
+            expect(changed.runOnce).not.toHaveBeenCalled()
+            expect(warn).toHaveBeenCalledTimes(2)
 
-    it('stops the loop once on shutdown', async () => {
-        const { host, stop } = fakeHost()
-        const scheduler = new StatusCheckScheduler.live(
-            host,
-            1_000,
-            10_000,
-            () => Effect.void
-        )
-        await scheduler.onApplicationShutdown()
-        expect(stop).toHaveBeenCalledTimes(1)
-    })
-
-    it('runs a sweep on every tick, not before the startup delay', async () => {
-        const { host, forks } = fakeHost()
-        let calls = 0
-        new StatusCheckScheduler.live(host, 5, 0, () =>
-            Effect.sync(() => {
-                calls += 1
-            })
-        )
-        await runUntil(forks[0]?.effect, () => calls > 1)
-        expect(calls).toBeGreaterThan(1)
-    })
-
-    it('survives a failed sweep and keeps the cadence', async () => {
-        const { host, forks } = fakeHost()
-        let calls = 0
-        new StatusCheckScheduler.live(host, 5, 0, () => {
-            calls += 1
-            return calls === 1
-                ? Effect.fail(new Error('database said no'))
-                : Effect.void
-        })
-        await runUntil(forks[0]?.effect, () => calls > 1)
-        expect(calls).toBeGreaterThan(1)
+            await runSweep(false)
+            await runSweep(true)
+            expect(warn).toHaveBeenCalledTimes(2)
+        } finally {
+            warn.mockRestore()
+        }
     })
 })

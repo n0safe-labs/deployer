@@ -20,6 +20,12 @@ dist
 # exceptions the image shipped without that page and the tab answered 404.
 !apps/**/src/**/build
 !apps/**/src/**/build/**
+!packages/**/src/**/build
+!packages/**/src/**/build/**
+!tooling/**/src/**/build
+!tooling/**/src/**/build/**
+!vendor/**/src/**/build
+!vendor/**/src/**/build/**
 
 # Fumadocs generated source tree (host `fumadocs-mdx` output)
 .source
@@ -129,3 +135,16 @@ analyze/
 # Local-only published-package checkout. The dev images build from this tree
 # when the registry token is unavailable; the workspace manifests resolve it.
 !vendor/**
+# ...but its local build outputs and node_modules are NOT install inputs: every
+# image installs/builds the vendor workspaces itself, and `**/dist` above was
+# being re-included by `!vendor/**` (measured ~180 MB of stale eslint dist).
+vendor/**/dist
+vendor/**/dist/**
+vendor/**/node_modules
+vendor/**/.turbo
+vendor/**/.env*
+vendor/**/.git
+# The declarative-routing CLI is invoked by apps/dashboard's build before turbo; its 208KB vendored dist supplies
+# the `declarative-routing` bin (the CLI is not in the dashboard dependency graph, so turbo does not build it).
+!vendor/tooling/bin-declarative-routing/dist
+!vendor/tooling/bin-declarative-routing/dist/**

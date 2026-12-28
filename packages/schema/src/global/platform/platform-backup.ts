@@ -23,8 +23,9 @@ import {
  * The environment remains the fallback for the runtime's own environment-first
  * scheduler, but a schedule an operator changes from the console must survive a
  * deploy and be readable by every replica. The row is the truth the BFF's
- * scheduler loop reads; the destination credentials stay in the environment
- * (`BACKUP_S3_*`) because secrets do not belong in a queryable row.
+ * scheduler loop reads through the orchestrator platform contract; the
+ * destination credentials stay in the environment (`BACKUP_S3_*`) because
+ * secrets do not belong in a queryable row.
  *
  * ── WHAT THE ROW DOES NOT CLAIM ─────────────────────────────────────────────
  * `last_*` columns are observations, not a promise. A run that failed is

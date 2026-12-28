@@ -5,6 +5,10 @@ import {
     type OnApplicationBootstrap,
 } from '@nestjs/common'
 
+import { Effect } from 'effect'
+
+import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
+
 import { SYSTEM_ROLES_TABLE } from '@deployer/auth/authz'
 import { installAuthzBootReadiness } from '@deployer/shared/core/authz/boot-invariant'
 
@@ -75,19 +79,25 @@ export class RoleSeeder implements OnApplicationBootstrap {
 
     async onApplicationBootstrap(): Promise<void> {
         const rows = systemRolesAsRows()
-        await upsertRoles(this.database.db, rows)
         const templates = systemRoleTemplatesAsRows()
-        await upsertRoleTemplates(this.database.db, templates)
-        this.logger.log(
-            `roles: ${String(rows.length)} built-in roles synchronised, ${String(templates.length)} templates`
+        const database = this.database
+        const logger = this.logger
+        // Nest's lifecycle hook is a Promise boundary; bridge the Effect-native DB work once here.
+        const activeOwners = await runPromiseUnwrapped(
+            Effect.gen(function* () {
+                yield* upsertRoles(database, rows)
+                yield* upsertRoleTemplates(database, templates)
+                yield* Effect.sync(() => {
+                    logger.log(
+                        `roles: ${String(rows.length)} built-in roles synchronised, ${String(templates.length)} templates`
+                    )
+                })
+                // A catalogue without a usable owner is a lock-out waiting to happen: say so at boot, loudly, instead of
+                // serving a platform nobody can administer. Readiness consumes this (`SEC-081`); recovery is the host CLI.
+                return yield* countActiveUsersWithRole(database, 'superAdmin')
+            })
         )
 
-        // A catalogue without a usable owner is a lock-out waiting to happen: say so at boot, loudly, instead of
-        // serving a platform nobody can administer. Readiness consumes this (`SEC-081`); recovery is the host CLI.
-        const activeOwners = await countActiveUsersWithRole(
-            this.database.db,
-            'superAdmin'
-        )
         const readiness = installAuthzBootReadiness({
             roles: rows.map((row) => ({
                 name: row.name,

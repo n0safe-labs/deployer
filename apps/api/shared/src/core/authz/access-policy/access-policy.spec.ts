@@ -1,4 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { Effect } from 'effect'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Actor, Scope } from '@deployer/auth/authz'
+import type { PermissionStore } from '@deployer/auth/permissions'
 
 import {
     accessPolicy,
@@ -9,6 +13,12 @@ import {
     roleTableStore,
 } from './access-policy'
 import { clearRoleSnapshot, installRoleSnapshot } from '../role-catalog/role-catalog'
+
+const readCapabilities = (
+    store: PermissionStore,
+    actor: Actor,
+    scope: Scope
+) => Effect.runPromise(store.capabilities(actor, scope))
 
 /**
  * The gate's capability source (`SEC-062`), which is where an enforcement flip actually gets its answers.
@@ -27,10 +37,10 @@ describe('roleTableStore', () => {
     it('answers a platform role from the shipped table before any snapshot exists', async () => {
         const store = roleTableStore()
 
-        const admin = await store.capabilities(actor('superAdmin'), {
+        const admin = await readCapabilities(store, actor('superAdmin'), {
             kind: 'platform',
         })
-        const viewer = await store.capabilities(actor('viewer'), {
+        const viewer = await readCapabilities(store, actor('viewer'), {
             kind: 'platform',
         })
 
@@ -44,7 +54,7 @@ describe('roleTableStore', () => {
             { name: 'support', permissions: ['audit:read', 'user:list'] },
         ])
 
-        const capabilities = await roleTableStore().capabilities(
+        const capabilities = await readCapabilities(roleTableStore(),
             actor('support'),
             { kind: 'platform' }
         )
@@ -57,7 +67,7 @@ describe('roleTableStore', () => {
 
         // Even the highest platform role gets no project capability from here. A project-scoped declaration under
         // `enforce` is therefore a denial — fail-closed, and the reason those routes stay with their owning service.
-        const superAdmin = await store.capabilities(actor('superAdmin'), {
+        const superAdmin = await readCapabilities(store, actor('superAdmin'), {
             kind: 'project',
             id: 'p-1',
         })
@@ -89,7 +99,7 @@ describe('roleTableStore', () => {
             ]
         )
 
-        const capability = await roleTableStore().capabilities(actor('user'), {
+        const capability = await readCapabilities(roleTableStore(), actor('user'), {
             kind: 'project',
             id: 'p-1',
         })
@@ -120,7 +130,7 @@ describe('roleTableStore', () => {
             ]
         )
 
-        const capability = await roleTableStore().capabilities(actor('user'), {
+        const capability = await readCapabilities(roleTableStore(), actor('user'), {
             kind: 'project',
             id: 'p-1',
         })
@@ -151,7 +161,7 @@ describe('roleTableStore', () => {
             ]
         )
 
-        const capability = await roleTableStore().capabilities(actor('user'), {
+        const capability = await readCapabilities(roleTableStore(), actor('user'), {
             kind: 'project',
             id: 'p-1',
         })
@@ -164,7 +174,7 @@ describe('roleTableStore', () => {
             { name: 'support', permissions: ['audit:read'] },
         ])
 
-        const capabilities = await roleTableStore().capabilities(
+        const capabilities = await readCapabilities(roleTableStore(),
             actor('deleted-role'),
             { kind: 'platform' }
         )
@@ -177,7 +187,7 @@ describe('roleTableStore', () => {
         expect(readSnapshot).toBeDefined()
         if (readSnapshot === undefined) throw new Error('no snapshot source')
 
-        const before = await readSnapshot()
+        const before = await Effect.runPromise(readSnapshot())
         expect(before.epoch).toBe(0)
         expect(before.roles.some((role) => role.name === 'superAdmin')).toBe(
             true
@@ -186,7 +196,7 @@ describe('roleTableStore', () => {
         installRoleSnapshot(11, [
             { name: 'support', permissions: ['audit:read'] },
         ])
-        const after = await readSnapshot()
+        const after = await Effect.runPromise(readSnapshot())
         expect(after).toEqual({
             epoch: 11,
             roles: [
@@ -205,7 +215,7 @@ describe('roleTableStore', () => {
             { name: 'viewer', permissions: ['project:read', 'user:list'] },
         ])
 
-        const capabilities = await roleTableStore().capabilities(
+        const capabilities = await readCapabilities(roleTableStore(),
             {
                 id: 'u1',
                 role: 'viewer',
@@ -250,15 +260,15 @@ describe('roleTableStore', () => {
             permissions: ['service:deploy' as const],
         }
 
-        const outside = await roleTableStore().capabilities(
+        const outside = await readCapabilities(roleTableStore(),
             { id: 'u1', role: 'release-manager', credential },
             { kind: 'platform' }
         )
-        const other = await roleTableStore().capabilities(
+        const other = await readCapabilities(roleTableStore(),
             { id: 'u1', role: 'release-manager', credential },
             { kind: 'project', id: 'p-2' }
         )
-        const inside = await roleTableStore().capabilities(
+        const inside = await readCapabilities(roleTableStore(),
             { id: 'u1', role: 'release-manager', credential },
             { kind: 'project', id: 'p-1' }
         )
@@ -282,11 +292,11 @@ describe('roleTableStore', () => {
             projects: [],
         })
 
-        const outstanding = await roleTableStore().capabilities(
+        const outstanding = await readCapabilities(roleTableStore(),
             { id: 'u1', role: 'operator', mfa: { totp: true, passkey: false } },
             { kind: 'platform' }
         )
-        const satisfied = await roleTableStore().capabilities(
+        const satisfied = await readCapabilities(roleTableStore(),
             { id: 'u1', role: 'operator', mfa: { totp: false, passkey: true } },
             { kind: 'platform' }
         )
@@ -299,14 +309,14 @@ describe('roleTableStore', () => {
     it('applies the key ceiling to a scope source union too (SEC-059)', async () => {
         const sourceStore = {
             capabilities: () =>
-                Promise.resolve({
+                Effect.succeed({
                     permissions: ['service:deploy' as const],
                     sources: ['project membership'],
                 }),
         }
         const store = actorCeilingStore(sourceStore)
 
-        const outside = await store.capabilities(
+        const outside = await readCapabilities(store,
             {
                 id: 'u1',
                 role: 'operator',
@@ -318,7 +328,7 @@ describe('roleTableStore', () => {
             },
             { kind: 'environment', id: 'e-9' }
         )
-        const inside = await store.capabilities(
+        const inside = await readCapabilities(store,
             {
                 id: 'u1',
                 role: 'operator',
@@ -341,6 +351,59 @@ describe('roleTableStore', () => {
  * declares access. A settings row is data — an operator can type `enforce` before the coverage exists — so the policy
  * clamps it to `shadow` instead of turning an undeclared procedure into a lockout.
  */
+describe('authz init log is once per process', () => {
+    const AUTHZ_INIT_LOG_KEY = Symbol.for(
+        'deployer.authz.access-policy.init-log'
+    )
+
+    beforeEach(() => {
+        delete (globalThis as Record<symbol, unknown>)[AUTHZ_INIT_LOG_KEY]
+    })
+
+    afterEach(() => {
+        delete (globalThis as Record<symbol, unknown>)[AUTHZ_INIT_LOG_KEY]
+        vi.restoreAllMocks()
+        const previous = process.env.AUTHZ_MODE
+        if (previous === undefined) delete process.env.AUTHZ_MODE
+        else process.env.AUTHZ_MODE = previous
+    })
+
+    it('logs the resolved mode only once across repeated policy reads', () => {
+        const debug = vi
+            .spyOn(console, 'debug')
+            .mockImplementation(() => undefined)
+        const previous = process.env.AUTHZ_MODE
+        process.env.AUTHZ_MODE = 'shadow'
+        try {
+            const first = accessPolicy()
+            const second = accessPolicy()
+            expect(first.mode).toBe(second.mode)
+            expect(debug).toHaveBeenCalledTimes(1)
+            expect(String(debug.mock.calls[0]?.[0])).toContain('[authz] mode')
+        } finally {
+            if (previous === undefined) delete process.env.AUTHZ_MODE
+            else process.env.AUTHZ_MODE = previous
+        }
+    })
+
+    it('warns about an invalid mode only once per process', () => {
+        const warn = vi
+            .spyOn(console, 'warn')
+            .mockImplementation(() => undefined)
+        const previous = process.env.AUTHZ_MODE
+        process.env.AUTHZ_MODE = 'bogus'
+        try {
+            accessPolicy()
+            accessPolicy()
+            expect(warn).toHaveBeenCalledTimes(1)
+            expect(String(warn.mock.calls[0]?.[0])).toContain('[authz]')
+        } finally {
+            if (previous === undefined) delete process.env.AUTHZ_MODE
+            else process.env.AUTHZ_MODE = previous
+        }
+    })
+})
+
 describe('per-area enforce is gated on proved coverage', () => {
     afterEach(() => {
         installAuthzSettings({})

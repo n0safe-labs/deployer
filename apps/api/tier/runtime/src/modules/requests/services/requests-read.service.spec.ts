@@ -75,25 +75,26 @@ function setup(options?: {
         (
             _filters: RequestEventFilters,
             _limit: number
-        ): Promise<readonly RequestEventRecord[]> =>
-            Promise.resolve(options?.rows ?? [])
+        ): Effect.Effect<readonly RequestEventRecord[]> =>
+            Effect.succeed(options?.rows ?? [])
     )
     const repository = {
         listEvents,
-        latestOccurredAt: vi.fn(() => Promise.resolve(options?.latest ?? null)),
+        latestOccurredAt: vi.fn(() => Effect.succeed(options?.latest ?? null)),
         listEventsSince: vi.fn(
             (
                 _filters: RequestEventFilters,
                 _since: Date,
                 _limit: number
-            ): Promise<readonly RequestEventRecord[]> => Promise.resolve([])
+            ): Effect.Effect<readonly RequestEventRecord[]> =>
+                Effect.succeed([])
         ),
-        captureIds: vi.fn(() => Promise.resolve(new Set<string>())),
-        recordEvents: vi.fn(() => Promise.resolve(0)),
-        recordCaptures: vi.fn(() => Promise.resolve(0)),
-        findEvent: vi.fn(() => Promise.resolve(null)),
-        findCapture: vi.fn(() => Promise.resolve(null)),
-        prune: vi.fn(() => Promise.resolve(undefined)),
+        captureIds: vi.fn(() => Effect.succeed(new Set<string>())),
+        recordEvents: vi.fn(() => Effect.succeed(0)),
+        recordCaptures: vi.fn(() => Effect.succeed(0)),
+        findEvent: vi.fn(() => Effect.succeed(null)),
+        findCapture: vi.fn(() => Effect.succeed(null)),
+        prune: vi.fn(() => Effect.void),
     }
     const source: TraefikAccessLogSourceShape = {
         discover: vi.fn(() =>
@@ -184,8 +185,7 @@ describe('RequestsReadService', () => {
                 method: 'GET',
                 statusClass: '2xx',
             }),
-            REQUEST_EVENT_MAX_ROWS + 1,
-            expect.any(AbortSignal)
+            REQUEST_EVENT_MAX_ROWS + 1
         )
     })
 
@@ -286,8 +286,8 @@ describe('RequestsReadService', () => {
             })
             const { run, listEvents } = setup()
             vi.mocked(listEvents)
-                .mockResolvedValueOnce([newest, older])
-                .mockResolvedValueOnce([older])
+                .mockReturnValueOnce(Effect.succeed([newest, older]))
+                .mockReturnValueOnce(Effect.succeed([older]))
 
             const read = await run(
                 query({
@@ -311,8 +311,7 @@ describe('RequestsReadService', () => {
                     before: newest.occurredAt,
                     beforeId: newest.id,
                 }),
-                2,
-                expect.any(AbortSignal)
+                2
             )
         })
 
@@ -330,9 +329,11 @@ describe('RequestsReadService', () => {
         it('passes the caller filters and starts at the reconnect cursor', async () => {
             const { runStream, repository } = setup()
             const since = new Date('2026-12-08T11:58:00.000Z')
-            vi.mocked(repository.listEventsSince).mockResolvedValue([
-                event({ id: 'live-1', occurredAt: since }),
-            ])
+            vi.mocked(repository.listEventsSince).mockReturnValue(
+                Effect.succeed([
+                    event({ id: 'live-1', occurredAt: since }),
+                ])
+            )
 
             const events = await runStream({
                 host: 'API.EXAMPLE.COM',
@@ -347,8 +348,7 @@ describe('RequestsReadService', () => {
                     statusClass: '2xx',
                 }),
                 since,
-                500,
-                expect.any(AbortSignal)
+                500
             )
         })
 
@@ -363,8 +363,8 @@ describe('RequestsReadService', () => {
             // already ten seconds old; poll 2 must still see it. Advancing the
             // cursor to `now` on the empty poll is what used to lose it.
             vi.mocked(repository.listEventsSince)
-                .mockResolvedValueOnce([])
-                .mockResolvedValueOnce([late])
+                .mockReturnValueOnce(Effect.succeed([]))
+                .mockReturnValueOnce(Effect.succeed([late]))
 
             const events = await runStream({})
 
@@ -376,23 +376,23 @@ describe('RequestsReadService', () => {
                 1,
                 expect.anything(),
                 latest,
-                500,
-                expect.any(AbortSignal)
+                500
             )
             expect(repository.listEventsSince).toHaveBeenNthCalledWith(
                 2,
                 expect.anything(),
                 latest,
-                500,
-                expect.any(AbortSignal)
+                500
             )
         })
 
         it('starts at now when the store has no event to anchor on', async () => {
             const { runStream, repository } = setup({ latest: null })
-            vi.mocked(repository.listEventsSince).mockResolvedValue([
-                event({ id: 'first-row', occurredAt: new Date(NOW) }),
-            ])
+            vi.mocked(repository.listEventsSince).mockReturnValue(
+                Effect.succeed([
+                    event({ id: 'first-row', occurredAt: new Date(NOW) }),
+                ])
+            )
 
             const events = await runStream({})
 
@@ -400,17 +400,18 @@ describe('RequestsReadService', () => {
             expect(repository.listEventsSince).toHaveBeenCalledWith(
                 expect.anything(),
                 new Date(NOW),
-                500,
-                expect.any(AbortSignal)
+                500
             )
         })
 
         it('deduplicates an overlapping reconnect window by event id', async () => {
             const { runStream, repository } = setup()
             const since = new Date('2026-12-08T11:58:00.000Z')
-            vi.mocked(repository.listEventsSince).mockResolvedValue([
-                event({ id: 'same-event', occurredAt: since }),
-            ])
+            vi.mocked(repository.listEventsSince).mockReturnValue(
+                Effect.succeed([
+                    event({ id: 'same-event', occurredAt: since }),
+                ])
+            )
 
             const first = await runStream({ since })
             const replay = await runStream({ since })

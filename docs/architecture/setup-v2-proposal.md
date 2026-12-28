@@ -1,7 +1,8 @@
 # Setup v2 — one cluster, many nodes, one setup
 
 Status: **proposed**. Phase A (the new setup app and its configure-first flow) is built and
-tested; phases B to D are not started. No express path: setup stays a configuration, with
+tested; provisioning now runs in-process in the orchestrator rather than as a one-shot
+identity job; phases C to D are not started. No express path: setup stays a configuration, with
 every choice visible and explained.
 
 ## What is wrong with setup today
@@ -17,16 +18,16 @@ every choice visible and explained.
 ## Target
 
 ```
- setup app ──► orchestrator ──► one-shot "provision" job (svc-identity image)
- (presents)    (owns the run,     migrations + admin; the orchestrator stays DB-less
-                the spec, the     (docs/architecture/14-orchestrator.md §14.2)
+ setup app ──► orchestrator ──► in-process provisioning (global ops baseline,
+ (presents)    (owns the run,     split service DBs, mandatory platform_db,
+                the spec,         admin seed into identity_db)
                 events)
 ```
 
 ### 1. The cluster spec
 
 The founding node writes one document: cluster **name**, the founder's role policy, database
-mode, dashboard on or off, and (later) the base domain. Numbered revisions, signed by the
+choice, dashboard on or off, and (later) the base domain. Numbered revisions, signed by the
 orchestrator leader. The admin is identity, not spec: it lives in the database.
 
 - Before the database exists, the founder's `node_config` holds the spec.
@@ -48,8 +49,8 @@ Steps that can be repeated safely, each with a check: swarm, database, migration
 services, ingress, verify. One event stream. A failed step is retried from that step. The setup
 app talks to the orchestrator only; `bff` loses its setup module and bootstrap duty.
 
-The admin password passes from the setup app to the orchestrator to the job once, in memory, and
-is never persisted or logged.
+The admin password passes from the setup app to the orchestrator to in-process provisioning
+once, in memory, and is never persisted or logged.
 
 ### 4. Setup and cluster settings are one surface
 
@@ -74,7 +75,7 @@ New platform: **Start → Server → Database → Admin → Review**. Joining: *
 | Phase | What | Backend change |
 |---|---|---|
 | A | The configure-first flow on the new design (done) | none |
-| B | Provisioning as a one-shot job run by the orchestrator; retire bff's setup and bootstrap duties | yes |
+| B | Provisioning in-process in the orchestrator (global ops baseline, split service DBs, mandatory platform_db, identity admin seed); retire bff's setup and bootstrap duties | yes |
 | C | The cluster spec with a **name** field, replicated revisions, signed join codes | yes |
 | D | Setup and cluster settings as one screen | small |
 
@@ -86,8 +87,11 @@ B before C: B removes duplicated backend and makes the run resumable; C builds o
    code something to say, and gives the dashboard a title.
 2. **Where the spec lives.** Recommended: the global database once it exists (the founder holds
    it before). The alternative, broadcasting over the mesh, has no single source of truth.
-3. **How the orchestrator runs the install without a database.** Recommended: a one-shot job on
-   the identity image. The alternative, giving the orchestrator a database, breaks the gate-first
+3. **How the orchestrator runs the install without a pre-existing database.** Recommended:
+   in-process provisioning in the orchestrator (`InstallJobService.runLocalProvisioning` +
+   `ServiceDatabaseProvisioner`): global ops baseline, all five split service databases,
+   mandatory `platform_db`, and the admin seed into `identity_db`. The alternative, giving
+   the orchestrator's normal runtime a persistent database connection, breaks the gate-first
    design in §14.2.
 4. **Whether a join code replaces the raw swarm token.** Recommended: yes, keeping a raw-token
    paste as a fallback for clusters that predate join codes.
@@ -96,6 +100,7 @@ B before C: B removes duplicated backend and makes the run resumable; C builds o
 
 - How far `fleet`'s enrollment and admission modules already cover a signed join code. They
   exist (`cluster/enrollment`, mesh join tokens, guest admissions); I have not read them closely.
-- How a job image is scheduled by the orchestrator in the compose profile versus swarm.
+- How the orchestrator's in-process provisioning is coordinated in the compose profile versus
+  swarm.
 - Whether the orchestrator leader election (`ControlPlaneLeaderService`) is available before
   the cluster has a database.

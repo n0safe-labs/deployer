@@ -11,13 +11,21 @@ import {
     type StorageBucketBackend,
     type StorageBucketStatus,
 } from '@deployer/schema/global/platform/index'
-import { services } from '@deployer/schema/global/project/deployment'
+import {
+    databaseTransaction,
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    projectInternalReadsContract,
+    type PeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
-import { RuntimeDb } from '../../../../core/database/runtime-db'
 import {
     RuntimeConflict,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
+import { deploymentPeerReadsFromContext } from '../../peer-reads/deployment-peer-reads'
 
 /**
  * A bucket as the runtime holds it. `endpoint` is the INTERNAL provisioning
@@ -190,37 +198,41 @@ export function toStorageBucketRecord(row: SafeRow): StorageBucketRecord {
 }
 
 export class StorageBucketRepositoryImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     insert(input: StorageBucketInsert) {
         return wrap(
             'Failed to create the storage bucket row',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const now = new Date()
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(storageBuckets)
-                        .values({
-                            id: randomUUID(),
-                            projectId: input.projectId,
-                            name: input.name,
-                            backend: input.backend,
-                            endpoint: input.endpoint,
-                            region: input.region,
-                            bucketName: input.bucketName,
-                            prefix: input.prefix,
-                            forcePathStyle: input.forcePathStyle,
-                            accessKeyId: input.accessKeyId,
-                            secretAccessKeySealed: input.sealedSecret,
-                            status: input.status,
-                            cors: input.cors,
-                            lifecycle: input.lifecycle,
-                            retentionDays: input.retentionDays,
-                            createdAt: now,
-                            updatedAt: now,
-                        })
-                        .returning(SAFE_COLUMNS)
-                    return created ?? null
-                })
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(storageBuckets)
+                            .values({
+                                id: randomUUID(),
+                                projectId: input.projectId,
+                                name: input.name,
+                                backend: input.backend,
+                                endpoint: input.endpoint,
+                                region: input.region,
+                                bucketName: input.bucketName,
+                                prefix: input.prefix,
+                                forcePathStyle: input.forcePathStyle,
+                                accessKeyId: input.accessKeyId,
+                                secretAccessKeySealed: input.sealedSecret,
+                                status: input.status,
+                                cors: input.cors,
+                                lifecycle: input.lifecycle,
+                                retentionDays: input.retentionDays,
+                                createdAt: now,
+                                updatedAt: now,
+                            })
+                            .returning(SAFE_COLUMNS)
+                        return created ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -237,15 +249,19 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to read the storage bucket',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select(SAFE_COLUMNS)
-                        .from(storageBuckets)
-                        .where(eq(storageBuckets.id, id))
-                        .limit(1)
-                    return row === undefined ? null : toStorageBucketRecord(row)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select(SAFE_COLUMNS)
+                            .from(storageBuckets)
+                            .where(eq(storageBuckets.id, id))
+                            .limit(1)
+                        return row === undefined
+                            ? null
+                            : toStorageBucketRecord(row)
+                    })
+                )
             })
         )
     }
@@ -255,24 +271,27 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to read the storage bucket credential',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(storageBuckets)
-                        .where(eq(storageBuckets.id, id))
-                        .limit(1)
-                    if (row === undefined) return null
-                    return {
-                        ...toStorageBucketRecord({
-                            ...row,
-                            hasSecret:
-                                row.secretAccessKeySealed.trim().length > 0,
-                        }),
-                        sealedSecret: row.secretAccessKeySealed,
-                        revokedAccessKeyIds: row.revokedAccessKeyIds,
-                    }
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(storageBuckets)
+                            .where(eq(storageBuckets.id, id))
+                            .limit(1)
+                        if (row === undefined) return null
+                        return {
+                            ...toStorageBucketRecord({
+                                ...row,
+                                hasSecret:
+                                    row.secretAccessKeySealed.trim().length >
+                                    0,
+                            }),
+                            sealedSecret: row.secretAccessKeySealed,
+                            revokedAccessKeyIds: row.revokedAccessKeyIds,
+                        }
+                    })
+                )
             })
         )
     }
@@ -281,15 +300,19 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to read the storage bucket',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select(SAFE_COLUMNS)
-                        .from(storageBuckets)
-                        .where(eq(storageBuckets.name, name))
-                        .limit(1)
-                    return row === undefined ? null : toStorageBucketRecord(row)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select(SAFE_COLUMNS)
+                            .from(storageBuckets)
+                            .where(eq(storageBuckets.name, name))
+                            .limit(1)
+                        return row === undefined
+                            ? null
+                            : toStorageBucketRecord(row)
+                    })
+                )
             })
         )
     }
@@ -298,16 +321,20 @@ export class StorageBucketRepositoryImpl {
     findServiceProjectId(serviceId: string) {
         return wrap(
             'Failed to read the service project',
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select({ projectId: services.projectId })
-                        .from(services)
-                        .where(eq(services.id, serviceId))
-                        .limit(1)
-                    return row?.projectId ?? null
-                })
+            Effect.gen({ self: this }, function* () {
+                const peer =
+                    this.peer ??
+                    (yield* deploymentPeerReadsFromContext())
+                const { services } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) =>
+                        client.serviceRefs({ ids: [serviceId], limit: 1 })
+                )
+                return (
+                    services.find((row) => row.id === serviceId)?.projectId ??
+                    null
+                )
             })
         )
     }
@@ -317,20 +344,24 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to read the owning storage bucket',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select(SAFE_COLUMNS)
-                        .from(storageBuckets)
-                        .where(
-                            and(
-                                eq(storageBuckets.endpoint, endpoint),
-                                eq(storageBuckets.bucketName, bucketName)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select(SAFE_COLUMNS)
+                            .from(storageBuckets)
+                            .where(
+                                and(
+                                    eq(storageBuckets.endpoint, endpoint),
+                                    eq(storageBuckets.bucketName, bucketName)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return row === undefined ? null : toStorageBucketRecord(row)
-                })
+                            .limit(1)
+                        return row === undefined
+                            ? null
+                            : toStorageBucketRecord(row)
+                    })
+                )
             })
         )
     }
@@ -339,44 +370,48 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to list storage buckets',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const conditions: SQL[] = []
-                    if (filter.projectId !== undefined) {
-                        conditions.push(
-                            eq(storageBuckets.projectId, filter.projectId)
-                        )
-                    }
-                    if (filter.status !== undefined) {
-                        conditions.push(
-                            eq(storageBuckets.status, filter.status)
-                        )
-                    }
-                    if (filter.name !== undefined) {
-                        conditions.push(
-                            ilike(storageBuckets.name, `%${filter.name}%`)
-                        )
-                    }
-                    const where =
-                        conditions.length === 0 ? sql`true` : and(...conditions)
-                    const rows = await db
-                        .select(SAFE_COLUMNS)
-                        .from(storageBuckets)
-                        .where(where)
-                        .orderBy(desc(storageBuckets.createdAt))
-                        .limit(filter.limit)
-                        .offset(filter.offset)
-                    const [count] = await db
-                        .select({
-                            total: sql<number>`count(*)::int`,
-                        })
-                        .from(storageBuckets)
-                        .where(where)
-                    return {
-                        data: rows.map(toStorageBucketRecord),
-                        total: count?.total ?? 0,
-                    }
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const conditions: SQL[] = []
+                        if (filter.projectId !== undefined) {
+                            conditions.push(
+                                eq(storageBuckets.projectId, filter.projectId)
+                            )
+                        }
+                        if (filter.status !== undefined) {
+                            conditions.push(
+                                eq(storageBuckets.status, filter.status)
+                            )
+                        }
+                        if (filter.name !== undefined) {
+                            conditions.push(
+                                ilike(storageBuckets.name, `%${filter.name}%`)
+                            )
+                        }
+                        const where =
+                            conditions.length === 0
+                                ? sql`true`
+                                : and(...conditions)
+                        const rows = yield* db
+                            .select(SAFE_COLUMNS)
+                            .from(storageBuckets)
+                            .where(where)
+                            .orderBy(desc(storageBuckets.createdAt))
+                            .limit(filter.limit)
+                            .offset(filter.offset)
+                        const [count] = yield* db
+                            .select({
+                                total: sql<number>`count(*)::int`,
+                            })
+                            .from(storageBuckets)
+                            .where(where)
+                        return {
+                            data: rows.map(toStorageBucketRecord),
+                            total: count?.total ?? 0,
+                        }
+                    })
+                )
             })
         )
     }
@@ -385,7 +420,7 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to update the storage bucket',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const set: Partial<typeof storageBuckets.$inferInsert> = {
                     updatedAt: new Date(),
                 }
@@ -404,14 +439,16 @@ export class StorageBucketRepositoryImpl {
                 if (patch.lastError !== undefined)
                     set.lastError = patch.lastError
 
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(storageBuckets)
-                        .set(set)
-                        .where(eq(storageBuckets.id, id))
-                        .returning(SAFE_COLUMNS)
-                    return updated ?? null
-                })
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(storageBuckets)
+                            .set(set)
+                            .where(eq(storageBuckets.id, id))
+                            .returning(SAFE_COLUMNS)
+                        return updated ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -436,10 +473,10 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to record storage bucket usage',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) =>
-                    db.transaction(async (tx) => {
-                        const [updated] = await tx
+                const database = yield* DatabasePort
+                const row = yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* tx
                             .update(storageBuckets)
                             .set({
                                 sizeBytes: usage.sizeBytes,
@@ -450,7 +487,7 @@ export class StorageBucketRepositoryImpl {
                             .where(eq(storageBuckets.id, id))
                             .returning(SAFE_COLUMNS)
                         if (updated === undefined) return null
-                        await tx.insert(storageBucketUsageSamples).values({
+                        yield* tx.insert(storageBucketUsageSamples).values({
                             id: randomUUID(),
                             bucketId: id,
                             measuredAt: usage.measuredAt,
@@ -476,24 +513,35 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to read storage bucket usage samples',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select({
-                            measuredAt: storageBucketUsageSamples.measuredAt,
-                            sizeBytes: storageBucketUsageSamples.sizeBytes,
-                            objectCount: storageBucketUsageSamples.objectCount,
-                        })
-                        .from(storageBucketUsageSamples)
-                        .where(eq(storageBucketUsageSamples.bucketId, bucketId))
-                        .orderBy(desc(storageBucketUsageSamples.measuredAt))
-                        .limit(limit)
-                    return rows.map((row) => ({
-                        measuredAt: row.measuredAt,
-                        sizeBytes: row.sizeBytes,
-                        objectCount: row.objectCount,
-                    }))
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                measuredAt:
+                                    storageBucketUsageSamples.measuredAt,
+                                sizeBytes: storageBucketUsageSamples.sizeBytes,
+                                objectCount:
+                                    storageBucketUsageSamples.objectCount,
+                            })
+                            .from(storageBucketUsageSamples)
+                            .where(
+                                eq(
+                                    storageBucketUsageSamples.bucketId,
+                                    bucketId
+                                )
+                            )
+                            .orderBy(
+                                desc(storageBucketUsageSamples.measuredAt)
+                            )
+                            .limit(limit)
+                        return rows.map((row) => ({
+                            measuredAt: row.measuredAt,
+                            sizeBytes: row.sizeBytes,
+                            objectCount: row.objectCount,
+                        }))
+                    })
+                )
             })
         )
     }
@@ -503,26 +551,29 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to read storage bucket measurement candidates',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(storageBuckets)
-                        .where(
-                            sql`${storageBuckets.status} in ('ready', 'degraded')`
-                        )
-                        .orderBy(desc(storageBuckets.updatedAt))
-                        .limit(limit)
-                    return rows.map((row) => ({
-                        ...toStorageBucketRecord({
-                            ...row,
-                            hasSecret:
-                                row.secretAccessKeySealed.trim().length > 0,
-                        }),
-                        sealedSecret: row.secretAccessKeySealed,
-                        revokedAccessKeyIds: row.revokedAccessKeyIds,
-                    }))
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(storageBuckets)
+                            .where(
+                                sql`${storageBuckets.status} in ('ready', 'degraded')`
+                            )
+                            .orderBy(desc(storageBuckets.updatedAt))
+                            .limit(limit)
+                        return rows.map((row) => ({
+                            ...toStorageBucketRecord({
+                                ...row,
+                                hasSecret:
+                                    row.secretAccessKeySealed.trim().length >
+                                    0,
+                            }),
+                            sealedSecret: row.secretAccessKeySealed,
+                            revokedAccessKeyIds: row.revokedAccessKeyIds,
+                        }))
+                    })
+                )
             })
         )
     }
@@ -531,14 +582,16 @@ export class StorageBucketRepositoryImpl {
         return wrap(
             'Failed to remove the storage bucket row',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .delete(storageBuckets)
-                        .where(eq(storageBuckets.id, id))
-                        .returning({ id: storageBuckets.id })
-                    return row !== undefined
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .delete(storageBuckets)
+                            .where(eq(storageBuckets.id, id))
+                            .returning({ id: storageBuckets.id })
+                        return row !== undefined
+                    })
+                )
             })
         )
     }

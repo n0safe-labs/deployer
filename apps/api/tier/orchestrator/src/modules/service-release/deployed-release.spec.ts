@@ -425,6 +425,18 @@ describe('deployedEnvSeed', () => {
         'DEPLOYER_SVC_HEALTH_VERSION',
         'DEPLOYER_SVC_HEALTH_IMAGE',
         'DEPLOYER_SVC_IDENTITY_IMAGE',
+        'DEPLOYER_SVC_JOBS_IMAGE',
+        'DEPLOYER_SVC_JOBS_VERSION',
+        'DEPLOYER_SVC_AGENT_IMAGE',
+        'DEPLOYER_SVC_AGENT_VERSION',
+        'DEPLOYER_WORKER_EXECUTION_IMAGE',
+        'DEPLOYER_WORKER_EXECUTION_VERSION',
+        'DEPLOYER_WORKER_DELIVERY_IMAGE',
+        'DEPLOYER_WORKER_DELIVERY_VERSION',
+        'DEPLOYER_WORKER_MAINTENANCE_IMAGE',
+        'DEPLOYER_WORKER_MAINTENANCE_VERSION',
+        'DEPLOYER_WORKER_RECONCILIATION_IMAGE',
+        'DEPLOYER_WORKER_RECONCILIATION_VERSION',
         'DEPLOYER_BFF_IMAGE',
     ] as const
 
@@ -443,7 +455,8 @@ describe('deployedEnvSeed', () => {
             run()
         } finally {
             for (const [key, value] of saved) {
-                if (value === undefined) Reflect.deleteProperty(process.env, key)
+                if (value === undefined)
+                    Reflect.deleteProperty(process.env, key)
                 else process.env[key] = value
             }
         }
@@ -456,6 +469,8 @@ describe('deployedEnvSeed', () => {
                 DEPLOYER_SVC_HEALTH_VERSION: '3.1.0',
                 DEPLOYER_SVC_HEALTH_IMAGE: 'registry/health:3',
                 DEPLOYER_SVC_IDENTITY_IMAGE: 'registry/identity:3',
+                DEPLOYER_WORKER_EXECUTION_IMAGE: 'registry/execution-worker:3',
+                DEPLOYER_WORKER_EXECUTION_VERSION: '3.1.0',
                 DEPLOYER_BFF_IMAGE: 'registry/bff:3',
             },
             () => {
@@ -471,6 +486,11 @@ describe('deployedEnvSeed', () => {
                         name: 'identity',
                         version: '3.0.0',
                         image: 'registry/identity:3',
+                    },
+                    {
+                        name: 'execution-worker',
+                        version: '3.1.0',
+                        image: 'registry/execution-worker:3',
                     },
                     {
                         name: 'bff',
@@ -510,7 +530,11 @@ describe('mergeDeployedService', () => {
             releaseVersion: '1.0.0',
             services: [
                 { name: 'bff', version: '1.0.0', image: 'registry/bff:1' },
-                { name: 'health', version: '1.0.0', image: 'registry/health:1' },
+                {
+                    name: 'health',
+                    version: '1.0.0',
+                    image: 'registry/health:1',
+                },
             ],
         }
         const merged = mergeDeployedService(current, {

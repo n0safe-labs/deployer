@@ -13,19 +13,16 @@
  * never "everyone's".
  */
 import { Context, Effect } from 'effect'
-import { and, eq } from 'drizzle-orm'
-
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { ProjectRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
-import { organizationMember } from '@deployer/schema/global/identity/index'
-import { services } from '@deployer/schema/global/project/deployment'
-import type { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import {
+    identityInternalReadsContract,
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
-
-import { RuntimeDatabasePort } from '../../../../../../core/database/runtime-db'
 import {
     RuntimeForbidden,
     RuntimeInvalid,
@@ -74,10 +71,7 @@ export type ContainerTenancyShape = {
     ) => Effect.Effect<
         void,
         RuntimeForbidden | RuntimeNotFound | RuntimeInvalid,
-        | DockerEngine
-        | ProjectAccessService
-        | ProjectAccessRepository
-        | RuntimeDatabasePort
+        DockerEngine
     >
 }
 
@@ -86,8 +80,11 @@ export class ContainerTenancy extends Context.Service<
     ContainerTenancyShape
 >()('runtime/ContainerTenancy') {
     static readonly live = class ContainerTenancyImpl implements ContainerTenancyShape {
-        assertAccess = (input: ContainerTenancyInput) =>
-            Effect.gen(function* () {
+        constructor(private readonly peer?: PeerReads) {}
+
+        assertAccess = (input: ContainerTenancyInput) => {
+            const peerReads = this.peer
+            return Effect.gen(function* () {
                 const docker = yield* DockerEngine
                 const inspected = yield* docker.containers
                     .inspect(input.containerId)
@@ -126,51 +123,55 @@ export class ContainerTenancy extends Context.Service<
                 // not bypass this: operators switch organizations instead.
                 const serviceId = labels['deployer.service_id']
                 if (serviceId !== undefined && serviceId !== '') {
-                    const database = yield* RuntimeDatabasePort
                     const organizationId = currentOrganizationId()
-                    const [service] = yield* fromAbortable(
-                        () =>
-                            database.db
-                                .select({
-                                    organizationId: services.organizationId,
+                    const peer = yield* requirePeerReads(peerReads).pipe(
+                        Effect.mapError(
+                            (cause) =>
+                                new RuntimeInvalid({
+                                    reason: `Service tenant check failed: ${String(cause)}`,
                                 })
-                                .from(services)
-                                .where(eq(services.id, serviceId))
-                                .limit(1),
-                        (cause) =>
-                            new RuntimeInvalid({
-                                reason: `Service tenant check failed: ${String(cause)}`,
-                            })
+                        )
                     )
+                    const { services: serviceRows } = yield* peer
+                        .call(
+                            'project',
+                            projectInternalReadsContract,
+                            (client) =>
+                                client.serviceRefs({ ids: [serviceId] })
+                        )
+                        .pipe(
+                            Effect.mapError(
+                                (cause) =>
+                                    new RuntimeInvalid({
+                                        reason: `Service tenant check failed: ${String(cause)}`,
+                                    })
+                            )
+                        )
+                    const [service] = serviceRows
                     if (service?.organizationId !== organizationId) {
                         return yield* new RuntimeNotFound({
                             reason: `Service '${serviceId}' not found`,
                         })
                     }
-                    const [member] = yield* fromAbortable(
-                        () =>
-                            database.db
-                                .select({ id: organizationMember.id })
-                                .from(organizationMember)
-                                .where(
-                                    and(
-                                        eq(
-                                            organizationMember.organizationId,
-                                            organizationId
-                                        ),
-                                        eq(
-                                            organizationMember.userId,
-                                            input.actor.id
-                                        )
-                                    )
-                                )
-                                .limit(1),
-                        (cause) =>
-                            new RuntimeInvalid({
-                                reason: `Organization membership check failed: ${String(cause)}`,
-                            })
-                    )
-                    if (member === undefined) {
+                    const membership = yield* peer
+                        .call(
+                            'identity',
+                            identityInternalReadsContract,
+                            (client) =>
+                                client.organizationMembership({
+                                    organizationId,
+                                    userId: input.actor.id,
+                                })
+                        )
+                        .pipe(
+                            Effect.mapError(
+                                (cause) =>
+                                    new RuntimeInvalid({
+                                        reason: `Organization membership check failed: ${String(cause)}`,
+                                    })
+                            )
+                        )
+                    if (membership.memberId === null) {
                         return yield* new RuntimeForbidden({
                             reason: 'You are not a member of this organization',
                         })
@@ -194,39 +195,59 @@ export class ContainerTenancy extends Context.Service<
                     })
                 }
 
-                const projectAccess = yield* ProjectAccessService
-                yield* projectAccess
-                    .assertProjectAccess(
-                        projectId,
-                        input.actor.id,
-                        input.level === 'read'
-                            ? READ_PROJECT_ROLES
-                            : WRITE_PROJECT_ROLES,
-                        'You do not have permission to act on this project'
+                const peer = yield* requirePeerReads(peerReads).pipe(
+                    Effect.mapError(
+                        (cause) =>
+                            new RuntimeInvalid({
+                                reason: `Project membership could not be checked: ${
+                                    cause instanceof Error
+                                        ? cause.message
+                                        : String(cause)
+                                }`,
+                            })
+                    )
+                )
+                const { access } = yield* peer
+                    .call(
+                        'project',
+                        projectInternalReadsContract,
+                        (client) =>
+                            client.projectAccess({
+                                projectId,
+                                actorId: input.actor.id,
+                            })
                     )
                     .pipe(
-                        Effect.catchTag('ProjectAccessDenied', (error) =>
-                            Effect.fail(
-                                new RuntimeForbidden({
-                                    reason: error.message,
-                                })
-                            )
-                        ),
-                        Effect.catchTag('ProjectNotFound', (error) =>
-                            Effect.fail(
-                                new RuntimeNotFound({
-                                    reason: error.publicMessage(),
-                                })
-                            )
-                        ),
-                        Effect.catchTag('ProjectAccessQueryFailed', (error) =>
-                            Effect.fail(
+                        Effect.mapError(
+                            (cause) =>
                                 new RuntimeInvalid({
-                                    reason: `Project membership could not be checked: ${error.message}`,
+                                    reason: `Project membership could not be checked: ${
+                                        cause instanceof Error
+                                            ? cause.message
+                                            : String(cause)
+                                    }`,
                                 })
-                            )
                         )
                     )
+                if (access === null) {
+                    return yield* new RuntimeNotFound({
+                        reason: `Project ${projectId} not found`,
+                    })
+                }
+                const allowedRoles =
+                    input.level === 'read'
+                        ? READ_PROJECT_ROLES
+                        : WRITE_PROJECT_ROLES
+                const role =
+                    access.ownerId === input.actor.id
+                        ? 'owner'
+                        : (access.collaboratorRole as ProjectRole | null)
+                if (role === null || !allowedRoles.includes(role)) {
+                    return yield* new RuntimeForbidden({
+                        reason: 'You do not have permission to act on this project',
+                    })
+                }
             })
+        }
     }
 }

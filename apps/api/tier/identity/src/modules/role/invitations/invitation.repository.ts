@@ -10,7 +10,13 @@ import {
     user,
 } from '@deployer/schema/global/identity/index'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    StorageFailure,
+    databaseTransaction,
+    storage,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { InvitationRepositoryFailure } from './invitation.errors'
 
@@ -183,14 +189,22 @@ function toRow(
     }
 }
 
-/** One async database boundary; driver errors become the typed failure. */
-function attempt<T>(
-    operation: () => Promise<T>
-): Effect.Effect<T, InvitationRepositoryFailure> {
-    return Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new InvitationRepositoryFailure({ cause }),
-    })
+function toRepositoryFailure(cause: unknown): InvitationRepositoryFailure {
+    return cause instanceof InvitationRepositoryFailure
+        ? cause
+        : new InvitationRepositoryFailure({
+              cause: cause instanceof StorageFailure ? cause.cause : cause,
+          })
+}
+
+/** One Effect query boundary; driver errors become the typed failure. */
+function attempt<A, E, R>(
+    database: DatabaseShape,
+    operation: (db: DatabaseShape['db']) => Effect.Effect<A, E, R>
+): Effect.Effect<A, InvitationRepositoryFailure, R> {
+    return storage(database, operation).pipe(
+        Effect.mapError(toRepositoryFailure)
+    )
 }
 
 /**
@@ -208,25 +222,29 @@ export class InvitationRepository extends Context.Service<
             input: Parameters<InvitationRepositoryShape['insert']>[0]
         ): ReturnType<InvitationRepositoryShape['insert']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .insert(invitations)
-                        .values({
-                            tokenHash: input.tokenHash,
-                            email: input.email,
-                            role: input.role,
-                            createdBy: input.createdBy,
-                            expiresAt: input.expiresAt,
-                        })
-                        .returning()
-                    const row = rows[0]
-                    if (row === undefined)
-                        throw new Error(
-                            'insert into invitations returned no row'
-                        )
-                    return toRow(row, new Date())
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .insert(invitations)
+                            .values({
+                                tokenHash: input.tokenHash,
+                                email: input.email,
+                                role: input.role,
+                                createdBy: input.createdBy,
+                                expiresAt: input.expiresAt,
+                            })
+                            .returning()
+                        const row = rows[0]
+                        if (row === undefined)
+                            return yield* Effect.fail(
+                                new Error(
+                                    'insert into invitations returned no row'
+                                )
+                            )
+                        return toRow(row, new Date())
+                    })
+                )
             })
         }
 
@@ -234,7 +252,7 @@ export class InvitationRepository extends Context.Service<
             status: InvitationStatus | undefined
         ): ReturnType<InvitationRepositoryShape['list']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
+                const database = yield* DatabasePort
                 const now = new Date()
                 const condition =
                     status === undefined
@@ -255,36 +273,38 @@ export class InvitationRepository extends Context.Service<
                                 )
                               : isNotNull(invitations.revokedAt)
 
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            invitation: invitations,
-                            inviterName: user.name,
-                            emailStatus: authEmailOutbox.status,
-                        })
-                        .from(invitations)
-                        .leftJoin(user, eq(user.id, invitations.createdBy))
-                        .leftJoin(
-                            authEmailOutbox,
-                            and(
-                                eq(authEmailOutbox.kind, 'invite'),
-                                eq(
-                                    authEmailOutbox.dedupeKey,
-                                    sql`'invite:' || ${invitations.id} || ':' || ${invitations.email}`
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                invitation: invitations,
+                                inviterName: user.name,
+                                emailStatus: authEmailOutbox.status,
+                            })
+                            .from(invitations)
+                            .leftJoin(user, eq(user.id, invitations.createdBy))
+                            .leftJoin(
+                                authEmailOutbox,
+                                and(
+                                    eq(authEmailOutbox.kind, 'invite'),
+                                    eq(
+                                        authEmailOutbox.dedupeKey,
+                                        sql`'invite:' || ${invitations.id} || ':' || ${invitations.email}`
+                                    )
                                 )
                             )
+                            .where(condition)
+                            .orderBy(desc(invitations.createdAt))
+                        return rows.map((row) =>
+                            toRow(
+                                row.invitation,
+                                now,
+                                row.inviterName ?? null,
+                                row.emailStatus ?? null
+                            )
                         )
-                        .where(condition)
-                        .orderBy(desc(invitations.createdAt))
-                    return rows.map((row) =>
-                        toRow(
-                            row.invitation,
-                            now,
-                            row.inviterName ?? null,
-                            row.emailStatus ?? null
-                        )
-                    )
-                })
+                    })
+                )
             })
         }
 
@@ -292,15 +312,17 @@ export class InvitationRepository extends Context.Service<
             email: string
         ): ReturnType<InvitationRepositoryShape['emailTaken']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ id: user.id })
-                        .from(user)
-                        .where(eq(user.email, email))
-                        .limit(1)
-                    return rows.length > 0
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({ id: user.id })
+                            .from(user)
+                            .where(eq(user.email, email))
+                            .limit(1)
+                        return rows.length > 0
+                    })
+                )
             })
         }
 
@@ -308,26 +330,28 @@ export class InvitationRepository extends Context.Service<
             email: string
         ): ReturnType<InvitationRepositoryShape['pendingForEmail']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
+                const database = yield* DatabasePort
                 const now = new Date()
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ id: invitations.id })
-                        .from(invitations)
-                        .where(
-                            and(
-                                eq(
-                                    sql`lower(${invitations.email})`,
-                                    email.trim().toLowerCase()
-                                ),
-                                isNull(invitations.usedAt),
-                                isNull(invitations.revokedAt),
-                                gt(invitations.expiresAt, now)
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({ id: invitations.id })
+                            .from(invitations)
+                            .where(
+                                and(
+                                    eq(
+                                        sql`lower(${invitations.email})`,
+                                        email.trim().toLowerCase()
+                                    ),
+                                    isNull(invitations.usedAt),
+                                    isNull(invitations.revokedAt),
+                                    gt(invitations.expiresAt, now)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return rows.length > 0
-                })
+                            .limit(1)
+                        return rows.length > 0
+                    })
+                )
             })
         }
 
@@ -336,27 +360,29 @@ export class InvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<InvitationRepositoryShape['pendingByToken']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            id: invitations.id,
-                            email: invitations.email,
-                            role: invitations.role,
-                            createdBy: invitations.createdBy,
-                        })
-                        .from(invitations)
-                        .where(
-                            and(
-                                eq(invitations.tokenHash, tokenHash),
-                                isNull(invitations.usedAt),
-                                isNull(invitations.revokedAt),
-                                gt(invitations.expiresAt, now)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                id: invitations.id,
+                                email: invitations.email,
+                                role: invitations.role,
+                                createdBy: invitations.createdBy,
+                            })
+                            .from(invitations)
+                            .where(
+                                and(
+                                    eq(invitations.tokenHash, tokenHash),
+                                    isNull(invitations.usedAt),
+                                    isNull(invitations.revokedAt),
+                                    gt(invitations.expiresAt, now)
+                                )
                             )
-                        )
-                        .limit(1)
-                    return rows[0] ?? null
-                })
+                            .limit(1)
+                        return rows[0] ?? null
+                    })
+                )
             })
         }
 
@@ -365,27 +391,29 @@ export class InvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<InvitationRepositoryShape['previewByToken']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({
-                            invitation: invitations,
-                            inviterName: user.name,
-                        })
-                        .from(invitations)
-                        .leftJoin(user, eq(user.id, invitations.createdBy))
-                        .where(eq(invitations.tokenHash, tokenHash))
-                        .limit(1)
-                    const found = rows[0]
-                    if (found === undefined) return null
-                    return {
-                        email: found.invitation.email,
-                        role: found.invitation.role,
-                        invitedBy: found.inviterName ?? null,
-                        expiresAt: found.invitation.expiresAt,
-                        status: statusOf(found.invitation, now),
-                    }
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({
+                                invitation: invitations,
+                                inviterName: user.name,
+                            })
+                            .from(invitations)
+                            .leftJoin(user, eq(user.id, invitations.createdBy))
+                            .where(eq(invitations.tokenHash, tokenHash))
+                            .limit(1)
+                        const found = rows[0]
+                        if (found === undefined) return null
+                        return {
+                            email: found.invitation.email,
+                            role: found.invitation.role,
+                            invitedBy: found.inviterName ?? null,
+                            expiresAt: found.invitation.expiresAt,
+                            status: statusOf(found.invitation, now),
+                        }
+                    })
+                )
             })
         }
 
@@ -393,15 +421,17 @@ export class InvitationRepository extends Context.Service<
             id: string
         ): ReturnType<InvitationRepositoryShape['inviterRole']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const rows = await db
-                        .select({ role: user.role })
-                        .from(user)
-                        .where(eq(user.id, id))
-                        .limit(1)
-                    return rows[0]?.role ?? null
-                })
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select({ role: user.role })
+                            .from(user)
+                            .where(eq(user.id, id))
+                            .limit(1)
+                        return rows[0]?.role ?? null
+                    })
+                )
             })
         }
 
@@ -410,32 +440,34 @@ export class InvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<InvitationRepositoryShape['revoke']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const updated = await db
-                        .update(invitations)
-                        .set({ revokedAt: now })
-                        .where(
-                            and(
-                                eq(invitations.id, id),
-                                isNull(invitations.usedAt),
-                                isNull(invitations.revokedAt),
-                                // An expired invitation is already inactive: "revoked" would be a lie.
-                                gt(invitations.expiresAt, now)
+                const database = yield* DatabasePort
+                return yield* attempt(database, (db) =>
+                    Effect.gen(function* () {
+                        const updated = yield* db
+                            .update(invitations)
+                            .set({ revokedAt: now })
+                            .where(
+                                and(
+                                    eq(invitations.id, id),
+                                    isNull(invitations.usedAt),
+                                    isNull(invitations.revokedAt),
+                                    // An expired invitation is already inactive: "revoked" would be a lie.
+                                    gt(invitations.expiresAt, now)
+                                )
                             )
-                        )
-                        .returning({ id: invitations.id })
-                    if (updated.length > 0) return 'revoked' as const
+                            .returning({ id: invitations.id })
+                        if (updated.length > 0) return 'revoked' as const
 
-                    const existing = await db
-                        .select({ id: invitations.id })
-                        .from(invitations)
-                        .where(eq(invitations.id, id))
-                        .limit(1)
-                    return existing.length === 0
-                        ? ('missing' as const)
-                        : ('inactive' as const)
-                })
+                        const existing = yield* db
+                            .select({ id: invitations.id })
+                            .from(invitations)
+                            .where(eq(invitations.id, id))
+                            .limit(1)
+                        return existing.length === 0
+                            ? ('missing' as const)
+                            : ('inactive' as const)
+                    })
+                )
             })
         }
 
@@ -446,10 +478,10 @@ export class InvitationRepository extends Context.Service<
             now: Date
         ): ReturnType<InvitationRepositoryShape['accept']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(() =>
-                    db.transaction(async (tx) => {
-                        const claimed = await tx
+                const database = yield* DatabasePort
+                return yield* databaseTransaction(database, (tx) =>
+                    Effect.gen(function* () {
+                        const claimed = yield* tx
                             .update(invitations)
                             .set({ usedAt: now })
                             .where(
@@ -465,7 +497,7 @@ export class InvitationRepository extends Context.Service<
                         if (invitation === undefined) return null
 
                         const userId = randomUUID()
-                        await tx.insert(user).values({
+                        yield* tx.insert(user).values({
                             id: userId,
                             name,
                             email: invitation.email,
@@ -474,7 +506,7 @@ export class InvitationRepository extends Context.Service<
                             createdAt: now,
                             updatedAt: now,
                         })
-                        await tx.insert(account).values({
+                        yield* tx.insert(account).values({
                             id: randomUUID(),
                             accountId: userId,
                             providerId: 'credential',
@@ -490,7 +522,7 @@ export class InvitationRepository extends Context.Service<
                             role: invitation.role,
                         }
                     })
-                )
+                ).pipe(Effect.mapError(toRepositoryFailure))
             })
         }
     }

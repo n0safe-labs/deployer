@@ -26,6 +26,7 @@ import {
     type NotificationMessage,
 } from '../types'
 
+import type { StorageFailure } from '../../database/storage'
 import type { AlertRuleRepositoryShape } from '../alert-control.repository'
 import type { ChannelAdapterRegistryShape } from '../channels/registry'
 import type { NotificationControlRepositoryShape } from '../control.repository'
@@ -33,7 +34,6 @@ import type {
     NotificationChannelRow,
     NotificationRepositoryShape,
 } from '../repository'
-import type { StorageFailure } from '../../database/storage'
 
 /** A service that stays down must not page once a minute: one delivery per cooldown window. */
 export const DEFAULT_COOLDOWN_MS = 15 * 60 * 1000
@@ -365,6 +365,7 @@ export class NotificationDispatcher extends Context.Service<
                     projectId: payload.projectId,
                     serviceId: payload.serviceId,
                     deploymentId: payload.deploymentId,
+                    alertConfig: payload.alertConfig,
                 })
                 const enriched = enrichNotificationEvent(normalized, context)
                 const message = buildNotificationMessage(enriched)

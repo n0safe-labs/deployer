@@ -7,6 +7,7 @@ import {
     matrixViolations,
 } from '@deployer/nest-effect'
 
+import { ConfigRepoController } from '@/modules/config-repo/controllers/config-repo.controller'
 import { ProjectDomainController } from '@/modules/domain/controllers/project-domain.controller'
 import { ServiceDomainController } from '@/modules/domain/controllers/service-domain.controller'
 import { ProjectController } from '@/modules/project/controllers/project.controller'
@@ -17,13 +18,12 @@ import { ServiceController } from '@/modules/service/controllers/service.control
  * The project controller authorization matrix (`SEC-038`).
  *
  * Every mutating declaration must refuse `viewer` and `user`. The decision is the real `decide` with the real catalog
- * capabilities, so a role edit that opens a write fails here.
- *
- * Project's controllers legitimately use `accessDeferred` where the scope is only known after a load (the list, the
- * transfer); those are listed as a SNAPSHOT rather than skipped, because a deferred route is where the boundary check —
- * not this matrix — is the guard, and a new one must be reviewed. None of them is a mutating route, which is asserted.
+ * capabilities, so a role edit that opens a write fails here. Project's controllers no longer use `accessDeferred`;
+ * caller-scoped routes declare `accessSelf` and keep their service-side read checks, while config-repo writes declare
+ * `settings:manage`. The deferred snapshot is therefore asserted empty so a new deferred route still needs review.
  */
 const CONTROLLERS: readonly [object, string][] = [
+    [new ConfigRepoController(), 'configRepo'],
     [new ProjectController(), 'project'],
     [new ProjectTransferController(), 'projectTransfer'],
     [new ServiceController(), 'service'],
@@ -46,23 +46,22 @@ describe('project authorization matrix (SEC-038)', () => {
         expect(matrixViolations(rows)).toEqual([])
     })
 
-    it('has mutating rows for project and service, so the matrix is not empty by accident', () => {
+    it('has mutating rows for project, service and config repo, so the matrix is not empty by accident', () => {
         expect(
             rows.filter((row) => row.path.startsWith('project.')).length
         ).toBeGreaterThan(3)
         expect(
             rows.filter((row) => row.path.startsWith('service.')).length
         ).toBeGreaterThan(3)
+        expect(
+            rows.filter((row) => row.path.startsWith('configRepo.')).length
+        ).toBeGreaterThan(0)
     })
 
-    it('lists the deferred declarations instead of dropping them', () => {
+    it('lists no deferred declarations', () => {
         // A snapshot: adding a deferred route is a review, and a deferred route must not be mutating (its decision is
-        // made in the handler against loaded data).
-        const deferred = deferredPaths(declarations)
-        expect(deferred.length).toBeGreaterThan(0)
-        expect(
-            deferred.filter((path) => rows.some((row) => row.path === path))
-        ).toEqual([])
+        // made in the handler against loaded data). The converted surface is self-checked instead.
+        expect(deferredPaths(declarations)).toEqual([])
     })
 
     it('the guard fails a fixture that lets a viewer mutate, instead of passing everything', () => {

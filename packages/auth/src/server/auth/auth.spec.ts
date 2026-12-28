@@ -1,8 +1,7 @@
 import { multiSession } from 'better-auth/plugins'
-import { drizzle } from 'drizzle-orm/node-postgres'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-import { betterAuthFactory } from './auth'
+import { betterAuthFactory, type BetterAuthDatabase } from './auth'
 import { usePasskey } from '../plugins'
 import { loginAsPlugin, masterTokenPlugin } from '../plugins'
 
@@ -58,10 +57,11 @@ vi.mock('../plugins', () => ({
     masterTokenPlugin: vi.fn(() => ({ id: 'masterToken' })),
     loginAsPlugin: vi.fn(() => ({ id: 'loginAs' })),
     pushNotificationsPlugin: vi.fn(() => ({ id: 'pushNotifications' })),
+    apiKeyFromHeaders: vi.fn(() => null),
 }))
 
 describe('betterAuthFactory', () => {
-    let mockDb: ReturnType<typeof drizzle.mock>
+    let mockDb: BetterAuthDatabase
     let mockEnv: {
         DEV_AUTH_KEY: string | undefined
         DEFAULT_ADMIN_EMAIL: string | undefined
@@ -78,10 +78,9 @@ describe('betterAuthFactory', () => {
     beforeEach(() => {
         vi.clearAllMocks()
 
-        // Shape-correct fake DB: `drizzle.mock()` returns the same NodePgDatabase
-        // type the factory accepts, so the spec exercises the real signature
-        // instead of silencing an `object`-vs-database mismatch at every call.
-        mockDb = drizzle.mock()
+        // The real drizzle adapter is mocked in this spec, so a plain object matching
+        // the Promise-awaitable facade type is all the factory needs; no node-postgres.
+        mockDb = {}
 
         mockEnv = {
             DEV_AUTH_KEY: undefined,
@@ -325,6 +324,15 @@ describe('betterAuthFactory', () => {
     })
 
     describe('Email and Password Configuration', () => {
+        it('revokes every session when a password is reset', () => {
+            const result = betterAuthFactory(mockDb, mockEnv)
+
+            expect(
+                result.auth.config.emailAndPassword
+                    .revokeSessionsOnPasswordReset
+            ).toBe(true)
+        })
+
         it('should enable email and password by default', () => {
             const result = betterAuthFactory(mockDb, mockEnv)
 
@@ -406,6 +414,24 @@ describe('betterAuthFactory', () => {
     })
 
     describe('Plugin Configuration', () => {
+        it('registers the session-token hook last and only when the deployment supplies ports', () => {
+            const plain = betterAuthFactory(mockDb, mockEnv).auth.config
+                .plugins as { id: string }[]
+            expect(plain.map((plugin) => plugin.id)).not.toContain(
+                'deployer-session-token'
+            )
+
+            const wired = betterAuthFactory(mockDb, mockEnv, {
+                sessionToken: {
+                    ring: null,
+                    readEpoch: () => Promise.resolve(null),
+                    readCredentialFacts: () => Promise.resolve(null),
+                    bumpEpoch: () => Promise.resolve(),
+                },
+            }).auth.config.plugins as { id: string }[]
+            expect(wired[wired.length - 1]?.id).toBe('deployer-session-token')
+        })
+
         it('should include all required plugins', () => {
             const result = betterAuthFactory(mockDb, mockEnv)
 

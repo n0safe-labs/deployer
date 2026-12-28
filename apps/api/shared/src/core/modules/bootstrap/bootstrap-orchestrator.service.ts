@@ -7,8 +7,9 @@
  *
  *   1. ensure the swarm overlay is joined   (supervised services live there)
  *   2. verify the database is reachable
- *   3. under ONE advisory lock: apply pending global migrations (FATAL on
- *      failure), then ensure the default admin (policy-gated, idempotent)
+ *   3. under ONE advisory lock: apply pending global ops migrations
+ *      (the `job_queue_*` baseline on the global DB, FATAL on failure), then
+ *      ensure the default admin in `identity_db` (policy-gated, idempotent)
  *   4. signal lifecycle readiness
  *
  * ── WHY IT LIVES HERE, AND WHY IT IS NOT THE DELETED ORCHESTRATOR ───────────
@@ -56,7 +57,7 @@ import {
     type AppLifecycleShape,
 } from '@n0safe-labs/lifecycle'
 
-import { resolveManagedGlobalDbUrl } from '@deployer/env'
+import { resolveManagedGlobalDbUrl, resolveServiceDbUrl } from '@deployer/env'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 import { GLOBAL_MIGRATIONS_DIR } from '@deployer/schema'
@@ -73,7 +74,6 @@ import type { GlobalDatabase } from '../database/global/global-database/global-d
 import type { BootstrapAdvisoryLockServiceShape } from '../database/services/bootstrap-advisory-lock.service'
 import type { DatabaseStartupGuardShape } from '../database/services/database-startup-guard.service'
 import type { ManagedServicesShape } from '../managed-services'
-import type { Pool } from 'pg'
 
 export type BootstrapOrchestratorServiceShape = ServiceLifecycleShape
 
@@ -86,13 +86,9 @@ const describe = (error: unknown): string =>
 /** What the orchestrator is built from. */
 export type BootstrapOrchestratorOptions = {
     /**
-     * The shared `pg.Pool` and its Drizzle wrapper, injected by TOKEN. Both are bound by `GlobalDatabaseModule` and exported
-     * through the `@Global()` `DatabaseModule`. Resolving them by token (rather than reaching through
-     * `GlobalDatabaseService`) is what makes this service depend only on the connections it uses — and
-     * `GlobalDatabaseService` deliberately exposes no `pool` getter, because the pool's lifecycle belongs to the pool
-     * lifecycle, not to the wrapper.
+     * The shared Effect Drizzle handle, injected by `GLOBAL_DATABASE_CONNECTION`. Resolving it by token (rather than
+     * reaching through `GlobalDatabaseService`) is what makes this service depend only on the connection it uses.
      */
-    readonly pool: Pool
     readonly db: GlobalDatabase
     readonly nodeConfigRepository: NodeConfigRepositoryShape
     /** Advanced to READY when the boot pipeline completes. */
@@ -123,7 +119,6 @@ export class BootstrapOrchestratorService extends Context.Service<
      */
     static readonly live = class BootstrapOrchestratorServiceImpl implements BootstrapOrchestratorServiceShape {
         private readonly logger = new Logger('BootstrapOrchestratorService')
-        private readonly pool: Pool
         private readonly db: GlobalDatabase
         private readonly nodeConfigRepository: NodeConfigRepositoryShape
         private readonly lifecycle: AppLifecycleShape
@@ -133,7 +128,6 @@ export class BootstrapOrchestratorService extends Context.Service<
         private readonly managed: ManagedServicesShape
 
         constructor(options: BootstrapOrchestratorOptions) {
-            this.pool = options.pool
             this.db = options.db
             this.nodeConfigRepository = options.nodeConfigRepository
             this.lifecycle = options.lifecycle
@@ -271,15 +265,13 @@ export class BootstrapOrchestratorService extends Context.Service<
                         this.optional('Global Postgres convergence skipped')
                     )
 
-                // 3. Verify reachability. Fails when the database is unreachable in
-                //    a mode where it is mandatory (SETUP_AUTO) — this is the one
-                //    place a missing database SHOULD stop the boot, and the guard
-                //    owns that policy rather than this service guessing at it.
+                // 3. Verify reachability. Fails when the database is unreachable;
+                //    the guard owns that policy rather than this service guessing at it.
                 //
                 //    It also WAITS for the dependency: the database may be a swarm
                 //    service whose task is still being scheduled, so a single-shot
                 //    check would fail at random on a boot that is merely early.
-                yield* this.startupGuard.ensureDatabaseAvailable(this.pool)
+                yield* this.startupGuard.ensureDatabaseAvailable(this.db)
 
                 // 4. Migrations and the default admin, UNDER AN ADVISORY LOCK.
                 //    Both are convergent but not atomic: two replicas booting at
@@ -337,13 +329,13 @@ export class BootstrapOrchestratorService extends Context.Service<
                 )
         }
 
-        /** Step 4's body: migrations then the admin, with the lock already held. */
+        /** Step 4's body: global ops migrations then the identity_db admin, with the lock already held. */
         private provisionUnderLock(
             databaseUrl: string
         ): Effect.Effect<void, unknown> {
             return Effect.andThen(
                 this.runGlobalMigrations(databaseUrl),
-                this.bootstrapSeededAdmin(databaseUrl)
+                this.bootstrapSeededAdmin()
             )
         }
 
@@ -361,46 +353,22 @@ export class BootstrapOrchestratorService extends Context.Service<
         }
 
         /**
-         * Locate the global migration files, from EITHER the source tree OR the bundle.
-         *
-         * WHY BOTH CANDIDATES, AND WHY NOT JUST `import.meta.url`
-         * `import.meta.url` is the usual way to make an asset path cwd-independent,
-         * but it is not stable for a path that is BUNDLED: the file's directory
-         * changes between the two ways this code runs —
-         *
-         *   source   apps/api/src/core/modules/bootstrap/  → ../../../config/…
-         *   bundled  apps/api/dist/chunk-*.js             → ../../../  = repo root
-         *
-         * so a single relative depth cannot be right in both. The previous
-         * implementation "worked" only because the production Dockerfile mirrors
-         * `drizzle/` into four directories to cover whatever depth the bundler
-         * happened to produce — an implicit contract, and one that silently breaks
-         * the moment a file moves.
-         *
-         * Trying the candidates EXPLICITLY removes that coupling: each path is
-         * checked, the one in use is logged, and the caller fails loudly when
-         * neither exists. A wrong migration path is otherwise invisible — the
-         * migrator reports nothing to do, and the schema quietly stays stale.
+         * Locate the global ops migration files from the package that owns them.
          */
         private resolveMigrationsFolder(): string {
             // ── THE PACKAGE THAT OWNS THE MIGRATIONS RESOLVES THEM ──────────────
-            // This used to try three hand-counted `../../..` candidates aimed at
-            // `apps/<app>/src/config/drizzle/global/migrations`. When `src/config`
-            // was relocated under `shared/`, none of them reached a real directory
-            // and the helper threw BEFORE logging anything useful — so the
-            // "apply pending global migrations" step of the restart path silently
-            // never ran. Measured consequence: a node marked `setup_done` booted
-            // against an EMPTY Postgres and every service retried preflight forever:
+            // This used to try hand-counted `../../..` candidates aimed at
+            // `apps/<app>/src/config/drizzle/global/migrations`. A previous
+            // relocation under `shared/` broke those paths and the restart path
+            // silently applied nothing:
             //
             //   relation "drizzle.__drizzle_migrations" does not exist
-            //   relation "local_event_outbox" does not exist
-            //   [preflight] preflight attempt 364 not ready — retrying in 2000ms
             //
             // `GLOBAL_MIGRATIONS_DIR` walks up from the schema package until it finds
-            // `migrations/global/meta/_journal.json`, so it is correct from source, from
-            // the bundle, and from the published volume the apps actually resolve.
-            // `existsSync` is kept as a guard because a packaging error must still be
-            // loud rather than become "nothing to migrate".
+            // a committed migration under `migrations/global`, so it is correct from
+            // source, from the bundle, and from the published volume. `existsSync` is
+            // kept as a guard because a packaging error must still be loud rather
+            // than become "nothing to migrate".
             if (!existsSync(GLOBAL_MIGRATIONS_DIR)) {
                 throw new AppError(
                     `Global migrations directory not found at ${GLOBAL_MIGRATIONS_DIR}`,
@@ -411,7 +379,7 @@ export class BootstrapOrchestratorService extends Context.Service<
         }
 
         /**
-         * Apply pending global Postgres migrations.
+         * Apply pending global Postgres ops migrations (the `job_queue_*` baseline).
          *
          * FATAL on failure: a boot that continues against a schema nobody verified
          * fails later, on an unrelated query, with an error that points at the
@@ -426,25 +394,28 @@ export class BootstrapOrchestratorService extends Context.Service<
                 const migrationsFolder = this.resolveMigrationsFolder()
 
                 this.logger.log(
-                    `🔄 Running global Postgres migrations (${databaseUrl.replace(/:[^:@/]*@/, ':***@')})…`
+                    `🔄 Running global ops migrations (${databaseUrl.replace(/:[^:@/]*@/, ':***@')})…`
                 )
                 this.logger.log(`   migrations: ${migrationsFolder}`)
 
-                // Drizzle's migrator is Promise-based: the one genuine boundary in
-                // this step.
-                const outcome = yield* Effect.tryPromise(() =>
-                    applyGlobalMigrations(this.db, { migrationsFolder })
-                )
+                const outcome = yield* applyGlobalMigrations(this.db, {
+                    migrationsFolder,
+                })
                 this.logger.log(
                     outcome === 'already-applied'
-                        ? '✅ Global Postgres migrations: schema already current'
-                        : '✅ Global Postgres migrations applied'
+                        ? '✅ Global ops migrations: schema already current'
+                        : '✅ Global ops migrations applied'
                 )
             })
         }
 
         /**
-         * Policy-gated default-admin bootstrap.
+         * Policy-gated default-admin bootstrap in `identity_db`.
+         *
+         * The admin lives in the identity service database (the Better Auth/auth
+         * schema), never the global ops database. The identity URL is resolved from
+         * `SERVICE_DB_IDENTITY_URL` / `SERVICE_DB_IDENTITY_PASSWORD` only after the
+         * policy decides to run, so `ADMIN_BOOTSTRAP=never` never reads credentials.
          *
          * The decision comes from `resolveAdminBootstrapDecision` (ADMIN_BOOTSTRAP):
          *   - always     → ensure the admin on every ready boot
@@ -456,9 +427,7 @@ export class BootstrapOrchestratorService extends Context.Service<
          * fails. An install that must be usable but has no credentials is orphaned,
          * and failing loudly here is the only way that becomes visible.
          */
-        private bootstrapSeededAdmin(
-            databaseUrl: string
-        ): Effect.Effect<void, unknown> {
+        private bootstrapSeededAdmin(): Effect.Effect<void, unknown> {
             return Effect.gen({ self: this }, function* () {
                 const { decision: admin, reason: adminReason } =
                     adminBootstrapDecisionFromProcessEnv()
@@ -475,13 +444,31 @@ export class BootstrapOrchestratorService extends Context.Service<
                     )
                 }
 
+                const identityDatabaseUrl = yield* Effect.try({
+                    try: () =>
+                        resolveServiceDbUrl(
+                            'identity',
+                            {
+                                SERVICE_DB_IDENTITY_URL:
+                                    process.env.SERVICE_DB_IDENTITY_URL,
+                                SERVICE_DB_IDENTITY_PASSWORD:
+                                    process.env.SERVICE_DB_IDENTITY_PASSWORD,
+                            },
+                            this.managed.configFor('globalDb')
+                        ),
+                    catch: (cause) =>
+                        cause instanceof Error
+                            ? cause
+                            : new Error(String(cause)),
+                })
+
                 this.logger.log(
-                    `🔐 Ensuring default admin (decision=${admin}: ${adminReason})…`
+                    `🔐 Ensuring default admin in identity_db (decision=${admin}: ${adminReason})…`
                 )
 
-                // The admin bootstrap owns its own connection and is Promise-based.
+                // The admin bootstrap owns its own connection to identity_db and is Promise-based.
                 const result = yield* Effect.tryPromise(() =>
-                    ensureDefaultAdmin(databaseUrl)
+                    ensureDefaultAdmin(identityDatabaseUrl)
                 )
 
                 if (result.outcome === 'failed')

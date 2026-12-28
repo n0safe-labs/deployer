@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 
 import {
     RuntimeConflict,
@@ -35,12 +36,12 @@ function setup(overrides?: {
     const assertServiceWriteAccess = vi.fn(() => Effect.void)
     const repository = {
         findLatestSuccessfulDeployment: vi.fn(() =>
-            Promise.resolve(
+            Effect.succeed(
                 overrides?.latest === undefined ? latest : overrides.latest
             )
         ),
         getRuntimeConfigurationSeed: vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 projectId: '22222222-2222-4222-8222-222222222222',
                 projectSettings: overrides?.projectSettings ?? null,
                 service: { providerId: 'github' },
@@ -91,6 +92,7 @@ function setup(overrides?: {
                     RuntimeConfigurationAccessorService,
                     accessor as never
                 ),
+                Effect.provideService(ProjectAccessRepository, {} as never),
                 Effect.provideService(DockerEngine, docker as never)
             )
         )

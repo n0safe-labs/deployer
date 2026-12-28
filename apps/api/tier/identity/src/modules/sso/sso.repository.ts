@@ -1,14 +1,17 @@
 import { and, desc, eq, ne } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import {
     ssoProviders,
     type SsoProviderRow,
 } from '@deployer/schema/global/identity/sso'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    storage,
+    StorageFailure,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { SsoRepositoryFailure } from './sso.errors'
 
@@ -72,12 +75,20 @@ function toRecord(row: SsoProviderRow): SsoProviderRecord {
     }
 }
 
-function attempt<T>(
-    operation: () => Promise<T>
-): Effect.Effect<T, SsoRepositoryFailure> {
-    return fromAbortable(
-        operation,
-        (cause) => new SsoRepositoryFailure({ cause })
+function toRepositoryFailure(cause: unknown): SsoRepositoryFailure {
+    const underlying = cause instanceof StorageFailure ? cause.cause : cause
+    return underlying instanceof SsoRepositoryFailure
+        ? underlying
+        : new SsoRepositoryFailure({ cause: underlying })
+}
+
+/** One Effect query boundary; driver errors become the typed failure. */
+function attempt<A, E, R>(
+    database: DatabaseShape,
+    operation: (db: DatabaseShape['db']) => Effect.Effect<A, E, R>
+): Effect.Effect<A, SsoRepositoryFailure, R> {
+    return storage(database, operation).pipe(
+        Effect.mapError(toRepositoryFailure)
     )
 }
 
@@ -140,8 +151,8 @@ export class SsoRepository extends Context.Service<
     static readonly live = class SsoRepositoryImpl implements SsoRepositoryShape {
         list(): ReturnType<SsoRepositoryShape['list']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(ssoProviders)
@@ -153,8 +164,8 @@ export class SsoRepository extends Context.Service<
 
         enabled(): ReturnType<SsoRepositoryShape['enabled']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(ssoProviders)
@@ -167,8 +178,8 @@ export class SsoRepository extends Context.Service<
 
         findById(id: string): ReturnType<SsoRepositoryShape['findById']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(ssoProviders)
@@ -184,8 +195,8 @@ export class SsoRepository extends Context.Service<
             providerId: string
         ): ReturnType<SsoRepositoryShape['findByProviderId']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(ssoProviders)
@@ -201,8 +212,8 @@ export class SsoRepository extends Context.Service<
             input: CreateSsoProviderInput
         ): ReturnType<SsoRepositoryShape['create']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .insert(ssoProviders)
                         .values({
@@ -228,7 +239,7 @@ export class SsoRepository extends Context.Service<
                 )
                 const row = rows[0]
                 if (row === undefined) {
-                    throw new SsoRepositoryFailure({
+                    return yield* new SsoRepositoryFailure({
                         cause: 'insert returned no row',
                     })
                 }
@@ -241,8 +252,8 @@ export class SsoRepository extends Context.Service<
             input: UpdateSsoProviderInput
         ): ReturnType<SsoRepositoryShape['update']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .update(ssoProviders)
                         .set({
@@ -306,8 +317,8 @@ export class SsoRepository extends Context.Service<
 
         remove(id: string): ReturnType<SsoRepositoryShape['remove']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
+                const database = yield* DatabasePort
+                const rows = yield* attempt(database, (db) =>
                     db
                         .delete(ssoProviders)
                         .where(eq(ssoProviders.id, id))
@@ -322,11 +333,11 @@ export class SsoRepository extends Context.Service<
             excludeId: string | undefined
         ): ReturnType<SsoRepositoryShape['conflictingDomains']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
+                const database = yield* DatabasePort
                 const normalized = domains.map((domain) =>
                     domain.trim().toLowerCase().replace(/^@/, '')
                 )
-                const rows = yield* attempt(() =>
+                const rows = yield* attempt(database, (db) =>
                     db
                         .select()
                         .from(ssoProviders)

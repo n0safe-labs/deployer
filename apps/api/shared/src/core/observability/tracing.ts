@@ -56,9 +56,41 @@ type ActiveTracing = {
     readonly serviceName: string
 }
 
-let active: ActiveTracing | null = null
-let noEndpointLogged = false
-let shutdownInFlight: Promise<void> | null = null
+/**
+ * Module-evaluation singletons live on `globalThis` under a shared symbol.
+ * The BFF imports shared modules through both `@/core/*` and
+ * `@deployer/shared/core/*`, so the same file can be evaluated more than once
+ * in one process; module-local state would start the SDK and log the boot line
+ * once per copy.
+ */
+const TRACING_STATE_KEY = Symbol.for(
+    'deployer.observability.tracing.state'
+)
+
+type TracingState = {
+    active: ActiveTracing | null
+    noEndpointLogged: boolean
+    shutdownInFlight: Promise<void> | null
+    beforeExitRegistered: boolean
+}
+
+const globalStore = globalThis as unknown as Record<
+    symbol,
+    TracingState | undefined
+>
+
+function tracingState(): TracingState {
+    const existing = globalStore[TRACING_STATE_KEY]
+    if (existing !== undefined) return existing
+    const created: TracingState = {
+        active: null,
+        noEndpointLogged: false,
+        shutdownInFlight: null,
+        beforeExitRegistered: false,
+    }
+    globalStore[TRACING_STATE_KEY] = created
+    return created
+}
 
 /**
  * Start the OTLP trace exporter once per process.
@@ -78,15 +110,16 @@ export function startTracing(
     } = {}
 ): TracingStartResult {
     const env = options.env ?? process.env
+    const state = tracingState()
     const serviceName =
         pick(env.OTEL_SERVICE_NAME) ??
         options.serviceName ??
         DEFAULT_SERVICE_NAME
 
-    if (active !== null) {
+    if (state.active !== null) {
         return {
             started: true,
-            serviceName: active.serviceName,
+            serviceName: state.active.serviceName,
             reason: 'already-started',
         }
     }
@@ -100,8 +133,8 @@ export function startTracing(
         pick(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT) ??
         pick(env.OTEL_EXPORTER_OTLP_ENDPOINT)
     if (endpoint === undefined) {
-        if (!noEndpointLogged) {
-            noEndpointLogged = true
+        if (!state.noEndpointLogged) {
+            state.noEndpointLogged = true
             log.debug(
                 'no OTLP endpoint configured; tracing stays off so this tier runs without a collector',
                 { serviceName }
@@ -137,7 +170,7 @@ export function startTracing(
             logRecordProcessors: [],
         })
         sdk.start()
-        active = { sdk, serviceName }
+        state.active = { sdk, serviceName }
         log.debug('OpenTelemetry tracing started', {
             serviceName,
             sampler: sampling.sampler,
@@ -160,22 +193,23 @@ export function startTracing(
  * in-flight promise, and a call after completion resolves immediately.
  */
 export function shutdownTracing(): Promise<void> {
-    if (shutdownInFlight !== null) return shutdownInFlight
-    const current = active
+    const state = tracingState()
+    if (state.shutdownInFlight !== null) return state.shutdownInFlight
+    const current = state.active
     if (current === null) return Promise.resolve()
-    active = null
+    state.active = null
 
     const flushing = current.sdk.shutdown().catch((error: unknown) => {
         log.warn('OpenTelemetry shutdown failed', {
             error: errorMessage(error),
         })
     })
-    shutdownInFlight = withTimeout(flushing, SHUTDOWN_TIMEOUT_MS).finally(
+    state.shutdownInFlight = withTimeout(flushing, SHUTDOWN_TIMEOUT_MS).finally(
         () => {
-            shutdownInFlight = null
+            state.shutdownInFlight = null
         }
     )
-    return shutdownInFlight
+    return state.shutdownInFlight
 }
 
 /**
@@ -184,9 +218,13 @@ export function shutdownTracing(): Promise<void> {
  * alive; the apps' own shutdown hooks remain the primary path, and no signal
  * handler is installed here because the composition root owns signals.
  */
-process.once('beforeExit', () => {
-    void shutdownTracing()
-})
+const lifecycleState = tracingState()
+if (!lifecycleState.beforeExitRegistered) {
+    lifecycleState.beforeExitRegistered = true
+    process.once('beforeExit', () => {
+        void shutdownTracing()
+    })
+}
 
 function buildResource(
     serviceName: string,

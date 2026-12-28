@@ -40,6 +40,7 @@ import { Effect } from '../packages/release/node_modules/effect/dist/index.js'
 import {
     PLATFORM_IMAGE_ENV,
     PLATFORM_IMAGE_KEYS,
+    PLATFORM_SERVICE_CATALOG,
     RELEASE_CHANNELS,
     ReleaseResolver,
     type DeliveryEnvironment,
@@ -267,8 +268,10 @@ const shellEntries = (resolution: ReleaseResolution): readonly ShellEntry[] => {
         }
     }
 
-    const installImage = values.DEPLOYER_INSTALL_IMAGE
-    if (installImage !== undefined) add('DEPLOYER_INSTALL_IMAGE', installImage)
+    for (const service of PLATFORM_SERVICE_CATALOG) {
+        const version = values[service.versionEnv]
+        if (version !== undefined) add(service.versionEnv, version)
+    }
 
     add('DEPLOYER_RELEASE_VERSION', resolution.manifest.release.version)
     add('DEPLOYER_IMAGE_SOURCE', resolution.source)
@@ -287,6 +290,9 @@ const imageReport = (
                 {
                     repository: image.repository,
                     tag: image.tag,
+                    ...(image.version === undefined
+                        ? {}
+                        : { version: image.version }),
                     digest: image.digest,
                     ref: image.ref,
                     source: image.source,

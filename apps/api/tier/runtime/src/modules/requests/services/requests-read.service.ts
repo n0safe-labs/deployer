@@ -1,7 +1,5 @@
 import { Context, Duration, Effect, Schedule, Stream } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import type { DockerEngine } from '@deployer/docker'
 import type {
     RequestsAppliedFilters,
@@ -164,14 +162,9 @@ export class RequestsReadService extends Context.Service<
                 const window = requestsWindow(query.range, now)
                 const limit = Math.min(query.limit, REQUEST_EVENT_MAX_PAGE_SIZE)
 
-                const rows = yield* fromAbortable(
-                    (signal) =>
-                        repository.listEvents(
-                            filtersFor(query, window.from, window.to),
-                            REQUEST_EVENT_MAX_ROWS + 1,
-                            signal
-                        ),
-                    (cause) => cause
+                const rows = yield* repository.listEvents(
+                    filtersFor(query, window.from, window.to),
+                    REQUEST_EVENT_MAX_ROWS + 1
                 )
                 const truncated = rows.length > REQUEST_EVENT_MAX_ROWS
                 const sample = truncated
@@ -187,26 +180,16 @@ export class RequestsReadService extends Context.Service<
                     pageRows = sample.slice(0, limit)
                     hasMore = sample.length > limit
                 } else {
-                    pageRows = yield* fromAbortable(
-                        (signal) =>
-                            repository.listEvents(
-                                pageFiltersFor(query, window.from, window.to),
-                                limit + 1,
-                                signal
-                            ),
-                        (cause) => cause
+                    pageRows = yield* repository.listEvents(
+                        pageFiltersFor(query, window.from, window.to),
+                        limit + 1
                     )
                     hasMore = pageRows.length > limit
                 }
                 const page = pageRows.slice(0, limit)
                 const oldest = page.at(-1)
-                const captured = yield* fromAbortable(
-                    (signal) =>
-                        repository.captureIds(
-                            page.map((row) => row.id),
-                            signal
-                        ),
-                    (cause) => cause
+                const captured = yield* repository.captureIds(
+                    page.map((row) => row.id)
                 )
                 const discovery = yield* source.discover()
                 const configured =
@@ -214,10 +197,7 @@ export class RequestsReadService extends Context.Service<
                     traefikAccessLogUsable(discovery.ingress)
                 const lastEventAt =
                     rows[0]?.occurredAt ??
-                    (yield* fromAbortable(
-                        (signal) => repository.latestOccurredAt(signal),
-                        (cause) => cause
-                    ))
+                    (yield* repository.latestOccurredAt())
 
                 return {
                     range: query.range,
@@ -299,10 +279,9 @@ export class RequestsReadService extends Context.Service<
                     if (query.since !== undefined) {
                         anchor = query.since
                     } else {
-                        anchor = yield* fromAbortable(
-                            (signal) => repository.latestOccurredAt(signal),
-                            (cause) => cause
-                        ).pipe(Effect.catch(() => Effect.succeed(null)))
+                        anchor = yield* repository
+                            .latestOccurredAt()
+                            .pipe(Effect.catch(() => Effect.succeed(null)))
                     }
                     cursor =
                         anchor === null
@@ -312,27 +291,23 @@ export class RequestsReadService extends Context.Service<
                               )
                 }
                 const since = cursor ?? now
-                const rows = yield* fromAbortable(
-                    (signal) =>
-                        repository.listEventsSince(
-                            filtersForStream(query, since, now),
-                            since,
-                            500,
-                            signal
-                        ),
-                    (cause) => cause
-                ).pipe(Effect.catch(() => Effect.succeed([])))
+                const rows = yield* repository
+                    .listEventsSince(
+                        filtersForStream(query, since, now),
+                        since,
+                        500
+                    )
+                    .pipe(Effect.catch(() => Effect.succeed([])))
                 const fresh = rows.filter((row) => !seen.has(row.id))
                 for (const row of fresh) seen.add(row.id)
                 trimSeen()
-                const captured = yield* fromAbortable(
-                    (signal) =>
-                        repository.captureIds(
-                            fresh.map((row) => row.id),
-                            signal
-                        ),
-                    (cause) => cause
-                ).pipe(Effect.catch(() => Effect.succeed(new Set<string>())))
+                const captured = yield* repository
+                    .captureIds(fresh.map((row) => row.id))
+                    .pipe(
+                        Effect.catch(() =>
+                            Effect.succeed(new Set<string>())
+                        )
+                    )
                 const newest = fresh.at(-1)
                 // An empty batch says "nothing to read YET", never "read up to
                 // now": advancing here is what dropped a late-collected row whose
@@ -362,15 +337,9 @@ export class RequestsReadService extends Context.Service<
         detail(id: string): ReturnType<RequestsReadShape['detail']> {
             return Effect.gen(function* () {
                 const repository = yield* RequestsRepositoryPort
-                const event = yield* fromAbortable(
-                    (signal) => repository.findEvent(id, signal),
-                    (cause) => cause
-                )
+                const event = yield* repository.findEvent(id)
                 if (event === null) return null
-                const capture = yield* fromAbortable(
-                    (signal) => repository.findCapture(id, signal),
-                    (cause) => cause
-                )
+                const capture = yield* repository.findCapture(id)
                 return {
                     event: toEventView({
                         ...event,

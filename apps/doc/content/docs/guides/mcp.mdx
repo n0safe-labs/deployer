@@ -1,17 +1,28 @@
 ---
 title: MCP server
-description: 'Connect a coding agent to Deployer over stdio, read the platform through resources, and use the two-phase write tools safely.'
+description: 'Connect a coding agent to Deployer over stdio through the Agent API: discover capabilities, inspect schemas, and use two-phase write confirmation safely.'
 order: 4
 ---
 
-`@deployer/mcp` is a stdio MCP server and a **client of the BFF**. It never
-talks to a service directly, never opens a database and never uses a Docker
-socket. One token is the whole credential.
+`@deployer/mcp` is a stdio MCP server and a **client of the internal Agent API**
+(`apps/api/tier/agent`). It runs as a local host process (stdio child of the MCP
+client, no network listener of its own) and reaches the private Agent API. It
+never calls the BFF, never talks to a domain service directly, never opens a
+database and never uses a Docker socket. The credential belongs to the local MCP
+connection's user or explicitly scoped service identity.
+
+```text
+MCP client ──stdio──▶ @deployer/mcp ──typed oRPC──▶ Agent API ──▶ domain services
+```
+
+The MCP protocol is handled by the official MCP TypeScript SDK
+(`@modelcontextprotocol/server`) and tools are registered through the official
+oRPC v2 MCP integration (`@orpc/mcp`).
 
 ## Run it
 
 ```bash
-DEPLOYER_API_URL=https://deployer.example.com \
+DEPLOYER_AGENT_API_URL=http://svc-agent:3114 \
 DEPLOYER_API_TOKEN=dk_live_… \
 bun --cwd apps/mcp run start
 ```
@@ -23,84 +34,137 @@ bun --cwd apps/mcp run start
             "command": "bun",
             "args": ["/srv/deployer/apps/mcp/dist/main.js"],
             "env": {
-                "DEPLOYER_API_URL": "https://deployer.example.com",
-                "DEPLOYER_API_TOKEN": "dk_live_…",
-                "DEPLOYER_PROJECT_ID": "optional-default-project"
+                "DEPLOYER_AGENT_API_URL": "http://svc-agent:3114",
+                "DEPLOYER_API_TOKEN": "dk_live_…"
             }
         }
     }
 }
 ```
 
-The server uses the same `@deployer/sdk` client as the CLI. `DEPLOYER_PROJECT_ID`
-only supplies a default for project-scoped list reads; it never widens the
-token’s access.
+In a compose/swarm stack `svc-agent` is reachable on the private platform network
+at `http://svc-agent:3114`; there is no new public port, Traefik route or
+published host port. The orchestrator pins `agent` to one replica always, even
+with HA and `DEPLOYER_SSE_FANOUT=redis` enabled; Redis fan-out scales
+`bff`/`fleet`/`runtime` and `jobs` (the existing non-stateless fallback), while
+stateless `health`/`identity`/`project` scale per HA; `agent` and workers stay at
+one. A manual deploy/scale override can still bypass the orchestrator and there
+is no runtime replica-count self-check yet. `DEPLOYER_API_TOKEN` is required and
+is sent only to that Agent API in request headers; it is never put in a URL, tool
+result, error or log. A remote MCP transport must authenticate each caller
+independently instead of sharing a process-wide token.
 
-## Read surface
+## Tool surface
 
-| Group                   | Tools                                                                             |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| Projects and services   | `projects.list`, `services.list`                                                  |
-| Deployments (releases)  | `deployments.list`, `deployments.get`, `deployments.logs`, `deployments.diagnose` |
-| Approvals               | `approvals.list` (a decision is never exposed)                                    |
-| Release sets            | `releaseSets.list`, `releaseSets.get`                                             |
-| Previews                | `previews.list`                                                                   |
-| Environments            | `environment.list` (secret values stay masked)                                    |
-| Fleet and domains       | `fleet.nodes`, `domains.list`                                                     |
-| Metrics, health, groups | `metrics.summary`, `deployer.health`, `groups.settings`, `groups.domains`         |
-| Audit                   | `audit.list`, `audit.verify`, `audit.retention`, `access.audit`                   |
-| Databases and backups   | `databases.list`, `databases.get`, `databases.backups`, `backups.list`            |
+The default catalogue is intentionally small: three generic gateway tools.
 
-`deployments.logs` redacts credential-shaped text and caps every line at 8,000
-characters. A read tool’s only upstream verb is an authenticated `GET`.
+| MCP tool                       | Agent API procedure     | Use                                                                                              |
+| ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------ |
+| `deployer.search_capabilities` | `capabilities.search`   | Discover capabilities by query, domain, category or keywords. Returns stable ids and summaries.  |
+| `deployer.describe_capability` | `capabilities.describe` | Inspect one capability's full definition and actual input/output JSON Schemas before calling it. |
+| `deployer.invoke`              | `capabilities.invoke`   | Invoke one allowlisted capability with arguments validated server-side by the Agent API.         |
+
+Capabilities cover project/service/deployment inspection, deployment logs,
+diagnosis, dry-run planning, fleet, previews, domains, environments, approvals,
+release sets, group settings schema, databases, backups and audit reads, plus
+two-phase deployment and release-set writes. The current Agent API registry has
+30 allowlisted capabilities; workflows are not discoverable capabilities. The
+Agent API is an allowlist; it does not expose an arbitrary service, method, URL
+or internal RPC procedure.
+
+Not exposed as capabilities (no fake names): `metrics.summary` and
+`deployer://platform/metrics` (BFF-only metrics composition), `deployer.version`
+(use MCP `serverInfo`), `audit.verify`/`audit.retention` (BFF/orchestrator-
+internal only), `group.domains` (project contract but no project handler), and
+`releaseSets.rollback` (BFF composition over `deployments.rollback`; no runtime
+set-level op). `access.audit` is covered by the current identity capability
+`audit.list`, not the old name. Restored in the current 30-id registry:
+`previews.list` (fleet project previews; scope project, `project:read`, requires
+a `projectId` UUID), `groups.schema` (project static group settings schema;
+scope platform, `settings:read`) and `databases.backups` (runtime backup
+executions; scope project, `project:read`, optional `databaseId`/`limit`/
+`projectId` hint; the runtime enforces project membership and operator access;
+platform `backups.list` remains).
+
+Typical workflow:
+
+1. `deployer.search_capabilities` with a query such as `"deploy service"`.
+2. `deployer.describe_capability` for the chosen id to read its input schema and
+   constraints.
+3. `deployer.invoke` with `{ capabilityId, arguments }`.
 
 ## Writes are two-phase
 
-A write tool called without `approve` reads target facts and returns a plan:
-a summary, the exact BFF procedure/body and a stable `planHash`. **No write is
-made.** Call the same tool again with the same arguments, `approve: true` and
-that live `planHash` to execute exactly once. Plans are in memory, single-use
-and expire after five minutes.
+Mutating and destructive capabilities are two-phase in the Agent API:
 
-| Tool                   | Effect                                              |
-| ---------------------- | --------------------------------------------------- |
-| `deployments.trigger`  | Start a release from a service’s configured source. |
-| `deployments.rollback` | Restore an earlier release.                         |
-| `deployments.scale`    | Change a service’s desired replica count.           |
-| `deployments.cancel`   | Cancel a release that has not settled.              |
-| `deployments.retry`    | Start a new release from a failed or cancelled one. |
-| `deployments.promote`  | Send an existing build to another environment.      |
-| `releaseSets.create`   | Release several services together in waves.         |
-| `releaseSets.rollback` | Restore every member of a release set.              |
+1. Call `deployer.invoke` without `approve` to receive a plan with a summary,
+   target ids, risk, required permissions, expiration and a fresh 64-hex
+   `planHash` (unique per issuance, over canonical capability id, arguments,
+   target facts, actor/organization plus a random nonce). **No write is made.**
+2. After the operator confirms that exact plan, call `deployer.invoke` again with
+   the same arguments, `approve: true` and the same `planHash`. It executes at
+   most once: the claim is atomic and single-use, so concurrent approvals execute
+   at most once.
 
-The BFF and the owning service remain the authority. A production release may
-come back `awaiting_approval`; the MCP server reports that state and never
-approves it. Approve/reject stay in the dashboard because the decision needs the
-operator’s own identity and step-up proof, which a process-wide token cannot
-provide.
+Plans are in-memory only (bounded, lost on restart), expire after a fixed five
+minutes, and are bound to the actor, organization, capability, exact arguments
+and target. Changing any argument, replaying a consumed hash, using an expired
+plan or trying another actor's or organization's plan is refused. Replanning
+never refreshes or resets an existing or claimed plan; a new plan requires fresh
+approval under its own hash. The Agent API re-checks permissions and the owning
+service revalidates live state. A production deployment may return
+`awaiting_approval`; neither the MCP server nor the Agent API approves it or
+bypasses the runtime's approval process. Approve/reject decisions stay in the
+dashboard because they need the operator's own identity and step-up proof.
 
 ## Resources and prompts
 
-Resources are read-only snapshots a client can attach as context:
+Read-only snapshots are exposed as MCP resources backed by the same Agent API
+capabilities/workflows (workflows are not discoverable capabilities):
+`deployer://projects`, `deployer://projects/{projectId}`,
+`deployer://releases/{releaseId}`, `deployer://release-sets/{releaseSetId}`,
+`deployer://databases/{databaseId}`, `deployer://platform/health`,
+`deployer://approvals`, and `deployer://tools`.
 
-- `deployer://projects`
-- `deployer://projects/{projectId}`
-- `deployer://releases/{releaseId}`
-- `deployer://release-sets/{releaseSetId}`
-- `deployer://databases/{databaseId}`
-- `deployer://platform/health`
-- `deployer://platform/metrics`
-- `deployer://approvals`
-- `deployer://tools`
+Guided prompts encode the safe workflow:
 
-Prompts encode the safe workflow:
-
-- `deploy-service` — plan, show the hash, execute only after confirmation.
-- `diagnose-release` — read the deterministic diagnosis before touching logs.
+- `deploy-service` — describe and plan the deployment, show the plan hash, then
+  execute only after explicit operator confirmation.
+- `diagnose-release` — read the read-only `deployments.diagnose` capability
+  (deterministic diagnosis rules) before expanding logs.
 - `review-approvals` — summarise pending decisions without making one.
+
+## Auth, audit and data safety
+
+- The authoritative organization comes from the authenticated session
+  (`session.activeOrganizationId`) or API-key row (`apikey.organizationId`); the
+  Agent controller uses it for plans and audit. A conflicting explicit
+  `x-organization-id` header is refused `403 Forbidden`; a conflicting cookie is
+  ignored; legacy org-less sessions keep prior header/cookie/default behavior.
+- With `ACTOR_CLAIM_SECRET` configured, the shared auth middleware verifies
+  signed actor claims (`x-actor-claim`); audience is the service name without
+  `svc-` from `SERVICE_NAME`/`OTEL_SERVICE_NAME`/`DB_SERVICE`. Invalid, expired,
+  wrong-audience, tampered, replayed or non-actor claims fail closed with no raw-
+  credential/context fallback. Replay guarding is in-process (single replica).
+  Unset secret keeps the legacy credential path; raw credentials travel beside
+  claims as transitional compatibility. Production refuses a dev placeholder or
+  secret shorter than 32 characters. `Authz` capability resolution is not
+  memoized process-wide, so ceiling/MFA changes and grant revocation apply on
+  the next check.
+- Audit entries include a sanitized `target` plus structured logs without
+  `argsSummary`; the trail is a bounded in-memory FIFO that fails the operation
+  on audit storage/log failure. Workflow calls (`workflows.inspectProject`,
+  `workflows.diagnoseDeployment`, `workflows.prepareDeployment`) are audited.
+- Results and errors are sanitized to bounded, cycle-safe JSON; secrets,
+  credential-shaped values and sensitive keys (private/signing keys, DSNs,
+  passphrases, session/auth/cookie variants), non-http URL credentials, PEM
+  blocks and `Error`/`AggregateError` fields are redacted. Response arrays/object
+  keys, depth and strings are bounded.
 
 ## What it will not do
 
-There is no exec tool, no generic URL/path tool, no approve/reject tool and no
-environment-variable write. The token is never placed in a URL, a tool result or
-an error, and upstream error bodies are reduced to a fixed safe sentence.
+There is no exec tool, no arbitrary URL/path/method tool, no approve/reject tool,
+no environment-variable write, and no unrestricted runtime bridge. The token is
+never placed in a URL, result, error or log; upstream error bodies are reduced to
+safe MCP tool errors. The dashboard Assistant remains an advisory one-shot
+feature and is not an autonomous agent.

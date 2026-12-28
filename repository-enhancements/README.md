@@ -74,7 +74,7 @@ repository-enhancements/
 | Styling | Tailwind CSS | 4.x |
 | Components | ShadCN UI | Latest |
 | Monorepo | Turborepo | 2.x |
-| Runtime | Bun | 1.4.3 |
+| Runtime | Bun | 1.5.0 |
 
 ## Priority Order for Enhancements
 

@@ -1,39 +1,32 @@
-import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { authAuditEvents } from '@deployer/schema/global/identity/audit'
 import {
-    notificationChannels,
-    notificationDeliveries,
-    notificationIncidentEscalations,
-    notificationIncidents,
-} from '@deployer/schema/global/platform/notifications'
-import {
-    DatabasePort,
-    storage,
-} from '@deployer/shared/core/modules/database/storage'
+    identityInternalContract,
+    type IdentityIncidentAuditEntry,
+    type IdentityIncidentDelivery,
+    type IdentityIncidentRow,
+} from '@deployer/identity-contracts'
+import { identityInternalToken } from '@deployer/shared/core/authz/identity-internal-token'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import { ServiceClients } from '@deployer/shared/server'
 
 import type { IncidentRowView } from '../incident-read-model/incident-read-model'
 
 /**
- * The stores an incident is read from, and the two writes that make it durable.
+ * The stores an incident is read from, and the writes that make it durable.
  *
- * ── WHY THE BFF READS THE NOTIFICATION TABLES DIRECTLY ──────────────────────
- * `notification_incidents` / `notification_deliveries` are platform bookkeeping written
- * by the notification dispatcher; no service contract exposes them, and composing them
- * is this screen's job (the BFF owns screens). The audit table is read and written
- * directly for the same reason the attention module reads `app_config`: the alternative
- * is a new table plus a migration this change does not own.
+ * ── WHY IDENTITY OWNS THE INCIDENT/ALERT ROWS ───────────────────────────────
+ * The incident, escalation, audit, alert-rule and escalation-policy rows are
+ * identity-owned platform bookkeeping; identity's internal admin reads return the raw
+ * rows and the BFF composes the screen model. Every write goes through identity's
+ * internal contract too, with no direct BFF fallback. A failure is a `StorageFailure`.
  *
  * ── WHY NOTES ARE AUDIT ROWS ────────────────────────────────────────────────
  * `incident-note` is an append-only entry with the actor and the server timestamp, which
  * is exactly what a note is. A second store would make the postmortem ask two sources
  * the same question and let them disagree.
  */
-
-/** The incident rows one read returns; the table is one row per channel per outage. */
-const LIST_ROW_CAP = 2_000
-const KEY_ROW_CAP = 500
 
 /** The audit actions this module owns. No other writer may use these names. */
 export const INCIDENT_NOTE_ACTION = 'incident-note'
@@ -72,9 +65,7 @@ export type NewIncidentAuditEntry = {
     readonly detail: Record<string, unknown>
 }
 
-const toRowView = (
-    row: typeof notificationIncidents.$inferSelect
-): IncidentRowView => ({
+const toRowView = (row: IdentityIncidentRow): IncidentRowView => ({
     id: row.id,
     channelId: row.channelId,
     resourceKey: row.resourceKey,
@@ -85,8 +76,20 @@ const toRowView = (
     notifyCount: row.notifyCount,
 })
 
+const toDeliveryView = (
+    row: IdentityIncidentDelivery
+): IncidentDeliveryView => ({
+    id: row.id,
+    channelId: row.channelId,
+    channelName: row.channelName ?? null,
+    status: row.status,
+    statusCode: row.statusCode,
+    error: row.error,
+    createdAt: row.createdAt.toISOString(),
+})
+
 const toAuditView = (
-    row: typeof authAuditEvents.$inferSelect
+    row: IdentityIncidentAuditEntry
 ): IncidentAuditEntryView => ({
     id: row.id,
     action: row.action,
@@ -112,43 +115,68 @@ export type IncidentRepositoryShape = {
         readonly serviceIds?: readonly string[]
     }) => Effect.Effect<
         { readonly rows: IncidentRowView[]; readonly truncated: boolean },
-        unknown,
-        DatabasePort
+        StorageFailure,
+        ServiceClients | PlatformSecret
     >
     /** Every row of one resource, so the generation fold sees the whole history. */
     readonly findRowsByResourceKey: (
         resourceKey: string
-    ) => Effect.Effect<IncidentRowView[], unknown, DatabasePort>
+    ) => Effect.Effect<
+        IncidentRowView[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /** Delivery attempts of the generation's rows, newest first. */
     readonly listDeliveries: (
         incidentRowIds: readonly string[]
-    ) => Effect.Effect<IncidentDeliveryView[], unknown, DatabasePort>
+    ) => Effect.Effect<
+        IncidentDeliveryView[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     /** The incident actions for one or more incident ids, oldest first. */
     readonly listAuditEntries: (
         targetIds: readonly string[]
-    ) => Effect.Effect<IncidentAuditEntryView[], unknown, DatabasePort>
-    /** Append one incident action; answers the new audit row id. */
+    ) => Effect.Effect<
+        IncidentAuditEntryView[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
+    /**
+     * Append one incident action through identity's internal contract; answers the
+     * new audit row id. A failure is a `StorageFailure` and fails the request — there
+     * is no direct BFF insert fallback, so exactly one write is attempted.
+     */
     readonly recordAuditEntry: (
         entry: NewIncidentAuditEntry
-    ) => Effect.Effect<number, unknown, DatabasePort>
-    /** Resolve exactly these campaign rows (the ones the generation read). */
+    ) => Effect.Effect<number, StorageFailure, ServiceClients | PlatformSecret>
+    /**
+     * Resolve exactly these campaign rows (the ones the generation read) through
+     * identity's internal contract. A failure is a `StorageFailure` with no direct
+     * BFF update fallback.
+     */
     readonly resolveRows: (
         incidentRowIds: readonly string[]
-    ) => Effect.Effect<void, unknown, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
     /**
-     * Stop escalation for a resource. The escalation worker reads this state on its
-     * next pass; the BFF is the authority for an operator's acknowledgement.
+     * Stop escalation for a resource through identity's internal contract. The
+     * escalation worker reads this state on its next pass; the BFF is the authority
+     * for an operator's acknowledgement. A failure is a `StorageFailure` with no
+     * local fallback.
      */
     readonly acknowledgeEscalations: (
         resourceKey: string,
         userId: string,
         at: Date
-    ) => Effect.Effect<number, unknown, DatabasePort>
-    /** Recovery/close: no later escalation step may fire. */
+    ) => Effect.Effect<number, StorageFailure, ServiceClients | PlatformSecret>
+    /**
+     * Recovery/close: no later escalation step may fire. Routed through identity's
+     * internal contract with no direct BFF update fallback.
+     */
     readonly resolveEscalations: (
         resourceKey: string,
         at: Date
-    ) => Effect.Effect<number, unknown, DatabasePort>
+    ) => Effect.Effect<number, StorageFailure, ServiceClients | PlatformSecret>
 }
 
 export class IncidentRepository extends Context.Service<
@@ -166,59 +194,61 @@ export class IncidentRepository extends Context.Service<
                 return Effect.succeed({ rows: [], truncated: false })
             }
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const rows = await database.db
-                        .select()
-                        .from(notificationIncidents)
-                        .where(
-                            and(
-                                input.since === null
-                                    ? undefined
-                                    : gte(
-                                          notificationIncidents.createdAt,
-                                          new Date(input.since)
-                                      ),
-                                input.serviceIds === undefined
-                                    ? undefined
-                                    : inArray(
-                                          notificationIncidents.resourceKey,
-                                          input.serviceIds.map(
-                                              (id) => `service:${id}`
-                                          )
-                                      )
-                            )
-                        )
-                        .orderBy(desc(notificationIncidents.createdAt))
-                        .limit(LIST_ROW_CAP)
-                    return {
-                        rows: rows.map(toRowView),
-                        truncated: rows.length === LIST_ROW_CAP,
-                    }
+                const clients = yield* ServiceClients
+                const token = yield* identityInternalToken({
+                    source: 'svc-bff',
                 })
-            })
+                const result = yield* clients
+                    .systemActorEffectFor(
+                        'identity',
+                        identityInternalContract,
+                        token
+                    )
+                    .listIncidentRows({
+                        since:
+                            input.since === null
+                                ? null
+                                : new Date(input.since),
+                        ...(input.serviceIds === undefined
+                            ? {}
+                            : { serviceIds: [...input.serviceIds] }),
+                    })
+                return {
+                    rows: result.rows.map(toRowView),
+                    truncated: result.truncated,
+                }
+            }).pipe(
+                Effect.mapError((cause) =>
+                    cause instanceof StorageFailure
+                        ? cause
+                        : new StorageFailure({ cause })
+                )
+            )
         }
 
         findRowsByResourceKey(
             resourceKey: string
         ): ReturnType<IncidentRepositoryShape['findRowsByResourceKey']> {
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const rows = await database.db
-                        .select()
-                        .from(notificationIncidents)
-                        .where(
-                            eq(notificationIncidents.resourceKey, resourceKey)
-                        )
-                        .orderBy(
-                            asc(notificationIncidents.createdAt),
-                            asc(notificationIncidents.id)
-                        )
-                        .limit(KEY_ROW_CAP)
-                    return rows.map(toRowView)
+                const clients = yield* ServiceClients
+                const token = yield* identityInternalToken({
+                    source: 'svc-bff',
                 })
-            })
+                const result = yield* clients
+                    .systemActorEffectFor(
+                        'identity',
+                        identityInternalContract,
+                        token
+                    )
+                    .findIncidentRowsByResourceKey({ resourceKey })
+                return result.rows.map(toRowView)
+            }).pipe(
+                Effect.mapError((cause) =>
+                    cause instanceof StorageFailure
+                        ? cause
+                        : new StorageFailure({ cause })
+                )
+            )
         }
 
         listDeliveries(
@@ -226,39 +256,27 @@ export class IncidentRepository extends Context.Service<
         ): ReturnType<IncidentRepositoryShape['listDeliveries']> {
             if (incidentRowIds.length === 0) return Effect.succeed([])
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const rows = await database.db
-                        .select({
-                            id: notificationDeliveries.id,
-                            channelId: notificationDeliveries.channelId,
-                            channelName: notificationChannels.name,
-                            status: notificationDeliveries.status,
-                            statusCode: notificationDeliveries.statusCode,
-                            error: notificationDeliveries.error,
-                            createdAt: notificationDeliveries.createdAt,
-                        })
-                        .from(notificationDeliveries)
-                        .leftJoin(
-                            notificationChannels,
-                            eq(
-                                notificationChannels.id,
-                                notificationDeliveries.channelId
-                            )
-                        )
-                        .where(
-                            inArray(notificationDeliveries.incidentId, [
-                                ...incidentRowIds,
-                            ])
-                        )
-                        .orderBy(desc(notificationDeliveries.createdAt))
-                    return rows.map((row) => ({
-                        ...row,
-                        channelName: row.channelName ?? null,
-                        createdAt: row.createdAt.toISOString(),
-                    }))
+                const clients = yield* ServiceClients
+                const token = yield* identityInternalToken({
+                    source: 'svc-bff',
                 })
-            })
+                const result = yield* clients
+                    .systemActorEffectFor(
+                        'identity',
+                        identityInternalContract,
+                        token
+                    )
+                    .listIncidentDeliveries({
+                        incidentRowIds: [...incidentRowIds],
+                    })
+                return result.deliveries.map(toDeliveryView)
+            }).pipe(
+                Effect.mapError((cause) =>
+                    cause instanceof StorageFailure
+                        ? cause
+                        : new StorageFailure({ cause })
+                )
+            )
         }
 
         listAuditEntries(
@@ -266,48 +284,60 @@ export class IncidentRepository extends Context.Service<
         ): ReturnType<IncidentRepositoryShape['listAuditEntries']> {
             if (targetIds.length === 0) return Effect.succeed([])
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const rows = await database.db
-                        .select()
-                        .from(authAuditEvents)
-                        .where(
-                            and(
-                                inArray(authAuditEvents.targetId, [
-                                    ...targetIds,
-                                ]),
-                                inArray(authAuditEvents.action, [
-                                    ...INCIDENT_ACTIONS,
-                                ])
-                            )
-                        )
-                        .orderBy(asc(authAuditEvents.id))
-                    return rows.map(toAuditView)
+                const clients = yield* ServiceClients
+                const token = yield* identityInternalToken({
+                    source: 'svc-bff',
                 })
-            })
+                const result = yield* clients
+                    .systemActorEffectFor(
+                        'identity',
+                        identityInternalContract,
+                        token
+                    )
+                    .listIncidentAuditEntries({
+                        targetIds: [...targetIds],
+                    })
+                return result.entries.map(toAuditView)
+            }).pipe(
+                Effect.mapError((cause) =>
+                    cause instanceof StorageFailure
+                        ? cause
+                        : new StorageFailure({ cause })
+                )
+            )
         }
 
         recordAuditEntry(
             entry: NewIncidentAuditEntry
         ): ReturnType<IncidentRepositoryShape['recordAuditEntry']> {
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const [row] = await database.db
-                        .insert(authAuditEvents)
-                        .values({
-                            action: entry.action,
-                            actorId: entry.actorId,
-                            targetId: entry.targetId,
-                            detail: entry.detail,
-                        })
-                        .returning({ id: authAuditEvents.id })
-                    if (row === undefined) {
-                        throw new Error('audit row insert returned no row')
-                    }
-                    return row.id
+                const clients = yield* ServiceClients
+                // Identity owns auth_audit_events: append the exact incident row there,
+                // never locally. Any failure propagates as StorageFailure (the request
+                // fails, with no direct-insert fallback) so no write is silently lost.
+                const token = yield* identityInternalToken({
+                    source: 'svc-bff',
                 })
-            })
+                const { id } = yield* clients
+                    .systemActorEffectFor(
+                        'identity',
+                        identityInternalContract,
+                        token
+                    )
+                    .appendAuditEvent({
+                        action: entry.action,
+                        actorId: entry.actorId,
+                        targetId: entry.targetId,
+                        detail: entry.detail,
+                    })
+                return id
+            }).pipe(
+                Effect.mapError((cause) =>
+                    cause instanceof StorageFailure
+                        ? cause
+                        : new StorageFailure({ cause })
+                )
+            )
         }
 
         resolveRows(
@@ -315,21 +345,29 @@ export class IncidentRepository extends Context.Service<
         ): ReturnType<IncidentRepositoryShape['resolveRows']> {
             if (incidentRowIds.length === 0) return Effect.void
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, async () => {
-                    await database.db
-                        .update(notificationIncidents)
-                        .set({ state: 'resolved', updatedAt: new Date() })
-                        .where(
-                            and(
-                                inArray(notificationIncidents.id, [
-                                    ...incidentRowIds,
-                                ]),
-                                eq(notificationIncidents.state, 'open')
-                            )
-                        )
+                const clients = yield* ServiceClients
+                // Identity owns notification_incidents: resolve the exact rows there,
+                // never locally. A failure propagates as StorageFailure with no fallback.
+                const token = yield* identityInternalToken({
+                    source: 'svc-bff',
                 })
-            })
+                return yield* clients
+                    .systemActorEffectFor(
+                        'identity',
+                        identityInternalContract,
+                        token
+                    )
+                    .resolveIncidentRows({
+                        incidentRowIds: [...incidentRowIds],
+                    })
+                    .pipe(Effect.asVoid)
+            }).pipe(
+                Effect.mapError((cause) =>
+                    cause instanceof StorageFailure
+                        ? cause
+                        : new StorageFailure({ cause })
+                )
+            )
         }
 
         acknowledgeEscalations(
@@ -338,35 +376,31 @@ export class IncidentRepository extends Context.Service<
             at: Date
         ): ReturnType<IncidentRepositoryShape['acknowledgeEscalations']> {
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const rows = await database.db
-                        .update(notificationIncidentEscalations)
-                        .set({
-                            status: 'acknowledged',
-                            acknowledgedAt: at,
-                            acknowledgedBy: userId,
-                            nextDueAt: null,
-                            updatedAt: at,
-                        })
-                        .where(
-                            and(
-                                eq(
-                                    notificationIncidentEscalations.resourceKey,
-                                    resourceKey
-                                ),
-                                eq(
-                                    notificationIncidentEscalations.status,
-                                    'active'
-                                )
-                            )
-                        )
-                        .returning({
-                            id: notificationIncidentEscalations.id,
-                        })
-                    return rows.length
+                const clients = yield* ServiceClients
+                // Identity owns notification_incident_escalations: stop escalation through
+                // its internal contract, never locally, with no fallback.
+                const token = yield* identityInternalToken({
+                    source: 'svc-bff',
                 })
-            })
+                const result = yield* clients
+                    .systemActorEffectFor(
+                        'identity',
+                        identityInternalContract,
+                        token
+                    )
+                    .acknowledgeIncidentEscalations({
+                        resourceKey,
+                        userId,
+                        at: at.toISOString(),
+                    })
+                return result.updated
+            }).pipe(
+                Effect.mapError((cause) =>
+                    cause instanceof StorageFailure
+                        ? cause
+                        : new StorageFailure({ cause })
+                )
+            )
         }
 
         resolveEscalations(
@@ -374,34 +408,30 @@ export class IncidentRepository extends Context.Service<
             at: Date
         ): ReturnType<IncidentRepositoryShape['resolveEscalations']> {
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                return yield* storage(database, async () => {
-                    const rows = await database.db
-                        .update(notificationIncidentEscalations)
-                        .set({
-                            status: 'resolved',
-                            resolvedAt: at,
-                            nextDueAt: null,
-                            updatedAt: at,
-                        })
-                        .where(
-                            and(
-                                eq(
-                                    notificationIncidentEscalations.resourceKey,
-                                    resourceKey
-                                ),
-                                inArray(
-                                    notificationIncidentEscalations.status,
-                                    ['active', 'acknowledged']
-                                )
-                            )
-                        )
-                        .returning({
-                            id: notificationIncidentEscalations.id,
-                        })
-                    return rows.length
+                const clients = yield* ServiceClients
+                // Identity owns notification_incident_escalations: resolve for recovery
+                // through its internal contract, never locally, with no fallback.
+                const token = yield* identityInternalToken({
+                    source: 'svc-bff',
                 })
-            })
+                const result = yield* clients
+                    .systemActorEffectFor(
+                        'identity',
+                        identityInternalContract,
+                        token
+                    )
+                    .resolveIncidentEscalations({
+                        resourceKey,
+                        at: at.toISOString(),
+                    })
+                return result.updated
+            }).pipe(
+                Effect.mapError((cause) =>
+                    cause instanceof StorageFailure
+                        ? cause
+                        : new StorageFailure({ cause })
+                )
+            )
         }
     }
 }

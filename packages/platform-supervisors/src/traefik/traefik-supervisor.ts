@@ -50,7 +50,9 @@ import {
 
 import {
     AcmeEmailRequired,
+    describeDockerFailure,
     EntryPortConflict,
+    sanitizeFailureCause,
     SupervisedResourceMissing,
     SupervisedResourceNotRunning,
     SupervisedResourceUnavailable,
@@ -74,6 +76,7 @@ import {
     TRAEFIK_ACME_STORAGE_MOUNT,
     TRAEFIK_ACME_STORAGE_PATH,
     TRAEFIK_ACME_VOLUME,
+    traefikEncodedCharacterArgs,
     traefikProcessInfoSchema,
     traefikSupervisorPayloadSchema,
     type TraefikSupervisorPayload,
@@ -306,6 +309,14 @@ export function makeTraefikSupervisor({
                     `--entrypoints.${entrypoints.local.name}.address=:${String(entrypoints.local.port)}`,
                     `--entrypoints.${entrypoints.private.name}.address=:${String(entrypoints.private.port)}`,
                     `--entrypoints.${entrypoints.public.name}.address=:${String(entrypoints.public.port)}`,
+                    // DL-099: reject every encoded separator/control character
+                    // on every declared entrypoint (no per-entrypoint exceptions).
+                    ...traefikEncodedCharacterArgs([
+                        entrypoints.local.name,
+                        entrypoints.private.name,
+                        entrypoints.public.name,
+                        ...(acme === null ? [] : [entrypoints.publicTls.name]),
+                    ]),
                     ...(acme === null
                         ? []
                         : [
@@ -429,7 +440,7 @@ export function makeTraefikSupervisor({
     const removeLegacyForwarder: Effect.Effect<void, DockerError> =
         engine.containers.inspect(LEGACY_FORWARDER_CONTAINER).pipe(
             Effect.as(true),
-            Effect.orElseSucceed(() => false),
+            Effect.catchTag('DockerNotFound', () => Effect.succeed(false)),
             Effect.flatMap((present) =>
                 present
                     ? engine.containers
@@ -460,7 +471,11 @@ export function makeTraefikSupervisor({
                 )
             const tasks = yield* engine.swarmServices
                 .listTasks(spec.name)
-                .pipe(Effect.orElseSucceed(() => []))
+                .pipe(
+                    Effect.catchTag('DockerNotFound', () =>
+                        Effect.succeed([])
+                    )
+                )
             if (
                 tasks.length > 0 &&
                 tasks.every((task) => task.Status.State !== 'running')
@@ -483,7 +498,7 @@ export function makeTraefikSupervisor({
             Effect.sync(() => {
                 // The ingress itself is up; without the doors only the loopback/mesh listeners are missing.
                 logger.warn(
-                    `Node doors not published (${describeWithCause(error)}) — the local lane has no listener yet`
+                    `Node doors not published (${sanitizeFailureCause(describeWithCause(error))}) — the local lane has no listener yet`
                 )
             })
         )
@@ -501,7 +516,15 @@ export function makeTraefikSupervisor({
         })
 
         if (runtime === 'managed') {
-            yield* connectSelfToOverlay(overlayName()).pipe(Effect.ignore)
+            yield* connectSelfToOverlay(overlayName()).pipe(
+                Effect.catch((error) =>
+                    Effect.sync(() => {
+                        logger.warn(
+                            `Managed runtime could not attach to the platform overlay: ${describeDockerFailure(error)}`
+                        )
+                    })
+                )
+            )
             return
         }
         if (runtime === 'unavailable') {
@@ -534,15 +557,32 @@ export function makeTraefikSupervisor({
     })
 
     /** Defers while SETUP's bootstrap ingress still runs: it serves the wizard on loopback until the handover releases it, and the local door needs the same port. */
+    let lastBootstrapWarning: string | null = null
     const bootstrapIngressRunning: Effect.Effect<boolean> = engine.containers
         .inspect(config.serviceName())
         .pipe(
-            Effect.map((container) =>
-                Object.entries(BOOTSTRAP_LABELS).every(
+            Effect.map((container) => {
+                lastBootstrapWarning = null
+                return Object.entries(BOOTSTRAP_LABELS).every(
                     ([key, value]) => container.Config.Labels[key] === value
                 )
+            }),
+            Effect.catchTag('DockerNotFound', () =>
+                Effect.sync(() => {
+                    lastBootstrapWarning = null
+                    return false
+                })
             ),
-            Effect.orElseSucceed(() => false)
+            Effect.catch((error) =>
+                Effect.suspend(() => {
+                    const cause = describeDockerFailure(error)
+                    if (lastBootstrapWarning !== cause) {
+                        lastBootstrapWarning = cause
+                        logger.warn(`bootstrap ingress probe failed: ${cause}`)
+                    }
+                    return Effect.succeed(false)
+                })
+            )
         )
     const blocker: Effect.Effect<string | null> = Effect.gen(function* () {
         const inherited = yield* ops.blockerUntilSwarm({
@@ -573,15 +613,24 @@ export function makeTraefikSupervisor({
     })
 
     /** This node's task of the ingress service: the swarm runs one per node, and another node being down must not make THIS node unhealthy. */
-    const localTask = (serviceName: string) =>
+    const localTask = (
+        serviceName: string
+    ): Effect.Effect<
+        { readonly serviceId: string | null; readonly state: string } | null,
+        DockerError
+    > =>
         Effect.gen(function* () {
             const service = yield* engine.swarmServices.inspect(serviceName)
             const tasks = yield* engine.swarmServices
                 .listTasks(serviceName)
-                .pipe(Effect.orElseSucceed(() => []))
+                .pipe(
+                    Effect.catchTag('DockerNotFound', () =>
+                        Effect.succeed([])
+                    )
+                )
             const selfNodeId = yield* engine.swarmCluster.info().pipe(
                 Effect.map((info) => (info.NodeID === '' ? null : info.NodeID)),
-                Effect.orElseSucceed(() => null)
+                Effect.catchTag('DockerNotFound', () => Effect.succeed(null))
             )
             const local =
                 selfNodeId === null
@@ -590,7 +639,9 @@ export function makeTraefikSupervisor({
             return local === undefined
                 ? null
                 : { serviceId: service.ID ?? null, state: local.Status.State }
-        }).pipe(Effect.orElseSucceed(() => null))
+        }).pipe(Effect.catchTag('DockerNotFound', () => Effect.succeed(null)))
+
+    let lastTaskProbeFailure: string | null = null
 
     /** Health: the local task runs and its `local` entrypoint answers. */
     const probe: Effect.Effect<
@@ -599,7 +650,34 @@ export function makeTraefikSupervisor({
     > = Effect.gen(function* () {
         const startedAt = Date.now()
         const serviceName = config.serviceName()
-        const task = yield* localTask(serviceName)
+        const observed = yield* localTask(serviceName).pipe(
+            Effect.map((task) => ({ task, failure: null as string | null })),
+            Effect.catch((error) =>
+                Effect.gen(function* () {
+                    const cause = describeDockerFailure(error)
+                    if (lastTaskProbeFailure !== cause) {
+                        lastTaskProbeFailure = cause
+                        logger.warn(`ingress task probe failed: ${cause}`)
+                    }
+                    return { task: null, failure: cause }
+                })
+            )
+        )
+        if (observed.failure !== null) {
+            return {
+                healthy: false,
+                detail: `ingress task probe failed: ${observed.failure}`,
+                payload: {
+                    checkedAt: new Date().toISOString(),
+                    latencyMs: Date.now() - startedAt,
+                    service: null,
+                    entrypoint: null,
+                    config: configView(),
+                },
+            }
+        }
+        lastTaskProbeFailure = null
+        const task = observed.task
         const service =
             task === null
                 ? null

@@ -1,12 +1,16 @@
 import { Effect } from 'effect'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { nodeAgentLog } from '@/observability/log'
 
 import { AgentStore, type AgentStoreShape } from '../../../local/agent-store/agent-store'
 
 import { DoorConverger, type DoorConvergerShape } from '../door-converger/door-converger'
-import { DoorAddresses, DoorsTick } from './doors-tick.service'
+import {
+    DoorAddresses,
+    DoorsTick,
+    resetDoorsTickLogState,
+} from './doors-tick.service'
 import { DoorImage } from '../doors.setting'
 
 import type { NodeDoorsSetting } from '../doors.types'
@@ -52,7 +56,12 @@ function run(
     }
 }
 
+beforeEach(() => {
+    resetDoorsTickLogState()
+})
+
 afterEach(() => {
+    resetDoorsTickLogState()
     vi.restoreAllMocks()
 })
 
@@ -152,6 +161,48 @@ describe('DoorsTick', () => {
         await expect(result).resolves.toEqual([])
         expect(converge).not.toHaveBeenCalled()
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('node.doors'))
+    })
+
+    it('warns once for the same malformed setting and logs again on change', async () => {
+        const warn = vi
+            .spyOn(nodeAgentLog, 'warn')
+            .mockImplementation(() => undefined)
+        const raw = '{"entryPort":0}'
+
+        await run(raw).result
+        await run(raw).result
+
+        expect(warn).toHaveBeenCalledTimes(1)
+
+        await run('{"entryPort":0,"network":3}').result
+        expect(warn).toHaveBeenCalledTimes(2)
+
+        await run(JSON.stringify(SETTING)).result
+        await run(raw).result
+        expect(warn).toHaveBeenCalledTimes(3)
+    })
+
+    it('warns once for the same refused image and logs again on change or recovery', async () => {
+        const warn = vi
+            .spyOn(nodeAgentLog, 'warn')
+            .mockImplementation(() => undefined)
+        const refused = JSON.stringify({
+            ...SETTING,
+            image: 'attacker/nginx:latest',
+        })
+
+        await run(refused).result
+        await run(refused).result
+        expect(warn).toHaveBeenCalledTimes(1)
+
+        await run(
+            JSON.stringify({ ...SETTING, image: 'attacker/nginx:2' })
+        ).result
+        expect(warn).toHaveBeenCalledTimes(2)
+
+        await run(JSON.stringify(SETTING)).result
+        await run(refused).result
+        expect(warn).toHaveBeenCalledTimes(3)
     })
 })
 

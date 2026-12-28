@@ -1,14 +1,14 @@
 import * as crypto from 'node:crypto'
 
 import { and, eq, ilike, asc, count, inArray, sql } from 'drizzle-orm'
-import { Context, Effect } from 'effect'
+import type { EffectDrizzleQueryError } from 'drizzle-orm/effect-core'
+import { Context, Effect, Option } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
     serviceNetworkConfigSchema,
     projectPlanSchema,
-    type ProjectPlan,
 } from '@deployer/contracts-entities'
 import {
     serviceProviderConfigUnionSchema,
@@ -51,13 +51,13 @@ import {
 } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
 import { ProjectConflict } from '@/modules/project/domain/project/project.errors'
-import {
-    attempt,
-    translateUniqueViolation,
-} from '@/modules/project/project-effects'
+import { refuse } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import { PlatformControlStore } from '@deployer/shared/core/modules/platform-control/platform-control.store'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 import {
     maskEnvValues,
     mergeEnvironmentUpdate,
@@ -69,8 +69,11 @@ import {
 
 type ServiceRow = typeof services.$inferSelect
 
-/** The query builder bound to the transaction's connection (see `ProjectDb`). */
-type DbTransaction = GlobalDatabase
+/** The query builders shared by the pool handle and a transaction handle. */
+type DbTransaction = Pick<
+    GlobalDatabase,
+    'select' | 'insert' | 'update' | 'delete'
+>
 
 /**
  * The row → DTO map. Exported because it IS the read guarantee (PROJ-021): the
@@ -177,34 +180,36 @@ export function toDto(row: ServiceRow, patches: readonly ServicePatch[] = []) {
  * no longer satisfies the contract is dropped instead of widening a DTO or a
  * deploy plan. Paths are ordered so a caller that renders them is stable.
  */
-async function loadServicePatches(
+function loadServicePatches(
     db: DbTransaction,
     serviceIds: readonly string[]
-): Promise<Map<string, ServicePatch[]>> {
-    const byService = new Map<string, ServicePatch[]>()
-    if (serviceIds.length === 0) return byService
+): Effect.Effect<Map<string, ServicePatch[]>, EffectDrizzleQueryError> {
+    return Effect.gen(function* () {
+        const byService = new Map<string, ServicePatch[]>()
+        if (serviceIds.length === 0) return byService
 
-    const rows = await db
-        .select({
-            serviceId: servicePatches.serviceId,
-            path: servicePatches.path,
-            content: servicePatches.content,
-        })
-        .from(servicePatches)
-        .where(inArray(servicePatches.serviceId, [...serviceIds]))
-        .orderBy(asc(servicePatches.path))
+        const rows = yield* db
+            .select({
+                serviceId: servicePatches.serviceId,
+                path: servicePatches.path,
+                content: servicePatches.content,
+            })
+            .from(servicePatches)
+            .where(inArray(servicePatches.serviceId, [...serviceIds]))
+            .orderBy(asc(servicePatches.path))
 
-    for (const row of rows) {
-        const parsed = servicePatchSchema.safeParse({
-            path: row.path,
-            content: row.content,
-        })
-        if (!parsed.success) continue
-        const list = byService.get(row.serviceId) ?? []
-        list.push(parsed.data)
-        byService.set(row.serviceId, list)
-    }
-    return byService
+        for (const row of rows) {
+            const parsed = servicePatchSchema.safeParse({
+                path: row.path,
+                content: row.content,
+            })
+            if (!parsed.success) continue
+            const list = byService.get(row.serviceId) ?? []
+            list.push(parsed.data)
+            byService.set(row.serviceId, list)
+        }
+        return byService
+    })
 }
 
 /**
@@ -212,27 +217,29 @@ async function loadServicePatches(
  * transaction. `undefined` means "not addressed" (leave the rows alone);
  * `null`/`[]` clears them.
  */
-async function replaceServicePatches(
+function replaceServicePatches(
     tx: DbTransaction,
     serviceId: string,
     patches: readonly ServicePatch[] | null | undefined,
     now: Date
-): Promise<void> {
-    if (patches === undefined) return
-    await tx
-        .delete(servicePatches)
-        .where(eq(servicePatches.serviceId, serviceId))
-    const rows = patches ?? []
-    if (rows.length === 0) return
-    await tx.insert(servicePatches).values(
-        rows.map((patch) => ({
-            serviceId,
-            path: patch.path,
-            content: patch.content,
-            createdAt: now,
-            updatedAt: now,
-        }))
-    )
+): Effect.Effect<void, EffectDrizzleQueryError> {
+    return Effect.gen(function* () {
+        if (patches === undefined) return
+        yield* tx
+            .delete(servicePatches)
+            .where(eq(servicePatches.serviceId, serviceId))
+        const rows = patches ?? []
+        if (rows.length === 0) return
+        yield* tx.insert(servicePatches).values(
+            rows.map((patch) => ({
+                serviceId,
+                path: patch.path,
+                content: patch.content,
+                createdAt: now,
+                updatedAt: now,
+            }))
+        )
+    })
 }
 
 /** Compute the materialized parent path for a child of `parentPath` at `depth`. */
@@ -272,29 +279,31 @@ function buildDomainEventEnvelope(input: {
     }
 }
 
-async function insertCreatedEvent(
+function insertCreatedEvent(
     tx: DbTransaction,
     row: ServiceRow
-): Promise<void> {
-    await tx.insert(localEventOutbox).values({
-        id: crypto.randomUUID(),
-        nodeId: resolveNodeId(),
-        topic: 'service.created',
-        payload: buildDomainEventEnvelope({
-            aggregateType: 'service',
-            aggregateId: row.id,
-            eventType: 'service.created',
-            payload: {
-                serviceId: row.id,
-                projectId: row.projectId,
-                type: row.type,
-            },
-        }),
-        state: 'pending',
-        retryCount: 0,
-        nextRetryAt: new Date(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
+): Effect.Effect<void, EffectDrizzleQueryError> {
+    return Effect.gen(function* () {
+        yield* tx.insert(localEventOutbox).values({
+            id: crypto.randomUUID(),
+            nodeId: resolveNodeId(),
+            topic: 'service.created',
+            payload: buildDomainEventEnvelope({
+                aggregateType: 'service',
+                aggregateId: row.id,
+                eventType: 'service.created',
+                payload: {
+                    serviceId: row.id,
+                    projectId: row.projectId,
+                    type: row.type,
+                },
+            }),
+            state: 'pending',
+            retryCount: 0,
+            nextRetryAt: new Date(),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        })
     })
 }
 
@@ -329,14 +338,15 @@ function extractSubServiceManifest(
  *
  * No-ops when the parent has no subServices manifest.
  */
-async function autoLinkSubServiceDependencies(
+function autoLinkSubServiceDependencies(
     tx: DbTransaction,
     parent: ServiceRow,
     children: { input: ServiceCreateInput; row: ServiceRow }[]
-): Promise<void> {
-    if (children.length === 0) {
-        return
-    }
+): Effect.Effect<void, EffectDrizzleQueryError> {
+    return Effect.gen(function* () {
+        if (children.length === 0) {
+            return
+        }
 
     // name → row id for THIS subtree level (siblings share one namespace).
     const nameToId = new Map<string, string>()
@@ -416,17 +426,19 @@ async function autoLinkSubServiceDependencies(
     }
 
     if (edges.length > 0) {
-        await tx.insert(serviceDependencies).values(edges)
+        yield* tx.insert(serviceDependencies).values(edges)
     }
+    })
 }
 
 /** Insert a nested children tree; returns all inserted rows in depth-first order. */
-async function insertChildrenRecursive(
+function insertChildrenRecursive(
     tx: DbTransaction,
     parent: ServiceRow,
     children: ServiceCreateInput[],
     actorId: string
-): Promise<ServiceRow[]> {
+): Effect.Effect<ServiceRow[], EffectDrizzleQueryError> {
+    return Effect.gen(function* () {
     const inserted: ServiceRow[] = []
     const childDepth = parent.depth + 1
     const childPath = buildChildPath(parent.parentPath, parent.id)
@@ -448,7 +460,7 @@ async function insertChildrenRecursive(
             child.environmentVariableScopes,
             environmentValues
         )
-        const [row] = await tx
+        const [row] = yield* tx
             .insert(services)
             .values({
                 // Children inherit their parent's tenant and project — the
@@ -516,8 +528,8 @@ async function insertChildrenRecursive(
             .returning()
 
         if (row) {
-            await insertCreatedEvent(tx, row)
-            await replaceServicePatches(
+            yield* insertCreatedEvent(tx, row)
+            yield* replaceServicePatches(
                 tx,
                 row.id,
                 child.patches,
@@ -531,7 +543,7 @@ async function insertChildrenRecursive(
     // ── Pass 2: recurse into grandchildren (each child is a namespace). ──
     for (const { input: child, row } of insertedLevel) {
         if (child.children && child.children.length > 0) {
-            const grand = await insertChildrenRecursive(
+            const grand = yield* insertChildrenRecursive(
                 tx,
                 row,
                 child.children,
@@ -547,16 +559,18 @@ async function insertChildrenRecursive(
     //  - The orchestrator's name-based `subServices[].dependsOn` manifest
     //    (compose-import style) is reconciled into real UUID edges between
     //    the sibling rows inserted above — no manual edge creation needed.
-    await autoLinkSubServiceDependencies(tx, parent, insertedLevel)
+    yield* autoLinkSubServiceDependencies(tx, parent, insertedLevel)
 
     return inserted
+    })
 }
 
 /** After reparenting, recompute depth + parentPath for every descendant (BFS). */
-async function rebuildSubtreePaths(
+function rebuildSubtreePaths(
     tx: DbTransaction,
     root: ServiceRow
-): Promise<void> {
+): Effect.Effect<void, EffectDrizzleQueryError> {
+    return Effect.gen(function* () {
     const queue: { id: string; parentPath: string | null; depth: number }[] = [
         {
             id: root.id,
@@ -570,7 +584,7 @@ async function rebuildSubtreePaths(
         if (!next) {
             continue
         }
-        const children = await tx
+        const children = yield* tx
             .select()
             .from(services)
             .where(eq(services.parentId, next.id))
@@ -578,7 +592,7 @@ async function rebuildSubtreePaths(
         for (const child of children) {
             const childPath = buildChildPath(next.parentPath, next.id)
             const childDepth = next.depth + 1
-            await tx
+            yield* tx
                 .update(services)
                 .set({
                     parentPath: childPath,
@@ -593,9 +607,10 @@ async function rebuildSubtreePaths(
             })
         }
     }
+    })
 }
 
-/** Drizzle implementation of the services aggregate. No constructor DI: every method yields `DatabasePort`. */
+/** Drizzle implementation of the services aggregate. No constructor DI: every method uses the project database helpers. */
 /**
  * The nearest `ownership.owner` on a service's group chain.
  *
@@ -621,9 +636,8 @@ export function resolveCatalogOwner(
 
 export class ServiceStoreImpl {
     list(input: ServiceListInput = {} as ServiceListInput) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 const sort = input.sortBy ?? 'createdAt'
                 const direction = input.sortDirection ?? 'desc'
                 const limit = input.limit
@@ -642,7 +656,7 @@ export class ServiceStoreImpl {
                 }
                 // The tenant condition is unconditional: a page can never mix
                 // organizations, whichever filter the caller sent.
-                const result = await listBuilder(input.filter)
+                const result = yield* listBuilder(input.filter)
                     .where(
                         and(
                             eq(
@@ -666,7 +680,7 @@ export class ServiceStoreImpl {
                     .pagination({ limit, offset })
                     .execute(db, services)
 
-                const patches = await loadServicePatches(
+                const patches = yield* loadServicePatches(
                     db,
                     result.data.map((row) => row.id)
                 )
@@ -677,7 +691,7 @@ export class ServiceStoreImpl {
                     meta: result.meta,
                 }
             })
-        })
+        )
     }
 
     /**
@@ -688,9 +702,8 @@ export class ServiceStoreImpl {
      * bounded to 100 services and the group chain is capped at the store's depth.
      */
     catalogFacts(serviceIds: readonly string[]) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
                 if (serviceIds.length === 0) {
                     return new Map<
                         string,
@@ -702,7 +715,7 @@ export class ServiceStoreImpl {
                     >()
                 }
 
-                const serviceRows = await db
+                const serviceRows = yield* db
                     .select({ id: services.id, groupId: services.groupId })
                     .from(services)
                     .where(inArray(services.id, [...serviceIds]))
@@ -720,7 +733,7 @@ export class ServiceStoreImpl {
                 for (const id of frontier) known.add(id)
                 for (let depth = 0; depth < 8; depth += 1) {
                     if (frontier.length === 0) break
-                    const rows = await db
+                    const rows = yield* db
                         .select({ id: groups.id, parentId: groups.parentId })
                         .from(groups)
                         .where(inArray(groups.id, frontier))
@@ -737,7 +750,7 @@ export class ServiceStoreImpl {
 
                 const ownerValues = new Map<string, string>()
                 if (known.size > 0) {
-                    const settings = await db
+                    const settings = yield* db
                         .select({
                             groupId: groupSettings.groupId,
                             value: groupSettings.value,
@@ -760,7 +773,7 @@ export class ServiceStoreImpl {
                     }
                 }
 
-                const dependencyRows = await db
+                const dependencyRows = yield* db
                     .select({
                         serviceId: serviceDependencies.serviceId,
                         declared: count().mapWith(Number),
@@ -804,14 +817,13 @@ export class ServiceStoreImpl {
                     })
                 )
             })
-        })
+        )
     }
 
     findById(id: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(services)
                     .where(
@@ -822,10 +834,10 @@ export class ServiceStoreImpl {
                     )
                     .limit(1)
                 if (!row) return null
-                const patches = await loadServicePatches(db, [row.id])
+                const patches = yield* loadServicePatches(db, [row.id])
                 return toDto(row, patches.get(row.id) ?? [])
             })
-        })
+        )
     }
 
     /**
@@ -835,10 +847,9 @@ export class ServiceStoreImpl {
      * insert.
      */
     findByNameInProject(projectId: string, name: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ id: services.id })
                     .from(services)
                     .where(
@@ -854,7 +865,7 @@ export class ServiceStoreImpl {
                     .limit(1)
                 return row?.id ?? null
             })
-        })
+        )
     }
 
     /**
@@ -862,10 +873,9 @@ export class ServiceStoreImpl {
      * the preview-topology dry-run resolver).
      */
     getProjectSettings(projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ settings: projects.settings })
                     .from(projects)
                     .where(
@@ -877,7 +887,7 @@ export class ServiceStoreImpl {
                     .limit(1)
                 return row?.settings ?? null
             })
-        })
+        )
     }
 
     /**
@@ -886,36 +896,82 @@ export class ServiceStoreImpl {
      */
     getProjectPlan(projectId: string) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async (): Promise<ProjectPlan | null> => {
-                const [row] = await db
-                    .select({ plan: platformPlans })
-                    .from(projects)
-                    .innerJoin(
-                        platformPlans,
-                        eq(platformPlans.id, projects.planId)
-                    )
-                    .where(
-                        and(
-                            eq(projects.id, projectId),
-                            eq(projects.organizationId, currentOrganizationId())
-                        )
-                    )
-                    .limit(1)
+            const platformOption = yield* Effect.serviceOption(
+                PlatformControlStore
+            )
+            if (Option.isSome(platformOption)) {
+                const row = yield* projectStorage((db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({ planId: projects.planId })
+                            .from(projects)
+                            .where(
+                                and(
+                                    eq(projects.id, projectId),
+                                    eq(
+                                        projects.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
+                            .limit(1)
+                        return row ?? null
+                    })
+                )
                 if (!row) return null
+                const plan = yield* refuse(
+                    platformOption.value.getPlatformPlan(row.planId)
+                )
+                if (!plan) return null
                 return projectPlanSchema.parse({
-                    id: row.plan.id,
-                    name: row.plan.name,
-                    description: row.plan.description ?? null,
+                    id: plan.id,
+                    name: plan.name,
+                    description: plan.description ?? null,
                     entitlements: {
-                        seats: row.plan.seats,
-                        projects: row.plan.projects,
-                        services: row.plan.services,
-                        concurrency: row.plan.concurrency,
-                        deploysPerMonth: row.plan.deploysPerMonth,
-                        storageBytes: row.plan.storageBytes,
+                        seats: plan.seats,
+                        projects: plan.projects,
+                        services: plan.services,
+                        concurrency: plan.concurrency,
+                        deploysPerMonth: plan.deploysPerMonth,
+                        storageBytes: plan.storageBytes,
                     },
                 })
+            }
+            const row = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select({ plan: platformPlans })
+                        .from(projects)
+                        .innerJoin(
+                            platformPlans,
+                            eq(platformPlans.id, projects.planId)
+                        )
+                        .where(
+                            and(
+                                eq(projects.id, projectId),
+                                eq(
+                                    projects.organizationId,
+                                    currentOrganizationId()
+                                )
+                            )
+                        )
+                        .limit(1)
+                    return row ?? null
+                })
+            )
+            if (!row) return null
+            return projectPlanSchema.parse({
+                id: row.plan.id,
+                name: row.plan.name,
+                description: row.plan.description ?? null,
+                entitlements: {
+                    seats: row.plan.seats,
+                    projects: row.plan.projects,
+                    services: row.plan.services,
+                    concurrency: row.plan.concurrency,
+                    deploysPerMonth: row.plan.deploysPerMonth,
+                    storageBytes: row.plan.storageBytes,
+                },
             })
         })
     }
@@ -925,10 +981,9 @@ export class ServiceStoreImpl {
      * the `maxServicesPerProject` quota counts every row, not only the roots).
      */
     countByProject(projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ value: count() })
                     .from(services)
                     .where(
@@ -939,7 +994,7 @@ export class ServiceStoreImpl {
                     )
                 return row?.value ?? 0
             })
-        })
+        )
     }
 
     /**
@@ -952,10 +1007,9 @@ export class ServiceStoreImpl {
      * may override values for its own subtree.
      */
     findAncestors(serviceId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({ parentPath: services.parentPath })
                     .from(services)
                     .where(
@@ -972,12 +1026,12 @@ export class ServiceStoreImpl {
                 if (ancestorIds.length === 0) {
                     return []
                 }
-                const rows = await db
+                const rows = yield* db
                     .select()
                     .from(services)
                     .where(inArray(services.id, ancestorIds))
                 const byId = new Map(rows.map((r) => [r.id, r]))
-                const patches = await loadServicePatches(
+                const patches = yield* loadServicePatches(
                     db,
                     rows.map((r) => r.id)
                 )
@@ -986,7 +1040,7 @@ export class ServiceStoreImpl {
                     .filter((r): r is ServiceRow => Boolean(r))
                     .map((row) => toDto(row, patches.get(row.id) ?? []))
             })
-        })
+        )
     }
 
     /**
@@ -1003,17 +1057,14 @@ export class ServiceStoreImpl {
         actorId: string
     ) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const rows = yield* translateUniqueViolation(
-                database.transaction(
-                    database.use(async (db) => {
-                        return (async (tx: typeof db) => {
+            const rows = yield* projectTransaction((tx) =>
+                Effect.gen(function* () {
                             const now = new Date().toISOString()
                             // A service can only be created under a project of the
                             // ACTIVE organization. The DB trigger enforces the same
                             // rule; this check turns a cross-tenant attempt into a
                             // clean refusal instead of a driver exception.
-                            const [tenantProject] = await tx
+                            const [tenantProject] = yield* tx
                                 .select({ id: projects.id })
                                 .from(projects)
                                 .where(
@@ -1032,7 +1083,7 @@ export class ServiceStoreImpl {
                             // 1) Resolve the parent row (if any) to compute path/depth.
                             let parentRow: ServiceRow | undefined
                             if (input.parentId) {
-                                const [parent] = await tx
+                                const [parent] = yield* tx
                                     .select()
                                     .from(services)
                                     .where(eq(services.id, input.parentId))
@@ -1065,7 +1116,7 @@ export class ServiceStoreImpl {
                             )
 
                             // 2) Insert the root row.
-                            const [created] = await tx
+                            const [created] = yield* tx
                                 .insert(services)
                                 .values({
                                     organizationId: currentOrganizationId(),
@@ -1147,8 +1198,8 @@ export class ServiceStoreImpl {
                                 return []
                             }
 
-                            await insertCreatedEvent(tx, created)
-                            await replaceServicePatches(
+                            yield* insertCreatedEvent(tx, created)
+                            yield* replaceServicePatches(
                                 tx,
                                 created.id,
                                 input.patches,
@@ -1158,7 +1209,7 @@ export class ServiceStoreImpl {
                             // 3) Recursively insert children in the same transaction.
                             const allRows: ServiceRow[] = [created]
                             if (input.children && input.children.length > 0) {
-                                const childRows = await insertChildrenRecursive(
+                                const childRows = yield* insertChildrenRecursive(
                                     tx,
                                     created,
                                     input.children,
@@ -1168,9 +1219,7 @@ export class ServiceStoreImpl {
                             }
 
                             return allRows
-                        })(db)
-                    })
-                )
+                })
             )
             const firstRow = rows[0]
             if (!firstRow) {
@@ -1192,10 +1241,9 @@ export class ServiceStoreImpl {
 
     /** List the DIRECT children of a service, ordered by name. */
     listChildren(parentId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const result = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const result = yield* db
                     .select()
                     .from(services)
                     .where(
@@ -1205,7 +1253,7 @@ export class ServiceStoreImpl {
                         )
                     )
                     .orderBy(asc(services.name))
-                const patches = await loadServicePatches(
+                const patches = yield* loadServicePatches(
                     db,
                     result.map((row) => row.id)
                 )
@@ -1213,7 +1261,7 @@ export class ServiceStoreImpl {
                     toDto(row, patches.get(row.id) ?? [])
                 )
             })
-        })
+        )
     }
 
     /**
@@ -1221,10 +1269,9 @@ export class ServiceStoreImpl {
      * Returns the tree as nested DTOs: { ...service, children: [...] }.
      */
     findWithSubtree(id: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [root] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [root] = yield* db
                     .select()
                     .from(services)
                     .where(
@@ -1239,7 +1286,7 @@ export class ServiceStoreImpl {
                 }
 
                 const subtreePath = buildChildPath(root.parentPath, root.id)
-                const descendants = await db
+                const descendants = yield* db
                     .select()
                     .from(services)
                     .where(
@@ -1253,7 +1300,7 @@ export class ServiceStoreImpl {
                 type TreeNode = ReturnType<typeof toDto> & {
                     children: TreeNode[]
                 }
-                const patches = await loadServicePatches(db, [
+                const patches = yield* loadServicePatches(db, [
                     root.id,
                     ...descendants.map((row) => row.id),
                 ])
@@ -1289,7 +1336,7 @@ export class ServiceStoreImpl {
                     }
                 )
             })
-        })
+        )
     }
 
     update(
@@ -1298,11 +1345,8 @@ export class ServiceStoreImpl {
         /** The caller, for the secret audit. Absent for internal writes. */
         actorId?: string
     ) {
-        return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            return yield* translateUniqueViolation(
-                database.transaction(
-                    database.use(async (db) => {
+        return projectTransaction((tx) =>
+            Effect.gen(function* () {
                         const {
                             traefikConfig: rawTraefikConfig,
                             metadata,
@@ -1312,8 +1356,8 @@ export class ServiceStoreImpl {
                             patches: incomingPatches,
                             ...restInput
                         } = input
-                        const rows = await (async (tx: typeof db) => {
-                            const [current] = await tx
+                        const rows = yield* Effect.gen(function* () {
+                            const [current] = yield* tx
                                 .select()
                                 .from(services)
                                 .where(
@@ -1391,7 +1435,7 @@ export class ServiceStoreImpl {
                                         // A service cannot be its own parent.
                                         return []
                                     }
-                                    const [parent] = await tx
+                                    const [parent] = yield* tx
                                         .select()
                                         .from(services)
                                         .where(
@@ -1418,7 +1462,7 @@ export class ServiceStoreImpl {
                                 }
                             }
 
-                            const [updated] = await tx
+                            const [updated] = yield* tx
                                 .update(services)
                                 .set({
                                     ...restInput,
@@ -1468,22 +1512,22 @@ export class ServiceStoreImpl {
 
                             // FEAT-046: the patch list is replaced as a whole when
                             // the caller addressed it; an omitted list keeps rows.
-                            await replaceServicePatches(
+                            yield* replaceServicePatches(
                                 tx,
                                 updated.id,
                                 incomingPatches,
                                 new Date()
                             )
-                            const savedPatches = await loadServicePatches(tx, [
+                            const savedPatches = yield* loadServicePatches(tx, [
                                 updated.id,
                             ])
 
                             // Re-stamp descendants so materialized paths stay consistent.
                             if (needsSubtreeRebuild) {
-                                await rebuildSubtreePaths(tx, updated)
+                                yield* rebuildSubtreePaths(tx, updated)
                             }
 
-                            await tx.insert(localEventOutbox).values({
+                            yield* tx.insert(localEventOutbox).values({
                                 id: crypto.randomUUID(),
                                 nodeId: resolveNodeId(),
                                 topic: 'service.updated',
@@ -1509,163 +1553,172 @@ export class ServiceStoreImpl {
                                     patches: savedPatches.get(updated.id) ?? [],
                                 },
                             ]
-                        })(db)
+                        })
                         const saved = rows[0]
                         return saved ? toDto(saved.row, saved.patches) : null
-                    })
-                )
+                })
             )
-        })
+    }
+
+    /**
+     * Merge one patch into a service's metadata atomically (peer contract).
+     *
+     * Keyed by serviceId only, matching the runtime write this replaces (no
+     * organization filter): the system actor already proved the call's scope.
+     */
+    mergeMetadata(serviceId: string, patch: Record<string, unknown>) {
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
+                    .update(services)
+                    .set({
+                        metadata: sql`coalesce(${services.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(services.id, serviceId))
+                    .returning({ id: services.id })
+                return rows.length > 0
+            })
+        )
     }
 
     delete(id: string) {
-        return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            yield* database.transaction(
-                database.use(async (db) => {
-                    await (async (tx: typeof db) => {
-                        const [existing] = await tx
-                            .select()
-                            .from(services)
-                            .where(
-                                and(
-                                    eq(services.id, id),
-                                    eq(
-                                        services.organizationId,
-                                        currentOrganizationId()
-                                    )
-                                )
+        return projectTransaction((tx) =>
+            Effect.gen(function* () {
+                const [existing] = yield* tx
+                    .select()
+                    .from(services)
+                    .where(
+                        and(
+                            eq(services.id, id),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
                             )
-                            .limit(1)
-
-                        // A parent delete cascades the whole subtree. The runtime
-                        // teardown consumer is driven by `service.deleted`, so
-                        // every row the cascade removes must announce itself —
-                        // otherwise the children's containers/networks leak.
-                        const descendants = existing
-                            ? await tx
-                                  .select()
-                                  .from(services)
-                                  .where(
-                                      and(
-                                          eq(
-                                              services.projectId,
-                                              existing.projectId
-                                          ),
-                                          ilike(
-                                              services.parentPath,
-                                              `${buildChildPath(
-                                                  existing.parentPath,
-                                                  existing.id
-                                              )}%`
-                                          )
-                                      )
-                                  )
-                            : []
-
-                        await tx
-                            .delete(services)
-                            .where(
-                                and(
-                                    eq(services.id, id),
-                                    eq(
-                                        services.organizationId,
-                                        currentOrganizationId()
-                                    )
-                                )
-                            )
-
-                        if (!existing) {
-                            return
-                        }
-
-                        await tx.insert(localEventOutbox).values(
-                            [existing, ...descendants].map((row) => ({
-                                id: crypto.randomUUID(),
-                                nodeId: resolveNodeId(),
-                                topic: 'service.deleted',
-                                payload: buildDomainEventEnvelope({
-                                    aggregateType: 'service',
-                                    aggregateId: row.id,
-                                    eventType: 'service.deleted',
-                                    payload: {
-                                        serviceId: row.id,
-                                        projectId: row.projectId,
-                                    },
-                                }),
-                                // `as const`: the column is an enum; a widened
-                                // `string` does not satisfy the insert type.
-                                state: 'pending' as const,
-                                retryCount: 0,
-                                nextRetryAt: new Date(),
-                                createdAt: new Date(),
-                                updatedAt: new Date(),
-                            }))
                         )
-                    })(db)
-                })
-            )
-        })
+                    )
+                    .limit(1)
+
+                // A parent delete cascades the whole subtree. The runtime
+                // teardown consumer is driven by `service.deleted`, so
+                // every row the cascade removes must announce itself —
+                // otherwise the children's containers/networks leak.
+                const descendants = existing
+                    ? yield* tx
+                          .select()
+                          .from(services)
+                          .where(
+                              and(
+                                  eq(services.projectId, existing.projectId),
+                                  ilike(
+                                      services.parentPath,
+                                      `${buildChildPath(
+                                          existing.parentPath,
+                                          existing.id
+                                      )}%`
+                                  )
+                              )
+                          )
+                    : []
+
+                yield* tx
+                    .delete(services)
+                    .where(
+                        and(
+                            eq(services.id, id),
+                            eq(
+                                services.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    )
+
+                if (!existing) {
+                    return
+                }
+
+                yield* tx.insert(localEventOutbox).values(
+                    [existing, ...descendants].map((row) => ({
+                        id: crypto.randomUUID(),
+                        nodeId: resolveNodeId(),
+                        topic: 'service.deleted',
+                        payload: buildDomainEventEnvelope({
+                            aggregateType: 'service',
+                            aggregateId: row.id,
+                            eventType: 'service.deleted',
+                            payload: {
+                                serviceId: row.id,
+                                projectId: row.projectId,
+                            },
+                        }),
+                        // `as const`: the column is an enum; a widened
+                        // `string` does not satisfy the insert type.
+                        state: 'pending' as const,
+                        retryCount: 0,
+                        nextRetryAt: new Date(),
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    }))
+                )
+            })
+        )
     }
 
     toggleActive(id: string, isActive: boolean) {
         return Effect.gen(function* () {
-            const database = yield* ProjectDb
-            const row = yield* database.transaction(
-                database.use(async (db) => {
-                    const [updated] = await (async (tx: typeof db) => {
-                        const [updated] = await tx
-                            .update(services)
-                            .set({ isActive, updatedAt: new Date() })
-                            .where(
-                                and(
-                                    eq(services.id, id),
-                                    eq(
-                                        services.organizationId,
-                                        currentOrganizationId()
-                                    )
+            const rows = yield* projectTransaction((tx) =>
+                Effect.gen(function* () {
+                    const [updated] = yield* tx
+                        .update(services)
+                        .set({ isActive, updatedAt: new Date() })
+                        .where(
+                            and(
+                                eq(services.id, id),
+                                eq(
+                                    services.organizationId,
+                                    currentOrganizationId()
                                 )
                             )
-                            .returning()
+                        )
+                        .returning()
 
-                        if (!updated) {
-                            return []
-                        }
+                    if (!updated) {
+                        return []
+                    }
 
-                        await tx.insert(localEventOutbox).values({
-                            id: crypto.randomUUID(),
-                            nodeId: resolveNodeId(),
-                            topic: 'service.activation.updated',
-                            payload: buildDomainEventEnvelope({
-                                aggregateType: 'service',
-                                aggregateId: updated.id,
-                                eventType: 'service.activation.updated',
-                                payload: {
-                                    serviceId: updated.id,
-                                    projectId: updated.projectId,
-                                    isActive: updated.isActive,
-                                },
-                            }),
-                            state: 'pending',
-                            retryCount: 0,
-                            nextRetryAt: new Date(),
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-
-                        const patches = await loadServicePatches(tx, [
-                            updated.id,
-                        ])
-                        return [
-                            {
-                                row: updated,
-                                patches: patches.get(updated.id) ?? [],
+                    yield* tx.insert(localEventOutbox).values({
+                        id: crypto.randomUUID(),
+                        nodeId: resolveNodeId(),
+                        topic: 'service.activation.updated',
+                        payload: buildDomainEventEnvelope({
+                            aggregateType: 'service',
+                            aggregateId: updated.id,
+                            eventType: 'service.activation.updated',
+                            payload: {
+                                serviceId: updated.id,
+                                projectId: updated.projectId,
+                                isActive: updated.isActive,
                             },
-                        ]
-                    })(db)
-                    return updated
+                        }),
+                        state: 'pending',
+                        retryCount: 0,
+                        nextRetryAt: new Date(),
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+
+                    const patches = yield* loadServicePatches(tx, [
+                        updated.id,
+                    ])
+                    return [
+                        {
+                            row: updated,
+                            patches: patches.get(updated.id) ?? [],
+                        },
+                    ]
                 })
             )
+            const row = rows[0]
             return row ? toDto(row.row, row.patches) : null
         })
     }
@@ -1679,10 +1732,9 @@ export class ServiceStoreImpl {
      * the same write, so an old token stops matching the instant this commits.
      */
     setDeployHook(serviceId: string, tokenHash: string, tokenPrefix: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .update(services)
                     .set({
                         deployHookTokenHash: tokenHash,
@@ -1702,7 +1754,7 @@ export class ServiceStoreImpl {
                     })
                 return row ?? null
             })
-        })
+        )
     }
 
     /**
@@ -1711,10 +1763,9 @@ export class ServiceStoreImpl {
      * The hash never leaves this method's caller.
      */
     findDeployHook(serviceId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select({
                         tokenHash: services.deployHookTokenHash,
                         tokenPrefix: services.deployHookTokenPrefix,
@@ -1735,15 +1786,14 @@ export class ServiceStoreImpl {
                     rotatedAt: row.rotatedAt ?? null,
                 }
             })
-        })
+        )
     }
 
     /** Revoke: with no hash stored, every token for this service fails verification. */
     clearDeployHook(serviceId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .update(services)
                     .set({
                         deployHookTokenHash: null,
@@ -1760,7 +1810,7 @@ export class ServiceStoreImpl {
                     .returning({ id: services.id })
                 return row !== undefined
             })
-        })
+        )
     }
 
     // -------------------------
@@ -1768,10 +1818,9 @@ export class ServiceStoreImpl {
     // -------------------------
 
     getDependencies(serviceId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
                     .select({
                         dep: serviceDependencies,
                         dependsOnService: {
@@ -1804,7 +1853,7 @@ export class ServiceStoreImpl {
                     createdAt: r.dep.createdAt.toISOString(),
                 }))
             })
-        })
+        )
     }
 
     /**
@@ -1814,10 +1863,9 @@ export class ServiceStoreImpl {
      * delete guard asks the same rows who requires the service.
      */
     listDependencyEdges(projectId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const rows = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
                     .select({
                         dep: serviceDependencies,
                         dependsOnName: services.name,
@@ -1838,13 +1886,12 @@ export class ServiceStoreImpl {
 
                 // The consumer's own row is not joined above (the join binds the
                 // target), so read the project's names once and map them in.
+                const nameRows = yield* db
+                    .select({ id: services.id, name: services.name })
+                    .from(services)
+                    .where(eq(services.projectId, projectId))
                 const names = new Map(
-                    (
-                        await db
-                            .select({ id: services.id, name: services.name })
-                            .from(services)
-                            .where(eq(services.projectId, projectId))
-                    ).map((row) => [row.id, row.name])
+                    nameRows.map((row) => [row.id, row.name])
                 )
 
                 return rows.map((r) => ({
@@ -1862,7 +1909,7 @@ export class ServiceStoreImpl {
                     createdAt: r.dep.createdAt.toISOString(),
                 }))
             })
-        })
+        )
     }
 
     addDependency(
@@ -1872,19 +1919,20 @@ export class ServiceStoreImpl {
         targetConfig: ServiceDependencyTargetConfig = defaultServiceDependencyTargetConfig
     ) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const row = yield* attempt(async () => {
-                const [row] = await db
-                    .insert(serviceDependencies)
-                    .values({
-                        serviceId,
-                        dependsOnServiceId,
-                        isRequired,
-                        targetConfig,
-                    })
-                    .returning()
-                return row
-            })
+            const row = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .insert(serviceDependencies)
+                        .values({
+                            serviceId,
+                            dependsOnServiceId,
+                            isRequired,
+                            targetConfig,
+                        })
+                        .returning()
+                    return row
+                })
+            )
             if (!row) {
                 return yield* Effect.fail(
                     new ProjectConflict({ reason: 'Failed to add dependency' })
@@ -1913,27 +1961,28 @@ export class ServiceStoreImpl {
         }
     ) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const row = yield* attempt(async () => {
-                const [row] = await db
-                    .update(serviceDependencies)
-                    .set({
-                        ...(patch.isRequired !== undefined
-                            ? { isRequired: patch.isRequired }
-                            : {}),
-                        ...(patch.targetConfig !== undefined
-                            ? { targetConfig: patch.targetConfig }
-                            : {}),
-                    })
-                    .where(
-                        and(
-                            eq(serviceDependencies.id, dependencyId),
-                            eq(serviceDependencies.serviceId, serviceId)
+            const row = yield* projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(serviceDependencies)
+                        .set({
+                            ...(patch.isRequired !== undefined
+                                ? { isRequired: patch.isRequired }
+                                : {}),
+                            ...(patch.targetConfig !== undefined
+                                ? { targetConfig: patch.targetConfig }
+                                : {}),
+                        })
+                        .where(
+                            and(
+                                eq(serviceDependencies.id, dependencyId),
+                                eq(serviceDependencies.serviceId, serviceId)
+                            )
                         )
-                    )
-                    .returning()
-                return row
-            })
+                        .returning()
+                    return row
+                })
+            )
             if (!row) return null
             return {
                 id: row.id,
@@ -1949,10 +1998,9 @@ export class ServiceStoreImpl {
     }
 
     removeDependency(dependencyId: string, serviceId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            yield* attempt(async () => {
-                await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                yield* db
                     .delete(serviceDependencies)
                     .where(
                         and(
@@ -1961,14 +2009,13 @@ export class ServiceStoreImpl {
                         )
                     )
             })
-        })
+        )
     }
 
     dependencyExists(serviceId: string, dependsOnServiceId: string) {
-        return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+        return projectStorage((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
                     .select()
                     .from(serviceDependencies)
                     .where(
@@ -1983,7 +2030,7 @@ export class ServiceStoreImpl {
                     .limit(1)
                 return !!row
             })
-        })
+        )
     }
 }
 

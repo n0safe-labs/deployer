@@ -109,9 +109,9 @@ export const environmentTemplates = pgTable('environment_templates', {
         corsOrigins?: string[]
         rateLimit?: number
     }>(),
-    createdBy: text('created_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => user.id, {
+        onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
         .notNull(),
@@ -139,6 +139,11 @@ export const environments = pgTable(
         rules: jsonb('rules').$type<EnvironmentRules | null>(),
         /** How a preview/ephemeral env is triggered (PR, branch, webhook, schedule). */
         trigger: jsonb('trigger').$type<EnvironmentTrigger | null>(),
+        // Migration 0051 added the column; keep the declared schema in step with
+        // the deployed one even though `rules.requireApproval` is the read model.
+        requireApproval: boolean('require_approval')
+            .default(false)
+            .notNull(),
         status: environmentStatusEnum('status').default('pending').notNull(),
         // Optional template association
         templateId: uuid('template_id').references(
@@ -202,9 +207,9 @@ export const environments = pgTable(
             requireApproval?: boolean
         }>(),
         isActive: boolean('is_active').default(true).notNull(),
-        createdBy: text('created_by')
-            .notNull()
-            .references(() => user.id, { onDelete: 'cascade' }),
+        createdBy: text('created_by').references(() => user.id, {
+            onDelete: 'set null',
+        }),
         createdAt: timestamp('created_at')
             .$defaultFn(() => new Date())
             .notNull(),
@@ -341,9 +346,9 @@ export const environmentVariables = pgTable(
                 }[]
             >()
             .default([]),
-        createdBy: text('created_by')
-            .notNull()
-            .references(() => user.id, { onDelete: 'cascade' }),
+        createdBy: text('created_by').references(() => user.id, {
+            onDelete: 'set null',
+        }),
         createdAt: timestamp('created_at')
             .$defaultFn(() => new Date())
             .notNull(),
@@ -495,9 +500,9 @@ export const variableTemplates = pgTable('variable_templates', {
     isSystem: boolean('is_system').default(false).notNull(), // System vs user-created
     usageCount: integer('usage_count').default(0).notNull(),
     lastUsed: timestamp('last_used'),
-    createdBy: text('created_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').references(() => user.id, {
+        onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
         .notNull(),

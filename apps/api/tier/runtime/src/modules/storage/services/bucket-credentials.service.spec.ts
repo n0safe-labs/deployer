@@ -5,10 +5,8 @@ import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import type { StorageBucketView } from '@deployer/runtime-contracts/modules/storage-buckets'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { BucketCredentialIssuerPort } from '../../deployment/storage/buckets/bucket-credential-issuer.port'
 import { ObjectStorageConfigPort } from '../../deployment/storage/buckets/object-storage-config.port'
@@ -193,8 +191,7 @@ function run<A, E, R>(
             // The bucket service's method types name the tags its real impl
             // yields; the fakes above never use them, but the program's
             // environment still has to name them.
-            Effect.provideService(RuntimeDb, {} as never),
-            Effect.provideService(RuntimeDatabasePort, {} as never),
+            Effect.provideService(DatabasePort, { db: {} } as never),
             Effect.provideService(StorageBucketRepository, {} as never),
             Effect.provideService(ObjectStorageConfigPort, {} as never),
             Effect.provideService(BucketCredentialIssuerPort, {} as never)

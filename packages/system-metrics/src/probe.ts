@@ -11,16 +11,16 @@ export type MachineProbe = Effect.Effect<Readings, MetricsUnavailable>
 /** Samples every reading in parallel. Interrupting it stops waiting; `systeminformation` offers no way to cancel a sample. */
 export const systeminformationProbe: MachineProbe = Effect.tryPromise({
     try: async (): Promise<Readings> => {
-        const [cpu, load, mem, fsSize, networkStats, graphics, processes] =
-            await Promise.all([
-                systeminformation.cpu(),
-                systeminformation.currentLoad(),
-                systeminformation.mem(),
-                systeminformation.fsSize(),
-                systeminformation.networkStats(),
-                systeminformation.graphics(),
-                systeminformation.processes(),
-            ])
+        const { cpu, load, mem, fsSize, networkStats, graphics, processes } =
+            await Promise.allKeyed({
+                cpu: systeminformation.cpu(),
+                load: systeminformation.currentLoad(),
+                mem: systeminformation.mem(),
+                fsSize: systeminformation.fsSize(),
+                networkStats: systeminformation.networkStats(),
+                graphics: systeminformation.graphics(),
+                processes: systeminformation.processes(),
+            })
         return { cpu, load, mem, fsSize, networkStats, graphics, processes }
     },
     catch: (cause) =>

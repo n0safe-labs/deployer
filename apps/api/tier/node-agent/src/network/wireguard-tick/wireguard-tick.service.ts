@@ -66,6 +66,52 @@ const refusedDeclared = new Set<string>()
 const REFLEXIVE_RETRY_MS = 60_000
 let reflexiveRetryAt = 0
 
+const CAUSE_LIMIT = 300
+
+const boundedCause = (error: unknown): string =>
+    (error instanceof Error ? error.message : String(error))
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, CAUSE_LIMIT)
+
+const lastConvergenceByNode = new Map<string, string>()
+
+/** Reset module-level dedupe/caches between specs. */
+export const resetWireguardTickState = (): void => {
+    lastConvergenceByNode.clear()
+    cachedReflexive = null
+    refusedDeclared.clear()
+    reflexiveRetryAt = 0
+}
+
+const convergenceKey = (result: WireguardConvergence): string =>
+    result.applied
+        ? `applied:${result.address}:${String(result.peers)}:${String(result.salt)}`
+        : `waiting:${result.reason}`
+
+const noteConvergence = (
+    nodeId: string,
+    result: WireguardConvergence
+): Effect.Effect<void> => {
+    const key = convergenceKey(result)
+    if (lastConvergenceByNode.get(nodeId) === key) return Effect.void
+    lastConvergenceByNode.set(nodeId, key)
+
+    if (result.applied) {
+        return Effect.logInfo(
+            `WireGuard applied on ${nodeId}: address=${result.address} peers=${String(result.peers)} salt=${String(result.salt)}`
+        )
+    }
+    if (result.reason === 'revoked') {
+        return Effect.logWarning(
+            `WireGuard revoked on ${nodeId}: overlay interface removed; rebuilding is blocked`
+        )
+    }
+    return Effect.logInfo(
+        `WireGuard not applied on ${nodeId}: ${result.reason}`
+    )
+}
+
 /**
  * The endpoint this node advertises, discovered rather than only configured.
  *
@@ -100,14 +146,38 @@ const chooseSelfEndpoint = Effect.fn('WireguardTick.chooseSelfEndpoint')(
             Date.now() >= reflexiveRetryAt
         ) {
             reflexiveRetryAt = Date.now() + REFLEXIVE_RETRY_MS
-            reflexive = yield* Effect.promise(() =>
-                discoverReflexiveEndpoint(
-                    settings.stunServers,
-                    settings.listenPort,
-                    REFLEXIVE_TIMEOUT_MS
-                ).catch(() => null)
-            )
-            if (reflexive !== null) cachedReflexive = reflexive
+            const attempt = yield* Effect.promise(async () => {
+                try {
+                    const candidate = await discoverReflexiveEndpoint(
+                        settings.stunServers,
+                        settings.listenPort,
+                        REFLEXIVE_TIMEOUT_MS
+                    )
+                    return {
+                        candidate,
+                        failed: false as const,
+                        cause: undefined as unknown,
+                    }
+                } catch (cause) {
+                    return {
+                        candidate: null,
+                        failed: true as const,
+                        cause,
+                    }
+                }
+            })
+            if (attempt.failed) {
+                yield* Effect.logWarning(
+                    `STUN lookup failed (will retry in ${String(REFLEXIVE_RETRY_MS / 1000)}s): ${boundedCause(attempt.cause)}`
+                )
+            } else if (attempt.candidate === null) {
+                yield* Effect.logWarning(
+                    `STUN lookup failed (will retry in ${String(REFLEXIVE_RETRY_MS / 1000)}s): no STUN server answered`
+                )
+            } else {
+                reflexive = attempt.candidate
+                cachedReflexive = reflexive
+            }
         }
 
         const verdicts = judgeDeclaredAddresses({
@@ -255,15 +325,26 @@ export class WireguardTick extends Context.Service<
                 // restarted agent reads the same flag, so the teardown survives the process.
                 if ((yield* store.secret(MESH_REVOKED_SECRET)) !== undefined) {
                     yield* driver.removeInterface()
-                    return { applied: false, reason: 'revoked' } as const
+                    const result = {
+                        applied: false,
+                        reason: 'revoked',
+                    } as const
+                    yield* noteConvergence(identity.nodeId, result)
+                    return result
                 }
 
                 const endpoint = yield* chooseSelfEndpoint(
                     advertised.address,
                     settings
                 )
-                if (endpoint === null)
-                    return { applied: false, reason: 'no-endpoint' } as const
+                if (endpoint === null) {
+                    const result = {
+                        applied: false,
+                        reason: 'no-endpoint',
+                    } as const
+                    yield* noteConvergence(identity.nodeId, result)
+                    return result
+                }
 
                 const storedPrivateKey = yield* store.secret(
                     WIREGUARD_PRIVATE_KEY_SECRET
@@ -401,12 +482,14 @@ export class WireguardTick extends Context.Service<
                     )
                 )
 
-                return {
+                const result = {
                     applied: true,
                     address: settled.address,
                     peers: peers.length,
                     salt: settled.salt,
                 } as const
+                yield* noteConvergence(identity.nodeId, result)
+                return result
             })
         }
     }

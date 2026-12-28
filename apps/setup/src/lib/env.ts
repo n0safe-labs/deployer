@@ -23,33 +23,50 @@ export const DEFAULT_SETUP_PORT = 3016
 /** The shortest claim token the app accepts. A shorter value cannot be the installer's. */
 export const CLAIM_TOKEN_MIN = 16
 
-export const setupEnvSchema = z.object({
-    /** Where `/setup/*` is forwarded, and who the gate is asked. */
-    ORCHESTRATOR_URL: z.url(),
+/** The deterministic dev-compose placeholder, shared with the orchestrator for local parity. */
+export const DEV_SETUP_CLAIM_TOKEN = 'dev-only-setup-claim-change-me'
 
-    /** The full API that `/api/auth/*` reaches, so the sign-in cookie lands on the setup origin. */
-    SETUP_API_URL: z.url(),
+export const setupEnvSchema = z
+    .object({
+        /** Where `/setup/*` is forwarded, and who the gate is asked. */
+        ORCHESTRATOR_URL: z.url(),
 
-    /**
-     * The one-time operator claim token. OPTIONAL by design: empty means "mint one at boot and log
-     * the claim URL", so a dev boot still works and no run is ever claim-less.
-     */
-    SETUP_CLAIM_TOKEN: z.preprocess(
-        blankAsUndefined,
-        z.string().min(CLAIM_TOKEN_MIN).optional()
-    ),
+        /** The full API that `/api/auth/*` reaches, so the sign-in cookie lands on the setup origin. */
+        SETUP_API_URL: z.url(),
 
-    /** The port `next dev` / `next start` bind (the package scripts read the same variable). */
-    SETUP_PORT: z.preprocess(
-        blankAsUndefined,
-        z.coerce.number().int().min(1).max(65535).default(DEFAULT_SETUP_PORT)
-    ),
+        /**
+         * The one-time operator claim token. OPTIONAL by design: empty means "mint one at boot and
+         * log a masked claim URL", so a dev boot still works and no run is ever claim-less.
+         */
+        SETUP_CLAIM_TOKEN: z.preprocess(
+            blankAsUndefined,
+            z.string().min(CLAIM_TOKEN_MIN).optional()
+        ),
 
-    NODE_ENV: z.enum(['development', 'production', 'test']),
+        /** The port `next dev` / `next start` bind (the package scripts read the same variable). */
+        SETUP_PORT: z.preprocess(
+            blankAsUndefined,
+            z.coerce.number().int().min(1).max(65535).default(DEFAULT_SETUP_PORT)
+        ),
 
-    /** Only shapes the hostname in the logged claim URL; the orchestrator owns the real routing. */
-    DEPLOYER_PREFIX: z.preprocess(blankAsUndefined, z.string().optional()),
-})
+        NODE_ENV: z.enum(['development', 'production', 'test']),
+
+        /** Only shapes the hostname in the logged claim URL; the orchestrator owns the real routing. */
+        DEPLOYER_PREFIX: z.preprocess(blankAsUndefined, z.string().optional()),
+    })
+    .superRefine((env, ctx) => {
+        if (
+            env.NODE_ENV === 'production' &&
+            env.SETUP_CLAIM_TOKEN === DEV_SETUP_CLAIM_TOKEN
+        ) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['SETUP_CLAIM_TOKEN'],
+                message:
+                    'must not use the dev-only placeholder in production; set a unique token',
+            })
+        }
+    })
 
 export type SetupEnv = z.infer<typeof setupEnvSchema>
 

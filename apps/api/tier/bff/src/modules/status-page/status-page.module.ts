@@ -1,7 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
 import { InboxModule } from '../inbox/inbox.module'
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
@@ -28,10 +27,12 @@ import {
  *
  * The incident read is the inbox module's own service, not a second implementation: the
  * generated list, its severity rules and its `notChecked` naming are the same facts the
- * internal preview uses. The project rows are read through `StatusPageProjectPort` because
- * `group.tree` is authenticated and this page has no user. The checks are forwarded to
- * fleet through `StatusPageChecksPort`: fleet owns the switch, the sample history and the
- * certificate facts, and the BFF strips the host/error fields before the anonymous answer.
+ * internal preview uses. The project rows are read through `StatusPageProjectPort`, which calls
+ * project's signed internal contract because `group.tree` is authenticated and this page has no
+ * user. The checks are forwarded to fleet through `StatusPageChecksPort`: fleet owns the switch,
+ * the sample history and the certificate facts, and the BFF strips the host/error fields before
+ * the anonymous answer. `ServiceClients` and `PlatformSecret` are the extra context keys the
+ * repository uses to sign that system-actor call.
  */
 export class StatusPageModule extends createModuleContext(
     {
@@ -65,5 +66,6 @@ export class StatusPageModule extends createModuleContext(
             { provide: StatusPageService, useClass: StatusPageService.live },
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

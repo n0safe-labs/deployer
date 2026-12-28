@@ -1,16 +1,17 @@
-import { sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
-
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type {
     UpgradeImage,
     UpgradePreflight,
     UpgradePreflightCheck,
 } from '@deployer/bff-contracts'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    OrchestratorAppliedMigrationJournal,
+} from '@deployer/orchestrator-contracts'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
+import { callOrchestratorPlatform } from '../../platform-audit/repositories/platform-internal.client'
 import {
     compareUpgradeVersions,
     type UpgradeTargetRelease,
@@ -21,10 +22,10 @@ import {
  *
  * ── WHAT THE CONTROL PLANE CAN ACTUALLY VERIFY ─────────────────────────────
  * Two of the four checks are real here: the running version (the orchestrator
- * reports it) and the database's migration journal (this process owns the
- * database connection). The other two are NOT verifiable from the BFF: the
- * node's image store and its filesystem belong to the executor. They are
- * reported `unknown` with the exact reason, never green. `ready` therefore
+ * reports it) and the database's migration journal (the orchestrator platform
+ * host owns the platform database connection). The other two are NOT verifiable
+ * from the BFF: the node's image store and its filesystem belong to the executor.
+ * They are reported `unknown` with the exact reason, never green. `ready` therefore
  * means "nothing failed", not "everything passed".
  *
  * ── WHY THE MIGRATION CHECK COMPARES FOLDER MILLIS ─────────────────────────
@@ -38,7 +39,6 @@ import {
  */
 
 const MIGRATION_JOURNAL = 'drizzle.__drizzle_migrations'
-
 const TIMESTAMP_PREFIX = /^(\d{14})/
 
 /** `YYYYMMDDHHMMSS_anything` → epoch millis, as drizzle-orm records it. */
@@ -57,60 +57,7 @@ export function migrationFolderMillis(folder: string): number | null {
     return Number.isFinite(millis) ? millis : null
 }
 
-export type AppliedMigrationJournal =
-    | {
-          readonly ok: true
-          readonly applied: number
-          readonly latestMillis: number | null
-      }
-    | { readonly ok: false; readonly reason: string }
-
-/**
- * Read `drizzle.__drizzle_migrations` through the platform database port.
- *
- * `count(*)::int` keeps the count a number; `created_at` is a bigint the
- * driver hands back as text, so `::text` is explicit and the parse is ours.
- * A missing table (a database that has never been migrated) is reported as a
- * reason, not thrown: the preflight says the comparison is unknown.
- */
-export function readAppliedMigrations(database: {
-    readonly db: GlobalDatabase
-}): Effect.Effect<AppliedMigrationJournal> {
-    return fromAbortable(
-        async (signal) => {
-            signal.throwIfAborted()
-            const result = await database.db.execute(sql`
-                SELECT
-                    count(*)::int AS applied,
-                    max(created_at)::text AS latest
-                FROM ${sql.raw(MIGRATION_JOURNAL)}
-            `)
-            const row = (
-                result.rows as unknown as readonly {
-                    applied: number | string
-                    latest: string | null
-                }[]
-            )[0]
-            const applied = Number(row?.applied ?? 0)
-            const latest =
-                row?.latest === null || row?.latest === undefined
-                    ? null
-                    : Number(row.latest)
-            signal.throwIfAborted()
-            return {
-                applied: Number.isFinite(applied) ? applied : 0,
-                latestMillis:
-                    latest !== null && Number.isFinite(latest) ? latest : null,
-            }
-        },
-        (cause) => (cause instanceof Error ? cause.message : String(cause))
-    ).pipe(
-        Effect.match({
-            onFailure: (reason) => ({ ok: false as const, reason }),
-            onSuccess: (journal) => ({ ok: true as const, ...journal }),
-        })
-    )
-}
+export type AppliedMigrationJournal = OrchestratorAppliedMigrationJournal
 
 const versionCheck = (
     currentVersion: string | null,
@@ -322,7 +269,11 @@ export type ComputeUpgradePreflightInput = Omit<
 export type UpgradePreflightServiceShape = {
     readonly compute: (
         input: ComputeUpgradePreflightInput
-    ) => Effect.Effect<UpgradePreflight, never, DatabasePort>
+    ) => Effect.Effect<
+        UpgradePreflight,
+        never,
+        ServiceClients | PlatformSecret
+    >
 }
 
 export class UpgradePreflightService extends Context.Service<
@@ -334,8 +285,21 @@ export class UpgradePreflightService extends Context.Service<
             input: ComputeUpgradePreflightInput
         ): ReturnType<UpgradePreflightServiceShape['compute']> {
             return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                const journal = yield* readAppliedMigrations(database)
+                const journal = yield* callOrchestratorPlatform((client) =>
+                    client
+                        .readAppliedMigrations({})
+                        .pipe(Effect.map((result) => result.journal))
+                ).pipe(
+                    Effect.catch((cause) =>
+                        Effect.succeed({
+                            ok: false as const,
+                            reason:
+                                cause instanceof Error
+                                    ? cause.message
+                                    : String(cause),
+                        })
+                    )
+                )
                 return buildUpgradePreflight({ ...input, journal })
             })
         }

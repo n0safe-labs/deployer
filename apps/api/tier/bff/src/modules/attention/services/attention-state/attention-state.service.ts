@@ -1,9 +1,8 @@
 import { Context, Effect } from 'effect'
 
-import {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import {
     AttentionItemRepository,
@@ -91,7 +90,7 @@ class AttentionStateServiceImpl {
     ) {}
 
     /** The user's state, or the empty state when absent/unreadable. Never fails. */
-    load(userId: string): Effect.Effect<AttentionState, never, DatabasePort> {
+    load(userId: string): Effect.Effect<AttentionState, never, ServiceClients | PlatformSecret> {
         return this.read(userId).pipe(
             Effect.catch((cause: unknown) =>
                 Effect.logWarning(
@@ -109,7 +108,7 @@ class AttentionStateServiceImpl {
      */
     private read(
         userId: string
-    ): Effect.Effect<AttentionState, StorageFailure, DatabasePort> {
+    ): Effect.Effect<AttentionState, StorageFailure, ServiceClients | PlatformSecret> {
         return Effect.gen({ self: this }, function* () {
             const rows = yield* this.repository.listUserRows(userId)
             const seenAt = rows
@@ -142,7 +141,7 @@ class AttentionStateServiceImpl {
      */
     markSeen(
         userId: string
-    ): Effect.Effect<string, StorageFailure, DatabasePort> {
+    ): Effect.Effect<string, StorageFailure, ServiceClients | PlatformSecret> {
         return Effect.gen({ self: this }, function* () {
             const seenAt = new Date().toISOString()
             const shared = yield* this.repository.listShared()
@@ -166,7 +165,7 @@ class AttentionStateServiceImpl {
         userId: string,
         fingerprint: string,
         until: string
-    ): Effect.Effect<void, StorageFailure, DatabasePort> {
+    ): Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret> {
         return Effect.gen({ self: this }, function* () {
             const shared = yield* this.repository.findShared(fingerprint)
             // A fingerprint no open condition matches is inert: storing an override
@@ -190,7 +189,7 @@ class AttentionStateServiceImpl {
     dismiss(
         userId: string,
         fingerprint: string
-    ): Effect.Effect<void, StorageFailure, DatabasePort> {
+    ): Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret> {
         return Effect.gen({ self: this }, function* () {
             const shared = yield* this.repository.findShared(fingerprint)
             if (shared === null) return
@@ -218,7 +217,7 @@ class AttentionStateServiceImpl {
     restore(
         userId: string,
         fingerprint: string
-    ): Effect.Effect<void, StorageFailure, DatabasePort> {
+    ): Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret> {
         return this.repository.updateUserState(userId, fingerprint, {
             snoozedUntil: null,
             dismissedAt: null,

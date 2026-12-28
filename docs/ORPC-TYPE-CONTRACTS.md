@@ -305,3 +305,32 @@ contract gains `releasePattern`, a `schedule` object
 (`{ kind: 'deploy', cron, timezone, catchUp }`) and read-only `triggerState`
 (`lastMatchedAt`, `lastMatchedRef`, `lastDeploymentId`, `lastOutcome`). The rule
 evaluator writes the state; the settings screen only reads it.
+
+## Jobs internal contract
+
+### Added: 2026-12-21
+
+`jobsInternalContract` (`packages/contracts/jobs/modules/jobs/internal.ts`,
+schemas in `schemas.ts`) is served by `svc-jobs` under `/internal/jobs`. It
+exposes durable queue operations (`enqueue`, `claim`, `heartbeat`, `complete`,
+`fail`, `cancel`, `get`, `list`, `reap`), dead letters (`deadLetters.list`,
+`deadLetters.replay`) and schedules (`schedules.upsert`, `schedules.list`,
+`schedules.delete`).
+
+Every procedure requires a signed system-actor claim (`aud: jobs`) and is never
+composed into the public BFF router. The service owns the global-schema tables
+`job_queue_jobs`, `job_queue_dead_letters` and `job_queue_schedules`
+(`packages/schema/src/global/jobs/job-queue.ts`).
+
+The four purpose workers (`execution`, `delivery`, `maintenance`,
+`reconciliation`) consume this contract and expose no API contracts. The
+`execution` worker imports `RuntimeServiceModule` and owns the single
+`execution.app-jobs.sweep` job; the other purpose workers import only
+`WorkerCoreModule` and call owning tier services through internal worker-task
+contracts at `packages/contracts/{identity,health,bff,fleet,project}/modules/worker-tasks.ts`
+(`identityWorkerTasksContract`, `healthWorkerTasksContract`,
+`bffWorkerTasksContract`, `fleetWorkerTasksContract`,
+`projectWorkerTasksContract`, each exposing `run` under
+`/internal/<service>/worker/run` via `WorkerTaskClient.run`). Job definitions
+live with the purpose worker, not in tier roots. See
+[Worker services](./architecture/worker-services.md).

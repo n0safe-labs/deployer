@@ -35,7 +35,10 @@ import {
     type SwarmProcessInfo,
 } from '@deployer/supervision'
 
-import { SupervisedResourceNotRunning } from '../errors'
+import {
+    describeDockerFailure,
+    SupervisedResourceNotRunning,
+} from '../errors'
 import {
     attachOverlay,
     SwarmServiceOpsLive,
@@ -195,7 +198,9 @@ export function makeEdgeConnectorSupervisor({
                 .inspect(serviceName())
                 .pipe(
                     Effect.as(true),
-                    Effect.orElseSucceed(() => false)
+                    Effect.catchTag('DockerNotFound', () =>
+                        Effect.succeed(false)
+                    )
                 )
             if (leftover) {
                 yield* engine.swarmServices.remove(serviceName())
@@ -215,7 +220,11 @@ export function makeEdgeConnectorSupervisor({
             yield* engine.swarmServices.reconcile(spec)
             const tasks = yield* engine.swarmServices
                 .listTasks(spec.name)
-                .pipe(Effect.orElseSucceed(() => []))
+                .pipe(
+                    Effect.catchTag('DockerNotFound', () =>
+                        Effect.succeed([])
+                    )
+                )
             if (!tasks.some((task) => task.Status.State === 'running')) {
                 return yield* Effect.fail(
                     new SupervisedResourceNotRunning({
@@ -284,7 +293,7 @@ export function makeEdgeConnectorSupervisor({
                     Effect.succeed<ProbeResult<EdgeConnectorSupervisorPayload>>(
                         {
                             healthy: false,
-                            detail: `Edge connector probe failed: ${error instanceof Error ? error.message : String(error)}`,
+                            detail: `Edge connector probe failed: ${describeDockerFailure(error)}`,
                             payload: {
                                 ...base,
                                 latencyMs: Date.now() - startedAt,

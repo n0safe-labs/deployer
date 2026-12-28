@@ -10,10 +10,9 @@ import type {
 } from '@deployer/bff-contracts'
 import { orchestratorContract } from '@deployer/orchestrator-contracts'
 import { platformDbBackupContract } from '@deployer/runtime-contracts'
-import {
-    DatabasePort,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { UpgradeRunRepository } from '../repositories/upgrade-run.repository'
 import {
@@ -177,7 +176,7 @@ class UpgradeServiceImpl {
     }): Effect.Effect<
         UpgradePreflight,
         never,
-        UpgradePreflightService | DatabasePort
+        UpgradePreflightService | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const preflight = yield* UpgradePreflightService
@@ -218,7 +217,7 @@ class UpgradeServiceImpl {
             const source = yield* UpgradeReleaseSourcePort
 
             const statusVersion = yield* clients
-                .effectFor('orchestrator', orchestratorContract)
+                .bindEffect('orchestrator', orchestratorContract)
                 .upgradeStatus({})
                 .pipe(
                     Effect.match({
@@ -253,7 +252,7 @@ class UpgradeServiceImpl {
             const runs = yield* UpgradeRunRepository
 
             const status = yield* clients
-                .effectFor('orchestrator', orchestratorContract)
+                .bindEffect('orchestrator', orchestratorContract)
                 .upgradeStatus({})
 
             if (status.status === 'idle') {
@@ -351,7 +350,7 @@ class UpgradeServiceImpl {
             const env = yield* UpgradeEnvPort
 
             const status = yield* clients
-                .effectFor('orchestrator', orchestratorContract)
+                .bindEffect('orchestrator', orchestratorContract)
                 .upgradeStatus({})
                 .pipe(
                     Effect.match({
@@ -400,7 +399,7 @@ class UpgradeServiceImpl {
             const runs = yield* UpgradeRunRepository
 
             const status = yield* clients
-                .effectFor('orchestrator', orchestratorContract)
+                .bindEffect('orchestrator', orchestratorContract)
                 .upgradeStatus({})
                 .pipe(
                     Effect.match({
@@ -419,7 +418,7 @@ class UpgradeServiceImpl {
             // No target version or image map from the caller: the orchestrator
             // resolves both from its own release configuration.
             const plan = yield* clients
-                .effectFor('orchestrator', orchestratorContract)
+                .bindEffect('orchestrator', orchestratorContract)
                 .upgradePlan({})
 
             // Persist the preflight computed against the plan's real target and
@@ -469,7 +468,7 @@ class UpgradeServiceImpl {
 
             if (backupId === null) {
                 const backup = yield* backupClients
-                    .effectFor('runtime', platformDbBackupContract)
+                    .bindEffect('runtime', platformDbBackupContract)
                     .create({})
                     .pipe(
                         Effect.mapError(
@@ -508,7 +507,7 @@ class UpgradeServiceImpl {
                     existing.status === 'rolled_back')
 
             const status = yield* clients
-                .effectFor('orchestrator', orchestratorContract)
+                .bindEffect('orchestrator', orchestratorContract)
                 // The contract accepts the flag again; the backup above is the
                 // proof, so the coordinator can move to `backup_verified`.
                 .upgradeBegin({ planId, backupVerified: true })
@@ -557,7 +556,7 @@ class UpgradeServiceImpl {
             const runs = yield* UpgradeRunRepository
 
             const status = yield* clients
-                .effectFor('orchestrator', orchestratorContract)
+                .bindEffect('orchestrator', orchestratorContract)
                 .upgradeApply({ operationId })
 
             const existing = yield* runs.findByOperation(operationId)
@@ -602,7 +601,7 @@ class UpgradeServiceImpl {
             const runs = yield* UpgradeRunRepository
 
             const status = yield* clients
-                .effectFor('orchestrator', orchestratorContract)
+                .bindEffect('orchestrator', orchestratorContract)
                 .upgradeRollback({ operationId })
 
             const existing = yield* runs.findByOperation(operationId)
@@ -644,7 +643,7 @@ class UpgradeServiceImpl {
     ): Effect.Effect<
         UpgradeRuns,
         StorageFailure,
-        UpgradeRunRepository | DatabasePort
+        UpgradeRunRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* UpgradeRunRepository

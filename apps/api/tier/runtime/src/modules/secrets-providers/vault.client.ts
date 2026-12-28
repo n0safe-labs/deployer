@@ -238,17 +238,17 @@ export function createVaultClient(
             // The two checks are independent; running them together keeps one
             // probe inside one request budget. `token` is resolved first so two
             // parallel calls cannot both start an AppRole login.
-            const [lookup, health] = await Promise.all([
-                request('/v1/auth/token/lookup-self', {
+            const { lookup, health } = await Promise.allKeyed({
+                lookup: request('/v1/auth/token/lookup-self', {
                     method: 'GET',
                     token: authToken,
                     ...(signal === undefined ? {} : { signal }),
                 }),
-                request('/v1/sys/health', {
+                health: request('/v1/sys/health', {
                     method: 'GET',
                     ...(signal === undefined ? {} : { signal }),
                 }),
-            ])
+            })
             if (!lookup.ok) {
                 throw new Error(
                     `vault: the saved token was refused (HTTP ${String(lookup.status)})`

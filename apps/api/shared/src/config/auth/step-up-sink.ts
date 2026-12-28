@@ -7,8 +7,7 @@ import { STEP_UP_WINDOW_SECONDS } from '@deployer/auth/authz'
 import type { StepUpSink } from '@deployer/auth/server'
 import { stepUpEvents } from '@deployer/schema/global/identity/step-up'
 
-import type { AnyRelations } from 'drizzle-orm'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import type { AuthDatabase } from './database'
 
 const logger = new Logger('AuthStepUp')
 
@@ -19,9 +18,7 @@ const logger = new Logger('AuthStepUp')
  * insert must not surface as a failed verification. It is logged, and the caller's next critical action is refused —
  * the safe direction.
  */
-export function drizzleStepUpSink<TSchema extends AnyRelations>(
-    database: NodePgDatabase<TSchema>
-): StepUpSink {
+export function drizzleStepUpSink(database: AuthDatabase): StepUpSink {
     return {
         record: (event) => {
             void database
@@ -46,8 +43,8 @@ export function drizzleStepUpSink<TSchema extends AnyRelations>(
  *
  * Passkey only: a TOTP code can be phished in real time, which is why the design demands AAL3 to become someone else.
  */
-export function makeHasStepUp<TSchema extends AnyRelations>(
-    database: NodePgDatabase<TSchema>
+export function makeHasStepUp(
+    database: AuthDatabase
 ): (sessionId: string) => Promise<boolean> {
     return async (sessionId) => {
         const since = new Date(Date.now() - STEP_UP_WINDOW_SECONDS * 1000)

@@ -1,9 +1,14 @@
-import { mkdtempSync } from 'node:fs'
+import {
+    mkdtempSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { PersistedSetupState } from '@deployer/orchestrator'
 
@@ -141,5 +146,57 @@ describe('OrchestratorService', () => {
 
         expect(run(orchestrator.boot()).phase).toBe('collecting')
         expect(run(orchestrator.reconcile()).phase).toBe('collecting')
+    })
+
+    it('warns with a sanitized cause when the state file is corrupt and still boots unconfigured', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'orchestrator-'))
+        const file = join(dir, 'state.json')
+        writeFileSync(
+            file,
+            'postgres://u:supersecret@host/db password=hunter2'
+        )
+        const warn = vi
+            .spyOn(Logger.prototype, 'warn')
+            .mockImplementation(() => undefined)
+        try {
+            const orchestrator = new OrchestratorService.live(file, 'swarm')
+            expect(warn).toHaveBeenCalledTimes(1)
+            const message = String(warn.mock.calls[0]?.[0])
+            expect(message).toContain('load failed:')
+            expect(message).not.toContain('supersecret')
+            expect(message).not.toContain('hunter2')
+            expect(run(orchestrator.boot()).phase).toBe('collecting')
+        } finally {
+            warn.mockRestore()
+        }
+    })
+
+    it('dedupes repeated identical persist failures and logs again after a success', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'orchestrator-'))
+        const blocker = join(dir, 'blocker')
+        const file = join(blocker, 'state.json')
+        writeFileSync(blocker, 'not a directory')
+        const warn = vi
+            .spyOn(Logger.prototype, 'warn')
+            .mockImplementation(() => undefined)
+        try {
+            const orchestrator = new OrchestratorService.live(file, 'swarm')
+            run(orchestrator.boot())
+            run(orchestrator.boot())
+            run(orchestrator.boot())
+            expect(warn).toHaveBeenCalledTimes(1)
+            expect(String(warn.mock.calls[0]?.[0])).toContain(
+                'persist failed:'
+            )
+
+            rmSync(blocker)
+            run(orchestrator.boot())
+            rmSync(blocker, { recursive: true, force: true })
+            writeFileSync(blocker, 'not a directory')
+            run(orchestrator.boot())
+            expect(warn).toHaveBeenCalledTimes(2)
+        } finally {
+            warn.mockRestore()
+        }
     })
 })

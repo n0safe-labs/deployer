@@ -5,7 +5,6 @@ import { scrapeDescriptor } from '@deployer/capabilities'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeNotFound } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 
@@ -40,8 +39,8 @@ export class ObservabilityScrapeService extends Context.Service<
                 const repository = yield* DeploymentRepositoryPort
                 const access = yield* ProjectAccessService
 
-                const projectId = yield* attempt(() =>
-                    repository.getServiceProjectId(input.serviceId)
+                const projectId = yield* repository.getServiceProjectId(
+                    input.serviceId
                 )
                 if (projectId === null) {
                     return yield* new RuntimeNotFound({
@@ -54,8 +53,8 @@ export class ObservabilityScrapeService extends Context.Service<
                     READ_ROLES
                 )
 
-                const seed = yield* attempt(() =>
-                    repository.getRuntimeConfigurationSeed(input.serviceId)
+                const seed = yield* repository.getRuntimeConfigurationSeed(
+                    input.serviceId
                 )
                 if (seed === null) {
                     return yield* new RuntimeNotFound({

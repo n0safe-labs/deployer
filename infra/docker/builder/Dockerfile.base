@@ -2,78 +2,42 @@
 # The shared base stages of every image built from this directory — the SINGLE SOURCE.
 #
 # A Dockerfile cannot include another, and BuildKit keys a layer on the text of its instruction (and its parent), so the only
-# way for api, web, doc, setup, node-agent and the dev images to share their apk / node / turbo layers is for that text to be
+# way for api, setup, doc, dashboard, node-agent, relay and the dev images to share their base layers is for that text to be
 # identical. The blocks between the markers are copied verbatim into each Dockerfile by `sync-base.ts`; edit them HERE, then
-# run `bun infra/docker/builder/sync-base.ts` (`--check` fails on drift). Each Dockerfile then adds only what is its own on top:
+# run `bun infra/docker/builder/sync-base.ts` (`--check` fails on drift). Each Dockerfile then adds only what is its own on top.
 #
-#   FROM shared-prod-base AS base       # NODE_ENV, build args, app-specific packages
+# Production keeps build stages separate from two runtime shapes:
+#   * shared-prod-build-base    — build stages only; never copied into a runtime.
+#   * shared-prod-build-tools   — adds the native build toolchain shared by every builder; never a runner.
+#   * shared-prod-workspace     — ONE full production install, source tree and non-app package bake shared by all images.
+#   * shared-prod-builder       — builder alias inherited by every per-app production build stage.
+#   * shared-prod-runtime-rootfs — a minimal musl + libstdc++ + CA + busybox rootfs for `FROM scratch` compiled runners.
+#   * tiny per-image Alpine runners — only for images that need extra OS packages (Docker CLI/buildpacks, git/ssh,
+#     wireguard/iproute2/iptables). Every production runner is a compiled Bun executable (Next dashboard/setup/doc
+#     included); no Bun CLI or JS runtime ships in a runner.
 #
-# Two bases, not one: the dev images carry a toolchain (git, python, g++, a full node 22) that has no business in a production
-# runtime, and every prod runner is `FROM base`, so a union would ship it.
-#
-# The dev images ALSO share one `shared-dev-workspace` stage: the full `bun ci`, the full source tree and the package bake.
+# The dev images share one `shared-dev-workspace` stage: the full install, the full source tree and the package bake.
 # Every dev application image and the dependency-builder target inherit it, so BuildKit stores that tree once instead of
-# once per application. Production keeps its own per-app prune/install path.
+# once per application. Production build stages likewise share `shared-prod-workspace` through `sync-base.ts`, so only
+# the per-app build/compile steps differ.
 #
-# Nothing in a base may depend on a build arg or the app: that would make the layer per-application and share nothing.
-# (`BUN_VERSION` is a global ARG — it picks the parent image, it is not in any instruction's cache key.)
+# Nothing in a shared block may depend on a build arg or the app: that would make the layer per-application and share
+# nothing. (`BUN_VERSION`/`ALPINE_VERSION` are global ARGs — they pick parent images, not any instruction's cache key.)
 
-# >>> shared-prod-base
-ARG BUN_VERSION=1.4.4
-FROM oven/bun:${BUN_VERSION}-alpine AS shared-prod-base
+# >>> shared-prod-build-base
+ARG BUN_VERSION=1.5.0
+ARG ALPINE_VERSION=3.22
+FROM oven/bun:${BUN_VERSION}-alpine AS shared-prod-build-base
 
 # BuildKit cache mounts break `install.globalStore`: `bunfig.toml` sets it, which points `node_modules/.bun/<pkg>` at an
 # absolute path under the cache mount used below; a cache mount is not committed to the layer, so those links would ship
 # without their targets (ENOENT on every runtime import). The env var overrides bunfig.toml. See AGENTS.md → "One bun download cache".
 ENV BUN_INSTALL_GLOBAL_STORE=0
 
-# The union of what the production images need: `nodejs` for Turbo's wrapper script, `jq` to read package exports, `wget`
-# for healthchecks, `dumb-init` for the Next runners.
-RUN apk add --no-cache libc6-compat git openssh-client tar jq nodejs wget dumb-init docker-cli docker-cli-compose docker-cli-buildx
-
-# Nixpacks: the language-detecting builder (Node, Python, Go, …). A static
-# musl binary, so the runtime image runs it itself and it talks to the mounted
-# engine socket like the docker CLI.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) nixpacks_arch="x86_64" ;; \
-        aarch64) nixpacks_arch="aarch64" ;; \
-        *) echo "nixpacks: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/nixpacks.tar.gz "https://github.com/railwayapp/nixpacks/releases/download/v1.41.0/nixpacks-v1.41.0-${nixpacks_arch}-unknown-linux-musl.tar.gz"; \
-    tar -xzf /tmp/nixpacks.tar.gz -C /usr/local/bin nixpacks; \
-    chmod +x /usr/local/bin/nixpacks; \
-    rm /tmp/nixpacks.tar.gz; \
-    nixpacks --version
-
-# Railpack: the newer Railway buildpack CLI, also a static musl binary.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) railpack_arch="x86_64" ;; \
-        aarch64) railpack_arch="arm64" ;; \
-        *) echo "railpack: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/railpack.tar.gz "https://github.com/railwayapp/railpack/releases/download/v0.44.0/railpack-v0.44.0-${railpack_arch}-unknown-linux-musl.tar.gz"; \
-    tar -xzf /tmp/railpack.tar.gz -C /usr/local/bin railpack; \
-    chmod +x /usr/local/bin/railpack; \
-    rm /tmp/railpack.tar.gz; \
-    railpack --version
-
-# Cloud Native Buildpacks: the `pack` CLI builds an image from a CNB builder.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) pack_asset="linux" ;; \
-        aarch64) pack_asset="linux-arm64" ;; \
-        *) echo "pack: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/pack.tgz "https://github.com/buildpacks/pack/releases/download/v0.40.11/pack-v0.40.11-${pack_asset}.tgz"; \
-    tar -xzf /tmp/pack.tgz -C /usr/local/bin pack; \
-    chmod +x /usr/local/bin/pack; \
-    rm /tmp/pack.tgz; \
-    pack version
+# Build-only dependencies. Runtime tools (Docker CLI, buildpacks, git/ssh) are installed in the per-image runner stages
+# where needed; none of this ships in a production runner.
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    apk add libc6-compat tar jq nodejs ca-certificates
 
 # ONE cache `id` for the whole directory (it otherwise defaults to the mount target, i.e. a second download cache per
 # Dockerfile), mounted on the cache SUBDIR (mounting `/root/.bun` masks the global bin dir the install just wrote), and
@@ -81,70 +45,101 @@ RUN set -eux; \
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     bun install -g turbo@^2 node-gyp
 WORKDIR /app
-# <<< shared-prod-base
+ENV NODE_ENV=production
+# <<< shared-prod-build-base
+
+# >>> shared-prod-runtime-rootfs
+# The OS filesystem for `FROM scratch` production runners. Bun compiled executables need the musl loader, libc, libstdc++
+# and libgcc_s; CA certificates cover HTTPS; busybox supplies the handful of applets (sh, wget, ip, df, …) that optional
+# features and probes shell out to. No package manager, no OS tooling, no package cache — just those files.
+FROM alpine:${ALPINE_VERSION} AS shared-prod-runtime-rootfs
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    set -eux; \
+    apk add libstdc++ libc6-compat ca-certificates; \
+    mkdir -p /rootfs/bin /rootfs/lib /rootfs/usr/lib /rootfs/etc/ssl/certs /rootfs/tmp /rootfs/app; \
+    cp -L /lib/ld-musl-*.so.1 /rootfs/lib/; \
+    cp -L /lib/libc.musl-*.so.1 /rootfs/lib/; \
+    cp -L /usr/lib/libstdc++.so.6 /rootfs/usr/lib/libstdc++.so.6; \
+    cp -L /usr/lib/libgcc_s.so.1 /rootfs/usr/lib/libgcc_s.so.1; \
+    cp -L /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ca-certificates.crt; \
+    ln -s certs/ca-certificates.crt /rootfs/etc/ssl/cert.pem; \
+    cp /bin/busybox /rootfs/bin/busybox; \
+    /bin/busybox --install -s /rootfs/bin; \
+    printf 'root:x:0:0:root:/root:/bin/sh\nnode:x:1001:1001:node:/app:/bin/sh\n' > /rootfs/etc/passwd; \
+    printf 'root:x:0:\nnode:x:1001:\n' > /rootfs/etc/group; \
+    chmod 1777 /rootfs/tmp
+# <<< shared-prod-runtime-rootfs
+
+# >>> shared-prod-build-tools
+# Shared native-build toolchain for installer/builder; never copied into a runner.
+FROM shared-prod-build-base AS shared-prod-build-tools
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    apk add python3 make g++ gcc musl-dev
+# <<< shared-prod-build-tools
+
+# >>> shared-prod-workspace
+FROM shared-prod-build-tools AS shared-prod-workspace
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json bun.lock* bunfig.toml .npmrc ./
+COPY --parents **/package.json ./
+COPY scripts/link-workspace-self-references.ts ./scripts/link-workspace-self-references.ts
+COPY apps/doc/source.config.ts ./apps/doc/source.config.ts
+COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
+COPY vendor/tooling/bin-compose/src/cli.ts ./vendor/tooling/bin-compose/src/cli.ts
+COPY vendor/tooling/check-product/src/cli.ts ./vendor/tooling/check-product/src/cli.ts
+COPY vendor/tooling/bin-declarative-routing/dist ./vendor/tooling/bin-declarative-routing/dist
+COPY packages/config/env/src/cli.ts ./packages/config/env/src/cli.ts
+COPY tooling/dependency-builder/src/main.ts ./tooling/dependency-builder/src/main.ts
+COPY patches ./patches
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,id=deployer-xdg-cache,target=/root/.cache,sharing=shared \
+    bun ci && \
+    find /app/node_modules -type f -name '*.map' -delete
+COPY turbo.json .gitignore ./
+COPY apps ./apps
+COPY packages ./packages
+COPY infra ./infra
+COPY tooling ./tooling
+COPY scripts ./scripts
+COPY vendor ./vendor
+RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
+    --mount=type=secret,id=turbo_token,env=TURBO_TOKEN,required=false \
+    --mount=type=secret,id=turbo_team,env=TURBO_TEAM,required=false \
+    --mount=type=secret,id=turbo_api,env=TURBO_API,required=false \
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,target=/root/.cache \
+    set -eux; \
+    (cd /app/vendor/tooling/bin-pkg-build && bun run build); \
+    bunx turbo run build --cache-dir=/turbo-cache --filter='!./apps/**' --filter='!@n0safe-labs/pkg-build'
+# <<< shared-prod-workspace
+
+# >>> shared-prod-builder
+FROM shared-prod-workspace AS builder
+# <<< shared-prod-builder
 
 # >>> shared-dev-base
-ARG BUN_VERSION=1.4.4
+ARG BUN_VERSION=1.5.0
 FROM oven/bun:${BUN_VERSION}-alpine AS shared-dev-base
 ENV BUN_INSTALL_GLOBAL_STORE=0
 
-# The union of what the dev applications and the dependency builder need.
+# The shared dev toolchain every dev image and the dependency builder need.
+# Deployment tools (Docker CLI, nixpacks/railpack/pack) are installed per
+# runtime app in `Dockerfile.app.dev`'s final stage — only svc-runtime gets them.
 # `nodejs` (not a `node:22-alpine` COPY): every app script runs through
 # `bun --bun`, so Node is only a compatibility net for a postinstall/tool that
 # invokes `node` directly. Alpine's package is ~100 MB smaller than copying
 # `/usr/local` from the Node image, and the app stage still points `npm` at bun.
-RUN apk add --no-cache bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat nodejs docker-cli docker-cli-compose docker-cli-buildx
+RUN --mount=type=cache,id=deployer-apk-cache,target=/var/cache/apk,sharing=locked \
+    apk add bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat nodejs
 
-# Nixpacks: the language-detecting builder (Node, Python, Go, …). A static
-# musl binary, so the runtime image runs it itself and it talks to the mounted
-# engine socket like the docker CLI.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) nixpacks_arch="x86_64" ;; \
-        aarch64) nixpacks_arch="aarch64" ;; \
-        *) echo "nixpacks: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/nixpacks.tar.gz "https://github.com/railwayapp/nixpacks/releases/download/v1.41.0/nixpacks-v1.41.0-${nixpacks_arch}-unknown-linux-musl.tar.gz"; \
-    tar -xzf /tmp/nixpacks.tar.gz -C /usr/local/bin nixpacks; \
-    chmod +x /usr/local/bin/nixpacks; \
-    rm /tmp/nixpacks.tar.gz; \
-    nixpacks --version
-
-# Railpack: the newer Railway buildpack CLI, also a static musl binary.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) railpack_arch="x86_64" ;; \
-        aarch64) railpack_arch="arm64" ;; \
-        *) echo "railpack: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/railpack.tar.gz "https://github.com/railwayapp/railpack/releases/download/v0.44.0/railpack-v0.44.0-${railpack_arch}-unknown-linux-musl.tar.gz"; \
-    tar -xzf /tmp/railpack.tar.gz -C /usr/local/bin railpack; \
-    chmod +x /usr/local/bin/railpack; \
-    rm /tmp/railpack.tar.gz; \
-    railpack --version
-
-# Cloud Native Buildpacks: the `pack` CLI builds an image from a CNB builder.
-RUN set -eux; \
-    arch="$(uname -m)"; \
-    case "$arch" in \
-        x86_64) pack_asset="linux" ;; \
-        aarch64) pack_asset="linux-arm64" ;; \
-        *) echo "pack: unsupported architecture $arch" >&2; exit 1 ;; \
-    esac; \
-    wget -qO /tmp/pack.tgz "https://github.com/buildpacks/pack/releases/download/v0.40.11/pack-v0.40.11-${pack_asset}.tgz"; \
-    tar -xzf /tmp/pack.tgz -C /usr/local/bin pack; \
-    chmod +x /usr/local/bin/pack; \
-    rm /tmp/pack.tgz; \
-    pack version
-
-# Global tools. `turbo` is the fallback the bake's `bun x turbo` resolves if the
-# workspace-local bin is ever unavailable; `node-gyp` is the native-addon
-# fallback. `@nestjs/cli` was removed: no script invokes `nest`, and the catalog
-# entry alone does not install it.
+# Global tools. `node-gyp` is the native-addon fallback. No global `turbo`:
+# the workspace stage symlinks the lockfile-installed workspace-local turbo
+# into `/usr/local/bin/turbo`, avoiding a duplicate ~55 MB global binary.
+# `@nestjs/cli` was removed: no script invokes `nest`, and the catalog entry
+# alone does not install it.
 RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
-    bun install -g turbo@^2 node-gyp
+    bun install -g node-gyp
 WORKDIR /app
 # <<< shared-dev-base
 
@@ -162,24 +157,26 @@ WORKDIR /app
 # Here the workspace is installed ONCE. `Dockerfile.app.dev` inherits this stage
 # for every application and for the dependency-builder target, so BuildKit
 # stores one copy of the layer and every image/tag references it. Per-application
-# images differ only in image CONFIG (workdir, env, entrypoint); they add no
-# rootfs bytes.
+# images differ in image CONFIG (workdir, env, entrypoint) and runtime-only tools
+# (svc-runtime Docker/buildpacks); the shared workspace layers add no per-app bytes.
 #
 # The trade-off is deliberate: a dev container sees the whole workspace instead
 # of a pruned one. That is a dev image (watch / test / lint / build inside it),
 # not the production runner — production still prunes and installs per app.
 #
 # ── LAYER ORDER ────────────────────────────────────────────────────────────
-# Manifests before the install, sources after it. `bun ci` reads manifests and
-# the lockfile and nothing else, so an edit under `apps/` or `packages/` must
-# not invalidate the install. `bunfig.toml` is part of the install inputs
+# Install inputs before the install, sources after it. `bun ci` reads manifests
+# and the lockfile and nothing else, so an edit under `apps/` or `packages/`
+# must not invalidate the install. `bunfig.toml` is part of the install inputs
 # because it IS install policy (`linker`, `globalStore`, `prefer`).
 #
-# `scripts/` is the root postinstall, `apps/doc/source.config.ts` is the one
-# source file a workspace postinstall reads (fumadocs-mdx), and
-# `vendor/tooling/bin-pkg-build/bin` is the launcher Bun must see to create
-# `node_modules/.bin/pkg-build`. All three are install inputs and belong above
-# `bun ci`.
+# `scripts/link-workspace-self-references.ts` is the root postinstall,
+# `apps/doc/source.config.ts` is the one source file a workspace postinstall
+# reads (fumadocs-mdx), and `vendor/tooling/bin-pkg-build/bin` is the launcher
+# Bun must see to create `node_modules/.bin/pkg-build`. All three are install
+# inputs and belong above `bun ci`. `turbo.json`, `.gitignore`, the full
+# `scripts/` and `vendor/` trees are NOT install inputs: they are source COPYs
+# placed after the install, alongside `apps/`, `packages/` and `tooling/`.
 FROM shared-dev-base AS workspace
 
 # `turbo.json` hashes both. They MUST match the values the runtime is started
@@ -188,11 +185,19 @@ FROM shared-dev-base AS workspace
 ENV NODE_ENV=development \
     LOG_LEVEL=debug
 
-COPY package.json bun.lock* turbo.json bunfig.toml .gitignore ./
+COPY package.json bun.lock* bunfig.toml .npmrc ./
 COPY --parents **/package.json ./
-COPY scripts ./scripts
+COPY scripts/link-workspace-self-references.ts ./scripts/link-workspace-self-references.ts
 COPY apps/doc/source.config.ts ./apps/doc/source.config.ts
 COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
+# Bun only links workspace bins whose target exists during install. Copy just
+# those bin targets above the install so `.bin` links are created; the full
+# scripts/vendor/source trees still arrive after install for caching.
+COPY vendor/tooling/bin-compose/src/cli.ts ./vendor/tooling/bin-compose/src/cli.ts
+COPY vendor/tooling/check-product/src/cli.ts ./vendor/tooling/check-product/src/cli.ts
+COPY vendor/tooling/bin-declarative-routing/dist ./vendor/tooling/bin-declarative-routing/dist
+COPY packages/config/env/src/cli.ts ./packages/config/env/src/cli.ts
+COPY tooling/dependency-builder/src/main.ts ./tooling/dependency-builder/src/main.ts
 COPY patches ./patches
 
 # One download cache for every dev image. `sharing=shared` keeps parallel
@@ -216,11 +221,19 @@ COPY patches ./patches
 # package whose peer link is removed can fail to resolve `next` from its own
 # `dist`. Plain `bun prune` still removes wrong-platform native packages.
 ARG DEV_OMIT_PEERS=0
-RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+# The lockfile-installed workspace turbo is symlinked into the global bin (no
+# duplicate global binary); node_modules source maps are ~550 MB dead weight.
+RUN --mount=type=secret,id=node_auth_token,env=NODE_AUTH_TOKEN \
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
     --mount=type=cache,id=deployer-xdg-cache,target=/root/.cache,sharing=shared \
-    bun ci && \
+    # `install`, not `ci`: the committed lockfile is the registry shape used by
+    # CI, while the dev context carries the local vendor workspaces. Install
+    # resolves those workspaces and writes the vendor entries in-image only.
+    bun install && \
     if [ "$DEV_OMIT_PEERS" = "1" ]; then bun prune --omit=peer; else bun prune; fi && \
-    bun --bun run scripts/link-workspace-self-references.ts
+    bun --bun run scripts/link-workspace-self-references.ts && \
+    ln -sfn /app/node_modules/.bin/turbo /usr/local/bin/turbo && \
+    find /app/node_modules -type f -name '*.map' -delete
 
 # The runtime strips `apps/**` before its first Turbo process, and Turbo hashes
 # the resolved task graph. Apply the SAME function here, before the bake, or the
@@ -236,17 +249,28 @@ RUN bun --bun tooling/dependency-builder/src/strip-applications.ts /app
 # its union from these manifests at runtime, and a dev container needs real
 # source for watch mode. `dist/` and `.next/` are excluded by `.dockerignore`,
 # so this never drags stale build output in from the host.
+# `turbo.json`, `.gitignore`, the full `scripts/` tree and `vendor/` are source
+# COPYs here, after the install inputs and the strip step, so they are in place
+# before the git baseline and the bake. `.dockerignore` excludes vendor's local
+# dist/node_modules/turbo/env output; the workspace bake only needs the source
+# and manifests.
+COPY turbo.json .gitignore ./
 COPY apps ./apps
 COPY packages ./packages
 COPY tooling ./tooling
+COPY scripts ./scripts
 COPY vendor ./vendor
 
 # A git baseline, so Turbo hashes what git tracks and not ignored files.
 # Without it Turbo walks the filesystem and hashes per-process temp files
 # (`.pkg-build-types.<pid>.tsconfig.json`), which changes every build and makes
-# every cache entry unreachable.
-RUN git init -q && git add -A && \
-    git -c user.name=dev-workspace -c user.email=dev-workspace@localhost commit -q -m baseline
+# every cache entry unreachable. `git gc` packs the baseline (~47 MB to ~16 MB).
+# `vendor/` is gitignored on the host but copied into the image; force-add it so
+# vendored source changes invalidate Turbo's `$TURBO_DEFAULT$` hashes instead of
+# replaying stale cache entries.
+RUN git init -q && git add -A && git add -f vendor && \
+    git -c user.name=dev-workspace -c user.email=dev-workspace@localhost commit -q -m baseline && \
+    git gc --prune=now
 
 # Bake every non-application package ONCE. The dependency-builder ADOPTS these
 # `dist/` trees into the shared `dep-output` volume at start; baked/swarm images
@@ -254,8 +278,13 @@ RUN git init -q && git add -A && \
 # source edit replays instead of recompiling (`--cache-dir` is not part of a
 # task's hash), then copied to `/opt/turbo-cache`, the path `cacheDirFor()`
 # prefers at runtime.
+# pkg-build bootstraps every other package build and its own CLI must exist before the parallel bake starts;
+# building it inside this RUN from source (vendor/dist is excluded from the build context) removes the race.
+# Strip source maps from baked package outputs: runtime dead weight.
 RUN --mount=type=cache,id=deployer-turbo-bake,target=/root/.turbo-bake,sharing=locked \
-    PKG_BUILD_KEEP_DIST=1 bun x turbo run build --cache-dir=/root/.turbo-bake --filter='!./apps/**' && \
+    (cd /app/vendor/tooling/bin-pkg-build && bun run build) && \
+    PKG_BUILD_KEEP_DIST=1 bun x turbo run build --cache-dir=/root/.turbo-bake --filter='!./apps/**' --filter='!@n0safe-labs/pkg-build' && \
+    find /app/packages /app/tooling /app/vendor -path '*/dist/*' -type f -name '*.map' -delete && \
     mkdir -p /opt/turbo-cache && \
     cp -a /root/.turbo-bake/. /opt/turbo-cache/
 # <<< shared-dev-workspace

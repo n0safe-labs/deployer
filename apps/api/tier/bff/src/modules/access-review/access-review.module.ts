@@ -1,5 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
@@ -45,7 +46,8 @@ export class AccessReviewModule extends createModuleContext(
     },
     AccessReviewRepository,
     AccessReviewService,
-    DatabasePort,
+    ServiceClients,
+    PlatformSecret,
     IdentityReadsPort,
     PlatformAuditRepository,
     PlatformAuditService

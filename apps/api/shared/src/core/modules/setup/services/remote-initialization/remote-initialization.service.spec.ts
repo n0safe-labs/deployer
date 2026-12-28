@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { DockerEngine } from '@deployer/docker'
 import type { NodeDoorClient } from '@deployer/mesh-client'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
-import { NodeConfigRepository } from '@deployer/node-state'
-import { ClusterNodeRepository } from '@deployer/node-state'
+import {
+    ClusterNodeRepository,
+    NodeConfigRepository,
+} from '@deployer/node-state'
 import {
     SwarmBootstrap,
     SwarmCluster,
@@ -19,6 +21,7 @@ import {
 } from '@deployer/swarm'
 
 import { ApiEnvironment } from '../../../../../config/env/env.module'
+import { SetupNodeConfigRepository } from '../../setup-node-config.repository'
 
 import { RemoteInitializationService } from './remote-initialization.service'
 import { SetupStepTracker } from '../setup-step-tracker/setup-step-tracker'
@@ -49,10 +52,12 @@ function serviceWith(
     })
 
     // The flow YIELDS its collaborators, so a spec provides them the way the module does: a Layer.
+    const nodeConfig = {
+        find: () => Effect.succeed(null),
+    } as unknown as NodeConfigRepositoryShape
     const ports = Layer.mergeAll(
-        Layer.succeed(NodeConfigRepository, {
-            find: () => Effect.succeed(null),
-        } as unknown as NodeConfigRepositoryShape),
+        Layer.succeed(SetupNodeConfigRepository, nodeConfig),
+        Layer.succeed(NodeConfigRepository, nodeConfig),
         Layer.succeed(SwarmBootstrap, {} as SwarmBootstrapShape),
         Layer.succeed(SwarmCluster, {} as SwarmClusterShape),
         Layer.succeed(ApiEnvironment, { get: noop } as unknown as EnvService),

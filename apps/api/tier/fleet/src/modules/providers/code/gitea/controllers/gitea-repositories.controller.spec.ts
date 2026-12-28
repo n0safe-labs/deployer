@@ -90,7 +90,7 @@ describe('GiteaRepositoriesController', () => {
                 Context.add(AccessPolicy, {
                     store: {
                         capabilities: () =>
-                            Promise.resolve({ permissions: [], sources: [] }),
+                            Effect.succeed({ permissions: [], sources: [] }),
                     },
                     mode: 'off' as const,
                 }),

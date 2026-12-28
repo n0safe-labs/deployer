@@ -164,7 +164,7 @@ class LogsServiceImpl {
                 } satisfies LogsExplorer
             }
 
-            const runtime = clients.effectFor('runtime', logsContract)
+            const runtime = clients.bindEffect('runtime', logsContract)
             const notChecked: string[] = []
             const page = yield* readLogs(
                 notChecked,

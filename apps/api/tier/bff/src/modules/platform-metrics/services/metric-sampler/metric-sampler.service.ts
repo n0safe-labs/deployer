@@ -5,6 +5,7 @@ import {
     Context,
     Duration,
     Effect,
+    Option,
     Result,
     Schedule,
     Stream,
@@ -13,10 +14,9 @@ import {
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import { dockerContract } from '@deployer/runtime-contracts'
-import {
-    DatabasePort,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { toLiveMetricSample } from '../../../service-observability/service-observability.mappers'
 import {
@@ -90,13 +90,31 @@ export type MetricSamplerServiceOptions = {
     readonly sampleWaitMs?: number
 }
 
+function redactSecrets(text: string): string {
+    return text
+        .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s"'`]+/gi, '$1***')
+        .replace(
+            /\b(password|passwd|secret|token|api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+/gi,
+            '$1=***'
+        )
+        .replace(/\s+/g, ' ')
+        .trim()
+}
+
+function boundedMessage(text: string): string {
+    const cleaned = redactSecrets(text)
+    return cleaned.length > 1_000 ? `${cleaned.slice(0, 1_000)}…` : cleaned
+}
+
 function errorMessageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error)
+    return boundedMessage(
+        error instanceof Error ? error.message : String(error)
+    )
 }
 
 /** A cause reduced to one line; a tick's failure must not be an essay in a DB column. */
 function causeText(cause: Cause.Cause<unknown>): string {
-    return Cause.pretty(cause).slice(0, 1_000)
+    return boundedMessage(Cause.pretty(cause))
 }
 
 /** A platform series: no service, no container, a value measured at the tick. */
@@ -158,7 +176,7 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
         return `${host}:${String(pid)}`
     }
 
-    /** A loop that outlives one request: the module binds it with `serviceLifecycle`. */
+    /** The legacy loop; the standalone platform worker schedules `sampleOnce` via `platform.metrics.sample`. */
     run(): Effect.Effect<
         void,
         never,
@@ -166,7 +184,8 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
         | PlatformMetricsRepository
         | MetricStoreService
         | MetricStoreRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     > {
         const intervalMs = this.env().sampleIntervalMs
         return Effect.repeat(
@@ -188,7 +207,8 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
         | PlatformMetricsRepository
         | MetricStoreService
         | MetricStoreRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     > {
         const env = this.env()
         return Effect.gen({ self: this }, function* () {
@@ -205,6 +225,7 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
             if (!claimed) return
 
             const errors: string[] = []
+            const errorSources = new Set<string>()
             let writtenSamples = 0
 
             // 1. The DB baseline: real counts, no credential, every tick.
@@ -220,12 +241,18 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
                     })
                 )
             )
-            if (baseline.error !== null) errors.push(baseline.error)
+            if (baseline.error !== null) {
+                errors.push(baseline.error)
+                errorSources.add('platform')
+            }
             if (baseline.rows.length > 0) {
                 const write = yield* attemptWrite(
                     store.recordSamples(baseline.rows)
                 )
-                if (write.error !== null) errors.push(write.error)
+                if (write.error !== null) {
+                    errors.push(write.error)
+                    errorSources.add('platform')
+                }
                 writtenSamples += write.value ?? 0
             }
 
@@ -246,12 +273,18 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
                 )
             )
             const sampledContainers = containers.containers
-            if (containers.error !== null) errors.push(containers.error)
+            if (containers.error !== null) {
+                errors.push(containers.error)
+                errorSources.add('container')
+            }
             if (containers.rows.length > 0) {
                 const write = yield* attemptWrite(
                     store.recordSamples(containers.rows)
                 )
-                if (write.error !== null) errors.push(write.error)
+                if (write.error !== null) {
+                    errors.push(write.error)
+                    errorSources.add('container')
+                }
                 writtenSamples += write.value ?? 0
             }
 
@@ -259,7 +292,16 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
                 const maintenance = yield* attemptWrite(
                     store.maintain(this.now())
                 )
-                if (maintenance.error !== null) errors.push(maintenance.error)
+                if (maintenance.error !== null) {
+                    errors.push(maintenance.error)
+                    errorSources.add('store')
+                }
+            }
+
+            if (errors.length > 0) {
+                yield* Effect.logWarning(
+                    `metric sampler tick completed with errors: source=${[...errorSources].join(',')} summary=${errors.join('; ')} writtenSamples=${String(writtenSamples)} sampledContainers=${String(sampledContainers)}`
+                )
             }
 
             yield* repository.finishIngest({
@@ -284,7 +326,11 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
     private collectPlatformSamples(
         platform: PlatformMetricsRepositoryShape,
         observedAt: Date
-    ): Effect.Effect<MetricSampleWrite[], StorageFailure, DatabasePort> {
+    ): Effect.Effect<
+        MetricSampleWrite[],
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    > {
         return Effect.gen(function* () {
             const [deployments, queue, inventory] = yield* Effect.all(
                 [
@@ -366,7 +412,7 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
             this.options.maxContainers ?? MAX_SAMPLED_CONTAINERS
         const waitMs = this.options.sampleWaitMs ?? SAMPLE_WAIT_MS
         return Effect.gen(function* () {
-            const docker = clients.effectFor('runtime', dockerContract)
+            const docker = clients.bindEffect('runtime', dockerContract)
             const page = yield* docker.containers.list({
                 query: { limit: maxContainers, offset: 0, filter: {} },
             })
@@ -413,54 +459,66 @@ class MetricSamplerServiceImpl implements MetricSamplerServiceShape {
                     },
                 },
             })
-            yield* Stream.fromAsyncIterable(
+            const stopped = yield* Stream.fromAsyncIterable(
                 toAsyncIteratorFromObservable(events),
                 (error) => error
-            )
-                .pipe(
-                    Stream.filterMap((event) => {
-                        const sample = toLiveMetricSample(names, event)
-                        if (sample === null || seen.has(sample.containerId)) {
-                            return Result.fail(undefined)
+            ).pipe(
+                Stream.filterMap((event) => {
+                    const sample = toLiveMetricSample(names, event)
+                    if (sample === null || seen.has(sample.containerId)) {
+                        return Result.fail(undefined)
+                    }
+                    seen.add(sample.containerId)
+                    return Result.succeed(sample)
+                }),
+                Stream.take(running.length),
+                Stream.runForEach((sample) =>
+                    Effect.sync(() => {
+                        const observedAt = new Date(sample.at)
+                        if (Number.isNaN(observedAt.getTime())) return
+                        const serviceId =
+                            serviceIds.get(sample.containerId) ?? null
+                        const labels = {
+                            containerId: sample.containerId,
+                            containerName: sample.containerName,
                         }
-                        seen.add(sample.containerId)
-                        return Result.succeed(sample)
-                    }),
-                    Stream.take(running.length),
-                    Stream.runForEach((sample) =>
-                        Effect.sync(() => {
-                            const observedAt = new Date(sample.at)
-                            if (Number.isNaN(observedAt.getTime())) return
-                            const serviceId =
-                                serviceIds.get(sample.containerId) ?? null
-                            const labels = {
-                                containerId: sample.containerId,
-                                containerName: sample.containerName,
-                            }
-                            for (const [metric, value] of [
-                                [CONTAINER_CPU_METRIC, sample.cpu],
-                                [CONTAINER_MEMORY_METRIC, sample.memory],
-                            ] as const) {
-                                rows.push({
-                                    seriesKey: seriesKeyOf({
-                                        source: 'docker',
-                                        serviceId,
-                                        metric,
-                                        labels,
-                                    }),
+                        for (const [metric, value] of [
+                            [CONTAINER_CPU_METRIC, sample.cpu],
+                            [CONTAINER_MEMORY_METRIC, sample.memory],
+                        ] as const) {
+                            rows.push({
+                                seriesKey: seriesKeyOf({
                                     source: 'docker',
                                     serviceId,
                                     metric,
-                                    kind: 'gauge',
-                                    value,
                                     labels,
-                                    observedAt,
-                                })
-                            }
-                        })
-                    )
+                                }),
+                                source: 'docker',
+                                serviceId,
+                                metric,
+                                kind: 'gauge',
+                                value,
+                                labels,
+                                observedAt,
+                            })
+                        }
+                    })
+                ),
+                // Bounded wait: a timeout returns Option.none and keeps the
+                // partial rows; a stream failure still propagates to the
+                // tick's container-leg catch instead of being swallowed.
+                Effect.timeoutOption(Duration.millis(waitMs))
+            )
+
+            if (Option.isNone(stopped)) {
+                yield* Effect.logWarning(
+                    `container metrics stream timed out after ${String(waitMs)}ms; returning partial samples (sampled ${String(seen.size)} of ${String(running.length)})`
                 )
-                .pipe(Effect.timeout(Duration.millis(waitMs)), Effect.ignore)
+            } else if (seen.size < running.length) {
+                yield* Effect.logWarning(
+                    `container metrics stream ended early; returning partial samples (sampled ${String(seen.size)} of ${String(running.length)})`
+                )
+            }
 
             return { rows, containers: seen.size }
         })
@@ -472,7 +530,8 @@ export type MetricSamplerServiceShape = ServiceLifecycleShape<
     | PlatformMetricsRepository
     | MetricStoreService
     | MetricStoreRepository
-    | DatabasePort
+    | ServiceClients
+    | PlatformSecret
 > & {
     /** One bounded tick; a spec states the clock and the fake clients. */
     readonly sampleOnce: () => Effect.Effect<
@@ -482,11 +541,12 @@ export type MetricSamplerServiceShape = ServiceLifecycleShape<
         | PlatformMetricsRepository
         | MetricStoreService
         | MetricStoreRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
 }
 
-/** A lifecycle service: the module adds `serviceLifecycle(MetricSamplerService)`. */
+/** The sampler service; the standalone platform worker calls `sampleOnce()` on its schedule. */
 export class MetricSamplerService extends Context.Service<
     MetricSamplerService,
     MetricSamplerServiceShape

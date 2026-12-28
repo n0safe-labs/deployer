@@ -268,8 +268,7 @@ export type ReleaseManifest = {
 Design rules:
 
 - **`schema: 1` is the manifest format version**, distinct from release semver and DB schema.
-- **`images` is a closed, typed map.** A new platform image is a schema change, not an untyped key. The schema uses an object with every key required (not a partial record), so a missing image is a manifest validation error. `install`, `door` and `managed web` are derived:
-    - `DEPLOYER_INSTALL_IMAGE` defaults to `images.identity.ref` (the identity image runs the install job today; `docker-compose.prod.yml:296`).
+- **`images` is a closed, typed map.** A new platform image is a schema change, not an untyped key. The schema uses an object with every key required (not a partial record), so a missing image is a manifest validation error. `door` and `managed web` are derived:
     - `MANAGED_WEB_APP_IMAGE` maps to `images.web.ref`.
     - `DEPLOYER_DOOR_IMAGE` is a third-party pinned image (`nginx:1.27-alpine`), not a platform release image; it stays in the manifest only as a compatibility note, not as a built artifact.
 - **A registry image MUST have a digest.** A manifest with a missing digest is invalid in `production`; `local-build` uses `imageId`.
@@ -361,7 +360,7 @@ The resolver never uses “try registry, then build”. The source is chosen bef
 
 - **CLI pull path:** the CLI writes a temporary `DOCKER_CONFIG` with an auth file, or uses the host’s existing `~/.docker/config.json`; it never puts credentials on a command line. `docker login` is an operator convenience, not a requirement.
 - **Orchestrator schedule path:** add a `PlatformRegistryAuth` service in the orchestrator. It reads the mounted Docker credential store (`DOCKER_CONFIG`, or `DEPLOYER_REGISTRY_AUTH_FILE` pointing at a read-only Docker config JSON), resolves the host with `findRegistryCredential` (`registry-auth.ts:57-67`) and returns `toRegistryAuthConfig`. `ServicesTierProvisioner.ensureApp` passes it to `swarmServices.reconcile(spec, 5, auth)` (`swarm-services.ts:265-285`). No username/password/token env: report 12 forbids registry credentials in env; the credential is a Docker config file or the host credential store. A credential exists but is unusable is a failure, not an anonymous pull (the same rule as `RegistryCredentials.authForImage`, `registry-credentials.service.ts:97-132`).
-- **Before the database exists:** this credential cannot live in the `registries` table (the table is in the global DB, which is what setup is creating). Env/file is the bootstrap source. After the platform is up, a later change may store a platform-scoped credential; that is out of scope here and must not block onboarding.
+- **Before the database exists:** this credential cannot live in the `registries` table (the table is in the fleet database, which setup is creating). Env/file is the bootstrap source. After the platform is up, a later change may store a platform-scoped credential; that is out of scope here and must not block onboarding.
 
 **Offline / air-gapped.**
 
@@ -425,7 +424,7 @@ Steps:
 4. **Backup gate**: verified snapshot; abort before any image replacement if it fails. Reuse `scripts/backup.sh` semantics (`upgrade.sh:152-176`).
 5. **Write intent**: orchestrator `upgrade.begin(target)` writes `setupState = upgrade_pending` and `upgradeTargetVersion`; after the backup gate, `upgrade.start()` writes `upgrade_in_progress` + `upgradeStartedAt`. The CLI does not write `node_config`.
 6. **Replace compose-owned services** (orchestrator, setup) one at a time, health-gated. The CLI is the supervisor here because it is outside the thing it replaces.
-7. **Run the existing migration path** (the install job / BFF boot migrator, `apps/api/tier/identity/src/jobs/install.ts`, under the existing advisory lock — no second migration runner); wait for `schema_version`/consensus before releasing the tier.
+7. **Run the existing migration path** (orchestrator in-process provisioning — global ops baseline and five split service DBs; the BFF has no database or migrator — under the existing advisory lock, no second migration runner); wait for `schema_version`/consensus before releasing the tier.
 8. **Replace swarm tier** in dependency order (health → identity → project → fleet → runtime → bff → web), then node agents, then the setup UI artifact pointer. `doc` is optional and is updated only when the deployment serves it. Swarm `updateConfig` already does `start-first` + `failureAction: rollback` (`services-tier-provisioner.service.ts:334-342`); the CLI adds cross-service rollback.
 9. **Finalize**: orchestrator `upgrade.complete(target)` writes `setupState = setup_done`, `deployerVersion = target`, `upgradedAtVersion = target`, `currentVersion = target`; clear failure fields.
 10. **Verify**: `version.get` on every service, digest equality, readiness, one smoke request through the ingress.
@@ -579,7 +578,7 @@ export type VersionCompatibilityShape = {
 2. the coordinating node records the cluster intent in `cluster_migration_state`; each node's orchestrator writes its own `upgrade_pending` when its turn begins
 3. upgrade one manager's orchestrator/setup (compose), wait healthy
 4. repeat for each manager, never dropping below quorum
-5. run the existing migration path once (install job / BFF migrator, under its advisory lock); wait for schema consensus
+5. run the existing migration path once (orchestrator in-process provisioning / BFF migrator, under its advisory lock); wait for schema consensus
 6. update the swarm tier services once (health -> ... -> bff -> web)
 7. upgrade worker-node orchestrators/setup in waves
 8. upgrade node agents per node (after that node's orchestrator)
@@ -628,7 +627,7 @@ export type ReleaseSource =
 ```
 
 - `production`: `DEPLOYER_ENV=production`, `DEPLOYER_IMAGE_SOURCE=registry` (default). It resolves a signed manifest from the online registry/channel. It never invokes `docker compose build`.
-- `local`: `DEPLOYER_ENV=local`, `DEPLOYER_IMAGE_SOURCE=local-build`. It builds the **same production Dockerfiles** (`infra/docker/builder/api/Dockerfile.api.prod`, `.../setup/Dockerfile.setup.prod`, `.../dashboard/Dockerfile.dashboard.prod`, `.../doc/Dockerfile.doc.runtime.prod`, `.../node-agent/Dockerfile.svc-node-agent`, and the standalone `infra/docker/scanner-runner/Dockerfile`) using the existing compose build producers where they exist, tags them `:local` (matching the compose defaults and report 12’s accepted `:local` convention), and writes a local manifest. The manifest’s `release.version` is unique (`1.4.2-local.<sha8>`) and `imageId` pins the actual build even though the tag is fixed.
+- `local`: `DEPLOYER_ENV=local`, `DEPLOYER_IMAGE_SOURCE=local-build`. It builds the **same production Dockerfiles** (`infra/docker/builder/api/Dockerfile.api.prod`, `.../setup/Dockerfile.setup.prod`, `.../dashboard/Dockerfile.dashboard.prod`, `.../doc/Dockerfile.doc.build-time.prod`, `.../node-agent/Dockerfile.svc-node-agent`, and the standalone `infra/docker/scanner-runner/Dockerfile`) using the existing compose build producers where they exist, tags them `:local` (matching the compose defaults and report 12’s accepted `:local` convention), and writes a local manifest. The manifest’s `release.version` is unique (`1.4.2-local.<sha8>`) and `imageId` pins the actual build even though the tag is fixed.
 - `DEPLOYER_LOCAL_STACK` (report 12) selects `compose-prod`, `compose-dev` or `native`; the artifact resolver is independent of that choice — it only needs the image source. `compose-dev` remains the existing dev stack and is not the same thing as `local-build`.
 - `production + local-build` is allowed only with `DEPLOYER_ALLOW_LOCAL_BUILD=1` (air-gapped). It is reported as `mode=production, source=local-build`; it is never presented as a `stable` release.
 
@@ -650,7 +649,6 @@ The CLI must not edit the compose files and must not add mandatory services. The
 | `doc`                    | `DEPLOYER_DOC_IMAGE`                                                                                                                                      | `:393`                                                                                                                                                                                                |
 | `nodeAgent`              | `NODE_AGENT_IMAGE`                                                                                                                                        | `:178,266`                                                                                                                                                                                            |
 | `scannerRunner`          | `DEPLOYER_SCANNER_RUNNER_IMAGE` (new; today hard-coded `deployer-scanner-runner:latest` at `apps/api/shared/src/core/modules/docker/docker.module.ts:30`) | —                                                                                                                                                                                                     |
-| `identity` (install job) | `DEPLOYER_INSTALL_IMAGE`                                                                                                                                  | `docker-compose.prod.yml:296`; default to `images.identity.ref`                                                                                                                                       |
 
 Compose compatibility actions (none is a CLI runtime rewrite):
 
@@ -727,7 +725,7 @@ The schema is the same; only `source` and `ImageRef.source` differ. Both JSON ex
             "infra/docker/builder/api/Dockerfile.api.prod",
             "infra/docker/builder/setup/Dockerfile.setup.prod",
             "infra/docker/builder/dashboard/Dockerfile.dashboard.prod",
-            "infra/docker/builder/doc/Dockerfile.doc.runtime.prod",
+            "infra/docker/builder/doc/Dockerfile.doc.build-time.prod",
             "infra/docker/builder/node-agent/Dockerfile.svc-node-agent",
             "infra/docker/scanner-runner/Dockerfile"
         ],
@@ -806,7 +804,7 @@ Add procedures, not bespoke endpoints:
 | Setup UI ↔ relay/CLI snapshot + progress                                                  | oRPC HTTP unary + event-iterator SSE                                                                              |
 | Registry / release host                                                                   | OCI Registry API + signed manifest files, behind a `RegistryPort`; external protocol, not a Deployer wire surface |
 
-**Does not re-implement:** a Docker/swarm owner (`DockerEngine`/`swarmServices`), a migration runner (the install job / BFF migrator), a setup state machine (the orchestrator), a manifest schema (contracts/entities + `@deployer/release`), a retry/deadline layer (`ServiceClient`/`service-fetch`), or a transport (oRPC HTTP/SSE/WS). If a missing primitive appears, it is added to one of those packages, not as a parallel layer.
+**Does not re-implement:** a Docker/swarm owner (`DockerEngine`/`swarmServices`), a migration runner (orchestrator in-process provisioning / BFF migrator), a setup state machine (the orchestrator), a manifest schema (contracts/entities + `@deployer/release`), a retry/deadline layer (`ServiceClient`/`service-fetch`), or a transport (oRPC HTTP/SSE/WS). If a missing primitive appears, it is added to one of those packages, not as a parallel layer.
 
 ---
 
@@ -1017,7 +1015,6 @@ Exact names are owned by `12-local-dev-env.md`; this is the recommended baseline
 | `DEPLOYER_SETUP_IMAGE`                  | `deployer-setup:local`                   | manifest ref                  | local tag                                       | Setup container image.                                                                                                         |
 | `DEPLOYER_SVC_ORCHESTRATOR_IMAGE`       | `deployer-svc-orchestrator:local`        | manifest ref                  | local tag                                       | Orchestrator image.                                                                                                            |
 | `DEPLOYER_SCANNER_RUNNER_IMAGE`         | `deployer-scanner-runner:latest`         | manifest ref                  | local tag                                       | Replaces the hard-coded image (report 11 proposal).                                                                            |
-| `DEPLOYER_INSTALL_IMAGE`                | `images.identity.ref`                    | identity digest               | identity tag                                    | Install job; derive, do not duplicate.                                                                                         |
 | `DEPLOYER_REGISTRY`                     | unset                                    | user-image push prefix        | unset                                           | **Unchanged**; not a platform release variable.                                                                                |
 
 **Precedence (highest first), matching report 12’s accepted contract:**
@@ -1100,7 +1097,7 @@ Exact names are owned by `12-local-dev-env.md`; this is the recommended baseline
 2. Open upgrade window; set cluster state `upgrading`; block new joins (or admit target only).
 3. Upgrade manager 1’s orchestrator/setup; wait healthy; verify schema report.
 4. Repeat for each manager, never below quorum.
-5. Run the existing migration path once (install job / BFF migrator, under its advisory lock); wait for schema consensus.
+5. Run the existing migration path once (orchestrator in-process provisioning / BFF migrator, under its advisory lock); wait for schema consensus.
 6. Update swarm tier services once; wait for each service’s health and digest.
 7. Upgrade worker orchestrators/setup in waves; then node agents.
 8. Verify every node’s VersionInfo; close window; finalize stamps.

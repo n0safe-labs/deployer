@@ -7,7 +7,7 @@ import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/se
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../ports/deployment.ports'
 
-import { DeploymentService } from './deployment/deployment.service'
+import { DeploymentService, type DeploymentServiceShape } from './deployment/deployment.service'
 
 /**
  * Preview sleep/wake — scale a long-running preview to zero containers and
@@ -30,11 +30,20 @@ export type DeploymentPreviewWakeOutcome = {
     readonly message: string
 }
 
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
+
 export type DeploymentPreviewRequirements =
     | DeploymentService
     | DeploymentRepositoryPort
     | DockerEngine
     | TraefikConfigRefresher
+    | RequirementsOf<
+          ReturnType<DeploymentServiceShape['assertServiceWriteAccess']>
+      >
+    | RequirementsOf<
+          ReturnType<DeploymentServiceShape['rollbackDeployment']>
+      >
 
 export type DeploymentPreviewShape = {
     readonly sleep: (
@@ -77,9 +86,7 @@ export class DeploymentPreviewService extends Context.Service<
                 const repository = yield* DeploymentRepositoryPort
                 const docker = yield* DockerEngine
 
-                const deployment = yield* Effect.promise(() =>
-                    repository.findById(deploymentId)
-                )
+                const deployment = yield* repository.findById(deploymentId)
                 if (deployment === null) {
                     return yield* new RuntimeNotFound({
                         reason: `Deployment '${deploymentId}' does not exist`,
@@ -116,14 +123,12 @@ export class DeploymentPreviewService extends Context.Service<
                     stopped += 1
                 }
 
-                yield* Effect.promise(() =>
-                    repository.setPreviewSleep(deploymentId, {
-                        at: new Date().toISOString(),
-                        image: deployment.containerImage,
-                        containerName: deployment.containerName,
-                        port: null,
-                    })
-                )
+                yield* repository.setPreviewSleep(deploymentId, {
+                    at: new Date().toISOString(),
+                    image: deployment.containerImage,
+                    containerName: deployment.containerName,
+                    port: null,
+                })
                 // The lane now points at the wake page instead of the removed
                 // container; publish it now rather than waiting for a sweep.
                 const refresher = yield* TraefikConfigRefresher
@@ -145,9 +150,7 @@ export class DeploymentPreviewService extends Context.Service<
                 const deployments = yield* DeploymentService
                 const repository = yield* DeploymentRepositoryPort
 
-                const deployment = yield* Effect.promise(() =>
-                    repository.findById(deploymentId)
-                )
+                const deployment = yield* repository.findById(deploymentId)
                 if (deployment === null) {
                     return yield* new RuntimeNotFound({
                         reason: `Deployment '${deploymentId}' does not exist`,

@@ -18,7 +18,8 @@ import {
     meteringContract as runtimeMeteringContract,
     type MeteringBucket,
 } from '@deployer/runtime-contracts'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { IncidentService } from '../../inbox/services/incident/incident.service'
 import { toPlatformSloSummary } from '../../platform-metrics/domain/platform-metrics.model'
@@ -35,8 +36,8 @@ import {
     OperationalReportRepository,
     type OperationalReportView,
 } from '../repositories/operational-report.repository'
-import { UsageReportNotReadyError } from '../usage.errors'
 import { UsageClientsPort } from '../usage.clients.port'
+import { UsageReportNotReadyError } from '../usage.errors'
 
 import type { AttentionClientsPort } from '../../attention/attention.clients.port'
 import type { IncidentRepository } from '../../inbox/repositories/incident.repository'
@@ -363,12 +364,12 @@ class UsageServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* UsageClientsPort
             const reports = yield* OperationalReportRepository
-            const analytics = clients.effectFor('identity', analyticsContract)
-            const runtime = clients.effectFor(
+            const analytics = clients.bindEffect('identity', analyticsContract)
+            const runtime = clients.bindEffect(
                 'runtime',
                 runtimeMeteringContract
             )
-            const projects = clients.effectFor('project', projectContract)
+            const projects = clients.bindEffect('project', projectContract)
             const outcomes = newOutcomes<UsageSource>()
 
             const [
@@ -571,7 +572,9 @@ class UsageServiceImpl {
     ): Effect.Effect<
         PlatformSloSummary,
         unknown,
-        PlatformMetricsRepository | DatabasePort
+        | PlatformMetricsRepository
+        | PlatformSecret
+        | ServiceClients
     > {
         return Effect.gen(function* () {
             const repository = yield* PlatformMetricsRepository
@@ -607,7 +610,8 @@ class UsageServiceImpl {
         | IncidentService
         | IncidentRepository
         | AttentionClientsPort
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     > {
         return Effect.gen(function* () {
             const incidents = yield* IncidentService
@@ -657,7 +661,8 @@ class UsageServiceImpl {
         | IncidentService
         | IncidentRepository
         | AttentionClientsPort
-        | DatabasePort
+        | PlatformSecret
+        | ServiceClients
     > {
         const fail = (error: unknown): ReportBuild => ({
             ok: false,
@@ -713,7 +718,8 @@ class UsageServiceImpl {
         | IncidentService
         | IncidentRepository
         | AttentionClientsPort
-        | DatabasePort
+        | PlatformSecret
+        | ServiceClients
     > {
         return Effect.gen({ self: this }, function* () {
             const now = new Date()
@@ -785,7 +791,7 @@ class UsageServiceImpl {
             const start = new Date(end.getTime() - daysOf(input.range) * DAY_MS)
             const sections = SECTIONS[kind]
             const answer = yield* clients
-                .effectFor('identity', analyticsContract)
+                .bindEffect('identity', analyticsContract)
                 .generateReport({
                     period: { start, end },
                     ...sections,
@@ -817,7 +823,7 @@ class UsageServiceImpl {
             }
             const clients = yield* UsageClientsPort
             const answer = yield* clients
-                .effectFor('identity', analyticsContract)
+                .bindEffect('identity', analyticsContract)
                 .deleteReport({ params: { reportId } })
             return { deleted: answer.success }
         })
@@ -856,7 +862,7 @@ class UsageServiceImpl {
             }
             const clients = yield* UsageClientsPort
             const file = yield* clients
-                .effectFor('identity', analyticsContract)
+                .bindEffect('identity', analyticsContract)
                 .getReportContent({ params: { reportId } })
             const text = yield* Effect.tryPromise(() => file.text())
             return {
@@ -876,7 +882,7 @@ class UsageServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* UsageClientsPort
             const config = yield* clients
-                .effectFor('identity', analyticsContract)
+                .bindEffect('identity', analyticsContract)
                 .createReportConfig({
                     name: NAME[input.kind],
                     metrics: [...METRICS[input.kind]],
@@ -896,7 +902,7 @@ class UsageServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* UsageClientsPort
             const config = yield* clients
-                .effectFor('identity', analyticsContract)
+                .bindEffect('identity', analyticsContract)
                 .updateReportConfig({
                     params: { configId: input.id },
                     body: {
@@ -913,7 +919,7 @@ class UsageServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* UsageClientsPort
             const answer = yield* clients
-                .effectFor('identity', analyticsContract)
+                .bindEffect('identity', analyticsContract)
                 .deleteReportConfig({ params: { configId: id } })
             return { deleted: answer.success }
         })

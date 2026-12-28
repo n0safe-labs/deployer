@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { Context, Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
-import { DB_SERVICES, splitServiceNames, type DbService } from '@deployer/env'
+import type { DbService } from '@deployer/env'
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
 import {
     ensureNodeAgentContainer,
@@ -44,7 +44,6 @@ import {
     type ServiceTarget,
 } from '../service-release/deployed-release'
 
-
 import {
     UpgradeConflict,
     UpgradeInternal,
@@ -67,8 +66,7 @@ type OrchestratorUpgradeStatus = z.output<
 >
 
 type Verdict =
-    | { readonly ok: true }
-    | { readonly ok: false; readonly reason: string }
+    { readonly ok: true } | { readonly ok: false; readonly reason: string }
 
 type ScheduledServiceName = Exclude<PlatformServiceName, 'orchestrator'>
 
@@ -107,13 +105,25 @@ const TIER_SERVICES = [
     'project',
     'fleet',
     'runtime',
+    'jobs',
+    'agent',
+    'execution-worker',
+    'delivery-worker',
+    'maintenance-worker',
+    'reconciliation-worker',
 ] as const
 
 const HEALTH_POLL_MS = 2_000
 const HEALTH_TIMEOUT_MS = 180_000
 
+/** Catalog services that own a per-service database, in rollout order. */
+const DATABASE_SERVICES: readonly PlatformServiceName[] =
+    PLATFORM_SERVICE_CATALOG.filter((entry) => entry.database).map(
+        (entry) => entry.name
+    )
+
 const isDbService = (name: PlatformServiceName): name is DbService =>
-    DB_SERVICES.some((service) => service === name)
+    DATABASE_SERVICES.includes(name)
 
 const isScheduledService = (
     name: PlatformServiceName
@@ -133,7 +143,7 @@ const inCatalogOrder = <T extends { readonly name: PlatformServiceName }>(
         (left, right) => catalogOrder(left.name) - catalogOrder(right.name)
     )
 
-/** The latest migration a split service needs; absent for a service with no baseline. */
+/** The latest migration a database service needs; absent for a service with no baseline. */
 const latestMigration = (service: PlatformServiceName): string | null => {
     if (!hasServiceMigrations(service)) return null
     const migrations = listServiceMigrations(service)
@@ -193,11 +203,9 @@ const splitOf = (
 
 /**
  * The split selection the plan recorded, or null when the row predates the
- * field: only then does the coordinator consult the ambient environment.
+ * field: only then does the coordinator fall back to all database services.
  */
-const persistedSplitOf = (
-    row: UpgradeRunRow
-): ReadonlySet<string> | null => {
+const persistedSplitOf = (row: UpgradeRunRow): ReadonlySet<string> | null => {
     if (row.servicesJson === null) return null
     if (row.servicesJson.some((record) => record.split === undefined)) {
         return null
@@ -255,9 +263,7 @@ const imagesWithVersions = (
         const entry = PLATFORM_SERVICE_CATALOG.find(
             (service) => service.imageKey === image.key
         )
-        const target = services.find(
-            (service) => service.name === entry?.name
-        )
+        const target = services.find((service) => service.name === entry?.name)
         return target === undefined
             ? { ...image }
             : { ...image, version: target.targetVersion }
@@ -276,7 +282,11 @@ const recordsOf = (row: UpgradeRunRow): readonly UpgradeServiceRecord[] => {
                 name: entry.name,
                 version: image.version ?? row.targetVersion,
                 image: image.ref,
-                migration: null,
+                // Legacy rows predate the split flags; every catalog database
+                // service now owns its database and runs its latest migration.
+                migration: entry.database
+                    ? latestMigration(entry.name)
+                    : null,
             },
         ]
     })
@@ -330,9 +340,8 @@ const servicesOf = (
             row.previousServicesJson?.find(
                 (service) => service.name === record.name
             )?.version ??
-            deployed?.services.find(
-                (service) => service.name === record.name
-            )?.version ??
+            deployed?.services.find((service) => service.name === record.name)
+                ?.version ??
             null,
         targetVersion: record.version,
         image: record.image,
@@ -414,14 +423,11 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                 envImages[service.name] = service.image
             }
 
-            // Catalog order, membership only: the planner rolls the intersection.
-            const splitNames = new Set<string>(
-                splitServiceNames({ ...process.env })
-            )
+            // Every catalog database owner uses its own database; only changed
+            // services are planned, and each changed database service runs its
+            // declared migration before rollout.
             const splitServices = new Set<PlatformServiceName>(
-                PLATFORM_SERVICE_CATALOG.map((entry) => entry.name).filter(
-                    (name) => splitNames.has(name)
-                )
+                DATABASE_SERVICES
             )
             const hasMigrations: HasMigrations = (service) =>
                 splitServices.has(service) && hasServiceMigrations(service)
@@ -460,10 +466,7 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                     targets.services
                 ),
                 servicesJson: targets.services.map((service) =>
-                    serviceRecord(
-                        service,
-                        splitOf(service.name, splitServices)
-                    )
+                    serviceRecord(service, splitOf(service.name, splitServices))
                 ),
                 previousServicesJson: targets.previous.map((service) => ({
                     name: service.name,
@@ -597,17 +600,22 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
 
             if (mode === 'swarm') {
                 const selected = yield* this.splitServicesFor(existing)
+                const platform = yield* this.platformDatabaseStep()
+                if (!platform.ok) {
+                    return yield* this.fail(
+                        afterReplace,
+                        'UPGRADE_PLATFORM_DB_FAILED',
+                        `The platform database could not be prepared: ${platform.reason}`
+                    )
+                }
                 for (const target of targets) {
                     // The CLI already replaced the orchestrator; scheduling it
                     // again is impossible and its snapshot is written at the end.
                     if (!isScheduledService(target.name)) continue
 
-                    // A split service owns its database: create it and apply the
-                    // declared migration before the new image is scheduled.
-                    if (
-                        isDbService(target.name) &&
-                        selected.has(target.name)
-                    ) {
+                    // A database service owns its database: create it and apply
+                    // the declared migration before the new image is scheduled.
+                    if (isDbService(target.name) && selected.has(target.name)) {
                         const ensured = yield* this.databaseStep(
                             target.name,
                             'ensure'
@@ -693,19 +701,16 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                     }
                     snapshot = merged
                 }
-
-                // Cross-service reads (postgres_fdw) point at databases the loop
-                // above created; converge them before the final snapshot.
-                const foreign = yield* this.foreignTablesStep()
-                if (!foreign.ok) {
-                    return yield* this.fail(
-                        afterReplace,
-                        'UPGRADE_SERVICE_DB_FDW_FAILED',
-                        `Cross-service foreign tables could not be prepared: ${foreign.reason}`
-                    )
-                }
             } else {
                 const selected = yield* this.splitServicesFor(existing)
+                const platform = yield* this.platformDatabaseStep()
+                if (!platform.ok) {
+                    return yield* this.fail(
+                        afterReplace,
+                        'UPGRADE_PLATFORM_DB_FAILED',
+                        `The platform database could not be prepared: ${platform.reason}`
+                    )
+                }
                 for (const target of targets) {
                     if (
                         !isDbService(target.name) ||
@@ -735,15 +740,6 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                             `Service '${target.name}' migrations did not apply: ${migrated.reason}`
                         )
                     }
-                }
-
-                const foreign = yield* this.foreignTablesStep()
-                if (!foreign.ok) {
-                    return yield* this.fail(
-                        afterReplace,
-                        'UPGRADE_SERVICE_DB_FDW_FAILED',
-                        `Cross-service foreign tables could not be prepared: ${foreign.reason}`
-                    )
                 }
 
                 const healthy = yield* this.waitForTier()
@@ -894,6 +890,14 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                       )
 
             let detail: string
+            const platform = yield* this.platformDatabaseStep()
+            if (!platform.ok) {
+                return yield* this.fail(
+                    existing,
+                    'UPGRADE_PLATFORM_DB_FAILED',
+                    `The platform database could not be prepared: ${platform.reason}`
+                )
+            }
             if (previousTargets.length === 0) {
                 // Old rows predate the snapshot. The orchestrator is the
                 // previous image now, so its env names the previous tier
@@ -926,10 +930,7 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
 
                     // Never reverse a migration: only make sure the service's
                     // own database exists before the previous image returns.
-                    if (
-                        isDbService(target.name) &&
-                        selected.has(target.name)
-                    ) {
+                    if (isDbService(target.name) && selected.has(target.name)) {
                         const ensured = yield* this.databaseStep(
                             target.name,
                             'ensure'
@@ -995,14 +996,6 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
                     snapshot = merged
                 }
 
-                // Same convergence in reverse: the restored images read the
-                // same shared tables, so their foreign servers must exist.
-                const foreign = yield* this.foreignTablesStep()
-                if (!foreign.ok)
-                    failures.push(
-                        `cross-service foreign tables could not be prepared: ${foreign.reason}`
-                    )
-
                 // The final snapshot also carries services the loop skipped
                 // (the orchestrator) and any that were already previous.
                 if (failures.length === 0) {
@@ -1057,34 +1050,41 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
 
     /**
      * The split selection the plan recorded. Only a row that predates the
-     * `split` field falls back to the ambient environment, because a rollout
-     * must not be re-decided by an env change after it was planned.
+     * `split` field falls back to every database service, because a rollout
+     * must not be re-decided by ambient selection after it was planned.
      */
     private splitServicesFor(
         row: UpgradeRunRow
     ): Effect.Effect<ReadonlySet<string>, UpgradeFailure> {
         const persisted = persistedSplitOf(row)
-        return persisted === null
-            ? this.selectedDatabases()
-            : Effect.succeed(persisted)
+        return Effect.succeed(
+            persisted ?? new Set<string>(DATABASE_SERVICES)
+        )
     }
 
-    private selectedDatabases(): Effect.Effect<
-        ReadonlySet<string>,
-        UpgradeFailure
-    > {
-        return Effect.gen({ self: this }, function* () {
-            const selected = yield* this.serviceDatabase.selected().pipe(
-                Effect.mapError(
-                    (error) =>
-                        new UpgradeInternal({
-                            code: 'UPGRADE_SERVICE_DB_FAILED',
-                            reason: upgradeReason(error),
-                        })
-                )
-            )
-            return new Set<string>(selected)
-        })
+    /**
+     * Platform provisioning is mandatory: every rollout prepares and migrates
+     * `platform_db` before scheduling services. The live provisioner always
+     * implements `platformDatabase`; a stub without it is a failure, not a
+     * silent skip.
+     */
+    private platformDatabaseStep(): Effect.Effect<Verdict, UpgradeFailure> {
+        const platformEffect = this.serviceDatabase.platformDatabase?.()
+        if (platformEffect === undefined) {
+            return Effect.succeed({
+                ok: false,
+                reason: 'The service database provisioner cannot prepare platform_db.',
+            })
+        }
+        return platformEffect.pipe(
+            Effect.match({
+                onFailure: (error) => ({
+                    ok: false as const,
+                    reason: upgradeReason(error),
+                }),
+                onSuccess: () => ({ ok: true as const }),
+            })
+        )
     }
 
     private databaseStep(
@@ -1107,32 +1107,13 @@ class UpgradeCoordinatorImpl implements UpgradeCoordinatorShape {
         })
     }
 
-    /** Cross-service reads: converge `postgres_fdw` for every split service. */
-    private foreignTablesStep(): Effect.Effect<Verdict, UpgradeFailure> {
-        return Effect.gen({ self: this }, function* () {
-            return yield* Effect.match(
-                this.serviceDatabase.foreignTables(),
-                {
-                    onFailure: (error) => ({
-                        ok: false as const,
-                        reason: upgradeReason(error),
-                    }),
-                    onSuccess: () => ({ ok: true as const }),
-                }
-            )
-        })
-    }
-
     private snapshotWith(
         deployed: DeployedReleaseState,
         targets: readonly ServiceTarget[]
     ): DeployedReleaseState {
         let snapshot = deployed
         for (const target of targets) {
-            snapshot = mergeDeployedService(
-                snapshot,
-                deployedServiceOf(target)
-            )
+            snapshot = mergeDeployedService(snapshot, deployedServiceOf(target))
         }
         return snapshot
     }
@@ -1320,10 +1301,7 @@ function withoutId(row: NodeConfigRow): Omit<NodeConfigRow, 'id'> {
     return rest
 }
 
-function serviceVerdict(
-    services: OrchestratorServices,
-    name: string
-): Verdict {
+function serviceVerdict(services: OrchestratorServices, name: string): Verdict {
     if (services.notChecked.length > 0) {
         return {
             ok: false,

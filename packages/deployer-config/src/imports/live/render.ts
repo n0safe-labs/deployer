@@ -131,16 +131,16 @@ export async function fetchRenderLiveImport(
         selected.map(async (service) => {
             const id = typeof service.id === 'string' ? service.id : undefined
             if (id === undefined) return null
-            const [envPayload, diskPayload] = await Promise.all([
-                requestJson(
+            const { envPayload, diskPayload } = await Promise.allKeyed({
+                envPayload: requestJson(
                     ctx,
                     `${API}/services/${encodeURIComponent(id)}/env-vars`
                 ),
-                requestJson(
+                diskPayload: requestJson(
                     ctx,
                     `${API}/services/${encodeURIComponent(id)}/disks`
                 ),
-            ])
+            })
             const details = isRecord(service.serviceDetails)
                 ? service.serviceDetails
                 : {}

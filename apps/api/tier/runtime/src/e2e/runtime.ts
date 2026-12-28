@@ -23,8 +23,16 @@ export const {
     createSharedSetupOrpcClient,
     stopSharedApiRuntime,
 } = createTierE2eRuntime({
-    rootModuleLoader: async () =>
-        (await import('@/app.module')).RuntimeServiceModule,
+    // The e2e harness composes the API root in-process and relies on the
+    // runtime worker providers/loops being present (cancel + queue workflow
+    // tests). Worker env is test-only here; production API entrypoints reject
+    // worker env and the standalone apps/workers/execution service is the real
+    // worker deployment.
+    rootModuleLoader: async () => {
+        process.env.DEPLOYER_PROCESS_ROLE ??= 'worker'
+        process.env.DEPLOYER_WORKER_SCOPE ??= 'execution'
+        return (await import('@/app.module')).RuntimeServiceModule
+    },
     // The tier boots without `apps/setup` in e2e, so the fixture writes the node row the auth
     // module needs. See `./support/node-config-seed.ts`.
     extendOptions: (options) => ({

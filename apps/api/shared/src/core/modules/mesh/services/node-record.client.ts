@@ -120,9 +120,9 @@ export type NodeRecordOptions = {
  * the record: the caller then falls back to the local database it used before. The socket is local, so a boot waits
  * for at most `timeoutMs`.
  */
-export async function readNodeRecord(
+export function readNodeRecord(
     options: NodeRecordOptions = {}
-): Promise<NodeRecord | null> {
+): Effect.Effect<NodeRecord | null, never> {
     return callAgent(options, (client) => client.node.state({}))
 }
 
@@ -132,35 +132,38 @@ export async function readNodeRecord(
  * Resolves null — never throws — on the same terms as {@link readNodeRecord}: no agent, no answer, or an agent
  * that predates the procedure.
  */
-export async function readNodePublicState(
+export function readNodePublicState(
     options: NodeRecordOptions = {}
-): Promise<NodePublicState | null> {
+): Effect.Effect<NodePublicState | null, never> {
     return callAgent(options, (client) => client.node.statePublic({}))
 }
 
 /** Writes a patch of the node's record through its agent. Resolves the resulting record, or null when it did not answer. */
-export async function writeNodeRecord(
+export function writeNodeRecord(
     patch: Partial<NodeRecordConfig>,
     options: NodeRecordOptions = {}
-): Promise<NodeRecord | null> {
+): Effect.Effect<NodeRecord | null, never> {
     return callAgent({ door: 'admin', ...options }, (client) =>
         client.node.configure(patch)
     )
 }
 
 /** The platform node id from the node's public state, or null when the node has not been configured yet (or the agent is silent). */
-export async function readPlatformNodeId(
+export function readPlatformNodeId(
     options: NodeRecordOptions = {}
-): Promise<string | null> {
-    return (await readNodePublicState(options))?.nodeId ?? null
+): Effect.Effect<string | null, never> {
+    return Effect.gen(function* () {
+        const state = yield* readNodePublicState(options)
+        return state?.nodeId ?? null
+    })
 }
 
-async function callAgent<A>(
+function callAgent<A>(
     options: NodeRecordOptions,
     call: (
         client: ReturnType<typeof createMeshClient<AgentNodeClient>>
     ) => Effect.Effect<A, unknown>
-): Promise<A | null> {
+): Effect.Effect<A | null, never> {
     const owned = options.link === undefined
     const link =
         options.link ??
@@ -169,31 +172,33 @@ async function callAgent<A>(
                 ? nodeAgentAdminLink()
                 : nodeAgentLink()
             : agentLink(options.socketPath))
-    if (link === undefined) return null
+    if (link === undefined) return Effect.succeed(null)
 
     const timeoutMs = options.timeoutMs ?? 1_000
-    try {
+    return Effect.suspend(() =>
+        call(createMeshClient<AgentNodeClient>(link))
+    ).pipe(
         // The Effect deadline interrupts the call itself, instead of racing an
         // abandoned promise against a hand-rolled timer.
-        return await Effect.runPromise(
-            call(createMeshClient<AgentNodeClient>(link)).pipe(
-                Effect.timeoutOrElse({
-                    duration: timeoutMs,
-                    orElse: () =>
-                        Effect.fail(
-                            new Error(
-                                `the node's agent did not answer within ${String(timeoutMs)} ms`
-                            )
-                        ),
-                })
-            )
+        Effect.timeoutOrElse({
+            duration: timeoutMs,
+            orElse: () =>
+                Effect.fail(
+                    new Error(
+                        `the node's agent did not answer within ${String(timeoutMs)} ms`
+                    )
+                ),
+        }),
+        Effect.catch(() => Effect.succeed(null)),
+        Effect.catchDefect(() => Effect.succeed(null)),
+        Effect.ensuring(
+            owned
+                ? Effect.promise(() =>
+                      (link as PooledLink<ClientContext>)
+                          .closeAll()
+                          .catch(() => undefined)
+                  )
+                : Effect.void
         )
-    } catch {
-        return null
-    } finally {
-        if (owned)
-            await (link as PooledLink<ClientContext>)
-                .closeAll()
-                .catch(() => undefined)
-    }
+    )
 }

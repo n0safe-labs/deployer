@@ -4,6 +4,7 @@ import type { WorkloadPrincipal } from '@deployer/effect-unix'
 import {
     runtimeProtocolVersion,
     type RuntimeLogsPage,
+    type RuntimeMetricsSnapshot,
     type runtimeInfoSchema,
     type runtimeServiceSchema,
     type runtimeWhoamiSchema,
@@ -18,6 +19,11 @@ import {
 import { MeshDirectory } from '../../mesh/services/directory/directory.service'
 
 import { parseRuntimeLogFrames } from './runtime-logs.parse'
+import {
+    closeLogStream,
+    multiplexLogStreams,
+    type OpenedLogStream,
+} from './runtime-logs.stream'
 
 import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
 import type { MeshNoReplica } from '../../mesh/mesh.errors'
@@ -42,10 +48,19 @@ export type RuntimeInfo = z.infer<typeof runtimeInfoSchema>
 /** The `meta.whoami` answer, exactly as the contract declares it. */
 export type RuntimeWhoami = z.infer<typeof runtimeWhoamiSchema>
 
+/** One line exactly as the logs contract declares it. */
+type RuntimeLogLine = RuntimeLogsPage['lines'][number]
+
 /** What a logs read asks for: a bounded tail, optionally from a point in time. */
 export type RuntimeLogsInput = {
     readonly since?: Date
     readonly limit: number
+}
+
+/** What a followed read asks for: a bounded replay before following, optionally from a point in time. */
+export type RuntimeLogsStreamInput = {
+    readonly since?: Date
+    readonly tail: number
 }
 
 /** The deployment label the runner writes on every managed replica. */
@@ -58,6 +73,90 @@ const drainFrames = async (
     const collected: LogFrame[] = []
     for await (const frame of frames) collected.push(frame)
     return collected
+}
+
+/** One sample's resource figures, in the units the metrics contract declares. */
+type ResourceUsage = {
+    readonly cpuUsage: number
+    readonly memoryUsage: number
+    readonly memoryLimit: number
+}
+
+/** The engine sent an object, and only then can a field be read from it. */
+const asRecord = (value: unknown): Record<string, unknown> | null => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return null
+    }
+    return value as Record<string, unknown>
+}
+
+/** A finite number from an engine payload; anything else is unreadable. */
+const asNumber = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null
+
+/**
+ * One engine sample's CPU percent and memory bytes, or null when the payload
+ * is missing a field: a malformed sample must not die the whole read.
+ *
+ * Same delta formula as the shared Docker package's `health` helper: CPU
+ * percent between the two samples, rounded to 2dp.
+ */
+const resourceUsageOf = (
+    sample: Record<string, unknown>
+): ResourceUsage | null => {
+    const cpu = asRecord(sample.cpu_stats)
+    const previous = asRecord(sample.precpu_stats)
+    const memory = asRecord(sample.memory_stats)
+    const cpuUsage = asRecord(cpu?.cpu_usage)
+    const previousUsage = asRecord(previous?.cpu_usage)
+
+    const totalUsage = asNumber(cpuUsage?.total_usage)
+    const systemUsage = asNumber(cpu?.system_cpu_usage)
+    const previousTotal = asNumber(previousUsage?.total_usage)
+    const previousSystem = asNumber(previous?.system_cpu_usage)
+    const usage = asNumber(memory?.usage)
+    const limit = asNumber(memory?.limit)
+    if (
+        totalUsage === null ||
+        systemUsage === null ||
+        previousTotal === null ||
+        previousSystem === null ||
+        usage === null ||
+        limit === null
+    ) {
+        return null
+    }
+
+    const cpuDelta = totalUsage - previousTotal
+    const systemDelta = systemUsage - previousSystem
+    const cpuUsagePercent =
+        cpuDelta > 0 && systemDelta > 0 ? (cpuDelta / systemDelta) * 100 : 0
+    return {
+        cpuUsage: Math.round(cpuUsagePercent * 100) / 100,
+        memoryUsage: usage,
+        memoryLimit: limit,
+    }
+}
+
+/**
+ * One contract sample from one engine payload, or null when the payload is
+ * unreadable. A container with no sample yet (just started) is omitted.
+ */
+const toMetricsSample = (
+    container: ContainerLogSummary,
+    sample: Record<string, unknown> | null,
+    at: string
+): RuntimeMetricsSnapshot['containers'][number] | null => {
+    if (sample === null) return null
+    const usage = resourceUsageOf(sample)
+    return usage === null
+        ? null
+        : {
+              containerId: container.id,
+              containerName: container.names[0] ?? container.id,
+              ...usage,
+              at,
+          }
 }
 
 /**
@@ -104,13 +203,15 @@ const readContainerLogs = (
 
 /**
  * The node agent's runtime surface: protocol handshake, caller identity,
- * service discovery over the mesh directory and container log reads.
+ * service discovery over the mesh directory, container log reads and resource
+ * reads.
  *
  * `info` and `whoami` need no collaborator. `resolve` and `list` delegate to
  * `MeshDirectory`, so their requirement channels carry both the directory tag
  * itself and the services its methods require — the same spelling
  * `MeshBroker` uses. `MeshNoReplica` propagates untouched: mapping it to the
- * discovery contract's `NOT_FOUND` is the controller's job.
+ * discovery contract's `NOT_FOUND` is the controller's job. `logs`,
+ * `streamLogs` and `metrics` read the same engine door.
  */
 export type RuntimeServiceShape = {
     readonly info: () => Effect.Effect<RuntimeInfo>
@@ -138,6 +239,29 @@ export type RuntimeServiceShape = {
         deploymentId: string,
         input: RuntimeLogsInput
     ) => Effect.Effect<RuntimeLogsPage, DockerEngineError, DockerEngine>
+    /**
+     * A followed stream of this deployment's containers on THIS node, already
+     * tagged and multiplexed. Zero containers is a valid empty iterator, not an
+     * error; the deployment may live on another node. Each container keeps its
+     * own order while containers interleave by arrival.
+     */
+    readonly streamLogs: (
+        deploymentId: string,
+        input: RuntimeLogsStreamInput
+    ) => Effect.Effect<
+        AsyncGenerator<RuntimeLogLine>,
+        DockerEngineError,
+        DockerEngine
+    >
+    /**
+     * One resource sample per container of the caller's deployment on THIS
+     * node, sorted by container name. A container whose stats cannot be read
+     * is omitted — a just-started container has no cgroup sample yet — and an
+     * empty snapshot is valid: the deployment may live on another node.
+     */
+    readonly metrics: (
+        deploymentId: string
+    ) => Effect.Effect<RuntimeMetricsSnapshot, DockerEngineError, DockerEngine>
 }
 
 /**
@@ -158,7 +282,15 @@ export class RuntimeService extends Context.Service<
                 protocolVersion: runtimeProtocolVersion,
                 minProtocolVersion: 1,
                 maxProtocolVersion: 1,
-                features: ['identity', 'discovery', 'logs'],
+                features: [
+                    'identity',
+                    'discovery',
+                    'config',
+                    'flags',
+                    'logs',
+                    'metrics',
+                    'jobs',
+                ],
             })
         }
 
@@ -281,6 +413,119 @@ export class RuntimeService extends Context.Service<
                     lines: merged.slice(-input.limit),
                     truncated: merged.length > input.limit,
                 }
+            })
+        }
+
+        streamLogs(
+            deploymentId: string,
+            input: RuntimeLogsStreamInput
+        ): ReturnType<RuntimeServiceShape['streamLogs']> {
+            return Effect.gen(function* () {
+                const engine = yield* DockerEngine
+                const containers = yield* engine.listContainers()
+                const selected = containers.filter(
+                    (container) =>
+                        container.labels[DEPLOYMENT_LABEL] === deploymentId
+                )
+                // No container on this node is a valid empty stream, not a
+                // failure: the deployment lives on another node, or nowhere.
+                if (selected.length === 0) {
+                    return multiplexLogStreams([])
+                }
+
+                const options = {
+                    follow: true,
+                    timestamps: true,
+                    tail: input.tail,
+                    ...(input.since === undefined
+                        ? {}
+                        : {
+                              since: String(
+                                  Math.floor(input.since.getTime() / 1000)
+                              ),
+                          }),
+                }
+                // `timestamps: true` makes the parser's prefix authoritative:
+                // followed frames arrive long after the read, so stamping them
+                // all with one `readAt` would flatten their order.
+                const results = yield* Effect.forEach(
+                    selected,
+                    (container) =>
+                        engine.containerLogs(container.id, options).pipe(
+                            Effect.map((frames) => ({
+                                container: {
+                                    id: container.id,
+                                    name: container.names[0] ?? container.id,
+                                },
+                                frames,
+                            })),
+                            // One failed open must not strand the sockets the
+                            // others already opened: the partition closes them.
+                            Effect.result
+                        ),
+                    { concurrency: 'unbounded' }
+                )
+
+                let failure: DockerEngineError | undefined
+                const opened: OpenedLogStream[] = []
+                for (const result of results) {
+                    if (result._tag === 'Failure') {
+                        failure ??= result.failure
+                        continue
+                    }
+                    opened.push(result.success)
+                }
+                if (failure !== undefined) {
+                    for (const stream of opened) closeLogStream(stream.frames)
+                    return yield* Effect.fail(failure)
+                }
+                return multiplexLogStreams(opened)
+            })
+        }
+
+        metrics(
+            deploymentId: string
+        ): ReturnType<RuntimeServiceShape['metrics']> {
+            return Effect.gen(function* () {
+                const engine = yield* DockerEngine
+                const containers = yield* engine.listContainers()
+                const selected = containers.filter(
+                    (container) =>
+                        container.labels[DEPLOYMENT_LABEL] === deploymentId
+                )
+                // One read time for the whole snapshot: every sample below
+                // says when this read happened, not when its call returned.
+                const at = new Date().toISOString()
+                // No container on this node is a valid snapshot, not a
+                // failure: the deployment lives on another node, or nowhere.
+                if (selected.length === 0) return { containers: [], at }
+
+                const samples = yield* Effect.forEach(
+                    selected,
+                    (container) =>
+                        engine.containerStats(container.id).pipe(
+                            // A container with no sample yet is omitted, not
+                            // fatal: the rest of the snapshot is still useful.
+                            Effect.catch(() => Effect.succeed(null)),
+                            Effect.map((sample) =>
+                                toMetricsSample(container, sample, at)
+                            )
+                        ),
+                    { concurrency: 'unbounded' }
+                )
+
+                const found = samples.filter(
+                    (sample): sample is NonNullable<typeof sample> =>
+                        sample !== null
+                )
+                // Sorted by name so the answer is deterministic regardless
+                // of Docker's list order.
+                found.sort(
+                    (a, b) =>
+                        a.containerName.localeCompare(b.containerName) ||
+                        a.containerId.localeCompare(b.containerId)
+                )
+                return { containers: found, at }
             })
         }
     }

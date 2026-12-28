@@ -6,8 +6,18 @@ import {
     type ScheduleStepDefinition,
     type ScheduleStepResult,
 } from '@deployer/schema/global/runtime/schedule'
-import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import {
+    ProjectAccessQueryFailed,
+} from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import {
+    ProjectAccessDenied,
+    ProjectNotFound,
+} from '@deployer/shared/core/modules/project/services/project-access.service'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 import {
     RuntimeConflict,
@@ -23,7 +33,6 @@ import {
     type ServiceScheduleRunStatus,
     type ServiceScheduleRunTrigger,
 } from '../../repositories/service-schedule.repository'
-
 import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
 import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 
@@ -144,8 +153,6 @@ type Requirements =
     | ServiceScheduleRepositoryRequirements
     | ServiceScheduleRunner
     | EffectHost
-    | ProjectAccessService
-    | ProjectAccessRepository
     | ServiceScheduleWakeup
 
 export type ServiceScheduleServiceShape = {
@@ -153,6 +160,32 @@ export type ServiceScheduleServiceShape = {
         readonly serviceId: string
         readonly requesterId: string
     }) => Effect.Effect<ServiceScheduleView[], unknown, Requirements>
+    /**
+     * Workload-facing read of the service's own schedules. `serviceId` comes from
+     * the verified workload token, so there is no requester/access check here and
+     * no schedule write path. Durable one-shot jobs live in the app jobs queue.
+     */
+    readonly listForWorkload: (
+        serviceId: string
+    ) => Effect.Effect<
+        ServiceScheduleView[],
+        unknown,
+        ServiceScheduleRepository | ServiceScheduleRepositoryRequirements
+    >
+    /**
+     * Workload-facing read of recent runs for one of the service's schedules.
+     * A schedule belonging to another service answers NotFound rather than leaking
+     * existence across services. This read never starts or mutates a run.
+     */
+    readonly listRunsForWorkload: (input: {
+        readonly serviceId: string
+        readonly scheduleId: string
+        readonly limit: number
+    }) => Effect.Effect<
+        ServiceScheduleRunView[],
+        unknown,
+        ServiceScheduleRepository | ServiceScheduleRepositoryRequirements
+    >
     readonly create: (input: {
         readonly serviceId: string
         readonly body: {
@@ -231,6 +264,50 @@ export type ServiceScheduleServiceShape = {
 
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const
 const WRITE_ROLES = ['owner', 'maintainer', 'deployer'] as const
+
+function toProjectAccessQueryFailed(
+    cause: unknown
+): ProjectAccessQueryFailed {
+    const message =
+        cause instanceof Error
+            ? cause.message
+            : typeof cause === 'object' && cause !== null && '_tag' in cause
+              ? String(cause._tag)
+              : String(cause)
+    return new ProjectAccessQueryFailed({ message, cause })
+}
+
+function assertProjectAccess(
+    peerReads: PeerReads | undefined,
+    projectId: string,
+    requesterId: string,
+    allowedRoles: readonly string[]
+): Effect.Effect<
+    void,
+    ProjectAccessQueryFailed | ProjectNotFound | ProjectAccessDenied
+> {
+    return Effect.gen(function* () {
+        const peer = yield* requirePeerReads(peerReads).pipe(
+            Effect.mapError(toProjectAccessQueryFailed)
+        )
+        const { access } = yield* peer
+            .call('project', projectInternalReadsContract, (client) =>
+                client.projectAccess({ projectId, actorId: requesterId })
+            )
+            .pipe(Effect.mapError(toProjectAccessQueryFailed))
+        if (access === null) {
+            return yield* new ProjectNotFound({ projectId })
+        }
+        const role =
+            access.ownerId === requesterId ? 'owner' : access.collaboratorRole
+        if (role === null || !allowedRoles.includes(role)) {
+            return yield* new ProjectAccessDenied({
+                message: 'You do not have permission to perform this action',
+                projectId,
+            })
+        }
+    })
+}
 
 function toView(schedule: ServiceSchedule): ServiceScheduleView {
     const next = nextRunAt(
@@ -342,6 +419,8 @@ export class ServiceScheduleService extends Context.Service<
     ServiceScheduleServiceShape
 >()('runtime/ServiceScheduleService') {
     static readonly live = class ServiceScheduleServiceImpl implements ServiceScheduleServiceShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         /**
          * The service's project decided the caller's role, through the shared ownership +
          * collaborator rule — the runtime cannot see the project tier's rows itself.
@@ -353,14 +432,11 @@ export class ServiceScheduleService extends Context.Service<
         ): Effect.Effect<
             string,
             unknown,
-            | ServiceScheduleRepository
-            | ServiceScheduleRepositoryRequirements
-            | ProjectAccessService
-            | ProjectAccessRepository
+            ServiceScheduleRepository | ServiceScheduleRepositoryRequirements
         > {
+            const peerReads = this.peer
             return Effect.gen(function* () {
                 const schedules = yield* ServiceScheduleRepository
-                const access = yield* ProjectAccessService
                 const projectId = yield* schedules
                     .findServiceProject(serviceId)
                     .pipe(Effect.orDie)
@@ -371,7 +447,12 @@ export class ServiceScheduleService extends Context.Service<
                         })
                     )
                 }
-                yield* access.assertProjectAccess(projectId, requesterId, roles)
+                yield* assertProjectAccess(
+                    peerReads,
+                    projectId,
+                    requesterId,
+                    roles
+                )
                 return projectId
             })
         }
@@ -383,10 +464,7 @@ export class ServiceScheduleService extends Context.Service<
         ): Effect.Effect<
             ServiceSchedule,
             unknown,
-            | ServiceScheduleRepository
-            | ServiceScheduleRepositoryRequirements
-            | ProjectAccessService
-            | ProjectAccessRepository
+            ServiceScheduleRepository | ServiceScheduleRepositoryRequirements
         > {
             return Effect.gen({ self: this }, function* () {
                 const schedules = yield* ServiceScheduleRepository
@@ -413,10 +491,7 @@ export class ServiceScheduleService extends Context.Service<
         ): Effect.Effect<
             ServiceSchedule,
             unknown,
-            | ServiceScheduleRepository
-            | ServiceScheduleRepositoryRequirements
-            | ProjectAccessService
-            | ProjectAccessRepository
+            ServiceScheduleRepository | ServiceScheduleRepositoryRequirements
         > {
             return Effect.gen({ self: this }, function* () {
                 const schedules = yield* ServiceScheduleRepository
@@ -451,6 +526,42 @@ export class ServiceScheduleService extends Context.Service<
                     .list(input.serviceId)
                     .pipe(Effect.orDie)
                 return rows.map((row) => toView(row))
+            })
+        }
+
+        listForWorkload(
+            serviceId: string
+        ): ReturnType<ServiceScheduleServiceShape['listForWorkload']> {
+            return Effect.gen(function* () {
+                const schedules = yield* ServiceScheduleRepository
+                const rows = yield* schedules.list(serviceId).pipe(Effect.orDie)
+                return rows
+                    .filter((row) => row.serviceId === serviceId)
+                    .map((row) => toView(row))
+            })
+        }
+
+        listRunsForWorkload(
+            input: Parameters<
+                ServiceScheduleServiceShape['listRunsForWorkload']
+            >[0]
+        ): ReturnType<ServiceScheduleServiceShape['listRunsForWorkload']> {
+            return Effect.gen(function* () {
+                const schedules = yield* ServiceScheduleRepository
+                const schedule = yield* schedules
+                    .find(input.scheduleId)
+                    .pipe(Effect.orDie)
+                if (schedule?.serviceId !== input.serviceId) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Schedule '${input.scheduleId}' not found`,
+                        })
+                    )
+                }
+                const runs = yield* schedules
+                    .listRuns(input.scheduleId, input.limit)
+                    .pipe(Effect.orDie)
+                return runs.map(toRunView)
             })
         }
 
@@ -758,6 +869,7 @@ export class ServiceScheduleService extends Context.Service<
         runNow(
             input: Parameters<ServiceScheduleServiceShape['runNow']>[0]
         ): ReturnType<ServiceScheduleServiceShape['runNow']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
                 const schedules = yield* ServiceScheduleRepository
                 const found = yield* schedules.find(input.id).pipe(Effect.orDie)
@@ -770,7 +882,6 @@ export class ServiceScheduleService extends Context.Service<
                 }
 
                 if (input.requesterId !== null) {
-                    const access = yield* ProjectAccessService
                     const projectId = yield* schedules
                         .findServiceProject(found.serviceId)
                         .pipe(Effect.orDie)
@@ -781,7 +892,8 @@ export class ServiceScheduleService extends Context.Service<
                             })
                         )
                     }
-                    yield* access.assertProjectAccess(
+                    yield* assertProjectAccess(
+                        peerReads,
                         projectId,
                         input.requesterId,
                         WRITE_ROLES

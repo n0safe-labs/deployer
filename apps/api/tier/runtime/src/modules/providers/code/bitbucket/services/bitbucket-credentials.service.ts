@@ -1,12 +1,12 @@
 import { Context, Effect } from 'effect'
 
-import { bitbucketApps } from '@deployer/schema/global/fleet/bitbucket-provider'
 import type { GitCredential } from '@deployer/shared/core/modules/git/services/git-credential/git-credential'
-
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
+    fleetInternalReadsContract,
+    PeerReads,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 
 /** A token credential that also names the git username Basic auth must use. */
@@ -81,32 +81,28 @@ export type BitbucketCredentialsShape = {
      */
     readonly forRepository: (
         repositoryUrl: string
-    ) => Effect.Effect<
-        BitbucketGitCredential | null,
-        RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort
-    >
+    ) => Effect.Effect<BitbucketGitCredential | null, RuntimeInvalid>
 }
 
 class BitbucketCredentialsImpl implements BitbucketCredentialsShape {
-    private rows(): Effect.Effect<
-        BitbucketAccount[],
-        RuntimeInvalid,
-        RuntimeDb | RuntimeDatabasePort
-    > {
+    constructor(private readonly peer?: PeerReads) {}
+
+    private rows(): Effect.Effect<BitbucketAccount[], RuntimeInvalid> {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(async (db) =>
-                db
-                    .select({
-                        workspace: bitbucketApps.workspace,
-                        username: bitbucketApps.username,
-                        authType: bitbucketApps.authType,
-                        accessToken: bitbucketApps.accessToken,
-                        isActive: bitbucketApps.isActive,
-                    })
-                    .from(bitbucketApps)
+            const peer = yield* requirePeerReads(peerReads)
+            const { apps } = yield* peer.call(
+                'fleet',
+                fleetInternalReadsContract,
+                (client) => client.bitbucketApps({})
             )
+            return apps.map((row) => ({
+                workspace: row.workspace,
+                username: row.username,
+                authType: row.authType,
+                accessToken: row.accessToken,
+                isActive: row.isActive,
+            }))
         }).pipe(
             Effect.catch((cause) =>
                 Effect.fail(

@@ -1,0 +1,42 @@
+{
+  "name": "auth-wrong-scope-jobs-run",
+  "description": "A valid workload token without jobs.run gets the typed oRPC 403 FORBIDDEN body. Real mode skips this vector unless --token-no-new-scopes is supplied.",
+  "procedure": "jobs.enqueue",
+  "category": "auth",
+  "requiresTokenVariant": "tokenNoNewScopes",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/jobs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{tokenNoNewScopes}}"
+    },
+    "body": {
+      "command": "echo hi",
+      "payload": {}
+    }
+  },
+  "expect": {
+    "status": 403,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "defined": true,
+      "code": "FORBIDDEN",
+      "message": "Workload token lacks required scope: jobs.run",
+      "data": {
+        "statusCode": 403,
+        "code": "FORBIDDEN",
+        "message": "Workload token lacks required scope: jobs.run",
+        "orpcCode": "FORBIDDEN"
+      }
+    }
+  }
+}

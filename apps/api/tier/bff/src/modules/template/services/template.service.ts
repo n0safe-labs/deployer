@@ -54,7 +54,7 @@ class TemplateServiceImpl {
     catalogue(input: { query: TemplateListInput }) {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
-            const templates = clients.effectFor('project', templateContract)
+            const templates = clients.bindEffect('project', templateContract)
             const page = yield* templates.list(input)
 
             const sections: Section[] = []
@@ -88,7 +88,7 @@ class TemplateServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
-            const templates = clients.effectFor('project', templateContract)
+            const templates = clients.bindEffect('project', templateContract)
             const template = yield* templates.findById({
                 params: { id: input.params.templateId },
             })
@@ -207,7 +207,7 @@ class TemplateServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
             return yield* clients
-                .effectFor('project', templateContract)
+                .bindEffect('project', templateContract)
                 .create(input)
         })
     }
@@ -216,7 +216,7 @@ class TemplateServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
             return yield* clients
-                .effectFor('project', templateContract)
+                .bindEffect('project', templateContract)
                 .update(input)
         })
     }
@@ -225,7 +225,7 @@ class TemplateServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
             return yield* clients
-                .effectFor('project', templateContract)
+                .bindEffect('project', templateContract)
                 .delete(input)
         })
     }
@@ -234,7 +234,7 @@ class TemplateServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
             return yield* clients
-                .effectFor('project', templateContract)
+                .bindEffect('project', templateContract)
                 .previewVersionMigration(input)
         })
     }
@@ -243,7 +243,7 @@ class TemplateServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
             return yield* clients
-                .effectFor('project', templateContract)
+                .bindEffect('project', templateContract)
                 .applyVersionMigration(input)
         })
     }
@@ -253,7 +253,7 @@ class TemplateServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
             return yield* clients
-                .effectFor('project', templateContract)
+                .bindEffect('project', templateContract)
                 .install(input)
         })
     }
@@ -269,7 +269,7 @@ class TemplateServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* TemplateClientsPort
             return yield* clients
-                .effectFor('project', templateContract)
+                .bindEffect('project', templateContract)
                 .importRegistryManifest(input)
         })
     }

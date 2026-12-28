@@ -65,6 +65,7 @@ const engine = (options: {
     readonly listContainers?: () => never
 }): DockerEngineShape => ({
     inspectContainer: () => Effect.succeed(null),
+    containerStats: () => Effect.succeed({}),
     listContainers: options.listContainers
         ? () => Effect.sync(options.listContainers as () => never)
         : () => Effect.succeed([...(options.containers ?? [])]),

@@ -17,8 +17,11 @@
 import { createGlobalModule } from '@deployer/nest-effect'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
-import { DatabasePort } from '../database/storage'
+import { ServiceClients } from '../../../server/service-client/service-client'
+import { PlatformSecret } from '../auth/orpc/secrets'
 import { CoreDockerModule } from '../docker/docker.module'
+import { PeerReads, peerReadSourceFromEnv } from '../peer-reads/peer-reads'
+import { PlatformControlStore } from '../platform-control/platform-control.store'
 
 import { AppInstanceService } from './services/app-instance.service'
 import {
@@ -30,7 +33,9 @@ import { PlatformConfigService } from './services/platform-config.service'
 import { PlatformRoutesSource } from './services/platform-routes-source/platform-routes-source.service'
 import { PlatformWebTargetService } from './services/platform-web-target/platform-web-target.service'
 
-import type { Context } from 'effect'
+import type { PlatformSecretShape } from '../auth/orpc/secrets'
+import type { PlatformControlStoreShape } from '../platform-control/platform-control.store'
+import type { ServiceClientRegistry } from '../../../server/service-client/service-client'
 
 export const CorePlatformIngressModule = createGlobalModule({
     imports: [CoreDockerModule, EnvModule],
@@ -50,21 +55,20 @@ export const CorePlatformIngressModule = createGlobalModule({
         },
         {
             provide: AppInstanceService,
-            useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
-            ) => new AppInstanceService.live(database),
-            inject: [DatabasePort],
+            useFactory: (platform: PlatformControlStoreShape) =>
+                new AppInstanceService.live(platform),
+            inject: [PlatformControlStore],
         },
         {
             provide: PlatformConfigService,
             useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>,
+                platform: PlatformControlStoreShape,
                 env: EnvService
             ) =>
-                new PlatformConfigService.live(database, () =>
+                new PlatformConfigService.live(platform, () =>
                     env.get('MANAGED_WEB_APP_ENABLED')
                 ),
-            inject: [DatabasePort, EnvService],
+            inject: [PlatformControlStore, EnvService],
         },
         {
             provide: PlatformWebTargetService,
@@ -79,9 +83,17 @@ export const CorePlatformIngressModule = createGlobalModule({
         {
             provide: PlatformRoutesSource,
             useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
-            ) => new PlatformRoutesSource.live(database),
-            inject: [DatabasePort],
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new PlatformRoutesSource.live(
+                    new PeerReads(
+                        services,
+                        secrets,
+                        peerReadSourceFromEnv('svc-bff')
+                    )
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
     ],
     exports: [

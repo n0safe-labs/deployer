@@ -108,7 +108,7 @@ class ReleaseSetServiceImpl {
     create(input: ReleaseSetInput) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
 
             let serviceIds = input.serviceIds
             if (serviceIds === undefined) {
@@ -158,7 +158,7 @@ class ReleaseSetServiceImpl {
     get(releaseSetId: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const set = yield* deployments.getReleaseSet({
                 params: { releaseSetId },
             })
@@ -178,7 +178,7 @@ class ReleaseSetServiceImpl {
     list(query: ReleaseSetListQuery) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const serviceId = query.serviceId
 
             const page = yield* deployments.listReleaseSets({
@@ -255,7 +255,7 @@ class ReleaseSetServiceImpl {
     rollback(releaseSetId: string, reason: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const set = yield* deployments.getReleaseSet({
                 params: { releaseSetId },
             })

@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 /**
  * The fleet client, as the one Effect key this module yields.
@@ -11,5 +11,5 @@ import type { ServiceClientRegistry } from '@/clients/service-registry'
  */
 export class IngressClientsPort extends Context.Service<
     IngressClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/IngressClientsPort') {}

@@ -49,20 +49,20 @@ function setup(
     const latest = options.latest === undefined ? deployment() : options.latest
     const repository = {
         findLatestSuccessfulDeploymentForServiceEnvironment: vi.fn(() =>
-            Promise.resolve(resolved)
+            Effect.succeed(resolved)
         ),
-        touchAutoSleepAccess: vi.fn(() => Promise.resolve()),
-        findServiceName: vi.fn(() => Promise.resolve('api')),
+        touchAutoSleepAccess: vi.fn(() => Effect.void),
+        findServiceName: vi.fn(() => Effect.succeed('api')),
         findLatestDeploymentForServiceEnvironment: vi.fn(() =>
-            Promise.resolve(latest)
+            Effect.succeed(latest)
         ),
-        findById: vi.fn(() => Promise.resolve(resolved)),
-        findPreviewDeploymentById: vi.fn(() => Promise.resolve(null)),
-        findPreviewDeploymentByHost: vi.fn(() => Promise.resolve(null)),
-        touchPreviewAccessById: vi.fn(() => Promise.resolve()),
-        touchPreviewAccess: vi.fn(() => Promise.resolve()),
-        setPreviewSleep: vi.fn(() => Promise.resolve(null)),
-        reattachPreviewDeployments: vi.fn(() => Promise.resolve()),
+        findById: vi.fn(() => Effect.succeed(resolved)),
+        findPreviewDeploymentById: vi.fn(() => Effect.succeed(null)),
+        findPreviewDeploymentByHost: vi.fn(() => Effect.succeed(null)),
+        touchPreviewAccessById: vi.fn(() => Effect.void),
+        touchPreviewAccess: vi.fn(() => Effect.void),
+        setPreviewSleep: vi.fn(() => Effect.succeed(null)),
+        reattachPreviewDeployments: vi.fn(() => Effect.void),
     }
     const refresher = { refresh: vi.fn() }
 

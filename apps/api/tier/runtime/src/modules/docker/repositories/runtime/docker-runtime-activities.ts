@@ -4,11 +4,14 @@ import type {
     DockerRuntimeActivityEntity,
     DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
-import type { DbError } from '@deployer/effect-infra'
 import type {
     DockerRuntimeActivityDetailQueryInput,
     DockerRuntimeActivityListInput,
 } from '@deployer/runtime-contracts/modules/docker/runtime/activity'
+import type {
+    DatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { DockerRuntimeActivitiesStore } from './docker-runtime-activities.store'
 import { listRuntimeActivityEntities } from './runtime-activity-list'
@@ -16,11 +19,6 @@ import {
     buildRuntimeActivityRecord,
     toRuntimeActivityEntity,
 } from './runtime-activity-mapping'
-
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 
 /** How many of the most recent activities a list filters, sorts and pages over. */
 const RECENT_ACTIVITY_WINDOW = 5000
@@ -38,36 +36,34 @@ export function runtimeActivityRetentionCutoff(
     return new Date(now.getTime() - days * DAY_MS)
 }
 
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
-
 /** The database, and the store those reads and writes go through. */
 export type DockerRuntimeActivitiesRequirements =
-    DbRequirements | DockerRuntimeActivitiesStore
+    DatabasePort | DockerRuntimeActivitiesStore
 
 export type DockerRuntimeActivitiesShape = {
     /** Store the activity an event describes; one already stored with the same fingerprint is left alone. */
     readonly persist: (
         event: DockerRuntimeEvent
-    ) => Effect.Effect<void, DbError, DockerRuntimeActivitiesRequirements>
+    ) => Effect.Effect<void, StorageFailure, DockerRuntimeActivitiesRequirements>
     readonly list: (
         input: DockerRuntimeActivityListInput
     ) => Effect.Effect<
         ReturnType<typeof listRuntimeActivityEntities>,
-        DbError,
+        StorageFailure,
         DockerRuntimeActivitiesRequirements
     >
     readonly getById: (
         input: DockerRuntimeActivityDetailQueryInput
     ) => Effect.Effect<
         DockerRuntimeActivityEntity | null,
-        DbError,
+        StorageFailure,
         DockerRuntimeActivitiesRequirements
     >
     /** Delete activities older than the retention window; returns how many rows were removed. */
     readonly prune: (
         now: Date,
         days?: number
-    ) => Effect.Effect<number, DbError, DockerRuntimeActivitiesRequirements>
+    ) => Effect.Effect<number, StorageFailure, DockerRuntimeActivitiesRequirements>
 }
 
 /**

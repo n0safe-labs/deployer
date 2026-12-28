@@ -1,14 +1,14 @@
-import { and, eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
 import {
-    oidcWorkloadIdentities,
-    type OidcWorkloadIdentityRow,
-} from '@deployer/schema/global/platform/workload-identity'
-import {
-    DatabasePort,
-    storage,
-} from '@deployer/shared/core/modules/database/storage'
+    identityInternalContract,
+    type IdentityWorkloadIdentity,
+} from '@deployer/identity-contracts'
+import type { EffectServiceClient } from '@deployer/service-client'
+import { identityInternalToken } from '@deployer/shared/core/authz/identity-internal-token'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import { ServiceClients } from '@deployer/shared/server'
 
 import type {
     NewWorkloadIdentity,
@@ -17,19 +17,11 @@ import type {
     WorkloadIdentityStoreReads,
 } from './workload-identity.port'
 
-/**
- * The `oidc_workload_identities` store.
- *
- * ── WHO WRITES THIS TABLE (stated plainly, per the C09 report) ───────────────
- * This repository runs in the BFF tier (`apps/api/tier/bff`), so the BFF is the
- * actual writer of registrations, exchanges bookkeeping (`last_exchanged_at`)
- * and revocations today. The schema file declares the table identity-owned;
- * the integration must either move this module to the identity tier or move
- * the ownership claim to the BFF — the code follows whichever the primary
- * chooses, because the port shape is tier-neutral.
- */
+type IdentityInternalClient = EffectServiceClient<
+    typeof identityInternalContract
+>['raw']
 
-const toRecord = (row: OidcWorkloadIdentityRow): WorkloadIdentityRecord => ({
+const toRecord = (row: IdentityWorkloadIdentity): WorkloadIdentityRecord => ({
     id: row.id,
     organizationId: row.organizationId,
     issuer: row.issuer,
@@ -40,7 +32,7 @@ const toRecord = (row: OidcWorkloadIdentityRow): WorkloadIdentityRecord => ({
     environmentId: row.environmentId,
     serviceId: row.serviceId,
     grantedRole: row.grantedRole,
-    allowedScopes: row.allowedScopes,
+    allowedScopes: [...row.allowedScopes],
     maxTtlSeconds: row.maxTtlSeconds,
     status: row.status,
     lastExchangedAt: row.lastExchangedAt,
@@ -50,135 +42,125 @@ const toRecord = (row: OidcWorkloadIdentityRow): WorkloadIdentityRecord => ({
     updatedAt: row.updatedAt,
 })
 
-const patchColumns = (
-    patch: WorkloadIdentityPatch
-): Partial<typeof oidcWorkloadIdentities.$inferInsert> => ({
-    name: patch.name,
-    issuer: patch.issuer,
-    subject: patch.subject,
-    audience: patch.audience,
-    projectId: patch.projectId,
-    environmentId: patch.environmentId,
-    serviceId: patch.serviceId,
-    grantedRole: patch.grantedRole,
-    allowedScopes:
-        patch.allowedScopes === undefined
-            ? undefined
-            : [...patch.allowedScopes],
-    maxTtlSeconds: patch.maxTtlSeconds,
-    status: patch.status,
-    expiresAt: patch.expiresAt,
-    revokedAt: patch.revokedAt,
-    lastExchangedAt: patch.lastExchangedAt,
+const patchInput = (patch: WorkloadIdentityPatch) => ({
+    ...(patch.name === undefined ? {} : { name: patch.name }),
+    ...(patch.issuer === undefined ? {} : { issuer: patch.issuer }),
+    ...(patch.subject === undefined ? {} : { subject: patch.subject }),
+    ...(patch.audience === undefined ? {} : { audience: patch.audience }),
+    ...(patch.projectId === undefined ? {} : { projectId: patch.projectId }),
+    ...(patch.environmentId === undefined
+        ? {}
+        : { environmentId: patch.environmentId }),
+    ...(patch.serviceId === undefined ? {} : { serviceId: patch.serviceId }),
+    ...(patch.grantedRole === undefined
+        ? {}
+        : { grantedRole: patch.grantedRole }),
+    ...(patch.allowedScopes === undefined
+        ? {}
+        : { allowedScopes: [...patch.allowedScopes] }),
+    ...(patch.maxTtlSeconds === undefined
+        ? {}
+        : { maxTtlSeconds: patch.maxTtlSeconds }),
+    ...(patch.status === undefined ? {} : { status: patch.status }),
+    ...(patch.expiresAt === undefined
+        ? {}
+        : { expiresAt: patch.expiresAt }),
+    ...(patch.revokedAt === undefined
+        ? {}
+        : { revokedAt: patch.revokedAt }),
+    ...(patch.lastExchangedAt === undefined
+        ? {}
+        : { lastExchangedAt: patch.lastExchangedAt }),
 })
 
+const withIdentity = <A>(
+    run: (client: IdentityInternalClient) => Effect.Effect<A, unknown>
+): Effect.Effect<A, StorageFailure, ServiceClients | PlatformSecret> =>
+    Effect.gen(function* () {
+        const clients = yield* ServiceClients
+        const token = yield* identityInternalToken({ source: 'svc-bff' })
+        const client = clients.systemActorEffectFor(
+            'identity',
+            identityInternalContract,
+            token
+        )
+        return yield* run(client)
+    }).pipe(
+        Effect.mapError((cause) =>
+            cause instanceof StorageFailure
+                ? cause
+                : new StorageFailure({ cause })
+        )
+    )
+
+/**
+ * Remote adapter for identity-owned `oidc_workload_identities` rows.
+ *
+ * The BFF owns the OIDC exchange workflow and screen model; identity owns the
+ * rows and answers these operations through its peer-only internal contract.
+ */
 class WorkloadIdentityRepositoryImpl implements WorkloadIdentityStoreReads {
     list(
         organizationId: string
     ): ReturnType<WorkloadIdentityStoreReads['list']> {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            const rows = yield* storage(database, (db) =>
-                db
-                    .select()
-                    .from(oidcWorkloadIdentities)
-                    .where(
-                        eq(
-                            oidcWorkloadIdentities.organizationId,
-                            organizationId
-                        )
-                    )
-                    .orderBy(oidcWorkloadIdentities.name)
-                    .limit(200)
-            )
-            return rows.map(toRecord)
-        })
+        return withIdentity((client) =>
+            client
+                .listWorkloadIdentities({ organizationId })
+                .pipe(Effect.map((result) => result.items.map(toRecord)))
+        )
     }
 
     findById(id: string): ReturnType<WorkloadIdentityStoreReads['findById']> {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            const [row] = yield* storage(database, (db) =>
-                db
-                    .select()
-                    .from(oidcWorkloadIdentities)
-                    .where(eq(oidcWorkloadIdentities.id, id))
-                    .limit(1)
-            )
-            return row === undefined ? null : toRecord(row)
-        })
+        return withIdentity((client) =>
+            client
+                .findWorkloadIdentity({ id })
+                .pipe(Effect.map((row) => (row === null ? null : toRecord(row))))
+        )
     }
 
     findByIssuerSubject(
         issuer: string,
         subject: string
     ): ReturnType<WorkloadIdentityStoreReads['findByIssuerSubject']> {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            const rows = yield* storage(database, (db) =>
-                db
-                    .select()
-                    .from(oidcWorkloadIdentities)
-                    .where(
-                        and(
-                            eq(oidcWorkloadIdentities.issuer, issuer),
-                            eq(oidcWorkloadIdentities.subject, subject)
-                        )
-                    )
-                    .limit(8)
-            )
-            return rows.map(toRecord)
-        })
+        return withIdentity((client) =>
+            client
+                .findWorkloadIdentitiesByIssuerSubject({ issuer, subject })
+                .pipe(Effect.map((result) => result.items.map(toRecord)))
+        )
     }
 
     anyByIssuer(
         issuer: string
     ): ReturnType<WorkloadIdentityStoreReads['anyByIssuer']> {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            const rows = yield* storage(database, (db) =>
-                db
-                    .select({ id: oidcWorkloadIdentities.id })
-                    .from(oidcWorkloadIdentities)
-                    .where(eq(oidcWorkloadIdentities.issuer, issuer))
-                    .limit(1)
-            )
-            return rows.length > 0
-        })
+        return withIdentity((client) =>
+            client
+                .anyWorkloadIdentityByIssuer({ issuer })
+                .pipe(Effect.map((result) => result.exists))
+        )
     }
 
     create(
         input: NewWorkloadIdentity
     ): ReturnType<WorkloadIdentityStoreReads['create']> {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            const [row] = yield* storage(database, (db) =>
-                db
-                    .insert(oidcWorkloadIdentities)
-                    .values({
-                        organizationId: input.organizationId,
-                        issuer: input.issuer,
-                        subject: input.subject,
-                        audience: input.audience,
-                        name: input.name,
-                        projectId: input.projectId,
-                        environmentId: input.environmentId,
-                        serviceId: input.serviceId,
-                        grantedRole: input.grantedRole,
-                        allowedScopes: [...input.allowedScopes],
-                        maxTtlSeconds: input.maxTtlSeconds,
-                        expiresAt: input.expiresAt,
-                        createdBy: input.createdBy,
-                    })
-                    .returning()
-            )
-            if (row === undefined) {
-                return yield* Effect.die(
-                    new Error('workload identity insert returned no row')
-                )
-            }
-            return toRecord(row)
-        })
+        return withIdentity((client) =>
+            client
+                .createWorkloadIdentity({
+                    organizationId: input.organizationId,
+                    issuer: input.issuer,
+                    subject: input.subject,
+                    audience: input.audience,
+                    name: input.name,
+                    projectId: input.projectId,
+                    environmentId: input.environmentId,
+                    serviceId: input.serviceId,
+                    grantedRole: input.grantedRole,
+                    allowedScopes: [...input.allowedScopes],
+                    maxTtlSeconds: input.maxTtlSeconds,
+                    expiresAt: input.expiresAt,
+                    createdBy: input.createdBy,
+                })
+                .pipe(Effect.map(toRecord))
+        )
     }
 
     update(
@@ -186,40 +168,26 @@ class WorkloadIdentityRepositoryImpl implements WorkloadIdentityStoreReads {
         organizationId: string,
         patch: WorkloadIdentityPatch
     ): ReturnType<WorkloadIdentityStoreReads['update']> {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            const [row] = yield* storage(database, (db) =>
-                db
-                    .update(oidcWorkloadIdentities)
-                    .set({ ...patchColumns(patch), updatedAt: new Date() })
-                    .where(
-                        and(
-                            eq(oidcWorkloadIdentities.id, id),
-                            eq(
-                                oidcWorkloadIdentities.organizationId,
-                                organizationId
-                            )
-                        )
-                    )
-                    .returning()
-            )
-            return row === undefined ? null : toRecord(row)
-        })
+        return withIdentity((client) =>
+            client
+                .updateWorkloadIdentity({
+                    id,
+                    organizationId,
+                    patch: patchInput(patch),
+                })
+                .pipe(Effect.map((row) => (row === null ? null : toRecord(row))))
+        )
     }
 
     touchExchange(
         id: string,
         at: Date
     ): ReturnType<WorkloadIdentityStoreReads['touchExchange']> {
-        return Effect.gen(function* () {
-            const database = yield* DatabasePort
-            yield* storage(database, (db) =>
-                db
-                    .update(oidcWorkloadIdentities)
-                    .set({ lastExchangedAt: at, updatedAt: at })
-                    .where(eq(oidcWorkloadIdentities.id, id))
-            )
-        })
+        return withIdentity((client) =>
+            client
+                .touchWorkloadIdentityExchange({ id, at })
+                .pipe(Effect.asVoid)
+        )
     }
 }
 

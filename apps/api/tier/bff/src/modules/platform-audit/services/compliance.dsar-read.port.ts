@@ -1,7 +1,5 @@
 import { Context, Effect } from 'effect'
 
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
 import {
     ComplianceRepository,
     type DsarSubjectRead,
@@ -36,7 +34,7 @@ export type DsarSubjectReadPortShape = {
     }) => Effect.Effect<
         DsarSubjectRead,
         unknown,
-        ComplianceRepository | DatabasePort
+        ComplianceRepository
     >
 }
 

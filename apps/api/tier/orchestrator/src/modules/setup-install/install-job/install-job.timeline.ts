@@ -3,15 +3,13 @@ import type {
     SetupStreamEvent,
 } from '@deployer/contracts-entities'
 
-import type { InstallJobLine } from './install-job.output'
-
 /**
  * The install's six steps, in the order the old API-forwarded stream reported
  * them. SAME ids and titles, so the wizard's timeline looks the same whichever
  * process runs the install.
  *
- * Three are owned by the orchestrator (`provision_database`, `register_node`,
- * `finalize`) and three by the job; the wizard cannot tell, which is the point.
+ * The wizard cannot tell which steps the provisioning work reports itself, which
+ * is the point.
  */
 const STEPS = [
     {
@@ -170,46 +168,5 @@ export class InstallTimeline {
                 }
             }),
         })
-    }
-}
-
-/**
- * Bridge ONE parsed job line onto the timeline.
- *
- *   step  → the step's status (a `detail` becomes a log line first, so the
- *           snapshot that carries the new status already carries it; on
- *           `failed` the detail is also the step's error)
- *   log   → a log line on its step
- *   failed (terminal) → the named step, if any, is failed with the reason
- *   done  → nothing: success is decided by the exit code too, afterwards
- *
- * `redact` is applied to every string that reaches the stream.
- */
-export function applyInstallLine(
-    timeline: InstallTimeline,
-    line: InstallJobLine,
-    redact: (text: string) => string
-): void {
-    switch (line.type) {
-        case 'step': {
-            const detail =
-                line.detail === undefined ? null : redact(line.detail)
-            if (detail !== null) timeline.log(line.id, detail)
-            timeline.setStatus(
-                line.id,
-                line.status,
-                line.status === 'failed' ? (detail ?? 'failed') : null
-            )
-            return
-        }
-        case 'log':
-            timeline.log(line.stepId, redact(line.line))
-            return
-        case 'failed':
-            if (line.stepId !== undefined)
-                timeline.setStatus(line.stepId, 'failed', redact(line.reason))
-            return
-        case 'done':
-            return
     }
 }

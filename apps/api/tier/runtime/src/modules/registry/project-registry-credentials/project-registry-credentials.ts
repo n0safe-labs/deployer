@@ -6,12 +6,19 @@ import {
     normalizeRegistryHost,
     type RegistryCredential,
 } from '@deployer/docker'
-import { services } from '@deployer/schema/global/project/deployment'
-import { registries } from '@deployer/schema/global/fleet/registries'
 import { projectRegistryCredentials } from '@deployer/schema/global/runtime/project-registry-credential'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    fleetInternalReadsContract,
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../core/database/runtime-db'
 import {
     RuntimeConflict,
     RuntimeInvalid,
@@ -129,23 +136,18 @@ function wrap<A, R>(
 
 /** The project a service belongs to, or null when the service does not exist. */
 function projectIdForService(
-    serviceId: string
-): Effect.Effect<
-    string | null,
-    RuntimeInvalid,
-    RuntimeDb | RuntimeDatabasePort
-> {
+    serviceId: string,
+    peer?: PeerReads
+): Effect.Effect<string | null, RuntimeInvalid> {
     return wrap(
         Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select({ projectId: services.projectId })
-                    .from(services)
-                    .where(eq(services.id, serviceId))
-                    .limit(1)
-                return row?.projectId ?? null
-            })
+            const client = yield* requirePeerReads(peer)
+            const { services } = yield* client.call(
+                'project',
+                projectInternalReadsContract,
+                (reader) => reader.serviceRefs({ ids: [serviceId] })
+            )
+            return services[0]?.projectId ?? null
         })
     )
 }
@@ -161,18 +163,15 @@ function projectIdForService(
  * would be worse than an anonymous attempt.
  */
 export const projectRegistryCredentialsForService = (
-    serviceId: string
-): Effect.Effect<
-    readonly RegistryCredential[],
-    RuntimeInvalid,
-    RuntimeDb | RuntimeDatabasePort
-> =>
+    serviceId: string,
+    peer?: PeerReads
+): Effect.Effect<readonly RegistryCredential[], RuntimeInvalid, DatabasePort> =>
     Effect.gen(function* () {
-        const projectId = yield* projectIdForService(serviceId)
+        const projectId = yield* projectIdForService(serviceId, peer)
         if (projectId === null) return []
-        const database = yield* RuntimeDb
+        const database = yield* DatabasePort
         const rows = yield* wrap(
-            database.use(async (db) =>
+            storage(database, (db) =>
                 db
                     .select({
                         host: projectRegistryCredentials.host,
@@ -201,18 +200,15 @@ export const projectRegistryCredentialsForService = (
  */
 export const projectRegistryCredentialForImage = (
     serviceId: string,
-    image: string
-): Effect.Effect<
-    RegistryCredential | null,
-    RuntimeInvalid,
-    RuntimeDb | RuntimeDatabasePort
-> =>
+    image: string,
+    peer?: PeerReads
+): Effect.Effect<RegistryCredential | null, RuntimeInvalid, DatabasePort> =>
     Effect.gen(function* () {
-        const projectId = yield* projectIdForService(serviceId)
+        const projectId = yield* projectIdForService(serviceId, peer)
         if (projectId === null) return null
-        const database = yield* RuntimeDb
+        const database = yield* DatabasePort
         const rows = yield* wrap(
-            database.use(async (db) =>
+            storage(database, (db) =>
                 db
                     .select({
                         host: projectRegistryCredentials.host,
@@ -241,24 +237,16 @@ export const projectRegistryCredentialForImage = (
  * has none. Read through the same codec, so this is an ordinary decrypted read.
  */
 export function platformRegistryCredentialForImage(
-    image: string
-): Effect.Effect<
-    RegistryCredential | null,
-    RuntimeInvalid,
-    RuntimeDb | RuntimeDatabasePort
-> {
+    image: string,
+    peer?: PeerReads
+): Effect.Effect<RegistryCredential | null, RuntimeInvalid> {
     return wrap(
         Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            const rows = yield* database.use(async (db) =>
-                db
-                    .select({
-                        host: registries.host,
-                        username: registries.username,
-                        password: registries.password,
-                        isActive: registries.isActive,
-                    })
-                    .from(registries)
+            const client = yield* requirePeerReads(peer)
+            const { rows } = yield* client.call(
+                'fleet',
+                fleetInternalReadsContract,
+                (reader) => reader.registryCredentials({ activeOnly: true })
             )
             return findRegistryCredential(
                 image,
@@ -277,6 +265,8 @@ export function platformRegistryCredentialForImage(
 export type ProjectRegistryCredentialsShape = ProjectRegistryCredentialsImpl
 
 class ProjectRegistryCredentialsImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     private assertAccess(
         projectId: string,
         requesterId: string,
@@ -410,6 +400,7 @@ class ProjectRegistryCredentialsImpl {
     }
 
     resolveForProjectImage(projectId: string, image: string) {
+        const peer = this.peer
         return Effect.gen(function* () {
             const store = yield* ProjectRegistryCredentialStore
             const projectRows = (yield* store.list(projectId)).filter(
@@ -438,7 +429,10 @@ class ProjectRegistryCredentialsImpl {
                     projectCredentialId: row?.id ?? null,
                 }
             }
-            const platform = yield* platformRegistryCredentialForImage(image)
+            const platform = yield* platformRegistryCredentialForImage(
+                image,
+                peer
+            )
             return platform === null
                 ? null
                 : { credential: platform, projectCredentialId: null }

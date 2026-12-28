@@ -1,5 +1,6 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { WorkloadIdentityController } from './controllers/workload-identity.controller'
 import { WorkloadDiscoveryService } from './services/workload-discovery.service'
@@ -15,9 +16,8 @@ import { WorkloadIdentityRepository } from './workload-identity.repository'
 /**
  * Workload identities: OIDC registration + exchange.
  *
- * NOT registered in `bff.module.ts` by this bundle (the integration snippet in
- * the C09 report carries the one-line import). The contract file is composed
- * by the integrator alongside the barrel entries.
+ * Identity owns the `oidc_workload_identities` rows; this module composes the
+ * exchange workflow and reaches identity through its internal contract.
  */
 export class WorkloadIdentityModule extends createModuleContext(
     {
@@ -38,5 +38,6 @@ export class WorkloadIdentityModule extends createModuleContext(
             },
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

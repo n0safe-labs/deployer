@@ -6,6 +6,7 @@ import type {
     RunbookRow,
     RunbookRunRow,
 } from '@deployer/schema/global/runtime/runbook'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     RuntimeConflict,
@@ -217,7 +218,8 @@ function withServices<A, E, R>(
     return effect.pipe(
         Effect.provideService(RunbookService, new RunbookService.live()),
         Effect.provideService(RunbookRepository, h.repository),
-        Effect.provideService(RunbookDispatchPort, h.dispatch)
+        Effect.provideService(RunbookDispatchPort, h.dispatch),
+        Effect.provideService(DatabasePort, {} as never)
     )
 }
 

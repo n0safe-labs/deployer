@@ -1,6 +1,15 @@
 import { createModuleContext } from '@deployer/nest-effect'
 
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { ApiKeyDomainModule } from '../api-key/api-key.module'
 import { ApprovalDomainModule } from '../approval/approval.module'
@@ -36,7 +45,17 @@ export class UserDomainModule extends createModuleContext(
         providers: [
             // Every collaborator is yielded per operation, so the service is a plain class.
             { provide: UserService, useClass: UserService.live },
-            { provide: UserRepository, useClass: UserRepository.live },
+            {
+                provide: UserRepository,
+                useFactory: (
+                    services: ServiceClientRegistry,
+                    secrets: PlatformSecretShape
+                ) =>
+                    new UserRepository.live(
+                        new PeerReads(services, secrets, 'svc-identity')
+                    ),
+                inject: [ServiceClients, PlatformSecret],
+            },
             { provide: GrantsService, useClass: GrantsService.live },
             {
                 provide: UserSecurityService,

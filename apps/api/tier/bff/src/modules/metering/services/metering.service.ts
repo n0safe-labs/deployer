@@ -130,12 +130,12 @@ class MeteringServiceImpl {
     screen(range: UsageRange) {
         return Effect.gen(function* () {
             const clients = yield* MeteringClientsPort
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 runtimeMeteringContract
             )
-            const projects = clients.effectFor('project', projectContract)
-            const analytics = clients.effectFor('identity', analyticsContract)
+            const projects = clients.bindEffect('project', projectContract)
+            const analytics = clients.bindEffect('identity', analyticsContract)
             const outcomes = newOutcomes<MeteringSource>()
 
             const [read, projectPage, projectMetrics, serviceMetrics] =
@@ -352,7 +352,7 @@ class MeteringServiceImpl {
     updateQuota(input: MeteringQuotaUpdateInput) {
         return Effect.gen(function* () {
             const clients = yield* MeteringClientsPort
-            const projects = clients.effectFor('project', projectContract)
+            const projects = clients.bindEffect('project', projectContract)
             if (input.planId !== undefined) {
                 yield* projects.setPlan({
                     params: { id: input.projectId },

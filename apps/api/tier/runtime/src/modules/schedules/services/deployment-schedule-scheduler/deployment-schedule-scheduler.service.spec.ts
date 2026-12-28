@@ -185,7 +185,7 @@ function provide<A, E, R>(
         Effect.provideService(LocalNodeConfig, h.node as never),
         Effect.provideService(ControlPlaneLeaderService, h.leader as never),
         Effect.provideService(ServiceScheduleWakeup, h.wakeup as never)
-    ) as Effect.Effect<A, E>
+    ) as unknown as Effect.Effect<A, E>
 }
 
 const runCycle = (h: Harness) =>

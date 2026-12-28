@@ -19,7 +19,6 @@ import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import { ImageSupplyChain } from '../image-supply-chain/image-supply-chain'
 import { registryPushConfig, type RegistryPushConfig } from '../registry-config'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 /** What a build hands the publisher once its image exists. */
 export type PublishArtifactInput = {
@@ -73,13 +72,13 @@ export type ReleaseArtifactRecorder = {
     readonly recordReleaseArtifact: (
         deploymentId: string,
         artifact: { image: string; digest: string; recordedAt: string }
-    ) => Promise<unknown>
+    ) => Effect.Effect<unknown, unknown>
     /** C10: merge the verified evidence into the sealed release plan. */
     readonly recordReleaseSupplyChain?:
         | ((
               deploymentId: string,
               evidence: SupplyChainEvidence
-          ) => Promise<unknown>)
+          ) => Effect.Effect<unknown, unknown>)
         | undefined
     /** C10: persist the SBOM row for this image. */
     readonly recordImageSupplyChain?:
@@ -90,7 +89,7 @@ export type ReleaseArtifactRecorder = {
               digest: string
               evidence: SupplyChainEvidence
               document: Record<string, unknown> | null
-          }) => Promise<unknown>)
+          }) => Effect.Effect<unknown, unknown>)
         | undefined
 }
 
@@ -266,40 +265,36 @@ export class RegistryPublisher {
             })
             const evidence = verified.evidence
             if (recorder.recordReleaseSupplyChain !== undefined) {
-                yield* fromAbortable(
-                    () =>
-                        recorder.recordReleaseSupplyChain?.(
-                            input.deploymentId,
-                            evidence
-                        ) ?? Promise.resolve(),
-                    (cause) => cause
-                ).pipe(
-                    Effect.catch((cause) =>
-                        Effect.logWarning(
-                            `Supply-chain evidence for ${published.image} could not be merged into the release plan: ${cause instanceof Error ? cause.message : String(cause)}`
+                yield* recorder
+                    .recordReleaseSupplyChain(
+                        input.deploymentId,
+                        evidence
+                    )
+                    .pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `Supply-chain evidence for ${published.image} could not be merged into the release plan: ${cause instanceof Error ? cause.message : String(cause)}`
+                            )
                         )
                     )
-                )
             }
             if (recorder.recordImageSupplyChain !== undefined) {
-                yield* fromAbortable(
-                    () =>
-                        recorder.recordImageSupplyChain?.({
-                            deploymentId: input.deploymentId,
-                            serviceId: input.serviceId ?? '',
-                            image: published.image,
-                            digest: published.digest,
-                            evidence,
-                            document: verified.document,
-                        }) ?? Promise.resolve(),
-                    (cause) => cause
-                ).pipe(
-                    Effect.catch((cause) =>
-                        Effect.logWarning(
-                            `SBOM row for ${published.image} could not be persisted: ${cause instanceof Error ? cause.message : String(cause)}`
+                yield* recorder
+                    .recordImageSupplyChain({
+                        deploymentId: input.deploymentId,
+                        serviceId: input.serviceId ?? '',
+                        image: published.image,
+                        digest: published.digest,
+                        evidence,
+                        document: verified.document,
+                    })
+                    .pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `SBOM row for ${published.image} could not be persisted: ${cause instanceof Error ? cause.message : String(cause)}`
+                            )
                         )
                     )
-                )
             }
             return verified
         })
@@ -310,17 +305,21 @@ export class RegistryPublisher {
         deploymentId: string,
         artifact: { image: string; digest: string }
     ): Effect.Effect<void, RuntimeInvalid> {
-        return Effect.tryPromise({
-            try: () =>
-                this.recorder.recordReleaseArtifact(deploymentId, {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.recorder
+                .recordReleaseArtifact(deploymentId, {
                     image: artifact.image,
                     digest: artifact.digest,
                     recordedAt: new Date().toISOString(),
-                }),
-            catch: (cause) =>
-                new RuntimeInvalid({
-                    reason: `Image ${artifact.image} was produced but its digest could not be recorded in the release manifest: ${cause instanceof Error ? cause.message : String(cause)}`,
-                }),
+                })
+                .pipe(
+                    Effect.mapError(
+                        (cause) =>
+                            new RuntimeInvalid({
+                                reason: `Image ${artifact.image} was produced but its digest could not be recorded in the release manifest: ${cause instanceof Error ? cause.message : String(cause)}`,
+                            })
+                    )
+                )
         })
     }
 }

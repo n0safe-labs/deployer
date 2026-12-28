@@ -15,17 +15,19 @@ import type { AgentDataplane } from '../../config/node-agent.env'
  * The rule, in order:
  *
  * 1. nothing configured, no plaintext opt-in → loopback. A hand-started agent serves its own node and nothing else.
- * 2. nothing configured, plaintext opt-in → this host's LAN address (never the wildcard): the door is pinned to the one
- *    interface peers reach, which is exactly what the deployment container used to get by accident.
+ * 2. nothing configured, plaintext opt-in → this host's LAN address (never the wildcard) only when `NODE_ENV` is
+ *    explicitly `development`; non-development environments fail closed. This is the dev stack's LAN exposure, pinned
+ *    to the one interface peers reach.
  * 3. the overlay address (`10.88.0.0/16`) → accepted only when this agent converges the WireGuard interface that holds
  *    it; with `observe` the address does not exist, so binding would fail at listen time with an errno nobody can read.
- * 4. loopback in any form → accepted, it is not reachable from another host.
+ * 4. loopback in any form → accepted in every environment, it is not reachable from another host.
  * 5. anything else (LAN address, hostname, wildcard) → refused unless the deployment says
- *    `NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true`. That is the explicit allow: a plaintext peer door outside the overlay
- *    is a decision, not a default.
+ *    `NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true` AND `NODE_ENV=development`. Production, unset or any other `NODE_ENV`
+ *    refuses a plaintext peer door even with the allow set: plaintext outside the overlay is a dev-only opt-in, never a
+ *    production deployment. The production path is the WireGuard overlay or mTLS/TLS when available.
  *
  * The refusal is at boot, with the address, the reason and the fix in the message: an operator who was about to put the
- * door on a public interface reads why instead of discovering it in an incident review.
+ * door on a public interface reads why instead of discovering it in an incident review. See docs/runbooks/firewall.md.
  */
 
 /** A node's own loopback: the door serves the services on this host and no peer. */
@@ -52,6 +54,8 @@ export type PeerDoorRefusal =
     | 'plaintext'
     /** An overlay address with no interface to hold it (`MESH_AGENT_DATAPLANE=observe`). */
     | 'overlay-absent'
+    /** Plaintext opt-in outside loopback/overlay in anything other than explicit `NODE_ENV=development`. */
+    | 'plaintext-dev-only'
 
 export type PeerDoorInput = {
     /** `NODE_AGENT_BIND_ADDRESS`. Unset is not the same as empty: both mean "the deployment pinned nothing". */
@@ -62,14 +66,17 @@ export type PeerDoorInput = {
     readonly allowPlaintext: boolean
     /** This host's own LAN address, used only when the deployment pinned nothing and allowed plaintext. */
     readonly lanAddress?: string | null | undefined
+    /** `NODE_ENV`: only explicit `development` honors plaintext; unset or any other value fails closed. */
+    readonly nodeEnv?: string | undefined
 }
 
 export class PeerDoorRefusedError extends Error {
     constructor(
         readonly address: string,
-        readonly refusal: PeerDoorRefusal
+        readonly refusal: PeerDoorRefusal,
+        readonly nodeEnv?: string | undefined
     ) {
-        super(peerDoorRefusalMessage(address, refusal))
+        super(peerDoorRefusalMessage(address, refusal, nodeEnv))
         this.name = 'PeerDoorRefusedError'
     }
 }
@@ -77,19 +84,22 @@ export class PeerDoorRefusedError extends Error {
 /** The operator-facing refusal: the address, what it would have done, and the two ways out. */
 export function peerDoorRefusalMessage(
     address: string,
-    refusal: PeerDoorRefusal
+    refusal: PeerDoorRefusal,
+    nodeEnv?: string | undefined
 ): string {
     const allow =
-        'or set NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true to accept a plaintext peer door on one pinned interface'
+        'or, only when NODE_ENV=development, set NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true to accept a plaintext peer door on one pinned interface (non-development environments refuse it; see docs/runbooks/firewall.md)'
     switch (refusal) {
         case 'wildcard':
             return `NODE_AGENT_BIND_ADDRESS=${address} would serve the peer door on EVERY interface, where the swarm credential and relayed caller cookies travel unencrypted. Bind this node's overlay address (NODE_AGENT_BIND_ADDRESS=10.88.x.y with MESH_AGENT_DATAPLANE=wireguard), ${allow}.`
         case 'hostname':
             return `NODE_AGENT_BIND_ADDRESS=${address} is a hostname: it resolves to whatever interfaces this host has, so the peer door would answer on all of them in plaintext. Bind an explicit address, ${allow}.`
         case 'overlay-absent':
-            return `NODE_AGENT_BIND_ADDRESS=${address} is inside the overlay (${SWARM_CIDR}) but MESH_AGENT_DATAPLANE=observe converges no WireGuard interface, so the address does not exist and the peer door would fail to bind. Set MESH_AGENT_DATAPLANE=wireguard, ${allow}.`
+            return `NODE_AGENT_BIND_ADDRESS=${address} is inside the overlay (${SWARM_CIDR}) but MESH_AGENT_DATAPLANE=observe converges no WireGuard interface, so the address does not exist and the peer door would fail to bind. Set MESH_AGENT_DATAPLANE=wireguard; NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true is not a fallback for an absent overlay and is honored only in NODE_ENV=development (see docs/runbooks/firewall.md).`
         case 'plaintext':
-            return `NODE_AGENT_BIND_ADDRESS=${address} would serve the peer door in plaintext outside the WireGuard overlay (${SWARM_CIDR}). Bind this node's overlay address so only tunneled peers reach the door, ${allow}.`
+            return `NODE_AGENT_BIND_ADDRESS=${address} would serve the peer door in plaintext outside the WireGuard overlay (${SWARM_CIDR}). Bind this node's overlay address so only tunneled peers reach the door, or use mTLS/TLS when available, ${allow}.`
+        case 'plaintext-dev-only':
+            return `Plaintext peer door exposure at ${address} is refused outside NODE_ENV=development (NODE_ENV=${nodeEnv ?? 'unset'}) even with NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT=true: it would serve plaintext outside the WireGuard overlay (${SWARM_CIDR}). Plaintext is a development-only opt-in; bind this node's overlay address (NODE_AGENT_BIND_ADDRESS=10.88.x.y with MESH_AGENT_DATAPLANE=wireguard) or use mTLS/TLS when available (see docs/runbooks/firewall.md).`
     }
 }
 
@@ -118,11 +128,20 @@ export function isLoopbackHost(host: string): boolean {
  */
 export function resolvePeerDoorBind(input: PeerDoorInput): PeerDoorPlan {
     const configured = input.bindAddress?.trim() ?? ''
+    const development = input.nodeEnv === 'development'
+    const plaintextDevRefusal = (address: string): PeerDoorRefusedError =>
+        new PeerDoorRefusedError(address, 'plaintext-dev-only', input.nodeEnv)
 
     if (configured === '') {
         if (!input.allowPlaintext)
             return { host: LOOPBACK_HOST, exposure: 'loopback' }
         const lan = input.lanAddress?.trim() ?? ''
+        if (!development)
+            throw plaintextDevRefusal(
+                lan === '' || WILDCARDS.has(lan)
+                    ? '(default LAN address)'
+                    : lan
+            )
         return lan === '' || WILDCARDS.has(lan)
             ? { host: LOOPBACK_HOST, exposure: 'loopback' }
             : { host: lan, exposure: 'plaintext' }
@@ -131,6 +150,7 @@ export function resolvePeerDoorBind(input: PeerDoorInput): PeerDoorPlan {
     if (WILDCARDS.has(configured)) {
         if (!input.allowPlaintext)
             throw new PeerDoorRefusedError(configured, 'wildcard')
+        if (!development) throw plaintextDevRefusal(configured)
         return { host: configured, exposure: 'plaintext' }
     }
 
@@ -146,10 +166,12 @@ export function resolvePeerDoorBind(input: PeerDoorInput): PeerDoorPlan {
     if (isIP(configured) === 0) {
         if (!input.allowPlaintext)
             throw new PeerDoorRefusedError(configured, 'hostname')
+        if (!development) throw plaintextDevRefusal(configured)
         return { host: configured, exposure: 'plaintext' }
     }
 
     if (!input.allowPlaintext)
         throw new PeerDoorRefusedError(configured, 'plaintext')
+    if (!development) throw plaintextDevRefusal(configured)
     return { host: configured, exposure: 'plaintext' }
 }

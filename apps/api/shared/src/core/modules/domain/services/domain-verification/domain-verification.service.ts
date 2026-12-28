@@ -6,7 +6,10 @@ import { Context, Effect } from 'effect'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { DatabasePort, type StorageFailure } from '../../../database/storage'
-import { ProjectDomainNotFoundError, VerificationAttemptError } from '../../errors'
+import {
+    ProjectDomainNotFoundError,
+    VerificationAttemptError,
+} from '../../errors'
 
 import type {
     VerificationInstructions,
@@ -374,9 +377,6 @@ export class DomainVerificationService extends Context.Service<
             DomainVerificationServiceShape['autoVerifyPendingDomains']
         > {
             return Effect.gen({ self: this }, function* () {
-                yield* Effect.logInfo(
-                    'Running auto-verification for pending domains...'
-                )
                 const candidates = yield* this.projectDomains.findPending()
                 const now = Date.now()
                 // `findPending` returns pending AND failed rows; back off per row instead of skipping failed forever.
@@ -396,28 +396,43 @@ export class DomainVerificationService extends Context.Service<
                             : PENDING_RETRY_MS
                     return now - last >= interval
                 })
+                if (pending.length === 0) {
+                    yield* Effect.logDebug(
+                        `Auto-verification idle: 0 due domains (of ${String(candidates.length)} pending)`
+                    )
+                    return
+                }
                 yield* Effect.logInfo(
-                    `Found ${String(pending.length)} due domains to verify (of ${String(candidates.length)})`
+                    `Auto-verification: ${String(pending.length)} due domains to verify (of ${String(candidates.length)} pending)`
                 )
+                let verified = 0
+                let failed = 0
+                let errors = 0
                 yield* Effect.forEach(pending, (domain) =>
                     this.verifyProjectDomain(domain.projectId, domain.id).pipe(
-                        Effect.tap((result) =>
-                            result.success
-                                ? Effect.logInfo(
-                                      `Auto-verified domain: ${domain.domain}`
-                                  )
-                                : Effect.logDebug(
-                                      `Auto-verification failed for ${domain.domain}: ${result.message}`
-                                  )
-                        ),
-                        Effect.catch((error) =>
-                            Effect.logError(
+                        Effect.tap((result) => {
+                            if (result.success) {
+                                verified += 1
+                                return Effect.logInfo(
+                                    `Auto-verified domain: ${domain.domain}`
+                                )
+                            }
+                            failed += 1
+                            return Effect.logDebug(
+                                `Auto-verification failed for ${domain.domain}: ${result.message}`
+                            )
+                        }),
+                        Effect.catch((error) => {
+                            errors += 1
+                            return Effect.logError(
                                 `Auto-verification error for domain ${domain.domain}: ${error.message}`
                             )
-                        )
+                        })
                     )
                 )
-                yield* Effect.logInfo('Auto-verification completed')
+                yield* Effect.logDebug(
+                    `Auto-verification completed: ${String(verified)} verified, ${String(failed)} failed, ${String(errors)} errors`
+                )
             }).pipe(
                 Effect.catch((error) =>
                     Effect.logError(

@@ -10,6 +10,9 @@ export type UpgradeServiceRecord = {
     version: string
     image: string
     migration?: string | null
+    /** Split-database selection persisted for this planned service, so apply and
+     *  rollback do not depend on ambient env. Absent on rows written before it. */
+    split?: boolean
 }
 
 /**

@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 /**
  * The typed client to the project service's TEMPLATE contract, as one Effect key.
@@ -18,5 +18,5 @@ import type { ServiceClientRegistry } from '@/clients/service-registry'
  */
 export class TemplateClientsPort extends Context.Service<
     TemplateClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/TemplateClientsPort') {}

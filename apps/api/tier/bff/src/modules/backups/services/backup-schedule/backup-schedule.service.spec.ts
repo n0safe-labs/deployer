@@ -5,7 +5,8 @@ import type {
     PlatformBackupRunRow,
     PlatformBackupScheduleRow,
 } from '@deployer/schema/global/platform/platform-backup'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { BackupRunRepository } from '../../repositories/backup-run.repository'
 import { BackupScheduleRepository } from '../../repositories/backup-schedule.repository'
@@ -107,7 +108,11 @@ async function harness(input: Harness = {}) {
         return effect.pipe(
             Effect.provideService(BackupScheduleRepository, schedules as never),
             Effect.provideService(BackupRunRepository, runs as never),
-            Effect.provideService(DatabasePort, {} as never)
+            Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
         ) as Effect.Effect<A, E>
     }
     return {
@@ -173,7 +178,11 @@ describe('BackupScheduleService', () => {
                 Effect.provideService(BackupScheduleRepository, {
                     read: () => Effect.succeed(scheduleRow()),
                 } as never),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
             )
         )
 

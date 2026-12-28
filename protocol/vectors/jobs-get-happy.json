@@ -1,0 +1,29 @@
+{
+  "name": "jobs-get-happy",
+  "description": "jobs.get returns one app job of the token's service. Real mode expects a job row with id job-1 visible to the token's service.",
+  "procedure": "jobs.get",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/jobs/job-1",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "id": "job-1"
+    }
+  }
+}

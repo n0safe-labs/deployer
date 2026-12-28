@@ -10,12 +10,13 @@ import type {
     RunbookRow,
 } from '@deployer/schema/global/runtime/runbook'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { resolveSwarmServiceName } from '../../../../deployment/services/deployment-scale/deployment-scale.service'
+import type { DeploymentServiceShape } from '../../../../deployment/services/deployment/deployment.service'
 import {
     RunbookRepository,
     type RunbookDeploymentSummary,
-    type RunbookRepositoryRequirements,
 } from '../../repositories/runbook.repository'
 import { RunbookDeploymentPort } from '../../runbook.ports'
 import {
@@ -54,11 +55,20 @@ import {
  * remaining actions are recorded as `skipped`, never omitted.
  */
 
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
+
 type Requirements =
     | RunbookRepository
-    | RunbookRepositoryRequirements
+    | DatabasePort
     | RunbookDeploymentPort
     | DockerEngine
+    | RequirementsOf<
+          ReturnType<DeploymentServiceShape['triggerDeploymentAsSystem']>
+      >
+    | RequirementsOf<
+          ReturnType<DeploymentServiceShape['rollbackDeployment']>
+      >
 
 export type RunbookExecutorShape = {
     /**

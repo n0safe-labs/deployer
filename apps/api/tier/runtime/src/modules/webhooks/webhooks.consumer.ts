@@ -1,7 +1,5 @@
 import { Effect } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
 import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 
@@ -22,10 +20,6 @@ export function registerWebhookEventConsumer(
 ): Effect.Effect<void, unknown> {
     return consumers.register({
         name: WEBHOOK_EVENT_CONSUMER_NAME,
-        handle: (event: CoreDomainEventEnvelope) =>
-            fromAbortable(
-                (signal) => dispatcher.record(event, signal),
-                (error) => error
-            ),
+        handle: (event: CoreDomainEventEnvelope) => dispatcher.record(event),
     })
 }

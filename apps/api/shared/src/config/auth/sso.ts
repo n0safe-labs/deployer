@@ -1,13 +1,59 @@
 import { Logger } from '@nestjs/common'
 import { eq } from 'drizzle-orm'
 
-import { openSsoSecret, type SsoProviderConfig } from '@deployer/auth/server'
+import {
+    openSsoSecret,
+    SsoSecretUnreadable,
+    type SsoProviderConfig,
+} from '@deployer/auth/server'
 import { ssoProviders } from '@deployer/schema/global/identity/sso'
 
-import type { AnyRelations } from 'drizzle-orm'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { openLegacySsoSecret } from './sso-legacy'
+
+import type { AuthDatabase } from './database'
 
 const logger = new Logger('SsoProviders')
+
+export type SsoSecretKeys = {
+    /** `sso` purpose ring (current + previous): envelopes sealed with the SSO purpose key. */
+    readonly sso: readonly string[]
+    /** `session` purpose ring: current v2 envelopes were sealed with session purpose material. */
+    readonly session: readonly string[]
+    /** `sso-legacy` projection keys: pre-v2 envelopes sealed with the raw root secret. */
+    readonly legacy: readonly string[]
+}
+
+/**
+ * Open an SSO client secret, trying the sso purpose keys, then the session purpose ring, then the documented
+ * legacy compatibility key. The first envelope that authenticates wins; no key or value is logged or leaked.
+ */
+export function openSsoSecretWithKeys(
+    sealed: string,
+    keys: SsoSecretKeys
+): string {
+    for (const key of keys.sso) {
+        try {
+            return openSsoSecret(key, sealed)
+        } catch {
+            // try the next candidate
+        }
+    }
+    for (const key of keys.session) {
+        try {
+            return openSsoSecret(key, sealed)
+        } catch {
+            // try the next candidate
+        }
+    }
+    for (const key of keys.legacy) {
+        try {
+            return openLegacySsoSecret(key, sealed)
+        } catch {
+            // try the next candidate
+        }
+    }
+    throw new SsoSecretUnreadable('cannot open with available keys')
+}
 
 /**
  * Read the enabled SSO/OIDC providers for the auth runtime (`SEC-080`).
@@ -16,9 +62,9 @@ const logger = new Logger('SsoProviders')
  * async module factory that builds the instance. A row whose sealed secret cannot be opened is SKIPPED and logged: one
  * rotated-away provider must not take password/passkey sign-in down with it.
  */
-export async function loadSsoProviders<TSchema extends AnyRelations>(
-    database: NodePgDatabase<TSchema>,
-    platformSecret: string
+export async function loadSsoProviders(
+    database: AuthDatabase,
+    keys: SsoSecretKeys
 ): Promise<SsoProviderConfig[]> {
     let rows: (typeof ssoProviders.$inferSelect)[]
     try {
@@ -52,9 +98,9 @@ export async function loadSsoProviders<TSchema extends AnyRelations>(
                     ? {}
                     : { userInfoUrl: row.userInfoUrl }),
                 clientId: row.clientId,
-                clientSecret: openSsoSecret(
-                    platformSecret,
-                    row.clientSecretSealed
+                clientSecret: openSsoSecretWithKeys(
+                    row.clientSecretSealed,
+                    keys
                 ),
                 scopes: row.scopes,
                 emailDomains: row.emailDomains,
@@ -67,7 +113,7 @@ export async function loadSsoProviders<TSchema extends AnyRelations>(
             })
         } catch {
             logger.warn(
-                `SSO provider "${row.providerId}" was skipped: its sealed client secret cannot be opened with this node's platform secret`
+                `SSO provider "${row.providerId}" was skipped: its sealed client secret cannot be opened with available keys`
             )
         }
     }

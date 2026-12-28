@@ -12,10 +12,11 @@ import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/
 import { PlatformConfigService } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
-import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
+import { ServiceClients, type ServiceClientRegistry } from '@deployer/shared/server'
 
 import { ProvidersModule } from '@/modules/providers/providers.module'
 
+import { AppInstancesInternalController } from './controllers/app-instances-internal.controller'
 import { PlatformManagedWebController } from './controllers/platform-managed-web.controller'
 import { PlatformController } from './controllers/platform.controller'
 import {
@@ -44,7 +45,11 @@ export class PlatformModule extends createModuleContext({
         ProvidersModule,
         EnvModule,
     ],
-    controllers: [PlatformController, PlatformManagedWebController],
+    controllers: [
+        PlatformController,
+        PlatformManagedWebController,
+        AppInstancesInternalController,
+    ],
     providers: [
         { provide: PlatformEnvPort, useExisting: EnvService },
         { provide: PlatformHostnamesPort, useExisting: HostnameService },
@@ -53,9 +58,9 @@ export class PlatformModule extends createModuleContext({
             // The orchestrator is the supervisor host; fleet only asks it for
             // the process state and the converge action.
             provide: ManagedWebSupervisorPort,
-            useFactory: (clients: ServiceClientShape) =>
+            useFactory: (clients: ServiceClientRegistry) =>
                 new OrchestratorManagedWebSupervisor(clients),
-            inject: [ServiceClient],
+            inject: [ServiceClients],
         },
         { provide: PlatformRefresherPort, useExisting: TraefikConfigRefresher },
         {

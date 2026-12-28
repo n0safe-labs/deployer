@@ -46,7 +46,7 @@ import {
     deploymentContract,
 } from '@deployer/runtime-contracts'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
-import { ServiceClient } from '@deployer/shared/server'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
 import {
@@ -60,7 +60,7 @@ import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
+import { projectTransaction } from '@project/core/database/project-db'
 
 import {
     TemplateStore,
@@ -98,6 +98,7 @@ import {
 import { TEMPLATE_VERSION_MANIFESTS } from '../template-version-manifests'
 
 import type { ContractRouterClient } from '@orpc/contract'
+import type { EffectClient } from '@orpc/effect'
 
 export type TemplateServiceShape = TemplateServiceImpl
 
@@ -142,25 +143,6 @@ function configInvalid(
 const RUNTIME_PROVISION_TIMEOUT_MS = 10_000
 /** The cleanup leg: enough to delete a managed database, still bounded. */
 const RUNTIME_COMPENSATION_TIMEOUT_MS = 4_000
-
-/**
- * The effect client for a call that must carry the caller's credentials.
- *
- * ── WHY THIS SHAPE ──────────────────────────────────────────────────────────
- * `ServiceClient.effectClientFor` is the deadline/cancellation-capable client, but
- * it has no header variant, and runtime's procedures authenticate the forwarded
- * caller. `createEffectClient` itself is exactly this `Effect.tryPromise` with the
- * fiber's `AbortSignal`, so interruption aborts the underlying HTTP call here too;
- * the call site adds the deadline with `Effect.timeoutOrElse`.
- */
-function callRuntime<A>(
-    call: (options: { signal: AbortSignal }) => Promise<A>
-): Effect.Effect<A, unknown> {
-    return Effect.tryPromise({
-        try: (signal) => call({ signal }),
-        catch: (cause) => cause,
-    })
-}
 
 /** A cause's message, for a log line only. Never put this in a public refusal. */
 function causeText(cause: unknown): string {
@@ -914,8 +896,7 @@ export class TemplateServiceImpl {
             const projectService = yield* ProjectService
             const serviceService = yield* ServiceService
             const access = yield* ProjectAccessService
-            const clients = yield* ServiceClient
-            const database = yield* ProjectDb
+            const clients = yield* ServiceClients
 
             const template = yield* store.findById(input.templateId)
             if (template === null)
@@ -1156,91 +1137,116 @@ export class TemplateServiceImpl {
             // runtime call runs AFTER it: the runtime service reads the service row
             // on its own connection, so an uncommitted row would be invisible (and
             // the managed-database FK would not see it).
-            const { installation, serviceId } = yield* database
-                .transaction(
-                    Effect.gen(function* () {
-                        const environments =
-                            yield* projects.findEnvironmentsByProject(
-                                project.id
-                            )
-                        const environment =
-                            environments.find(
-                                (candidate) =>
-                                    candidate.name === input.environment
-                            ) ??
-                            (yield* projects.createEnvironment({
-                                projectId: project.id,
-                                name: input.environment,
-                                kind:
-                                    input.environment === 'preview'
-                                        ? 'preview'
-                                        : 'stable',
-                                type: input.environment,
-                                createdBy: requesterId,
-                            }))
-
-                        const service = yield* serviceService.createService(
-                            create,
-                            requesterId
-                        )
-                        yield* projects.upsertServiceEnvironmentLink({
-                            serviceId: service.id,
-                            environmentId: environment.id,
-                            isEnabled: true,
-                        })
-                        const installation = yield* store.createInstallation({
-                            template: selected,
-                            install: input,
+            const { installation, serviceId } = yield* projectTransaction(() =>
+                Effect.gen(function* () {
+                    const environments =
+                        yield* projects.findEnvironmentsByProject(project.id)
+                    const environment =
+                        environments.find(
+                            (candidate) => candidate.name === input.environment
+                        ) ??
+                        (yield* projects.createEnvironment({
                             projectId: project.id,
-                            environmentId: environment.id,
-                            serviceId: service.id,
+                            name: input.environment,
+                            kind:
+                                input.environment === 'preview'
+                                    ? 'preview'
+                                    : 'stable',
+                            type: input.environment,
                             createdBy: requesterId,
-                        })
-                        return { installation, serviceId: service.id }
-                    })
-                )
-                .pipe(
-                    Effect.onError(() =>
-                        projectWasCreated
-                            ? Effect.ignore(projects.delete(project.id))
-                            : Effect.void
+                        }))
+
+                    const service = yield* serviceService.createService(
+                        create,
+                        requesterId
                     )
+                    yield* projects.upsertServiceEnvironmentLink({
+                        serviceId: service.id,
+                        environmentId: environment.id,
+                        isEnabled: true,
+                    })
+                    const installation = yield* store.createInstallation({
+                        template: selected,
+                        install: input,
+                        projectId: project.id,
+                        environmentId: environment.id,
+                        serviceId: service.id,
+                        createdBy: requesterId,
+                    })
+                    return { installation, serviceId: service.id }
+                })
+            ).pipe(
+                Effect.onError(() =>
+                    projectWasCreated
+                        ? Effect.ignore(projects.delete(project.id))
+                        : Effect.void
                 )
+            )
 
             const provision: Effect.Effect<
                 { deploymentId: string | null },
                 ProjectInvalid,
-                ServiceClient | HttpRequest
+                ServiceClients | HttpRequest
             > = Effect.gen({ self: this }, function* () {
                 if (declared.kind === 'database') {
                     const headers = yield* forwardedAuthHeaders()
-                    const runtime = clients.clientForWithHeaders(
+                    const runtime = clients.bindEffectWithHeaders(
                         'runtime',
                         databaseContract,
                         () => headers
                     )
-                    yield* callRuntime((options) =>
-                        runtime.create(
-                            {
-                                projectId: project.id,
-                                serviceId,
-                                name,
-                                engine: declared.config.engine,
-                                image: declared.config.image,
-                                databaseName: declared.config.databaseName,
-                                username: declared.config.username,
-                                publicPortTimeoutSeconds:
-                                    input.publicPortTimeoutSeconds,
-                            },
-                            options
+                    yield* runtime
+                        .create({
+                            projectId: project.id,
+                            serviceId,
+                            name,
+                            engine: declared.config.engine,
+                            image: declared.config.image,
+                            databaseName: declared.config.databaseName,
+                            username: declared.config.username,
+                            publicPortTimeoutSeconds:
+                                input.publicPortTimeoutSeconds,
+                        })
+                        .pipe(
+                            Effect.timeoutOrElse({
+                                duration: this.runtimeTimeoutMs,
+                                orElse: () =>
+                                    Effect.fail(
+                                        new ProjectInvalid({
+                                            reason: `The managed database did not answer within ${String(this.runtimeTimeoutMs)} ms; the install is being rolled back`,
+                                        })
+                                    ),
+                            }),
+                            Effect.mapError((cause) =>
+                                cause instanceof ProjectInvalid
+                                    ? cause
+                                    : new ProjectInvalid({
+                                          reason: `The managed database could not be provisioned: ${causeText(cause)}`,
+                                      })
+                            )
                         )
-                    ).pipe(
+                    return { deploymentId: null as string | null }
+                }
+                if (!input.deploy)
+                    return { deploymentId: null as string | null }
+                const headers = yield* forwardedAuthHeaders()
+                const runtime = clients.bindEffectWithHeaders(
+                    'runtime',
+                    deploymentContract,
+                    () => headers
+                )
+                const triggered = yield* runtime
+                    .trigger({
+                        serviceId,
+                        environment: input.environment,
+                    })
+                    .pipe(
                         Effect.timeoutOrElse({
                             duration: this.runtimeTimeoutMs,
                             orElse: () =>
                                 Effect.fail(
                                     new ProjectInvalid({
-                                        reason: `The managed database did not answer within ${String(this.runtimeTimeoutMs)} ms; the install is being rolled back`,
+                                        reason: `The deployment trigger did not answer within ${String(this.runtimeTimeoutMs)} ms; the install is being rolled back`,
                                     })
                                 ),
                         }),
@@ -1248,46 +1254,10 @@ export class TemplateServiceImpl {
                             cause instanceof ProjectInvalid
                                 ? cause
                                 : new ProjectInvalid({
-                                      reason: `The managed database could not be provisioned: ${causeText(cause)}`,
+                                      reason: `The deployment could not be triggered: ${causeText(cause)}`,
                                   })
                         )
                     )
-                    return { deploymentId: null as string | null }
-                }
-                if (!input.deploy)
-                    return { deploymentId: null as string | null }
-                const headers = yield* forwardedAuthHeaders()
-                const runtime = clients.clientForWithHeaders(
-                    'runtime',
-                    deploymentContract,
-                    () => headers
-                )
-                const triggered = yield* callRuntime((options) =>
-                    runtime.trigger(
-                        {
-                            serviceId,
-                            environment: input.environment,
-                        },
-                        options
-                    )
-                ).pipe(
-                    Effect.timeoutOrElse({
-                        duration: this.runtimeTimeoutMs,
-                        orElse: () =>
-                            Effect.fail(
-                                new ProjectInvalid({
-                                    reason: `The deployment trigger did not answer within ${String(this.runtimeTimeoutMs)} ms; the install is being rolled back`,
-                                })
-                            ),
-                    }),
-                    Effect.mapError((cause) =>
-                        cause instanceof ProjectInvalid
-                            ? cause
-                            : new ProjectInvalid({
-                                  reason: `The deployment could not be triggered: ${causeText(cause)}`,
-                              })
-                    )
-                )
                 return { deploymentId: triggered.deploymentId }
             })
 
@@ -1346,13 +1316,12 @@ export class TemplateServiceImpl {
     }): Effect.Effect<
         void,
         TemplateInstallCompensationFailed,
-        | ServiceClient
+        | ServiceClients
         | HttpRequest
         | DatabasePort
         | TemplateStore
         | ProjectStore
         | ServiceStore
-        | ProjectDb
     > {
         return Effect.gen({ self: this }, function* () {
             const store = yield* TemplateStore
@@ -1360,9 +1329,9 @@ export class TemplateServiceImpl {
             const services = yield* ServiceStore
 
             if (args.kind === 'database') {
-                const clients = yield* ServiceClient
+                const clients = yield* ServiceClients
                 const headers = yield* forwardedAuthHeaders()
-                const runtime = clients.clientForWithHeaders(
+                const runtime = clients.bindEffectWithHeaders(
                     'runtime',
                     databaseContract,
                     () => headers
@@ -1397,25 +1366,20 @@ export class TemplateServiceImpl {
                 const found = lookup.value
                 if (found !== null) {
                     const removed = yield* Effect.exit(
-                        callRuntime(async (options) => {
+                        Effect.gen(function* () {
                             // C08: a delete needs the one-shot plan token first;
                             // a refused plan (dependents) fails the compensation
                             // honestly instead of deleting around it.
-                            const plan = await runtime.deletePlan(
-                                { params: { id: found.id } },
-                                options
-                            )
-                            return runtime.delete(
-                                {
-                                    params: { id: found.id },
-                                    body: {
-                                        confirmationToken:
-                                            plan.confirmationToken,
-                                        keepVolume: true,
-                                    },
+                            const plan = yield* runtime.deletePlan({
+                                params: { id: found.id },
+                            })
+                            return yield* runtime.delete({
+                                params: { id: found.id },
+                                body: {
+                                    confirmationToken: plan.confirmationToken,
+                                    keepVolume: true,
                                 },
-                                options
-                            )
+                            })
                         }).pipe(
                             Effect.timeoutOrElse({
                                 duration: this.compensationTimeoutMs,
@@ -1463,38 +1427,35 @@ export class TemplateServiceImpl {
 
     /** The managed database this service owns, if the runtime already created it. */
     private findManagedDatabaseForService(
-        runtime: ContractRouterClient<typeof databaseContract>,
+        runtime: EffectClient<ContractRouterClient<typeof databaseContract>>,
         projectId: string,
         serviceId: string
     ): Effect.Effect<{ readonly id: string } | null, unknown> {
         return Effect.gen({ self: this }, function* () {
-            const page = yield* callRuntime((options) =>
-                runtime.list(
-                    {
-                        query: {
-                            limit: 100,
-                            offset: 0,
-                            filter: {
-                                projectId: {
-                                    operator: 'eq' as const,
-                                    value: projectId,
-                                },
+            const page = yield* runtime
+                .list({
+                    query: {
+                        limit: 100,
+                        offset: 0,
+                        filter: {
+                            projectId: {
+                                operator: 'eq' as const,
+                                value: projectId,
                             },
                         },
                     },
-                    options
-                )
-            ).pipe(
-                Effect.timeoutOrElse({
-                    duration: this.compensationTimeoutMs,
-                    orElse: () =>
-                        Effect.fail(
-                            new Error(
-                                'The managed database list did not answer'
-                            )
-                        ),
                 })
-            )
+                .pipe(
+                    Effect.timeoutOrElse({
+                        duration: this.compensationTimeoutMs,
+                        orElse: () =>
+                            Effect.fail(
+                                new Error(
+                                    'The managed database list did not answer'
+                                )
+                            ),
+                    })
+                )
             const match = page.data.find((row) => row.serviceId === serviceId)
             return match === undefined ? null : { id: match.id }
         })
@@ -1508,7 +1469,7 @@ export class TemplateServiceImpl {
         store: TemplateStoreShape,
         installationId: string,
         databaseId: string | null
-    ): Effect.Effect<void, never, DatabasePort | ProjectDb> {
+    ): Effect.Effect<void, never, DatabasePort> {
         return Effect.ignore(
             store.markInstallationFailed(installationId, {
                 stage: 'managed-database-delete',

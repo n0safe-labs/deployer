@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
 import { getAuthUrl, getBaseApiUrl } from '@/lib/api/api-url'
+import { createLogger } from '@/lib/system/logger'
 
 import { isPublicPath } from '../utils/matcher/matcher'
 import { signInRedirectUrl } from '../utils/redirects/redirects'
@@ -38,6 +39,70 @@ import type {
  * tree and the capability model (`useCan`/contract access metadata) differs
  * from role-name checks.
  */
+
+const log = createLogger('auth-gate')
+const SESSION_ENDPOINT_PATH = '/api/auth/get-session'
+
+let lastSessionFailure: string | undefined
+
+/** Test hook: reset the module-level session failure transition state. */
+export function resetSessionCheckLogState(): void {
+    lastSessionFailure = undefined
+}
+
+function errorNameOf(error: unknown): string {
+    return error instanceof Error ? error.name : typeof error
+}
+
+function errorMetaOf(error: unknown): {
+    errorName: string
+    causeName?: string
+} {
+    const errorName = errorNameOf(error)
+    if (!(error instanceof Error)) return { errorName }
+    const cause = (error as Error & { cause?: unknown }).cause
+    if (
+        typeof cause === 'object' &&
+        cause !== null &&
+        'name' in cause &&
+        typeof (cause as { name?: unknown }).name === 'string'
+    ) {
+        return { errorName, causeName: (cause as { name: string }).name }
+    }
+    return { errorName }
+}
+
+/**
+ * Detail for a transient session-check failure. Repeats of the same failure are
+ * DEBUG (the request-level fail-open warning already fires); a new failure kind
+ * or a failure after a resolved check warns once so production keeps the cause.
+ */
+function logSessionCheckFailure(fields: {
+    errorName: string
+    errorReason: string
+    status?: number | null
+    causeName?: string
+}): void {
+    const data = {
+        method: 'GET',
+        pathname: SESSION_ENDPOINT_PATH,
+        session: 'transient-error',
+        decision: 'fail-open',
+        errorName: fields.errorName,
+        errorReason: fields.errorReason,
+        ...(fields.status === undefined ? {} : { status: fields.status }),
+        ...(fields.causeName === undefined
+            ? {}
+            : { causeName: fields.causeName }),
+    }
+    const key = `${fields.errorReason}:${fields.errorName}:${fields.status ?? ''}`
+    if (key === lastSessionFailure) {
+        log.debug('session check failed', data)
+        return
+    }
+    lastSessionFailure = key
+    log.warn('session check failed', data)
+}
 
 export type SessionState =
     'valid' | 'invalid' | 'transient-error' | 'not-checked'
@@ -107,12 +172,22 @@ export type SessionChecker = (
 export async function checkSessionWithApi(
     cookieHeader: string
 ): Promise<ResolvedSessionState> {
-    if (getBaseApiUrl().trim() === '') return 'transient-error'
+    if (getBaseApiUrl().trim() === '') {
+        logSessionCheckFailure({
+            errorName: 'MissingApiBaseUrl',
+            errorReason: 'missing-api-base',
+        })
+        return 'transient-error'
+    }
     let url: string
     try {
         url = getAuthUrl('/get-session')
         new URL(url)
-    } catch {
+    } catch (error) {
+        logSessionCheckFailure({
+            ...errorMetaOf(error),
+            errorReason: 'invalid-session-url',
+        })
         return 'transient-error'
     }
     try {
@@ -122,22 +197,45 @@ export async function checkSessionWithApi(
             signal: AbortSignal.timeout(3_000),
         })
         if (response.status === 401 || response.status === 403) {
+            lastSessionFailure = undefined
             return 'invalid'
         }
-        if (!response.ok) return 'transient-error'
+        if (!response.ok) {
+            logSessionCheckFailure({
+                errorName: 'SessionHttpError',
+                errorReason: 'non-ok-status',
+                status: response.status,
+            })
+            return 'transient-error'
+        }
 
         let body: unknown
         try {
             body = await response.json()
-        } catch {
+        } catch (error) {
+            logSessionCheckFailure({
+                ...errorMetaOf(error),
+                errorReason: 'invalid-json',
+                status: response.status,
+            })
             return 'transient-error'
         }
         if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+            logSessionCheckFailure({
+                errorName: 'InvalidSessionBody',
+                errorReason: 'invalid-body',
+                status: response.status,
+            })
             return 'transient-error'
         }
         const user = (body as { user?: unknown }).user
+        lastSessionFailure = undefined
         return user !== null && user !== undefined ? 'valid' : 'invalid'
-    } catch {
+    } catch (error) {
+        logSessionCheckFailure({
+            ...errorMetaOf(error),
+            errorReason: 'fetch-failed',
+        })
         return 'transient-error'
     }
 }
@@ -161,11 +259,13 @@ export function createWithAuth(
             const hasCookie = hasSessionCookie(cookieHeader)
 
             let session: SessionState = 'not-checked'
+            let errorName: string | undefined
             if (hasCookie) {
                 try {
                     session = await checkSession(cookieHeader ?? '')
-                } catch {
+                } catch (error) {
                     session = 'transient-error'
+                    errorName = errorNameOf(error)
                 }
             }
 
@@ -174,8 +274,35 @@ export function createWithAuth(
                 hasSessionCookie: hasCookie,
                 session,
             })
-            if (decision === 'allow') return next(req, ctx)
+            if (decision === 'allow') {
+                if (hasCookie) {
+                    if (session === 'valid') {
+                        log.debug('auth gate decision', {
+                            pathname,
+                            decision,
+                            session,
+                        })
+                    } else if (session === 'transient-error') {
+                        log.warn('auth gate fail-open', {
+                            pathname,
+                            decision,
+                            session,
+                            errorName:
+                                errorName ?? 'TransientSessionError',
+                        })
+                    }
+                }
+                return next(req, ctx)
+            }
 
+            log.info('auth gate decision', {
+                pathname,
+                decision,
+                session,
+                errorName:
+                    errorName ??
+                    (hasCookie ? undefined : 'MissingSessionCookie'),
+            })
             return NextResponse.redirect(
                 signInRedirectUrl(req, `${pathname}${search}`)
             )

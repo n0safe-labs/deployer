@@ -1,13 +1,14 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { postJson } from '../http/http'
+
 import {
     discordAdapter,
     slackAdapter,
     signWebhookPayload,
     webhookAdapter,
 } from './adapters'
-import { postJson } from '../http/http'
 
 import type { ChannelTarget, NotificationMessage } from '../../types'
 

@@ -1,0 +1,32 @@
+{
+  "name": "error-jobs-runs-limit-zero",
+  "description": "jobs.listRuns rejects limit=0 below the minimum of 1 with 400 BAD_REQUEST.",
+  "procedure": "jobs.listRuns",
+  "category": "error",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/jobs/job-1/runs",
+    "query": {
+      "limit": 0
+    },
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 400,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "BAD_REQUEST"
+    }
+  }
+}

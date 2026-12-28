@@ -29,58 +29,6 @@ export type EmitEvent = (
 ) => void
 
 /**
- * Run a single step with automatic `step_detail` / `start` / `complete` / `fail`
- * semantics.
- *
- * - Emits a `step_detail` event so the UI learns about this step
- *   dynamically — no hardcoded templates needed on the frontend.
- * - Updates the tracker with `start()`.
- * - Exposes a `stepLog` helper to the body that both appends to the
- *   tracker AND emits a `log` event through the event service.
- * - On success, calls `complete()` and emits a fresh `snapshot`.
- * - On failure, calls `fail()`, emits a fresh `snapshot`, and re-throws
- *   so the orchestration layer can dispatch the terminal `error` event.
- *
- * The body callback is the only place the actual work happens. This
- * keeps the detail/start/log/complete/fail dance in ONE place and
- * removes a class of "forgot to call complete" bugs. The body can be
- * sync or async — both are awaited transparently.
- */
-export async function runStep<T>(
-    tracker: SetupStepTracker,
-    emit: EmitEvent,
-    stepId: SetupStepId,
-    title: string,
-    body: (log: (line: string) => void) => T | Promise<T>,
-    description?: string
-): Promise<T> {
-    // Tell the UI about this step before it starts running, so it
-    // can create a placeholder task immediately.
-    emit(tracker.stepDetailEvent(stepId, title, description ?? title))
-    tracker.start(stepId, title, description)
-    emit(tracker.snapshot())
-
-    const stepLog = (line: string): void => {
-        tracker.log(stepId, line)
-        const event = tracker.logEvent(stepId, line)
-        if (event) emit(event)
-    }
-
-    try {
-        const result = await body(stepLog)
-        tracker.complete(stepId)
-        emit(tracker.snapshot())
-        return result
-    } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err)
-        stepLog(`❌ ${message}`)
-        tracker.fail(stepId, message)
-        emit(tracker.snapshot())
-        throw err
-    }
-}
-
-/**
  * The set of step IDs the local bootstrap flow owns. Used to type
  * the local service so a typo at any call site is a compile error.
  */
@@ -169,12 +117,10 @@ export function slugify(value: string): string {
 }
 
 /**
- * `runStep` for an Effect body.
- *
- * Same detail/start/log/complete/fail dance, but the work is an Effect, so the body can `yield*`
- * whatever the runtime provides and the failure keeps its typed error — the Promise version can only
- * rethrow. `Effect.tapErrorCause` is what reports the failure to the tracker, so a defect is reported
- * too, not just an `Effect.fail`.
+ * Run one setup step with the automatic `step_detail` / `start` / `complete` / `fail`
+ * dance. The work is an Effect, so the body can `yield*` whatever the runtime provides
+ * and the failure keeps its typed error. `catchCause` reports a defect too, not just
+ * an `Effect.fail`, then re-fails with the original cause.
  */
 /** A step's log line, as an Effect so a body can `yield*` it like any other effectful call. */
 export type StepLog = (message: string) => Effect.Effect<void>

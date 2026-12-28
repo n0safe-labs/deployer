@@ -14,39 +14,40 @@
  * are declared here.
  */
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
-import {
-    createModuleContext,
-    EffectHost,
-    serviceLifecycle,
-} from '@deployer/nest-effect'
+import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CertificateInventoryService } from '@deployer/shared/core/modules/domain/certificates/certificate-inventory.service'
 import type { CertificateEventPublisher } from '@deployer/shared/core/modules/domain/certificates/certificate-inventory.service'
-import { DomainCertificateRepository } from '@deployer/shared/core/modules/domain/certificates/domain-certificate.repository'
 import type { DomainCertificateRepositoryShape } from '@deployer/shared/core/modules/domain/certificates/domain-certificate.repository'
-import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import type { ProjectDomainRepositoryShape } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { LocalEventOutboxDispatcherService } from '@deployer/shared/core/modules/events/outbox/local-event-outbox-dispatcher.service'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
 import { HostnameService } from '@deployer/shared/core/modules/platform-ingress/services/hostname/hostname.service'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { ProvidersModule } from '@/modules/providers/providers.module'
 
 import { ReachabilityController } from './controllers/reachability.controller'
+import {
+    DomainCertificatesAdapter,
+    ProjectDomainsAdapter,
+    type DomainCertificatesAdapterShape,
+    type ProjectDomainsAdapterShape,
+} from './adapters/project-peer.adapters'
 import { HostnamesPort, NodeAgentPort } from './reachability.ports'
 import { EdgeDnsService } from './services/edge-dns/edge-dns.service'
-import {
-    INGRESS_DNS_RECONCILER,
-    startIngressDnsReconciler,
-} from './services/ingress-dns-reconciler/ingress-dns-reconciler'
 import { IngressEdgeService } from './services/ingress-edge/ingress-edge.service'
-import {
-    MESH_HEALTH_MONITOR,
-    startMeshHealthMonitor,
-} from './services/mesh-health-monitor'
 import { NodeReachabilityService } from './services/node-reachability/node-reachability.service'
 
 import type { Context } from 'effect'
@@ -78,44 +79,52 @@ export class ReachabilityModule extends createModuleContext({
             useClass: NodeReachabilityService.live,
         },
         // The certificate inventory (NET-032): a real TLS probe per verified domain,
-        // one row per host, and the daily alert sweep.
+        // one row per host, and the daily alert sweep. The sweep is driven by the
+        // one-shot `certificate-inventory-refresh` worker task; no loop runs here.
+        // Project owns domains and certificates, so both adapters read/write them
+        // through its peer contract instead of opening project tables.
         {
-            provide: DomainCertificateRepository,
-            useFactory: () => new DomainCertificateRepository.live(),
+            provide: ProjectDomainsAdapter,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new ProjectDomainsAdapter.live(
+                    new PeerReads(services, secrets, 'svc-fleet')
+                ),
+            inject: [ServiceClients, PlatformSecret],
+        },
+        {
+            provide: DomainCertificatesAdapter,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new DomainCertificatesAdapter.live(
+                    new PeerReads(services, secrets, 'svc-fleet')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: CertificateInventoryService,
             useFactory: (
-                domains: ProjectDomainRepositoryShape,
-                certificates: DomainCertificateRepositoryShape,
+                domains: ProjectDomainsAdapterShape,
+                certificates: DomainCertificatesAdapterShape,
                 database: Context.Service.Shape<typeof DatabasePort>,
                 publisher: CertificateEventPublisher
             ) =>
                 new CertificateInventoryService.live(
-                    domains,
-                    certificates,
+                    domains as unknown as ProjectDomainRepositoryShape,
+                    certificates as DomainCertificateRepositoryShape,
                     database,
                     publisher
                 ),
             inject: [
-                ProjectDomainRepository,
-                DomainCertificateRepository,
+                ProjectDomainsAdapter,
+                DomainCertificatesAdapter,
                 DatabasePort,
                 LocalEventOutboxDispatcherService,
             ],
-        },
-        serviceLifecycle(CertificateInventoryService),
-        // Converges lane DNS on a cadence from when the module is built; stopped with the application.
-        {
-            provide: INGRESS_DNS_RECONCILER,
-            useFactory: startIngressDnsReconciler,
-            inject: [EffectHost],
-        },
-        // Watches the overlay's link state and enqueues `NET-064` events on transitions.
-        {
-            provide: MESH_HEALTH_MONITOR,
-            useFactory: startMeshHealthMonitor,
-            inject: [EffectHost],
         },
     ],
     exports: [
@@ -123,6 +132,8 @@ export class ReachabilityModule extends createModuleContext({
         HostnamesPort,
         NodeAgentPort,
         IngressEdgeService,
+        CertificateInventoryService,
+        EdgeDnsService,
         NodeReachabilityService,
     ],
 }) {}

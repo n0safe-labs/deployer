@@ -67,15 +67,15 @@ function fakeRepository() {
     const repository: MeteringRepositoryShape = {
         recordSamples: vi.fn((rows) => {
             samples.push(...rows)
-            return Promise.resolve(rows.length)
+            return Effect.succeed(rows.length)
         }),
-        listSamples: vi.fn(() => Promise.resolve([])),
-        upsertRollups: vi.fn(() => Promise.resolve(0)),
-        listRollups: vi.fn(() => Promise.resolve([])),
-        deleteSamplesBefore: vi.fn(() => Promise.resolve(0)),
-        deleteRollupsBefore: vi.fn(() => Promise.resolve(0)),
-        getProjectStorageBytes: vi.fn(() => Promise.resolve(null)),
-        getRegistryReclaimedBytes: vi.fn(() => Promise.resolve(0)),
+        listSamples: vi.fn(() => Effect.succeed([])),
+        upsertRollups: vi.fn(() => Effect.succeed(0)),
+        listRollups: vi.fn(() => Effect.succeed([])),
+        deleteSamplesBefore: vi.fn(() => Effect.succeed(0)),
+        deleteRollupsBefore: vi.fn(() => Effect.succeed(0)),
+        getProjectStorageBytes: vi.fn(() => Effect.succeed(null)),
+        getRegistryReclaimedBytes: vi.fn(() => Effect.succeed(0)),
     }
     return { repository, samples }
 }

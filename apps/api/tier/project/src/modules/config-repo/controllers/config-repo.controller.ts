@@ -1,7 +1,11 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import {
+    accessRequired,
+    accessSelf,
+    procedure,
+} from '@deployer/nest-effect'
 import { configRepoContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
@@ -10,11 +14,19 @@ import {
     isPlatformAdmin,
 } from '@deployer/shared/core/utils/actor.utils'
 
+import { Settings } from '@project/core/access/project.resources'
+
 import { ConfigRepoForbidden } from '../domain/config-repo.errors'
 import { ConfigRepoService } from '../services/config-repo.service'
 
-const DEFERRED =
-    'the config repository is platform-wide: there is no project id to check a grant on, and every write is refused for a non-operator in the handler'
+const SESSION_REASON =
+    'the config repository is platform-wide and carries no project scope; this read acts on the caller own session and every write requires a platform operator'
+
+const REVISION_REASON =
+    'the revision ledger is per-resource; the service loads the owning project and requires read membership before returning'
+
+const RESTORE_REASON =
+    'a restore is a config write; the service loads the owning project and requires admin membership before appending a revision'
 
 function assertOperator(context: Parameters<typeof actorFromContext>[0]) {
     const actor = actorFromContext(context)
@@ -30,8 +42,11 @@ function assertOperator(context: Parameters<typeof actorFromContext>[0]) {
  * The git-backed config repository's surface (FEAT-160).
  *
  * Reads (status, plan, drift, history, managed) need a session. Writes (apply,
- * rollback, sync) are operator work: a repository commit can change every
- * project on the platform, so it is not a per-project permission.
+ * rollback, sync, publishPreview, publish) are operator work: a repository
+ * commit can change every project on the platform, so it is not a per-project
+ * permission. The write declarations name `settings:manage`; `assertOperator`
+ * stays as defense in depth. Revisions/diff/restore are per-resource; the
+ * service loads the owning project and checks membership before answering.
  */
 @Controller()
 export class ConfigRepoController {
@@ -39,7 +54,12 @@ export class ConfigRepoController {
     status() {
         return procedure(configRepoContract.status)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* () {
                 const configRepo = yield* ConfigRepoService
                 return yield* configRepo.status()
@@ -50,7 +70,12 @@ export class ConfigRepoController {
     plan() {
         return procedure(configRepoContract.plan)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const configRepo = yield* ConfigRepoService
                 return yield* configRepo.plan(input.commit)
@@ -61,7 +86,8 @@ export class ConfigRepoController {
     apply() {
         return procedure(configRepoContract.apply)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            // The repository commit can change every project on the platform.
+            .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input, context }) {
                 const actor = assertOperator(context)
                 const configRepo = yield* ConfigRepoService
@@ -77,7 +103,8 @@ export class ConfigRepoController {
     rollback() {
         return procedure(configRepoContract.rollback)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            // The repository commit can change every project on the platform.
+            .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input, context }) {
                 const actor = assertOperator(context)
                 const configRepo = yield* ConfigRepoService
@@ -93,7 +120,12 @@ export class ConfigRepoController {
     drift() {
         return procedure(configRepoContract.drift)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const configRepo = yield* ConfigRepoService
                 return yield* configRepo.drift(input.commit)
@@ -104,7 +136,12 @@ export class ConfigRepoController {
     history() {
         return procedure(configRepoContract.history)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const configRepo = yield* ConfigRepoService
                 return { revisions: yield* configRepo.history(input.limit) }
@@ -116,8 +153,9 @@ export class ConfigRepoController {
         return procedure(configRepoContract.revisions)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    'the revision ledger is per-resource and the handler proves membership on the owning project'
+                accessSelf(
+                    REVISION_REASON,
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input, context }) {
@@ -132,8 +170,9 @@ export class ConfigRepoController {
         return procedure(configRepoContract.diff)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    'the revision ledger is per-resource and the handler proves membership on the owning project'
+                accessSelf(
+                    REVISION_REASON,
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input, context }) {
@@ -148,8 +187,9 @@ export class ConfigRepoController {
         return procedure(configRepoContract.restore)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    'a restore is a config write; the handler requires admin on the owning project and appends a new revision'
+                accessSelf(
+                    RESTORE_REASON,
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input, context }) {
@@ -163,7 +203,12 @@ export class ConfigRepoController {
     managed() {
         return procedure(configRepoContract.managed)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const configRepo = yield* ConfigRepoService
                 return yield* configRepo.managed(input)
@@ -174,7 +219,8 @@ export class ConfigRepoController {
     sync() {
         return procedure(configRepoContract.sync)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            // The repository commit can change every project on the platform.
+            .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input, context }) {
                 assertOperator(context)
                 const configRepo = yield* ConfigRepoService
@@ -186,7 +232,8 @@ export class ConfigRepoController {
     publishPreview() {
         return procedure(configRepoContract.publishPreview)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            // Publishing writes the repository that describes every project.
+            .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input, context }) {
                 assertOperator(context)
                 const configRepo = yield* ConfigRepoService
@@ -198,7 +245,8 @@ export class ConfigRepoController {
     publish() {
         return procedure(configRepoContract.publish)
             .use(requireAuth())
-            .use(accessDeferred(DEFERRED))
+            // Publishing writes the repository that describes every project.
+            .use(accessRequired(Settings.can('manage')))
             .effect(function* ({ input, context }) {
                 const actor = assertOperator(context)
                 const configRepo = yield* ConfigRepoService

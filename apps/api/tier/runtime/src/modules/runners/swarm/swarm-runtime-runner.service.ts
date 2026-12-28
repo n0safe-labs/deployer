@@ -446,37 +446,37 @@ export class SwarmRuntimeRunner extends Context.Service<
                         steps: input.steps,
                         startedAt,
                     })
-                    yield* Effect.tryPromise(() =>
-                        repository.mergeMetadata(input.deploymentId, {
+                    yield* repository
+                        .mergeMetadata(input.deploymentId, {
                             canary: window,
                         })
-                    ).pipe(Effect.ignore)
+                        .pipe(Effect.ignore)
                     yield* Effect.logInfo(
                         `Swarm canary step ${String(index + 1)}/${String(input.steps.length)}: sending ${String(step.weight)}% to ${input.newContainerName}`
                     )
                     const stepStarted = Date.now()
                     for (;;) {
-                        const record = yield* Effect.tryPromise(() =>
-                            repository.findById(input.deploymentId)
-                        ).pipe(
-                            Effect.catch(() =>
-                                Effect.succeed(
-                                    null as {
-                                        metadata?: Record<
-                                            string,
-                                            unknown
-                                        > | null
-                                    } | null
+                        const record = yield* repository
+                            .findById(input.deploymentId)
+                            .pipe(
+                                Effect.catch(() =>
+                                    Effect.succeed(
+                                        null as {
+                                            metadata?: Record<
+                                                string,
+                                                unknown
+                                            > | null
+                                        } | null
+                                    )
                                 )
                             )
-                        )
                         const control = canaryControlAction(record?.metadata)
                         if (control !== null) {
-                            yield* Effect.tryPromise(() =>
-                                repository.mergeMetadata(input.deploymentId, {
+                            yield* repository
+                                .mergeMetadata(input.deploymentId, {
                                     canaryControl: null,
                                 })
-                            ).pipe(Effect.ignore)
+                                .pipe(Effect.ignore)
                             if (control === 'abort') {
                                 return {
                                     outcome: 'aborted' as const,
@@ -1199,12 +1199,12 @@ export class SwarmRuntimeRunner extends Context.Service<
                     // convergence poll until the local agent confirms its chain. A
                     // refusal stops the canary instead of serving it unfiltered.
                     const stopCandidate = Effect.gen(function* () {
-                        yield* Effect.tryPromise(() =>
-                            repository.removeMetadataKey(
+                        yield* repository
+                            .removeMetadataKey(
                                 deployment.deploymentId,
                                 'canary'
                             )
-                        ).pipe(Effect.ignore)
+                            .pipe(Effect.ignore)
                         yield* docker.swarmServices
                             .remove(candidateName)
                             .pipe(Effect.ignore)

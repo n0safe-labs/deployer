@@ -44,6 +44,9 @@ jobs:
                 check:self-contained
                 check:di-graph
                 check:di-imports
+                check:service-client-imports
+                check:bff-db-boundary
+                check:build-standard
                 check:global-modules
                 check:module-claims
                 check:package-subpath-imports
@@ -61,6 +64,8 @@ jobs:
                 check:access-requirements
                 check:design-tokens
                 check:design-tokens:test
+                check:bun-1-5
+                test:bun-1-5
             timeout-minutes: 30
         secrets:
             PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
@@ -84,7 +89,7 @@ jobs:
                   node-version: '24'
             - uses: n0safe-labs/.github/actions/setup-bun@main
               with:
-                  bun-version: canary
+                  bun-version: 1.5.0
                   working-directory: .
                   frozen-lockfile: true
                   node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
@@ -150,6 +155,34 @@ jobs:
               working-directory: packages/terraform-provider
               run: go vet ./...
 
+    sdks:
+        name: language-sdks
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-go@v5
+              with:
+                  go-version-file: sdks/go/go.mod
+            - name: Go SDK build and tests
+              working-directory: sdks/go
+              run: |
+                  test -z "$(gofmt -l .)"
+                  go vet ./...
+                  go build ./...
+                  go test ./...
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.13'
+            - name: Python SDK tests and package build
+              working-directory: sdks/python
+              run: |
+                  PYTHONPATH=. python -m unittest discover -s tests
+                  python -m pip install --upgrade build
+                  python -m build
+                  test -f dist/*.whl
+                  test -f dist/*.tar.gz
+
     # Compose is the production contract; a YAML edit that cannot be parsed or
     # interpolated must fail here, not on a VPS. The boot smoke (bring the stack
     # up and probe /health/ready) needs the registry images and belongs to the
@@ -180,6 +213,7 @@ jobs:
                       scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh
                       scripts/pin-postgres-placement.sh
                       scripts/e2e/prod-handover.sh
+                      scripts/e2e/split-stack-e2e.sh
                       scripts/__tests__/phase1-scripts.test.sh
                       scripts/__tests__/compose-start-order.test.sh
                       scripts/local-gate-api-centric.sh
@@ -221,7 +255,7 @@ jobs:
                   # Same Bun/cache key as the build job: its install saves the
                   # org packages in the Bun cache, so this job restores them
                   # instead of re-downloading through the registry token.
-                  bun-version: canary
+                  bun-version: 1.5.0
                   working-directory: .
                   frozen-lockfile: true
                   node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
@@ -250,7 +284,7 @@ jobs:
             - uses: useblacksmith/checkout@v1
             - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.5.0
             - name: Install
               run: bun install --frozen-lockfile
             - name: Build dashboard
@@ -280,12 +314,35 @@ jobs:
             - uses: useblacksmith/checkout@v1
             - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.5.0
             - name: NAT e2e (cone, port-restricted, symmetric)
               run: |
                   sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
                     NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
                     bash apps/api/tier/node-agent/scripts/nat-e2e.sh
+
+    # Fresh split-stack integration on a clean checkout: the shell script starts
+    # its own Postgres 16 container, then Vitest runs the five-db, five-process,
+    # service-database-platform and split-stack (five services + BFF) specs on a
+    # fresh split-stack (six DBs + platform + global ops). It boots six real
+    # processes, so it is on main pushes/manual dispatch, not every PR.
+    split-e2e:
+        name: split-e2e
+        if: github.event_name != 'pull_request'
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 35
+        env:
+            NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
+        steps:
+            - uses: useblacksmith/checkout@v1
+            - uses: n0safe-labs/.github/actions/setup-bun@main
+              with:
+                  bun-version: 1.5.0
+                  working-directory: .
+                  frozen-lockfile: true
+                  node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+            - name: Split stack e2e
+              run: bash scripts/e2e/split-stack-e2e.sh
 
     # Working-tree secret scan. The full-history scan waits for the approved
     # history rewrite in OPS-001; running it now would fail on the removed file
@@ -330,6 +387,6 @@ jobs:
             - uses: useblacksmith/checkout@v1
             - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.5.0
             # Reads bun.lock; no install needed.
             - run: bun audit --audit-level=high

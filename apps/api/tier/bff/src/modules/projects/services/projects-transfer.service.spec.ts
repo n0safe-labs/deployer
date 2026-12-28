@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import { PROJECT_TRANSFER_LIMITS } from '@deployer/project-contracts/modules/project-transfer/index'
-
-import { ServiceClients } from '@/clients/service-clients'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { ProjectsTransferService } from './projects-transfer.service'
 
@@ -55,8 +54,8 @@ function makeService() {
         moveService,
         moveGroup,
     }
-    const effectFor = vi.fn(() => client)
-    const registry = { effectFor } as unknown as ServiceClients['Service']
+    const bindEffect = vi.fn(() => client)
+    const registry = { bindEffect } as unknown as ServiceClients['Service']
 
     return {
         service: provideTo(new ProjectsTransferService.live(), (program) =>
@@ -68,7 +67,7 @@ function makeService() {
         cloneProject,
         moveService,
         moveGroup,
-        effectFor,
+        bindEffect,
     }
 }
 
@@ -80,13 +79,13 @@ const upload = (content: string) => ({
 
 describe('ProjectsTransferService forwarding', () => {
     it('forwards an export and its format to the project service', async () => {
-        const { service, exportProject, effectFor } = makeService()
+        const { service, exportProject, bindEffect } = makeService()
 
         const bundle = await Effect.runPromise(
             service.exportProject('p1', 'yaml')
         )
 
-        expect(effectFor).toHaveBeenCalledWith('project', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('project', expect.anything())
         expect(exportProject).toHaveBeenCalledWith({
             params: { projectId: 'p1' },
             query: { format: 'yaml' },

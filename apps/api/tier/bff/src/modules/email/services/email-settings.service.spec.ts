@@ -1,11 +1,9 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import {
-    NotificationRepository,
-    type NotificationChannelRow,
-    type NotificationRepositoryShape,
-} from '@deployer/shared/core/modules/notifications/index'
+import { NotificationRepository } from '../../notifications/remote/notification.repository'
+import type { NotificationRepositoryShape } from '../../notifications/remote/notification.repository'
+import type { NotificationChannelRow } from '../../notifications/remote/types'
 
 import { EmailEnvPort } from '../email.ports'
 
@@ -57,13 +55,6 @@ function harness(
                 rows[index] = next
                 return next
             }),
-        deleteChannel: () => Effect.succeed(true),
-        findChannelsForEvent: () => Effect.succeed([]),
-        findOpenIncident: () => Effect.succeed(null),
-        openIncident: () => Effect.die(new Error('not used')),
-        touchIncident: () => Effect.void,
-        resolveIncident: () => Effect.void,
-        findDelivery: () => Effect.succeed(null),
         recordDelivery: () => Effect.void,
         listDeliveries: () => Effect.succeed([]),
         resolveEventContext: () =>
@@ -74,7 +65,6 @@ function harness(
                 environment: null,
                 environmentId: null,
             }),
-        syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
     const env = {
         get: (key: string) => {

@@ -15,7 +15,8 @@ import { user } from '../identity/auth'
 import { aiSuggestions } from './ai-suggestion'
 
 /**
- * The AI usage ledger (C10).
+ * The AI usage ledger (C10), owned by identity; the BFF reaches it through
+ * identity's peer-only contract.
  *
  * ── WHY ONE ROW PER ATTEMPT, INCLUDING THE ONES THAT NEVER LEFT THE BOX ────
  * "How much has the assistant cost this month" and "why did it refuse" are the

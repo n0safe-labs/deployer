@@ -89,11 +89,16 @@ function setup() {
             remove: removeVolume,
         },
     }
-    const traefik = {
-        deleteServiceConfigsByServiceId: vi.fn(() =>
-            Effect.succeed(routeConfigs.splice(0))
-        ),
-    }
+        const traefik = {
+            deleteServiceConfigsByServiceId: vi.fn(() =>
+                Effect.succeed(routeConfigs.splice(0))
+            ),
+        }
+        // Teardown asks fleet to delete the service's configs through PeerReads;
+        // the fake call mirrors the peer response and mutates the shared list.
+        const peer = {
+            call: vi.fn(() => Effect.succeed({ removed: routeConfigs.splice(0) })),
+        }
 
     /** Register once, then deliver the SAME event twice: at-least-once delivery. */
     const deliver = (
@@ -105,10 +110,8 @@ function setup() {
                 const registry = new EventConsumerRegistry.live()
                 yield* registerServiceDeletionConsumer(
                     registry,
-                    new ServiceTeardownService.live(),
-                    docker as never,
-                    traefik as never,
-                    { db: {} } as never
+                    new ServiceTeardownService.live(peer as never),
+                    docker as never
                 )
                 const first = event(payload, eventType)
                 const second = event(payload, eventType)
@@ -126,7 +129,7 @@ function setup() {
         removeService,
         removeContainer,
         removeVolume,
-        traefik,
+        peer,
     }
 }
 
@@ -172,12 +175,12 @@ describe('service deletion consumer (DEPLOY-079)', () => {
     })
 
     it('ignores every other topic on the bus', async () => {
-        const { deliver, swarm, removeService, traefik } = setup()
+        const { deliver, swarm, removeService, peer } = setup()
 
         await deliver({ deploymentId: 'dep-1' }, 'deployment.failed')
 
         expect(removeService).not.toHaveBeenCalled()
-        expect(traefik.deleteServiceConfigsByServiceId).not.toHaveBeenCalled()
+        expect(peer.call).not.toHaveBeenCalled()
         expect(swarm).toHaveLength(1)
     })
 })

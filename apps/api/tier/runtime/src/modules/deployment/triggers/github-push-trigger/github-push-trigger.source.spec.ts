@@ -19,10 +19,10 @@ function setup(input: { providerConfig?: Record<string, unknown> } = {}) {
         },
     ]
     const port = {
-        findServicesBySourceUrl: vi.fn(() => Promise.resolve(services)),
-        findEnvironmentTriggers: vi.fn(() => Promise.resolve([])),
+        findServicesBySourceUrl: vi.fn(() => Effect.succeed(services)),
+        findEnvironmentTriggers: vi.fn(() => Effect.succeed([])),
         getDeploymentEnforcementSeed: vi.fn(() =>
-            Promise.resolve({
+            Effect.succeed({
                 environment: {
                     id: 'env-1',
                     isActive: true,

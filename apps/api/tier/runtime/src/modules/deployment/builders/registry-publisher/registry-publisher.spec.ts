@@ -46,7 +46,7 @@ const engine = (overrides?: {
 })
 
 const recorder = (): ReleaseArtifactRecorder => ({
-    recordReleaseArtifact: vi.fn(() => Promise.resolve()),
+    recordReleaseArtifact: vi.fn(() => Effect.void),
 })
 
 describe('RegistryPublisher', () => {
@@ -163,7 +163,7 @@ describe('RegistryPublisher', () => {
             engine() as never,
             {
                 recordReleaseArtifact: vi.fn(() =>
-                    Promise.reject(new Error('db is down'))
+                    Effect.fail(new Error('db is down'))
                 ),
             },
             config

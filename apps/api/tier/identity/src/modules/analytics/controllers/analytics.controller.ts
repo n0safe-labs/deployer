@@ -10,9 +10,10 @@ import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
-import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
-
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot/live-snapshot.utils'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { Analytics } from '../access/analytics.resource'
 import { csvOfReportContent } from '../domain/analytics/analytics.csv'
@@ -40,9 +41,12 @@ const analyticsPorts = () =>
     Effect.gen(function* () {
         const repository = yield* AnalyticsRepository
         const database = yield* DatabasePort
-        return Context.make(AnalyticsRepository, repository).pipe(
-            Context.add(DatabasePort, database)
-        )
+        const clients = yield* ServiceClients
+        const secrets = yield* PlatformSecret
+        return Context.make(AnalyticsRepository, repository)
+            .pipe(Context.add(DatabasePort, database))
+            .pipe(Context.add(ServiceClients, clients))
+            .pipe(Context.add(PlatformSecret, secrets))
     })
 
 /**
@@ -63,11 +67,20 @@ const analyticsPorts = () =>
  */
 const snapshotOf =
     (
-        ports: Context.Context<AnalyticsRepository | DatabasePort>,
+        ports: Context.Context<
+            | AnalyticsRepository
+            | DatabasePort
+            | PlatformSecret
+            | ServiceClients
+        >,
         context: RequestContextInput
     ) =>
     <A, E>(
-        effect: Effect.Effect<A, E, AnalyticsRepository | DatabasePort>
+        effect: Effect.Effect<
+            A,
+            E,
+            AnalyticsRepository | DatabasePort | PlatformSecret | ServiceClients
+        >
     ): Effect.Effect<A, E> =>
         // The collaborators are re-provided per tick; `inBoundary` re-enters the
         // request boundary (actor, correlation) because a timer runs outside the request fiber.

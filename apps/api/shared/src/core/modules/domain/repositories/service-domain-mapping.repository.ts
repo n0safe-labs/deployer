@@ -1,7 +1,6 @@
 import { and, eq, isNull, ne } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
 import { services } from '@deployer/schema/global/project/deployment'
 import {
     serviceDomainMappings,
@@ -9,6 +8,8 @@ import {
 } from '@deployer/schema/global/project/domain'
 
 import { DatabasePort, StorageFailure, storage } from '../../database/storage'
+
+import type { EffectDrizzleQueryError } from 'drizzle-orm/effect-core'
 
 type ServiceDomainMapping = typeof serviceDomainMappings.$inferSelect
 type InsertServiceDomainMapping = typeof serviceDomainMappings.$inferInsert
@@ -102,13 +103,6 @@ export type ServiceDomainMappingRepositoryShape = {
     readonly findProjectDomainIdByMappingId: (
         mappingId: string
     ) => Effect.Effect<string | null, Failure, DatabasePort>
-    /**
-     * Mark every preview-environment row pointing at `fullDomain` inactive (promote-preview-to-stable flow).
-     * Writes the global schema directly: this repository is the routing domain's data-access layer.
-     */
-    readonly deactivatePreviewEnvironmentsByFullDomain: (
-        fullDomain: string
-    ) => Effect.Effect<void, Failure, DatabasePort>
     readonly findByProjectDomainAndPathWithServiceNames: (
         projectDomainId: string,
         subdomain: string | null,
@@ -139,7 +133,7 @@ export class ServiceDomainMappingRepository extends Context.Service<
         private existsAny(
             run: (
                 db: Parameters<Parameters<typeof storage>[1]>[0]
-            ) => Promise<unknown[]>
+            ) => Effect.Effect<unknown[], EffectDrizzleQueryError>
         ): Effect.Effect<boolean, Failure, DatabasePort> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
@@ -530,22 +524,6 @@ export class ServiceDomainMappingRepository extends Context.Service<
                         .limit(1)
                 )
                 return rows[0]?.projectDomainId ?? null
-            })
-        }
-
-        deactivatePreviewEnvironmentsByFullDomain(
-            fullDomain: string
-        ): ReturnType<
-            ServiceDomainMappingRepositoryShape['deactivatePreviewEnvironmentsByFullDomain']
-        > {
-            return Effect.gen(function* () {
-                const database = yield* DatabasePort
-                yield* storage(database, (db) =>
-                    db
-                        .update(previewEnvironments)
-                        .set({ isActive: false, updatedAt: new Date() })
-                        .where(eq(previewEnvironments.fullDomain, fullDomain))
-                )
             })
         }
 

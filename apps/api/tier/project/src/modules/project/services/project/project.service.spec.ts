@@ -15,7 +15,6 @@ import { ConfigRevisionStore } from '@/modules/config-history/repositories/confi
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 import type { CoreEventSyncShape } from '@project/core/ports/core-event-sync.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
@@ -127,7 +126,6 @@ describe('ProjectService', () => {
     let configuration: Fakes<RuntimeConfigurationAccessorShape>
 
     type Deps =
-        | ProjectDb
         | ProjectStore
         | ProjectEventService
         | CoreEventSync
@@ -163,9 +161,8 @@ describe('ProjectService', () => {
                     RuntimeConfigurationAccessor,
                     configuration as unknown as RuntimeConfigurationAccessorShape
                 ),
-                Effect.provideService(DatabasePort, { db: {} as never }),
                 // The store is faked, so nothing reads the database; the type still names it.
-                Effect.provideService(ProjectDb, {} as never),
+                Effect.provideService(DatabasePort, { db: {} as never }),
                 // Approval enforcement has its own spec; these use cases run as a caller who holds the capability.
                 Effect.provideService(ApprovalGuard, {
                     require: () => Effect.void,

@@ -6,7 +6,16 @@ import {
     githubWebhookEvents,
 } from '@deployer/schema/global/fleet/github-provider'
 import { appConfig } from '@deployer/schema/global/platform/app-config'
-import { services } from '@deployer/schema/global/project/deployment'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    PlatformDatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+import { PlatformControlStore } from '@deployer/shared/core/modules/platform-control/platform-control.store'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
@@ -14,14 +23,17 @@ type GithubAppInsert = typeof githubApps.$inferInsert
 
 /**
  * The single data-access layer for the GitHub apps and the webhook runtime config. Drizzle only: no
- * constructor DI, every method yields `FleetDb` when it runs.
+ * constructor DI, every method yields `FleetDb` when it runs; platform `app_config` fallbacks yield
+ * `PlatformDatabasePort`.
  */
 export class GithubAppsStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     /** List all GitHub apps, oldest first. */
     list() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) =>
+            return yield* storage(database, (db) =>
                 db
                     .select({
                         id: githubApps.id,
@@ -42,22 +54,24 @@ export class GithubAppsStoreImpl {
     findById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        id: githubApps.id,
-                        appId: githubApps.appId,
-                        privateKey: githubApps.privateKey,
-                        clientId: githubApps.clientId,
-                        clientSecret: githubApps.clientSecret,
-                        webhookSecret: githubApps.webhookSecret,
-                        installationId: githubApps.installationId,
-                    })
-                    .from(githubApps)
-                    .where(eq(githubApps.id, id))
-                    .limit(1)
-                return rows[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({
+                            id: githubApps.id,
+                            appId: githubApps.appId,
+                            privateKey: githubApps.privateKey,
+                            clientId: githubApps.clientId,
+                            clientSecret: githubApps.clientSecret,
+                            webhookSecret: githubApps.webhookSecret,
+                            installationId: githubApps.installationId,
+                        })
+                        .from(githubApps)
+                        .where(eq(githubApps.id, id))
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
@@ -65,23 +79,25 @@ export class GithubAppsStoreImpl {
     findByName(name: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        id: githubApps.id,
-                        name: githubApps.name,
-                        appId: githubApps.appId,
-                        privateKey: githubApps.privateKey,
-                        clientId: githubApps.clientId,
-                        clientSecret: githubApps.clientSecret,
-                        webhookSecret: githubApps.webhookSecret,
-                        installationId: githubApps.installationId,
-                    })
-                    .from(githubApps)
-                    .where(eq(githubApps.name, name))
-                    .limit(1)
-                return rows[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({
+                            id: githubApps.id,
+                            name: githubApps.name,
+                            appId: githubApps.appId,
+                            privateKey: githubApps.privateKey,
+                            clientId: githubApps.clientId,
+                            clientSecret: githubApps.clientSecret,
+                            webhookSecret: githubApps.webhookSecret,
+                            installationId: githubApps.installationId,
+                        })
+                        .from(githubApps)
+                        .where(eq(githubApps.name, name))
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
@@ -89,23 +105,28 @@ export class GithubAppsStoreImpl {
     findProviderApps(providerAppId?: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const qb = db
-                    .select({
-                        id: githubApps.id,
-                        name: githubApps.name,
-                        appId: githubApps.appId,
-                        privateKey: githubApps.privateKey,
-                        clientId: githubApps.clientId,
-                        clientSecret: githubApps.clientSecret,
-                        webhookSecret: githubApps.webhookSecret,
-                        installationId: githubApps.installationId,
-                    })
-                    .from(githubApps)
-                return providerAppId
-                    ? await qb.where(eq(githubApps.id, providerAppId)).limit(1)
-                    : await qb.where(eq(githubApps.isActive, true))
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const qb = db
+                        .select({
+                            id: githubApps.id,
+                            name: githubApps.name,
+                            appId: githubApps.appId,
+                            privateKey: githubApps.privateKey,
+                            clientId: githubApps.clientId,
+                            clientSecret: githubApps.clientSecret,
+                            webhookSecret: githubApps.webhookSecret,
+                            installationId: githubApps.installationId,
+                        })
+                        .from(githubApps)
+                    if (providerAppId) {
+                        return yield* qb
+                            .where(eq(githubApps.id, providerAppId))
+                            .limit(1)
+                    }
+                    return yield* qb.where(eq(githubApps.isActive, true))
+                })
+            )
         })
     }
 
@@ -122,22 +143,24 @@ export class GithubAppsStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .insert(githubApps)
-                    .values({
-                        name: input.name,
-                        appId: input.appId,
-                        clientId: input.clientId,
-                        clientSecret: input.clientSecret,
-                        privateKey: input.privateKey,
-                        webhookSecret: input.webhookSecret,
-                        installationId: input.installationId ?? null,
-                        isActive: input.isActive ?? true,
-                    })
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .insert(githubApps)
+                        .values({
+                            name: input.name,
+                            appId: input.appId,
+                            clientId: input.clientId,
+                            clientSecret: input.clientSecret,
+                            privateKey: input.privateKey,
+                            webhookSecret: input.webhookSecret,
+                            installationId: input.installationId ?? null,
+                            isActive: input.isActive ?? true,
+                        })
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -145,14 +168,16 @@ export class GithubAppsStoreImpl {
     updateById(id: string, values: Partial<GithubAppInsert>) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .update(githubApps)
-                    .set({ ...values, updatedAt: new Date() })
-                    .where(eq(githubApps.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(githubApps)
+                        .set({ ...values, updatedAt: new Date() })
+                        .where(eq(githubApps.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -160,9 +185,9 @@ export class GithubAppsStoreImpl {
     deleteById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            yield* database.use(async (db) => {
-                await db.delete(githubApps).where(eq(githubApps.id, id))
-            })
+            yield* storage(database, (db) =>
+                db.delete(githubApps).where(eq(githubApps.id, id))
+            )
         })
     }
 
@@ -170,14 +195,16 @@ export class GithubAppsStoreImpl {
     setInstallationByName(name: string, installationId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [updated] = await db
-                    .update(githubApps)
-                    .set({ installationId, updatedAt: new Date() })
-                    .where(eq(githubApps.name, name))
-                    .returning({ id: githubApps.id, appId: githubApps.appId })
-                return updated ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [updated] = yield* db
+                        .update(githubApps)
+                        .set({ installationId, updatedAt: new Date() })
+                        .where(eq(githubApps.name, name))
+                        .returning({ id: githubApps.id, appId: githubApps.appId })
+                    return updated ?? null
+                })
+            )
         })
     }
 
@@ -185,17 +212,19 @@ export class GithubAppsStoreImpl {
     findClientIdById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        id: githubApps.id,
-                        clientId: githubApps.clientId,
-                    })
-                    .from(githubApps)
-                    .where(eq(githubApps.id, id))
-                    .limit(1)
-                return rows[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({
+                            id: githubApps.id,
+                            clientId: githubApps.clientId,
+                        })
+                        .from(githubApps)
+                        .where(eq(githubApps.id, id))
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
@@ -203,18 +232,20 @@ export class GithubAppsStoreImpl {
     findClientCredentialsById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        id: githubApps.id,
-                        clientId: githubApps.clientId,
-                        clientSecret: githubApps.clientSecret,
-                    })
-                    .from(githubApps)
-                    .where(eq(githubApps.id, id))
-                    .limit(1)
-                return rows[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({
+                            id: githubApps.id,
+                            clientId: githubApps.clientId,
+                            clientSecret: githubApps.clientSecret,
+                        })
+                        .from(githubApps)
+                        .where(eq(githubApps.id, id))
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
@@ -227,14 +258,16 @@ export class GithubAppsStoreImpl {
     setInstallation(appId: string, installationId: string | null) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<boolean> => {
-                const [updated] = await db
-                    .update(githubApps)
-                    .set({ installationId, updatedAt: new Date() })
-                    .where(eq(githubApps.appId, appId))
-                    .returning({ id: githubApps.id })
-                return Boolean(updated)
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [updated] = yield* db
+                        .update(githubApps)
+                        .set({ installationId, updatedAt: new Date() })
+                        .where(eq(githubApps.appId, appId))
+                        .returning({ id: githubApps.id })
+                    return Boolean(updated)
+                })
+            )
         })
     }
 
@@ -253,39 +286,72 @@ export class GithubAppsStoreImpl {
     getWebhookSecret(targetAppId?: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<string | null> => {
-                if (targetAppId) {
-                    const [app] = await db
+            const storeOption = yield* Effect.serviceOption(
+                PlatformControlStore
+            )
+            const appSecret = yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    if (targetAppId) {
+                        const [app] = yield* db
+                            .select({ secret: githubApps.webhookSecret })
+                            .from(githubApps)
+                            .where(eq(githubApps.appId, targetAppId))
+                            .limit(1)
+                        if (app?.secret) return app.secret
+                    }
+
+                    const active = yield* db
                         .select({ secret: githubApps.webhookSecret })
                         .from(githubApps)
-                        .where(eq(githubApps.appId, targetAppId))
-                        .limit(1)
-                    if (app?.secret) return app.secret
-                }
-
-                const active = await db
-                    .select({ secret: githubApps.webhookSecret })
-                    .from(githubApps)
-                    .where(eq(githubApps.isActive, true))
-                    .limit(2)
-                if (active.length === 1 && active[0]?.secret) {
-                    return active[0].secret
-                }
-
-                const rows = await db
-                    .select()
-                    .from(appConfig)
-                    .where(eq(appConfig.key, 'github_webhook'))
-                    .limit(1)
-                const config = rows[0]
-                if (config?.value) {
-                    const parsed = JSON.parse(config.value) as {
-                        webhookSecret?: string
+                        .where(eq(githubApps.isActive, true))
+                        .limit(2)
+                    if (active.length === 1 && active[0]?.secret) {
+                        return active[0].secret
                     }
-                    if (parsed.webhookSecret) return parsed.webhookSecret
+                    return null
+                })
+            )
+            if (appSecret !== null) return appSecret
+
+            if (storeOption._tag === 'Some') {
+                const config = yield* storeOption.value
+                    .getConfig('github_webhook')
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                if (config?.value) {
+                    try {
+                        const parsed = JSON.parse(config.value) as {
+                            webhookSecret?: string
+                        }
+                        if (parsed.webhookSecret) return parsed.webhookSecret
+                    } catch {
+                        return null
+                    }
                 }
                 return null
-            })
+            }
+
+            const platformDatabase = yield* PlatformDatabasePort
+            return yield* storage(platformDatabase, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select()
+                        .from(appConfig)
+                        .where(eq(appConfig.key, 'github_webhook'))
+                        .limit(1)
+                    const config = rows[0]
+                    if (config?.value) {
+                        try {
+                            const parsed = JSON.parse(config.value) as {
+                                webhookSecret?: string
+                            }
+                            if (parsed.webhookSecret) return parsed.webhookSecret
+                        } catch {
+                            return null
+                        }
+                    }
+                    return null
+                })
+            )
         }).pipe(Effect.orElseSucceed((): string | null => null))
     }
 
@@ -296,30 +362,33 @@ export class GithubAppsStoreImpl {
      * services (a monorepo), so every match is returned.
      */
     findServicesBySourceUrl(sourceUrl: string, projectId?: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const normalized = sourceUrl
-                    .trim()
-                    .toLowerCase()
-                    .replace(/\/+$/, '')
-                const rows = projectId
-                    ? await db
-                          .select()
-                          .from(services)
-                          .where(eq(services.projectId, projectId))
-                    : await db.select().from(services)
-                return rows.filter((row) => {
-                    const source = (
-                        row.providerConfig as { sourceUrl?: string } | null
-                    )?.sourceUrl
-                    return (
-                        source !== undefined &&
-                        typeof source === 'string' &&
-                        source.trim().toLowerCase().replace(/\/+$/, '') ===
-                            normalized
-                    )
-                })
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({
+                        providerId: 'github',
+                        ...(projectId === undefined ? {} : { projectId }),
+                        limit: 500,
+                    })
+            )
+            const normalized = sourceUrl
+                .trim()
+                .toLowerCase()
+                .replace(/\/+$/, '')
+            return services.filter((row) => {
+                const source = (
+                    row.providerConfig as { sourceUrl?: string } | null
+                )?.sourceUrl
+                return (
+                    source !== undefined &&
+                    typeof source === 'string' &&
+                    source.trim().toLowerCase().replace(/\/+$/, '') ===
+                        normalized
+                )
             })
         })
     }
@@ -336,22 +405,24 @@ export class GithubAppsStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<boolean> => {
-                const [row] = await db
-                    .insert(githubWebhookEvents)
-                    .values({
-                        githubAppId: null,
-                        event: input.event,
-                        deliveryId: input.deliveryId,
-                        payload: input.payload,
-                        processed: false,
-                    })
-                    .onConflictDoNothing({
-                        target: githubWebhookEvents.deliveryId,
-                    })
-                    .returning({ id: githubWebhookEvents.id })
-                return row !== undefined
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .insert(githubWebhookEvents)
+                        .values({
+                            githubAppId: null,
+                            event: input.event,
+                            deliveryId: input.deliveryId,
+                            payload: input.payload,
+                            processed: false,
+                        })
+                        .onConflictDoNothing({
+                            target: githubWebhookEvents.deliveryId,
+                        })
+                        .returning({ id: githubWebhookEvents.id })
+                    return row !== undefined
+                })
+            )
         })
     }
 
@@ -365,10 +436,23 @@ export class GithubAppsStoreImpl {
         value: { userId: string; expiresAt: string }
     ) {
         return Effect.gen(function* () {
-            const database = yield* FleetDb
+            const storeOption = yield* Effect.serviceOption(
+                PlatformControlStore
+            )
             const key = `github.manifest.state.${token}`
             const json = JSON.stringify(value)
-            yield* database.use((db) =>
+            if (storeOption._tag === 'Some') {
+                yield* storeOption.value.upsertConfig({
+                    key,
+                    value: json,
+                    description:
+                        'Single-use GitHub App manifest state (expires)',
+                    updatedBy: value.userId,
+                })
+                return
+            }
+            const database = yield* PlatformDatabasePort
+            yield* storage(database, (db) =>
                 db
                     .insert(appConfig)
                     .values({
@@ -397,19 +481,28 @@ export class GithubAppsStoreImpl {
      */
     consumeManifestState(token: string, userId: string) {
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            const key = `github.manifest.state.${token}`
-            const rows = yield* database.use((db) =>
-                db
-                    .delete(appConfig)
-                    .where(eq(appConfig.key, key))
-                    .returning({ value: appConfig.value })
+            const storeOption = yield* Effect.serviceOption(
+                PlatformControlStore
             )
-            const row = rows[0]
-            if (row === undefined) return false
+            const key = `github.manifest.state.${token}`
+            let value: string | null
+            if (storeOption._tag === 'Some') {
+                const row = yield* storeOption.value.deleteConfig(key)
+                value = row.value
+            } else {
+                const database = yield* PlatformDatabasePort
+                const rows = yield* storage(database, (db) =>
+                    db
+                        .delete(appConfig)
+                        .where(eq(appConfig.key, key))
+                        .returning({ value: appConfig.value })
+                )
+                value = rows[0]?.value ?? null
+            }
+            if (value === null) return false
             let parsed: unknown
             try {
-                parsed = JSON.parse(row.value)
+                parsed = JSON.parse(value)
             } catch {
                 return false
             }

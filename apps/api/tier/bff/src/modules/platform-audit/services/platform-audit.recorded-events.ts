@@ -1,7 +1,5 @@
 import { Effect } from 'effect'
 
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
 import { requestAuditMetadata } from './platform-audit.metadata'
 import {
     PlatformAuditService,
@@ -10,8 +8,7 @@ import {
 
 import type { PlatformAuditRepository } from '../repositories/platform-audit.repository'
 
-type AuditRequirements =
-    PlatformAuditService | PlatformAuditRepository | DatabasePort
+type AuditRequirements = PlatformAuditService | PlatformAuditRepository
 
 export type ServiceVariableChange = {
     readonly kind: 'create' | 'update' | 'rotate' | 'delete'
@@ -230,8 +227,8 @@ export function recordDeployTrigger(
  * through `AuditRecorderPort`; this helper is the port's implementation, so the
  * four actions (`evidence-bundle-generated`, `dsar-exported`,
  * `dsar-erasure-refused`, `dsar-erasure-completed`) share the same quiet writer
- * and the same `PlatformAuditRepository`/`DatabasePort` binding as every other
- * explicit recorder.
+ * and the same `PlatformAuditRepository` binding as every other explicit
+ * recorder.
  */
 export function recordComplianceAuditEvent(input: {
     readonly actorUserId?: string | null

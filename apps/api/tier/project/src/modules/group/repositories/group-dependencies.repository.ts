@@ -8,10 +8,11 @@ import {
 } from '@deployer/schema/global/project/deployment'
 import { groups } from '@deployer/schema/global/project/group'
 import { groupDependencies } from '@deployer/schema/global/project/group-dependencies'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { attempt } from '@/modules/project/project-effects'
+import { ProjectInfraFailure } from '@/modules/project/project.failures'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { projectStorage } from '@project/core/database/project-db'
 
 import type {
     GroupDependencyEdge,
@@ -86,10 +87,9 @@ export class GroupDependenciesRepository extends Context.Service<
             ownerId: string,
             groupId: string
         ): ReturnType<GroupDependenciesRepositoryShape['list']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [group] = await db
+            return projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [group] = yield* db
                         .select({ id: groups.id })
                         .from(groups)
                         .where(
@@ -100,7 +100,7 @@ export class GroupDependenciesRepository extends Context.Service<
                         )
                         .limit(1)
                     if (!group) return []
-                    const rows = await db
+                    const rows = yield* db
                         .select()
                         .from(groupDependencies)
                         .where(eq(groupDependencies.groupId, groupId))
@@ -113,14 +113,14 @@ export class GroupDependenciesRepository extends Context.Service<
                     const groupNames =
                         groupIds.length === 0
                             ? []
-                            : await db
+                            : yield* db
                                   .select({ id: groups.id, name: groups.name })
                                   .from(groups)
                                   .where(inArray(groups.id, groupIds))
                     const serviceNames =
                         serviceIds.length === 0
                             ? []
-                            : await db
+                            : yield* db
                                   .select({
                                       id: services.id,
                                       name: services.name,
@@ -147,7 +147,7 @@ export class GroupDependenciesRepository extends Context.Service<
                             ) ?? null,
                     }))
                 })
-            })
+            )
         }
 
         add(
@@ -160,9 +160,8 @@ export class GroupDependenciesRepository extends Context.Service<
             }
         ): ReturnType<GroupDependenciesRepositoryShape['add']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [group] = await db
+                const [group] = yield* projectStorage((db) =>
+                    db
                         .select({ id: groups.id })
                         .from(groups)
                         .where(
@@ -172,10 +171,16 @@ export class GroupDependenciesRepository extends Context.Service<
                             )
                         )
                         .limit(1)
-                    if (!group) {
-                        throw new Error('Group not found')
-                    }
-                    const [row] = await db
+                )
+                if (!group) {
+                    return yield* Effect.fail(
+                        new ProjectInfraFailure({
+                            cause: new Error('Group not found'),
+                        })
+                    )
+                }
+                const [row] = yield* projectStorage((db) =>
+                    db
                         .insert(groupDependencies)
                         .values({
                             groupId,
@@ -185,18 +190,24 @@ export class GroupDependenciesRepository extends Context.Service<
                         })
                         .onConflictDoNothing()
                         .returning()
-                    if (row === undefined) {
-                        throw new Error('That dependency already exists')
-                    }
-                    return {
-                        id: row.id,
-                        groupId: row.groupId,
-                        dependsOnGroupId: row.dependsOnGroupId,
-                        dependsOnServiceId: row.dependsOnServiceId,
-                        isRequired: row.isRequired,
-                        targetName: null,
-                    }
-                })
+                )
+                if (row === undefined) {
+                    return yield* Effect.fail(
+                        new ProjectInfraFailure({
+                            cause: new Error(
+                                'That dependency already exists'
+                            ),
+                        })
+                    )
+                }
+                return {
+                    id: row.id,
+                    groupId: row.groupId,
+                    dependsOnGroupId: row.dependsOnGroupId,
+                    dependsOnServiceId: row.dependsOnServiceId,
+                    isRequired: row.isRequired,
+                    targetName: null,
+                }
             })
         }
 
@@ -205,10 +216,9 @@ export class GroupDependenciesRepository extends Context.Service<
             groupId: string,
             id: string
         ): ReturnType<GroupDependenciesRepositoryShape['remove']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [group] = await db
+            return projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [group] = yield* db
                         .select({ id: groups.id })
                         .from(groups)
                         .where(
@@ -219,7 +229,7 @@ export class GroupDependenciesRepository extends Context.Service<
                         )
                         .limit(1)
                     if (!group) return false
-                    const removed = await db
+                    const removed = yield* db
                         .delete(groupDependencies)
                         .where(
                             and(
@@ -230,17 +240,16 @@ export class GroupDependenciesRepository extends Context.Service<
                         .returning({ id: groupDependencies.id })
                     return removed.length > 0
                 })
-            })
+            )
         }
 
         resolve(
             ownerId: string,
             serviceId: string
         ): ReturnType<GroupDependenciesRepositoryShape['resolve']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [service] = await db
+            return projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [service] = yield* db
                         .select({
                             id: services.id,
                             groupId: services.groupId,
@@ -261,11 +270,11 @@ export class GroupDependenciesRepository extends Context.Service<
                         .limit(1)
                     if (service === undefined) return null
 
-                    const ownerGroups = await db
+                    const ownerGroups = yield* db
                         .select({ id: groups.id, parentId: groups.parentId })
                         .from(groups)
                         .where(eq(groups.ownerId, ownerId))
-                    const ownerServices = await db
+                    const ownerServices = yield* db
                         .select({
                             id: services.id,
                             groupId: services.groupId,
@@ -328,10 +337,10 @@ export class GroupDependenciesRepository extends Context.Service<
                         ).flatMap((id) => groupMembers[id] ?? [])
                     }
 
-                    const [groupEdges, serviceEdges] = await Promise.all([
+                    const groupEdges =
                         ancestorGroupIds.length === 0
                             ? []
-                            : db
+                            : yield* db
                                   .select({
                                       groupId: groupDependencies.groupId,
                                       dependsOnGroupId:
@@ -346,19 +355,16 @@ export class GroupDependenciesRepository extends Context.Service<
                                           groupDependencies.groupId,
                                           ancestorGroupIds
                                       )
-                                  ),
-                        db
-                            .select({
-                                serviceId: serviceDependencies.serviceId,
-                                dependsOnServiceId:
-                                    serviceDependencies.dependsOnServiceId,
-                                isRequired: serviceDependencies.isRequired,
-                            })
-                            .from(serviceDependencies)
-                            .where(
-                                eq(serviceDependencies.serviceId, serviceId)
-                            ),
-                    ])
+                                  )
+                    const serviceEdges = yield* db
+                        .select({
+                            serviceId: serviceDependencies.serviceId,
+                            dependsOnServiceId:
+                                serviceDependencies.dependsOnServiceId,
+                            isRequired: serviceDependencies.isRequired,
+                        })
+                        .from(serviceDependencies)
+                        .where(eq(serviceDependencies.serviceId, serviceId))
 
                     return {
                         serviceId,
@@ -375,7 +381,7 @@ export class GroupDependenciesRepository extends Context.Service<
                         ),
                     }
                 })
-            })
+            )
         }
     }
 }

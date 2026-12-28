@@ -1,6 +1,8 @@
+import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { checkDatabase, checkMigrations, checkRedis } from '../checks'
+import { PreflightService } from '../preflight.service'
 import { runPreflight } from '../runner'
 import { PreflightDependency, type CheckContext } from '../types'
 
@@ -237,5 +239,36 @@ describe('runPreflight', () => {
 
         expect(report.ready).toBe(true)
         expect(report.results).toEqual([])
+    })
+})
+
+describe('PreflightService with a PgClient', () => {
+    it('runs the database and migrations checks through queryTextValues', async () => {
+        const queryTextValues = vi.fn((sql: string) =>
+            Effect.succeed(
+                sql.includes('drizzle.__drizzle_migrations')
+                    ? {
+                          fields: [{ name: 'applied', dataTypeId: 23 }],
+                          values: [['3']],
+                      }
+                    : { fields: [], values: [[]] }
+            )
+        )
+        const service = new PreflightService.live({
+            dependencies: [
+                PreflightDependency.Database,
+                PreflightDependency.Migrations,
+            ],
+            policy: { waitMs: 0, retryEveryMs: 0 },
+            client: { queryTextValues } as never,
+        })
+
+        const report = await Effect.runPromise(service.run())
+
+        expect(report.ready).toBe(true)
+        expect(queryTextValues).toHaveBeenCalledWith('SELECT 1')
+        expect(queryTextValues).toHaveBeenCalledWith(
+            expect.stringContaining('drizzle.__drizzle_migrations')
+        )
     })
 })

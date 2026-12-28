@@ -5,11 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { SwarmServiceSpecInput } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../../core/runtime.errors'
 import { provideTo } from '../../../runners/testing'
 import { RuntimeHaRefused } from '../../ha-refused.error'
@@ -713,8 +710,7 @@ describe('HA service', () => {
             }).pipe(
                 Effect.provideService(HaStore, store as never),
                 Effect.provideService(PitrStore, pitrStore() as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never),
-                Effect.provideService(RuntimeDb, {} as never),
+                Effect.provideService(DatabasePort, {} as never),
                 Effect.provideService(DockerEngine, docker.engine)
             )
         )

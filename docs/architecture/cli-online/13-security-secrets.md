@@ -76,7 +76,7 @@
 | Orchestrator claim check     | The trigger checks the claim **before** `gate.open()` writes `node_config` and starts the swarm; preflight checks it too.                                         | `apps/api/tier/orchestrator/src/modules/setup-wizard/wizard.controller.ts:288-296,330-358`                                                                               |
 | Constant-time comparison     | `claimsMatch` and `verifySetupClaim` compare lengths first and use `timingSafeEqual`.                                                                             | `apps/setup/src/lib/server/claim.ts:69-73`; `apps/api/shared/src/core/modules/setup/setup-claim.ts:62-73`                                                                |
 | Draft redaction              | `toSetupDraft` drops the admin password, DB password/user, join token, and claim; only non-secret fields reach `sessionStorage`.                                  | `apps/setup/src/lib/setup/draft.ts:43-100`                                                                                                                               |
-| URL redaction                | `redactUrl` removes the password from a Postgres URL; the install job redacts known secrets and URL userinfo from every message it emits.                         | `apps/api/shared/src/core/modules/setup/utils/setup-runner.utils.ts:121-133`; `apps/api/tier/orchestrator/src/modules/setup-install/install-job.redact.ts:16-61`         |
+| URL redaction                | `redactUrl` removes the password from a Postgres URL; in-process provisioning redacts known secrets and URL userinfo from every message it emits.                 | `apps/api/shared/src/core/modules/setup/utils/setup-runner.utils.ts:121-133`; `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.redact.ts:16-61`         |
 | Secret-at-rest basics        | `.env` is created with `umask 077`; credentials are written `0600` in a `0700` directory; `node_config` is SQLite on the node volume.                             | `scripts/install.sh:227-258`; `apps/cli/src/credentials.ts:53-64`; `packages/nest/schema/src/local/node-config.ts:80,125,142`                                            |
 | Login primitives             | RFC 8628 device flow (8-char code, 30 min), API keys with a role ceiling and one-time raw value, passkey/2FA/step-up, revocable sessions.                         | `packages/auth/src/server/plugins/securityPlugins.ts:144-190`; `packages/contracts/identity/modules/api-key/schema.ts:13-25`; `packages/auth/src/server/auth.ts:398-433` |
 | WebSocket hardening          | `attachMeshWebSocket` checks `Authorization: Bearer` at upgrade, sets `maxPayload` 1 MiB, caps connections, pings every 15 s, tracks in-flight calls, and drains. | `packages/mesh/server/src/mesh-websocket.ts:46-47,73-86,151-260`                                                                                                         |
@@ -122,7 +122,7 @@
    (`apps/cli/src/credentials.ts:5-13`); `extractCredentials` stores the whole `Set-Cookie`
    string (`apps/cli/src/device-flow.ts:83-113`). A cookie is a browser credential, not a CLI
    bearer; it is long-lived, harder to scope, and its `Set-Cookie` attributes are lost.
-10. **No central CLI redactor.** Redaction exists in the setup app, the install job, and the
+10. **No central CLI redactor.** Redaction exists in the setup app, the in-process provisioning path, and the
     git/database helpers, but the CLI's console output, error rendering, and event forwarding
     have no single sink that applies all known secrets.
 11. **No security audit for claim/pairing.** The setup edge logs the claim URL once
@@ -254,7 +254,7 @@ confirmation, local prompts, and the UI-integrity controls in §4.11, not by cry
 | Asset                                                         | Where it lives (target)                                                        | Who may see it                     | Why it matters                                                                                         |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | **Admin password**                                            | CLI terminal memory; Better Auth hash in the platform DB                       | CLI, local API during install      | creates the first super-admin; full platform control                                                   |
-| **Database password / URL**                                   | CLI memory; `node_config.databaseUrl` (node-local SQLite, currently plaintext) | CLI, orchestrator, install job     | database takeover; may be an external managed DB                                                       |
+| **Database password / URL**                                   | CLI memory; `node_config.databaseUrl` (node-local SQLite, currently plaintext) | CLI, orchestrator                  | database takeover; may be an external managed DB                                                       |
 | **Join token / mesh token**                                   | CLI terminal; `node_config.swarmConfig.joinToken`; agent store                 | CLI, orchestrator, node agent      | cluster membership; the enrollment response can carry the platform secret and DB URL                   |
 | **Platform secret** (`AUTH_SECRET`/`BETTER_AUTH_SECRET` ring) | `node_config.platformSecret` (currently plaintext)                             | every platform process on the node | signs sessions/system-actor claims, derives column keys and the ingress token; fleet-wide blast radius |
 | **CLI token / API key**                                       | `~/.config/deployer/credentials.json` (`0600`) or OS keychain                  | CLI, BFF                           | platform API access as the operator                                                                    |
@@ -658,7 +658,7 @@ they still need the operator's terminal (or the operator's explicit `--yes`).
 | Lost link before pairing | `deployer setup link` reprints the current URL; requires a local terminal; rotates the claim if `--rotate`; old link is refused.                                                                                                  |
 | Lost claim after pairing | The browser's E2E key is in memory/`sessionStorage`. If it is gone, `deployer setup re-pair` prints a one-time recovery code; it requires the terminal, is single-use, and expires in 5 min. It is refused after `session.apply`. |
 | CLI crash before apply   | Restart `deployer start`; read the state file; if the claim is unused, reuse it; if it was used, mint a new one after terminal confirmation; the orchestrator's run journal decides whether the run is resumable.                 |
-| CLI crash during apply   | The install job is a one-shot container with its own finalizer; the CLI reconciles from the journal. Do not auto-resume a half-written `node_config`; mark `failed` and require `session.retry` (report 10 §4.2).                 |
+| CLI crash during apply   | Provisioning runs in-process in the orchestrator and redacts its output; the CLI reconciles from the journal. Do not auto-resume a half-written `node_config`; mark `failed` and require `session.retry` (report 10 §4.2). |
 | Browser refresh          | Reconnect with the `__Host-` cookie and the `sessionStorage` E2E key; the CLI replays from the last `seq`. If the key is gone, re-pair.                                                                                           |
 | Claim leaked             | `deployer setup rotate-claim` revokes the old claim, mints a new one, and revokes the paired browser; terminal approval is required. Audit the old claim's attempted uses.                                                        |
 | After completion         | No claim. The operator signs in at the dashboard, or uses the one-time handoff ticket (§4.7).                                                                                                                                     |
@@ -828,7 +828,7 @@ CLI/tunnel path:
 1. **One redactor.** `apps/cli/src/security/redactor.ts` exports a `SecretRegistry` with
    `add(value, label)`, `redact(text)`, `redactDeep(value)`, and `assertNoSecrets(text)`.
    Reuse `secretsOf`/`redactSecrets` from
-   `apps/api/tier/orchestrator/src/modules/setup-install/install-job.redact.ts:16-51`.
+   `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.redact.ts:16-51`.
 2. **Every output boundary applies it:** console, structured logs, error messages, oRPC
    error serialization, event builders, crash handler, support bundle, and the `--json`
    renderer. A debug flag does not disable it.
@@ -1677,7 +1677,7 @@ revoked/expired and the claim is deleted.
 | F4  | Relay down before pairing                      | CLI retries with bounded backoff; no insecure fallback; session `created` until TTL                | check `DEPLOYER_RELAY_URL`/TLS; retry           |
 | F5  | Relay down after pairing                       | CLI keeps the local implementation; browser shows "waiting"; reconnect/replay; no duplicate apply  | wait/reconnect; check terminal                  |
 | F6  | CLI killed before apply                        | session expires; no `node_config` write; no container                                              | `deployer start`; new claim                     |
-| F7  | CLI killed during apply                        | install job's finalizer removes the container; journal says `failed`; no auto-resume               | `deployer start`; `session.retry`               |
+| F7  | CLI killed during apply                        | in-process provisioning aborts with the orchestrator; journal says `failed`; no auto-resume       | `deployer start`; `session.retry`               |
 | F8  | Browser refresh                                | cookie + `sessionStorage` key; snapshot + `seq` replay; no re-pair                                 | none                                            |
 | F9  | E2E key lost                                   | `SEALED_PAYLOAD_INVALID`/`pairing required`; no plaintext fallback                                 | re-pair before apply; after apply, sign in      |
 | F10 | Session expired mid-implementation             | CLI continues locally; browser gets 410; terminal prints status; no new apply                      | sign in when done; re-pair only if editable     |
@@ -2240,7 +2240,7 @@ setup semantics.
 - `packages/configurator-protocol/src/{commands,events,channel,version}.ts`.
 - `packages/mesh/server/src/mesh-websocket.ts:1-270`; `packages/mesh/client/src/websocket-link.ts:1-150`.
 - `packages/config/env/src/pinned-image.ts:1-230`; `packages/config/env/src/index.ts:360-430`; `packages/nest/schema/src/local/node-config.ts:70-150`.
-- `apps/api/tier/orchestrator/src/modules/setup-install/install-job.service.ts:110-200`; `install-job.redact.ts:1-62`; `apps/api/tier/orchestrator/src/modules/setup-install/install-job.payload.ts:1-60`.
+- `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.service.ts:110-200`; `install-job.redact.ts:1-62`; `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.payload.ts:1-60`.
 - `apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts:470-560`; `apps/api/tier/node-agent/src/local/join-token.ts:1-140`; `apps/api/tier/node-agent/src/transport/mesh-transport.service.ts:115-240`; `apps/api/tier/node-agent/src/core/orpc/node-door.guard.ts:1-20`; `apps/api/tier/node-agent/src/transport/service-door.ts:1-40`.
 - `apps/api/tier/fleet/src/modules/providers/registry/repositories/registries.repository.ts:1-120`; `.../services/registries.service.ts:1-390`.
 - `packages/docker/src/engine/images/images.ts:40-110`; `packages/docker/src/engine/images/registry-auth.ts:60-120`.

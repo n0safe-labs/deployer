@@ -2,7 +2,6 @@ import { Effect } from 'effect'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     resolveTriggeredEnvironment,
     type TriggerSelector,
@@ -75,7 +74,7 @@ export class GithubPullRequestTriggerSource implements DeploymentTriggerSource<T
 
         const findLinkedServices = this.findLinkedServices
         const triggeredEnvironmentFor = this.triggeredEnvironmentFor
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const linked = yield* findLinkedServices(repositoryUrl)
             if (linked.length === 0) {
                 yield* Effect.logWarning(
@@ -123,11 +122,13 @@ export class GithubPullRequestTriggerSource implements DeploymentTriggerSource<T
     ) =>
         Effect.gen(function* () {
             const links = yield* TriggerServiceLinkPort
-            const environments = yield* attempt(() =>
-                links.findEnvironmentTriggers(serviceId)
-            ).pipe(
-                Effect.catch(() => Effect.succeed([] as TriggeredEnvironment[]))
-            )
+            const environments = yield* links
+                .findEnvironmentTriggers(serviceId)
+                .pipe(
+                    Effect.catch(() =>
+                        Effect.succeed([] as TriggeredEnvironment[])
+                    )
+                )
             return resolveTriggeredEnvironment(environments, selector)
         })
 
@@ -135,9 +136,7 @@ export class GithubPullRequestTriggerSource implements DeploymentTriggerSource<T
     private readonly findLinkedServices = (repositoryUrl: string) => {
         return Effect.gen(function* () {
             const links = yield* TriggerServiceLinkPort
-            const found = yield* attempt(() =>
-                links.findServicesBySourceUrl(repositoryUrl)
-            )
+            const found = yield* links.findServicesBySourceUrl(repositoryUrl)
             return found.map((service) => ({ serviceId: service.id }))
         })
     }

@@ -13,7 +13,7 @@
         "dev": "bun --bun --watch src/main.ts",
         "test": "bun --bun vitest run",
         "test:service-db:integration": "bun --bun vitest run src/modules/service-release/service-database.integration.spec.ts",
-        "build": "bun --bun run type-check",
+        "build": "bun --bun pkg-build",
         "prod": "bun --bun src/main.ts",
         "lint:fix": "bun lint --no-script --fix --type-aware",
         "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware"
@@ -69,6 +69,7 @@
         "@n0safe-labs/config-eslint": "^0.1.0",
         "@n0safe-labs/config-prettier": "^1.0.0",
         "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
         "eslint": "catalog:linting",
         "typescript": "catalog:build",
         "unplugin-swc": "^2.0.0",

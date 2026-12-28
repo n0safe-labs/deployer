@@ -407,11 +407,17 @@ export type AiControlSet = z.output<typeof aiControlSetSchema>
 
 const aiStatusOps = standard.zod(aiStatusSchema, 'aiStatus')
 
-/** Provider/model facts and both switch states. The key is never returned. */
+/**
+ * Provider/model facts and both switch states. The key is never returned.
+ *
+ * `.list()` (GET without path params), not `.read()`: `.read()` adds the CRUD
+ * `params.id` envelope member, and this query-only route has no placeholder to
+ * fill, so the OpenAPI codec's `params: undefined` failed validation with 400.
+ */
 export const aiStatusContract = aiStatusOps
-    .read()
+    .list()
     .path('/ai/status')
-    // A required (empty) query keeps the initial context an object, not undefined.
+    // An explicit empty query keeps the envelope object and accepts both `{}` and `{ query: {} }`.
     .input((b) => b.query(z.object({})))
     .output(aiStatusSchema)
     .errors((e) => aiErrorContracts(e))
@@ -459,7 +465,7 @@ const aiUsageOps = standard.zod(aiUsageSchema, 'aiUsage')
 
 /** The caller's own token/cost ledger summary and recent attempts. */
 export const aiUsageContract = aiUsageOps
-    .read()
+    .list()
     .path('/ai/usage')
     .input((b) => b.query(aiUsageQuerySchema))
     .output(aiUsageSchema)
@@ -470,7 +476,7 @@ const aiControlOps = standard.zod(aiControlViewSchema, 'aiControl')
 
 /** The effective switch state: available to anyone who may use the assistant. */
 export const aiControlContract = aiControlOps
-    .read()
+    .list()
     .path('/ai/control')
     .input((b) => b.query(z.object({})))
     .output(aiControlViewSchema)

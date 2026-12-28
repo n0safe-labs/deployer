@@ -14,7 +14,7 @@ import type {
     AlertRuleScope,
 } from '@deployer/schema/global/platform/notifications'
 
-import { DatabasePort, storage, type StorageFailure } from '../database/storage'
+import { DatabasePort, storage, StorageFailure } from '../database/storage'
 
 import {
     evaluateAlertRules,
@@ -280,12 +280,14 @@ export class AlertRuleRepository extends Context.Service<
         findAlertRule(
             id: string
         ): ReturnType<AlertRuleRepositoryShape['findAlertRule']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(alertRules)
-                    .where(eq(alertRules.id, id))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(alertRules)
+                        .where(eq(alertRules.id, id))
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -293,34 +295,38 @@ export class AlertRuleRepository extends Context.Service<
         createAlertRule(
             input: AlertRuleWrite
         ): ReturnType<AlertRuleRepositoryShape['createAlertRule']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .insert(alertRules)
-                    .values({
-                        name: input.name,
-                        description: input.description,
-                        scope: input.scope,
-                        projectId: input.projectId,
-                        serviceId: input.serviceId,
-                        environmentId: input.environmentId,
-                        conditionKind: input.conditionKind,
-                        eventType: input.eventType,
-                        metric: input.metric,
-                        comparator: input.comparator,
-                        threshold: input.threshold,
-                        durationSeconds: input.durationSeconds,
-                        severity: input.severity,
-                        routing: { ...input.routing },
-                        labels: { ...input.labels },
-                        cooldownSeconds: input.cooldownSeconds,
-                        enabled: input.enabled,
-                        createdBy: input.createdBy,
-                    })
-                    .returning()
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(alertRules)
+                        .values({
+                            name: input.name,
+                            description: input.description,
+                            scope: input.scope,
+                            projectId: input.projectId,
+                            serviceId: input.serviceId,
+                            environmentId: input.environmentId,
+                            conditionKind: input.conditionKind,
+                            eventType: input.eventType,
+                            metric: input.metric,
+                            comparator: input.comparator,
+                            threshold: input.threshold,
+                            durationSeconds: input.durationSeconds,
+                            severity: input.severity,
+                            routing: { ...input.routing },
+                            labels: { ...input.labels },
+                            cooldownSeconds: input.cooldownSeconds,
+                            enabled: input.enabled,
+                            createdBy: input.createdBy,
+                        })
+                        .returning()
+                )
                 // `.returning()` is non-empty for a single insert; the guard keeps
                 // the type honest without a cast.
                 if (row === undefined)
-                    throw new Error('alert rule insert returned no row')
+                    return yield* new StorageFailure({
+                        cause: new Error('alert rule insert returned no row'),
+                    })
                 return row
             })
         }
@@ -329,7 +335,7 @@ export class AlertRuleRepository extends Context.Service<
             id: string,
             patch: AlertRulePatch
         ): ReturnType<AlertRuleRepositoryShape['updateAlertRule']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 const values: Record<string, unknown> = {
                     updatedAt: new Date(),
                 }
@@ -364,11 +370,13 @@ export class AlertRuleRepository extends Context.Service<
                     values.cooldownSeconds = patch.cooldownSeconds
                 if (patch.enabled !== undefined) values.enabled = patch.enabled
 
-                const [row] = await this.database.db
-                    .update(alertRules)
-                    .set(values)
-                    .where(eq(alertRules.id, id))
-                    .returning()
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .update(alertRules)
+                        .set(values)
+                        .where(eq(alertRules.id, id))
+                        .returning()
+                )
                 return row ?? null
             })
         }
@@ -376,11 +384,13 @@ export class AlertRuleRepository extends Context.Service<
         deleteAlertRule(
             id: string
         ): ReturnType<AlertRuleRepositoryShape['deleteAlertRule']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .delete(alertRules)
-                    .where(eq(alertRules.id, id))
-                    .returning({ id: alertRules.id })
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .delete(alertRules)
+                        .where(eq(alertRules.id, id))
+                        .returning({ id: alertRules.id })
+                )
                 return rows.length > 0
             })
         }
@@ -399,12 +409,14 @@ export class AlertRuleRepository extends Context.Service<
         findAlertSilence(
             id: string
         ): ReturnType<AlertRuleRepositoryShape['findAlertSilence']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(alertSilences)
-                    .where(eq(alertSilences.id, id))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(alertSilences)
+                        .where(eq(alertSilences.id, id))
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -412,25 +424,31 @@ export class AlertRuleRepository extends Context.Service<
         createAlertSilence(
             input: AlertSilenceWrite
         ): ReturnType<AlertRuleRepositoryShape['createAlertSilence']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .insert(alertSilences)
-                    .values({
-                        name: input.name,
-                        scope: input.scope,
-                        projectId: input.projectId,
-                        serviceId: input.serviceId,
-                        ruleId: input.ruleId,
-                        labelKey: input.labelKey,
-                        labelValue: input.labelValue,
-                        startsAt: input.startsAt,
-                        endsAt: input.endsAt,
-                        reason: input.reason,
-                        createdBy: input.createdBy,
-                    })
-                    .returning()
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(alertSilences)
+                        .values({
+                            name: input.name,
+                            scope: input.scope,
+                            projectId: input.projectId,
+                            serviceId: input.serviceId,
+                            ruleId: input.ruleId,
+                            labelKey: input.labelKey,
+                            labelValue: input.labelValue,
+                            startsAt: input.startsAt,
+                            endsAt: input.endsAt,
+                            reason: input.reason,
+                            createdBy: input.createdBy,
+                        })
+                        .returning()
+                )
                 if (row === undefined)
-                    throw new Error('alert silence insert returned no row')
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'alert silence insert returned no row'
+                        ),
+                    })
                 return row
             })
         }
@@ -439,7 +457,7 @@ export class AlertRuleRepository extends Context.Service<
             id: string,
             patch: AlertSilencePatch
         ): ReturnType<AlertRuleRepositoryShape['updateAlertSilence']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 const values: Record<string, unknown> = {
                     updatedAt: new Date(),
                 }
@@ -459,11 +477,13 @@ export class AlertRuleRepository extends Context.Service<
                 if (patch.endsAt !== undefined) values.endsAt = patch.endsAt
                 if (patch.reason !== undefined) values.reason = patch.reason
 
-                const [row] = await this.database.db
-                    .update(alertSilences)
-                    .set(values)
-                    .where(eq(alertSilences.id, id))
-                    .returning()
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .update(alertSilences)
+                        .set(values)
+                        .where(eq(alertSilences.id, id))
+                        .returning()
+                )
                 return row ?? null
             })
         }
@@ -471,11 +491,13 @@ export class AlertRuleRepository extends Context.Service<
         deleteAlertSilence(
             id: string
         ): ReturnType<AlertRuleRepositoryShape['deleteAlertSilence']> {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .delete(alertSilences)
-                    .where(eq(alertSilences.id, id))
-                    .returning({ id: alertSilences.id })
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .delete(alertSilences)
+                        .where(eq(alertSilences.id, id))
+                        .returning({ id: alertSilences.id })
+                )
                 return rows.length > 0
             })
         }
@@ -493,49 +515,56 @@ export class AlertRuleRepository extends Context.Service<
                 AlertRuleRepositoryShape['reconcileAlertRuleStates']
             >[0]
         ): ReturnType<AlertRuleRepositoryShape['reconcileAlertRuleStates']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 if (input.ruleIds.length > 0) {
                     for (const ruleId of input.ruleIds) {
                         const activeKeys = input.active
                             .filter((entry) => entry.ruleId === ruleId)
                             .map((entry) => entry.subjectKey)
-                        await this.database.db
-                            .delete(alertRuleStates)
-                            .where(
-                                activeKeys.length === 0
-                                    ? eq(alertRuleStates.ruleId, ruleId)
-                                    : and(
-                                          eq(alertRuleStates.ruleId, ruleId),
-                                          notInArray(
-                                              alertRuleStates.subjectKey,
-                                              activeKeys
+                        yield* storage(this.database, (db) =>
+                            db
+                                .delete(alertRuleStates)
+                                .where(
+                                    activeKeys.length === 0
+                                        ? eq(alertRuleStates.ruleId, ruleId)
+                                        : and(
+                                              eq(
+                                                  alertRuleStates.ruleId,
+                                                  ruleId
+                                              ),
+                                              notInArray(
+                                                  alertRuleStates.subjectKey,
+                                                  activeKeys
+                                              )
                                           )
-                                      )
-                            )
+                                )
+                        )
                     }
                 }
 
                 for (const entry of input.active) {
-                    await this.database.db
-                        .insert(alertRuleStates)
-                        .values({
-                            ruleId: entry.ruleId,
-                            subjectKey: entry.subjectKey,
-                            conditionSince: entry.conditionSince,
-                            lastValue: entry.lastValue,
-                            lastSeenAt: input.at,
-                        })
-                        .onConflictDoUpdate({
-                            target: [
-                                alertRuleStates.ruleId,
-                                alertRuleStates.subjectKey,
-                            ],
-                            set: {
-                                lastSeenAt: input.at,
+                    yield* storage(this.database, (db) =>
+                        db
+                            .insert(alertRuleStates)
+                            .values({
+                                ruleId: entry.ruleId,
+                                subjectKey: entry.subjectKey,
+                                conditionSince: entry.conditionSince,
                                 lastValue: entry.lastValue,
-                                updatedAt: input.at,
-                            },
-                        })
+                                lastSeenAt: input.at,
+                            })
+                            .onConflictDoUpdate({
+                                target: [
+                                    alertRuleStates.ruleId,
+                                    alertRuleStates.subjectKey,
+                                ],
+                                set: {
+                                    lastSeenAt: input.at,
+                                    lastValue: entry.lastValue,
+                                    updatedAt: input.at,
+                                },
+                            })
+                    )
                 }
             })
         }
@@ -545,34 +574,38 @@ export class AlertRuleRepository extends Context.Service<
             subjectKey: string,
             at: Date
         ): ReturnType<AlertRuleRepositoryShape['markAlertRuleNotified']> {
-            return storage(this.database, async () => {
-                await this.database.db
-                    .update(alertRuleStates)
-                    .set({ lastNotifiedAt: at, updatedAt: at })
-                    .where(
-                        and(
-                            eq(alertRuleStates.ruleId, ruleId),
-                            eq(alertRuleStates.subjectKey, subjectKey)
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(alertRuleStates)
+                        .set({ lastNotifiedAt: at, updatedAt: at })
+                        .where(
+                            and(
+                                eq(alertRuleStates.ruleId, ruleId),
+                                eq(alertRuleStates.subjectKey, subjectKey)
+                            )
                         )
-                    )
+                )
             })
         }
 
         matchEventRules(
             signal: AlertSignal
         ): ReturnType<AlertRuleRepositoryShape['matchEventRules']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 if (signal.kind !== 'event') return []
-                const rows = await this.database.db
-                    .select()
-                    .from(alertRules)
-                    .where(
-                        and(
-                            eq(alertRules.enabled, true),
-                            eq(alertRules.conditionKind, 'event'),
-                            eq(alertRules.eventType, signal.name)
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(alertRules)
+                        .where(
+                            and(
+                                eq(alertRules.enabled, true),
+                                eq(alertRules.conditionKind, 'event'),
+                                eq(alertRules.eventType, signal.name)
+                            )
                         )
-                    )
+                )
                 const matches = evaluateAlertRules({
                     rules: rows.map(alertRuleDefinitionOfRow),
                     signals: [signal],
@@ -587,18 +620,20 @@ export class AlertRuleRepository extends Context.Service<
         evaluateSilences(
             input: Parameters<AlertRuleRepositoryShape['evaluateSilences']>[0]
         ): ReturnType<AlertRuleRepositoryShape['evaluateSilences']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 // The window is filtered in SQL so an old silence does not make a
                 // growing read; the pure matcher still decides scope.
-                const rows = await this.database.db
-                    .select()
-                    .from(alertSilences)
-                    .where(
-                        and(
-                            lte(alertSilences.startsAt, input.at),
-                            gt(alertSilences.endsAt, input.at)
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(alertSilences)
+                        .where(
+                            and(
+                                lte(alertSilences.startsAt, input.at),
+                                gt(alertSilences.endsAt, input.at)
+                            )
                         )
-                    )
+                )
                 return evaluateAlertSilences(
                     rows.map(alertSilenceDefinitionOfRow),
                     {
@@ -617,23 +652,25 @@ export class AlertRuleRepository extends Context.Service<
         ): ReturnType<
             AlertRuleRepositoryShape['listOpenIncidentsByResourcePrefix']
         > {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .select({
-                        id: notificationIncidents.id,
-                        channelId: notificationIncidents.channelId,
-                        resourceKey: notificationIncidents.resourceKey,
-                    })
-                    .from(notificationIncidents)
-                    .where(
-                        and(
-                            eq(notificationIncidents.state, 'open'),
-                            like(
-                                notificationIncidents.resourceKey,
-                                `${prefix}%`
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            id: notificationIncidents.id,
+                            channelId: notificationIncidents.channelId,
+                            resourceKey: notificationIncidents.resourceKey,
+                        })
+                        .from(notificationIncidents)
+                        .where(
+                            and(
+                                eq(notificationIncidents.state, 'open'),
+                                like(
+                                    notificationIncidents.resourceKey,
+                                    `${prefix}%`
+                                )
                             )
                         )
-                    )
+                )
                 return rows
             })
         }
@@ -641,11 +678,13 @@ export class AlertRuleRepository extends Context.Service<
         resolveIncident(
             incidentId: string
         ): ReturnType<AlertRuleRepositoryShape['resolveIncident']> {
-            return storage(this.database, async () => {
-                await this.database.db
-                    .update(notificationIncidents)
-                    .set({ state: 'resolved', updatedAt: new Date() })
-                    .where(eq(notificationIncidents.id, incidentId))
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationIncidents)
+                        .set({ state: 'resolved', updatedAt: new Date() })
+                        .where(eq(notificationIncidents.id, incidentId))
+                )
             })
         }
     }

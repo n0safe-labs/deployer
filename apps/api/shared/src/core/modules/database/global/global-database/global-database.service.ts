@@ -6,24 +6,37 @@ import * as globalSchema from '@deployer/schema/global'
 
 import { DatabaseNotInitialized } from '../../database.errors'
 
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import type { EffectPgDatabase } from 'drizzle-orm/effect-postgres'
 
 /**
  * The relations config the driver builds from the global schema.
  *
- * It is passed to `drizzle()` so the handle carries every table and its relation names. Since
- * drizzle-orm 1.0 the DATABASE type is that relations config, and the config it produces does not
- * satisfy the driver's own `TablesRelationalConfig` constraint — so the handle is typed with the
- * driver's default (no relational-query generics). This codebase issues none: every read and write
- * goes through the query builder (`db.select`, `db.insert`, …), which is fully typed either way.
+ * It is passed to `PgDrizzle.makeWithDefaults` so the handle carries every table and its relation
+ * names.
  */
 export const globalRelations = defineRelations(globalSchema)
 
-export type GlobalDatabase = NodePgDatabase
+/**
+ * The full `PgClient` service shape (`PgClient` + `SqlClient`) the Effect drizzle driver stores
+ * on `$client`. Read from the tag's service shape so the pairing cannot drift.
+ */
+export type GlobalDatabasePgClient = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
 
 /**
- * The transaction handle `GlobalDatabaseService.transaction()` passes to its callback: the driver's
- * own transaction type for this handle.
+ * Typed Effect Drizzle handle on the GLOBAL Postgres database.
+ *
+ * Query builders (`db.select`, `db.insert`, `db.update`, `db.delete`, `db.execute`) are Effects;
+ * `db.transaction((tx) => Effect)` rolls back on failure or interruption.
+ */
+export type GlobalDatabase = EffectPgDatabase<typeof globalRelations> & {
+    readonly $client: GlobalDatabasePgClient
+}
+
+/**
+ * The transaction handle `databaseTransaction` / `db.transaction()` passes to its callback: the
+ * driver's own transaction type for this handle.
  */
 export type GlobalTransaction = Parameters<
     Parameters<GlobalDatabase['transaction']>[0]
@@ -32,10 +45,11 @@ export type GlobalTransaction = Parameters<
 /**
  * Typed handle on the GLOBAL Postgres database.
  *
- * The connection is a SINGLE shared `pg.Pool` created by `GlobalDatabaseModule` and injected as
- * `GLOBAL_DATABASE_CONNECTION`; this service is a thin typed wrapper over that Drizzle instance. It deliberately does NOT
- * own the pool — the pool's lifecycle belongs to the module's pool lifecycle, so the connection can never be duplicated (a
- * second pool would double the connection count and keep the event loop alive at shutdown).
+ * The connection is a dynamic Effect `PgClient` client created by `GlobalDatabaseModule` and
+ * injected as `GLOBAL_DATABASE_CONNECTION`; this service is a thin typed wrapper over that Drizzle
+ * instance. It deliberately does NOT own the client lifecycle — closing belongs to the module's
+ * pool lifecycle, so the connection can never be duplicated (a second pool would double the
+ * connection count and keep the event loop alive at shutdown).
  */
 export type GlobalDatabaseServiceShape = {
     /** The Effect handle (`@deployer/database`) this service holds the connection in. */

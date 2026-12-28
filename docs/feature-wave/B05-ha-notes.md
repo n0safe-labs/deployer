@@ -63,6 +63,11 @@ file already defines.
 yet; the runbook (section 6) treats them as deployment-only, read with `process.env` in the global-db
 wiring below. Add them here if the team wants validated PITR configuration.
 
+Agent singleton note: `planTierReplicas` pins `agent` to 1 regardless of `DEPLOYER_TIER_HA` or
+`DEPLOYER_SSE_FANOUT` (see §5.3). The stateless apps (`health`, `identity`, `project`) scale with HA;
+`bff`, `fleet`, `runtime` and `jobs` (non-stateless fallback) scale only when
+`DEPLOYER_SSE_FANOUT=redis`; workers stay at 1.
+
 ---
 
 ## 2. `database.module.ts` — recorder wiring
@@ -247,8 +252,12 @@ reason. The next successful `eval` restores `redis`. It never fails open.
 ### 5.2 SSE fan-out
 
 `DEPLOYER_SSE_FANOUT=redis` is the operator's assertion that the shared fan-out is wired; the tier
-provisioner forwards it and only then scales `bff`, `fleet` and `runtime` to
-`DEPLOYER_TIER_STATEFUL_REPLICAS`. The applications still have to implement the other half:
+provisioner forwards it and only then scales `bff`, `fleet`, `runtime` and `jobs` (the existing
+non-stateless fallback) to `DEPLOYER_TIER_STATEFUL_REPLICAS`. The stateless apps (`health`,
+`identity`, `project`) scale to `DEPLOYER_TIER_STATELESS_REPLICAS` whenever `DEPLOYER_TIER_HA=true`,
+independent of the SSE flag; their singleton duties stay leader-gated. `agent` never scales: it is
+always pinned to one replica (§5.3); workers also stay at one. The applications still have to
+implement the other half:
 
 - publish each event on a Redis channel (per topic, or per service stream id),
 - subscribe every replica and deliver to its local SSE clients,
@@ -258,6 +267,20 @@ provisioner forwards it and only then scales `bff`, `fleet` and `runtime` to
 Without that, leave the flag at `local`: the apps stay at one replica. A second replica with an
 in-memory bus splits streams (a subscriber on replica A never sees an event published on replica B,
 and a rolling update kills an in-flight stream). Forwarding the flag alone does not create fan-out.
+
+### 5.3 Agent API stays a singleton
+
+`planTierReplicas` pins `agent` to 1 replica in every flag combination, including
+`DEPLOYER_TIER_HA=true` with `DEPLOYER_SSE_FANOUT=redis` (`SINGLETON_TIER_APPS`). The Agent API
+holds its confirmation plan store and audit state in process memory, and the shared auth
+middleware's actor-claim replay guard is in-process per replica, so a second replica would split
+plan state, duplicate audit records and let a replayed claim hit another replica.
+`DEPLOYER_SSE_FANOUT=redis` scales `bff`, `fleet`, `runtime` and `jobs` (non-stateless fallback),
+plus the stateless apps when HA is on, never `agent` or workers.
+
+A manual `docker service scale` or deployment override can still bypass the orchestrator's replica
+count; there is no runtime replica-count self-check yet. Keep the Agent API on the private network:
+it has no Traefik route and no published port.
 
 ---
 
@@ -299,12 +322,13 @@ docker exec <replica> psql -U deployer -d deployer -c 'SELECT pg_is_in_recovery(
 
 ### Honest degraded paths
 
-| Missing piece          | Behaviour                                     | What the operator sees                                                                           |
-| ---------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| No second node         | No HA Postgres. Single primary keeps serving. | Supervisor logs `HA refused: …`; probe `ha.state = 'refused'` and unhealthy.                     |
-| No archive destination | No PITR. `archive_mode` is not enabled.       | `resolvePostgresHaPlan` refuses with the reason; supervisor keeps the single primary.            |
-| No Redis (limiter)     | Process-local limiter, same `windowMs`/`max`. | `store.state()` → `{ mode: 'redis-degraded', reason }`; requests still limited, never fail-open. |
-| No Redis fan-out       | `bff`/`fleet`/`runtime` stay at one replica.  | `planTierReplicas` returns 1 even with `DEPLOYER_TIER_HA=true`.                                  |
+| Missing piece          | Behaviour                                                                                                     | What the operator sees                                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No second node         | No HA Postgres. Single primary keeps serving.                                                                 | Supervisor logs `HA refused: …`; probe `ha.state = 'refused'` and unhealthy.                                                                                                                               |
+| No archive destination | No PITR. `archive_mode` is not enabled.                                                                       | `resolvePostgresHaPlan` refuses with the reason; supervisor keeps the single primary.                                                                                                                      |
+| No Redis (limiter)     | Process-local limiter, same `windowMs`/`max`.                                                                 | `store.state()` → `{ mode: 'redis-degraded', reason }`; requests still limited, never fail-open.                                                                                                           |
+| No Redis fan-out       | `bff`/`fleet`/`runtime`/`jobs` (and `agent`/workers) stay at one replica; stateless apps still scale with HA. | `planTierReplicas` returns 1 for non-stateless apps even with `DEPLOYER_TIER_HA=true`.                                                                                                                     |
+| Agent HA requested     | No HA for Agent API. `agent` stays at 1 replica.                                                              | `planTierReplicas` pins `agent` to 1 even with HA + Redis fan-out. Manual scaling bypasses the orchestrator and has no runtime self-check; Agent API remains private (no Traefik route or published port). |
 
 Restoring from the archive / promoting a replica (the longer procedure) lives in
 [`B05-dr-runbook.md`](./B05-dr-runbook.md).

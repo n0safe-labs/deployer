@@ -3,7 +3,9 @@ import {
     effectHostProvider,
     EffectHost,
 } from '@deployer/nest-effect'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { isWorkerProcess } from '@deployer/shared/server'
 
 import { DockerRepositoriesModule } from '../../repositories/docker-repositories.module'
 
@@ -23,11 +25,11 @@ import { DockerCleanup } from './docker-cleanup/docker-cleanup.service'
  *
  * The policy lives in `app_config`, the history in `docker_runtime_activities`,
  * and every provider here is a constant that reads its collaborators from the
- * Effect context when a run starts. `DockerRepositoriesModule` is imported for
- * exactly one export: the `RuntimeDb` binding the stores use.
+ * Effect context when a run starts. `DatabaseModule` supplies the shared
+ * `DatabasePort` binding the stores use.
  */
 export class DockerCleanupModule extends createModuleContext({
-    imports: [CoreDockerModule, DockerRepositoriesModule],
+    imports: [DatabaseModule, CoreDockerModule, DockerRepositoriesModule],
     providers: [
         effectHostProvider(),
         {
@@ -54,11 +56,16 @@ export class DockerCleanupModule extends createModuleContext({
             provide: DockerCleanup,
             useClass: DockerCleanup.live,
         },
-        {
-            provide: DOCKER_CLEANUP_SCHEDULER,
-            useFactory: startDockerCleanupScheduler,
-            inject: [EffectHost],
-        },
+        // Cleanup scheduling runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [
+                  {
+                      provide: DOCKER_CLEANUP_SCHEDULER,
+                      useFactory: startDockerCleanupScheduler,
+                      inject: [EffectHost],
+                  },
+              ]
+            : []),
     ],
     exports: [
         DockerCleanup,

@@ -19,7 +19,7 @@ import {
     sql,
     type SQL,
 } from 'drizzle-orm'
-import { Cause, Effect, Exit } from 'effect'
+import { Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -37,30 +37,8 @@ import {
     type ServiceConfigFile,
     type SupplyChainEvidence,
 } from '@deployer/contracts-entities'
-import { DbError, type DbShape } from '@deployer/effect-infra'
 import { resolveNodeId } from '@deployer/env'
-import { resourceOwnershipIndex } from '@deployer/schema/global/fleet/cluster'
-import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
 import { platformPlans } from '@deployer/schema/global/platform/app-config'
-import {
-    projects,
-    projectCollaborators,
-    serviceDependencies,
-    servicePatches,
-    services,
-} from '@deployer/schema/global/project/deployment'
-import {
-    environmentVariables,
-    environments,
-    serviceEnvironments,
-} from '@deployer/schema/global/project/environment'
-import {
-    groupEnvironments,
-    groupServiceEnvironments,
-    groupSettings,
-    groups,
-} from '@deployer/schema/global/project/group'
-import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 import {
     deployments,
     deploymentApprovals,
@@ -87,10 +65,20 @@ import type {
 } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
 import type { DeploymentStreamListInput } from '@deployer/runtime-contracts/modules/deployment/stream'
+import type { GlobalTransaction } from '@deployer/shared/core/modules/database/services/global-database.service'
 import {
-    type GlobalDatabaseServiceShape,
-    type GlobalDatabase,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
+    databaseTransaction,
+    storage,
+    type DatabaseShape,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    fleetInternalReadsContract,
+    type PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+import type { PlatformControlStoreShape } from '@deployer/shared/core/modules/platform-control/platform-control.store'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
     buildFilterCondition,
@@ -102,14 +90,11 @@ import {
     encodeKeysetCursor,
 } from '@deployer/shared/core/utils/keyset-cursor.utils'
 
-import { runtimeDbOver } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { truncateLogMessage } from '../log-limits'
+import { fleetPeerWritesContract } from '../peer-reads/deployment-peer-contracts'
 import { toQueueJob } from '../queue/repositories/deployment-queue.repository'
-import {
-    environmentPlacementAllows,
-    placementNamesOf,
-} from '../services/environment-placement/environment-placement'
+import { environmentPlacementAllows } from '../services/environment-placement/environment-placement'
 
 import { sealDeploymentManifest } from './deployment-manifest.repository'
 
@@ -119,7 +104,10 @@ import type { DynamicEnvironmentRow } from '../services/dynamic-environment/dyna
 // ─── Local types ─────────────────────────────────────────────────────────────
 
 export type DeploymentRow = typeof deployments.$inferSelect
-type EnvironmentRow = typeof environments.$inferSelect
+type EnvironmentRow = {
+    readonly type: 'production' | 'staging' | 'preview' | 'development'
+    readonly kind: 'stable' | 'preview' | 'ephemeral'
+}
 type DeploymentLogRow = typeof deploymentLogs.$inferSelect
 type DeploymentRollbackRow = typeof deploymentRollbacks.$inferSelect
 type DeploymentStreamRow = typeof deploymentStreams.$inferSelect
@@ -355,26 +343,141 @@ function toStreamDto(row: DeploymentStreamRow) {
     })
 }
 
+type SeedPlanRow = {
+    readonly id: string
+    readonly seats: number
+    readonly projects: number
+    readonly services: number
+    readonly concurrency: number
+    readonly deploysPerMonth: number
+    readonly storageBytes: number
+}
+
+function toSeedPlan(
+    plan: SeedPlanRow | null
+): {
+    id: ProjectPlanId
+    entitlements: PlanEntitlements
+} | null {
+    if (plan === null) return null
+    return {
+        id: plan.id as ProjectPlanId,
+        entitlements: {
+            seats: plan.seats,
+            projects: plan.projects,
+            services: plan.services,
+            concurrency: plan.concurrency,
+            deploysPerMonth: plan.deploysPerMonth,
+            storageBytes: plan.storageBytes,
+        },
+    }
+}
+
 // ─── Repository ───────────────────────────────────────────────────────────────
 
 type DeploymentFilter = NonNullable<DeploymentListInput['filter']>
 
+type DeploymentFilterContext = {
+    readonly serviceIdsByProject: ReadonlyMap<string, readonly string[]>
+    readonly deploymentIdsByNode: ReadonlyMap<string, readonly string[]>
+}
+
 /**
- * Exhaustive over the deployment contract's filters. Relation-backed fields use
- * a predicate against the joined table; the rest are plain columns, so the
- * contract's operator is applied by the shared resolver.
+ * Exhaustive over the deployment contract's filters. Relation-backed fields
+ * (`projectId`, `nodeId`) are resolved through project/fleet peer reads before
+ * the query; the rest are plain local columns.
  */
-const DEPLOYMENT_FILTERS: FilterResolvers<DeploymentFilter> = {
+const DEPLOYMENT_FILTERS = (
+    context: DeploymentFilterContext
+): FilterResolvers<DeploymentFilter> => ({
     serviceId: deployments.serviceId,
     status: deployments.status,
     environment: deployments.environment,
     sourceType: deployments.sourceType,
-    projectId: ({ value }) => eq(services.projectId, value),
-    nodeId: ({ value }) =>
-        and(
-            eq(resourceOwnershipIndex.ownerNodeId, value),
-            eq(resourceOwnershipIndex.resourceKind, 'deployment')
-        ),
+    projectId: ({ value }) => {
+        const serviceIds = context.serviceIdsByProject.get(value)
+        return serviceIds === undefined || serviceIds.length === 0
+            ? sql`false`
+            : inArray(deployments.serviceId, [...serviceIds])
+    },
+    nodeId: ({ value }) => {
+        const deploymentIds = context.deploymentIdsByNode.get(value)
+        return deploymentIds === undefined || deploymentIds.length === 0
+            ? sql`false`
+            : inArray(deployments.id, [...deploymentIds])
+    },
+})
+
+function collectFilterValues(
+    filter: DeploymentFilter | undefined,
+    key: 'projectId' | 'nodeId'
+): string[] {
+    const values = new Set<string>()
+    const visit = (node: unknown) => {
+        if (!isRecord(node)) return
+        for (const logical of ['_and', '_or'] as const) {
+            const children = node[logical]
+            if (Array.isArray(children)) {
+                for (const child of children) visit(child)
+            }
+        }
+        const entry = node[key]
+        if (isRecord(entry) && typeof entry.value === 'string') {
+            values.add(entry.value)
+        }
+    }
+    visit(filter)
+    return [...values]
+}
+
+type PeerPreviewRow = {
+    readonly id: string
+    readonly subdomain: string
+    readonly fullDomain: string
+    readonly sslEnabled: boolean
+    readonly isActive: boolean
+    readonly webhookTriggered: boolean
+    readonly expiresAt: Date | null
+    readonly deploymentId: string
+    readonly metadata: {
+        readonly pullRequestUrl?: string
+        readonly branchName?: string
+        readonly lastAccessedAt?: string
+        readonly accessCount?: number
+        readonly provisioningStatus?: 'provisioning' | 'ready' | 'failed'
+        readonly provisioningError?: string
+    } | null
+    readonly createdAt: Date
+    readonly updatedAt: Date
+}
+
+type RetentionProjectSettings = {
+    autoCleanupDays?: number
+    maxPreviewEnvironments?: number
+    defaultEnvironmentVariables?: Record<string, string>
+    webhookSecret?: string
+}
+
+type PeerServiceRef = {
+    readonly id: string
+    readonly projectId: string
+    readonly organizationId: string
+    readonly name: string
+    readonly isActive: boolean
+    readonly groupId: string | null
+    readonly port: number | null
+    readonly providerId: string
+    readonly providerConfig: Record<string, unknown> | null
+    readonly builderId: string
+    readonly builderConfig: Record<string, unknown> | null
+    readonly metadata: Record<string, unknown> | null
+    readonly deploymentRetention: {
+        maxSuccessfulDeployments?: number
+        maxImages?: number
+        keepArtifacts?: boolean
+        autoCleanup?: boolean
+        cleanupSchedule?: string
+    } | null
 }
 
 export type DeploymentPreviewSleepState = {
@@ -396,249 +499,356 @@ export type ImageAutoUpdateCandidate = {
 
 export class DeploymentRepository {
     constructor(
-        private readonly databaseService: GlobalDatabaseServiceShape,
+        private readonly databaseService: DatabaseShape,
         /** Optional by design: the repository works without a drain pipeline, and the module binds one. */
-        private readonly logDrainSink?: DeploymentLogSink
+        private readonly logDrainSink?: DeploymentLogSink,
+        /** Optional by design: routes platform-plan reads through the store when present. */
+        private readonly platform?: PlatformControlStoreShape,
+        /** Optional for tests: the platform-database fallback for platform_plans when no store is present. */
+        private readonly platformDatabase?: DatabaseShape,
+        /** Optional by design so unit doubles can omit cross-owner peer reads. */
+        private readonly peer?: PeerReads
     ) {}
 
-    private runtimeDb: DbShape<GlobalDatabase> | undefined
-
-    /**
-     * Run `body` in ONE transaction on ONE dedicated connection (commit on success, rollback on
-     * failure), through the shared `makePgDb` layer. A failure is rethrown as the driver raised it, so
-     * callers see the same error they did before the transaction moved off Drizzle's own callback.
-     */
-    private async inTransaction<A>(
-        body: (tx: GlobalDatabase) => Promise<A>
-    ): Promise<A> {
-        this.runtimeDb ??= runtimeDbOver(this.databaseService)
-        const database = this.runtimeDb
-        const exit = await Effect.runPromiseExit(
-            database.transaction(database.use((tx) => body(tx)))
-        )
-        if (Exit.isSuccess(exit)) return exit.value
-        const failure = Cause.squash(exit.cause)
-        throw failure instanceof DbError ? failure.cause : failure
-    }
-
-    /**
-     * Preview environments for a service (join preview_environments →
-     * deployments by serviceId).
-     */
-    async findPreviewsByServiceId(serviceId: string) {
-        const db = this.databaseService.db
-        return db
-            .select({
-                id: previewEnvironments.id,
-                subdomain: previewEnvironments.subdomain,
-                fullDomain: previewEnvironments.fullDomain,
-                sslEnabled: previewEnvironments.sslEnabled,
-                isActive: previewEnvironments.isActive,
-                webhookTriggered: previewEnvironments.webhookTriggered,
-                expiresAt: previewEnvironments.expiresAt,
-                deploymentId: previewEnvironments.deploymentId,
-                metadata: previewEnvironments.metadata,
-                createdAt: previewEnvironments.createdAt,
-                updatedAt: previewEnvironments.updatedAt,
-            })
-            .from(previewEnvironments)
-            .innerJoin(
-                deployments,
-                eq(deployments.id, previewEnvironments.deploymentId)
-            )
-            .where(eq(deployments.serviceId, serviceId))
-            .orderBy(desc(previewEnvironments.createdAt))
-    }
-
-    async findMany(input: DeploymentListInput = {} as DeploymentListInput) {
-        const db = this.databaseService.db
-        const sort = input.sortBy ?? 'createdAt'
-        const direction = input.sortDirection ?? 'desc'
-
-        // The contract's filter language, resolved with the same targets the
-        // repository map declares. Relation-backed fields stay correlated.
-        const filterClause = buildFilterCondition(
-            input.filter,
-            DEPLOYMENT_FILTERS
-        )
-        const hasNodeFilter = input.filter?.nodeId !== undefined
-        // The tenant condition is unconditional and applies to BOTH the page
-        // and the total: a count that ignored it would leak the existence of
-        // another organization's deployments.
-        const organizationClause = eq(
-            deployments.organizationId,
-            currentOrganizationId()
-        )
-        const conditions: SQL[] = [
-            organizationClause,
-            ...(filterClause === undefined ? [] : [filterClause]),
-        ]
-
-        const sortColumn =
-            sort === 'updatedAt'
-                ? deployments.updatedAt
-                : sort === 'status'
-                  ? deployments.status
-                  : sort === 'serviceId'
-                    ? deployments.serviceId
-                    : deployments.createdAt
-        const orderClause =
-            direction === 'asc' ? asc(sortColumn) : desc(sortColumn)
-
-        // Keyset page: `(sortColumn, id)` strictly after the cursor. A cursor minted for another
-        // sort field (or not decodable) is ignored, so the offset path below still answers.
-        // `status` and `serviceId` are ordered on their raw text value; every other sort is a date.
-        const rawSort = sort === 'status' || sort === 'serviceId'
-        const decoded = decodeKeysetCursor(input.cursor)
-        const keysetValue = decoded && !rawSort ? new Date(decoded.value) : null
-        const keyset =
-            decoded?.sortBy === sort &&
-            (!keysetValue || !Number.isNaN(keysetValue.getTime()))
-                ? decoded
-                : null
-        const keysetBound = keyset
-            ? rawSort
-                ? keyset.value
-                : keysetValue
-            : null
-
-        // Count what the filters match, not just what remains after the cursor: `meta.total` means
-        // the same thing on every page.
-
-        if (keyset && keysetBound !== null) {
-            const cmp = direction === 'asc' ? sql.raw('>') : sql.raw('<')
-            conditions.push(
-                sql`(${sortColumn} ${cmp} ${keysetBound} OR (${sortColumn} = ${keysetBound} AND ${deployments.id} ${cmp} ${keyset.id}))`
-            )
-        }
-
-        const whereClause =
-            conditions.length === 0
-                ? undefined
-                : conditions.length === 1
-                  ? conditions[0]
-                  : and(...conditions)
-
-        const dataQuery = hasNodeFilter
-            ? db
-                  .select({ deployment: deployments })
-                  .from(deployments)
-                  .innerJoin(
-                      resourceOwnershipIndex,
-                      sql`${resourceOwnershipIndex.resourceKey} = ${deployments.id}::text`
-                  )
-                  .leftJoin(services, eq(services.id, deployments.serviceId))
-            : db
-                  .select({ deployment: deployments })
-                  .from(deployments)
-                  .leftJoin(services, eq(services.id, deployments.serviceId))
-
-        const countQuery = hasNodeFilter
-            ? db
-                  .select({ count: count() })
-                  .from(deployments)
-                  .innerJoin(
-                      resourceOwnershipIndex,
-                      sql`${resourceOwnershipIndex.resourceKey} = ${deployments.id}::text`
-                  )
-                  .leftJoin(services, eq(services.id, deployments.serviceId))
-            : db
-                  .select({ count: count() })
-                  .from(deployments)
-                  .leftJoin(services, eq(services.id, deployments.serviceId))
-
-        const pageLimit = keyset ? input.limit + 1 : input.limit
-
-        const [rows, totalResult] = await Promise.all([
-            (whereClause ? dataQuery.where(whereClause) : dataQuery)
-                .orderBy(
-                    orderClause,
-                    direction === 'asc'
-                        ? asc(deployments.id)
-                        : desc(deployments.id)
+    private serviceRefsByIds(ids: readonly string[]) {
+        return Effect.gen({ self: this }, function* () {
+            if (ids.length === 0) return [] as PeerServiceRef[]
+            const peer = yield* requirePeerReads(this.peer)
+            const unique = [...new Set(ids)]
+            const refs: PeerServiceRef[] = []
+            for (let offset = 0; offset < unique.length; offset += 500) {
+                const chunk = unique.slice(offset, offset + 500)
+                const result = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) =>
+                        client.serviceRefs({ ids: chunk, limit: 500 })
                 )
-                .limit(pageLimit)
-                .offset(keyset ? 0 : input.offset),
-            filterClause
-                ? countQuery.where(and(organizationClause, filterClause))
-                : countQuery.where(organizationClause),
-        ])
+                refs.push(...result.services)
+            }
+            return refs
+        })
+    }
 
-        const total = totalResult[0]?.count ?? 0
-        const page = keyset ? rows.slice(0, input.limit) : rows
-        const hasMore = keyset
-            ? rows.length > input.limit
-            : input.offset + input.limit < total
-        const lastRow = page[page.length - 1]?.deployment
+    private projectServiceIds(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const result = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectServices({ projectId })
+            )
+            return result.services.map((service) => service.id)
+        })
+    }
 
-        return {
-            data: page.map((row) => toDto(row.deployment)),
-            meta: {
-                total,
-                limit: input.limit,
-                offset: input.offset,
-                hasMore,
-                nextCursor:
-                    keyset && hasMore && lastRow
-                        ? encodeKeysetCursor({
-                              sortBy: sort,
-                              value:
-                                  sort === 'status'
-                                      ? lastRow.status
-                                      : sort === 'serviceId'
-                                        ? lastRow.serviceId
-                                        : sort === 'updatedAt'
-                                          ? lastRow.updatedAt.toISOString()
-                                          : lastRow.createdAt.toISOString(),
-                              id: lastRow.id,
-                          })
-                        : null,
-            },
-        }
+    /**
+     * Preview environments for a service: the service's local deployment ids are
+     * looked up in runtime's deployments table, then fleet returns the previews
+     * row(s) pointing at those deployments.
+     */
+    findPreviewsByServiceId(serviceId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const deploymentRows = yield* storage(
+                this.databaseService,
+                (db) =>
+                    db
+                        .select({ id: deployments.id })
+                        .from(deployments)
+                        .where(eq(deployments.serviceId, serviceId))
+            )
+            if (deploymentRows.length === 0) return []
+            const peer = yield* requirePeerReads(this.peer)
+            const previews: PeerPreviewRow[] = []
+            for (
+                let offset = 0;
+                offset < deploymentRows.length;
+                offset += 500
+            ) {
+                const chunk = deploymentRows
+                    .slice(offset, offset + 500)
+                    .map((row) => row.id)
+                const result = yield* peer.call(
+                    'fleet',
+                    fleetInternalReadsContract,
+                    (client) =>
+                        client.previewsByDeploymentIds({
+                            deploymentIds: chunk,
+                        })
+                )
+                for (const preview of result.previews) {
+                    previews.push({
+                        id: preview.id,
+                        subdomain: preview.subdomain,
+                        fullDomain: preview.fullDomain,
+                        sslEnabled: preview.sslEnabled,
+                        isActive: preview.isActive,
+                        webhookTriggered: preview.webhookTriggered,
+                        expiresAt: preview.expiresAt,
+                        deploymentId: preview.deploymentId,
+                        metadata: preview.metadata ?? null,
+                        createdAt: preview.createdAt,
+                        updatedAt: preview.updatedAt,
+                    })
+                }
+            }
+            return previews.sort(
+                (left, right) =>
+                    right.createdAt.getTime() - left.createdAt.getTime()
+            )
+        })
+    }
+
+    findMany(input: DeploymentListInput = {} as DeploymentListInput) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const sort = input.sortBy ?? 'createdAt'
+                const direction = input.sortDirection ?? 'desc'
+
+                const serviceIdsByProject = new Map<
+                    string,
+                    readonly string[]
+                >()
+                for (const projectId of collectFilterValues(
+                    input.filter,
+                    'projectId'
+                )) {
+                    serviceIdsByProject.set(
+                        projectId,
+                        yield* this.projectServiceIds(projectId)
+                    )
+                }
+
+                const deploymentIdsByNode = new Map<
+                    string,
+                    readonly string[]
+                >()
+                const nodeIds = collectFilterValues(input.filter, 'nodeId')
+                if (nodeIds.length > 0) {
+                    const candidates = yield* db
+                        .select({ id: deployments.id })
+                        .from(deployments)
+                        .where(
+                            eq(
+                                deployments.organizationId,
+                                currentOrganizationId()
+                            )
+                        )
+                    const ownedByNode = new Map<string, string[]>()
+                    if (candidates.length > 0) {
+                        const peer = yield* requirePeerReads(this.peer)
+                        for (
+                            let offset = 0;
+                            offset < candidates.length;
+                            offset += 500
+                        ) {
+                            const chunk = candidates
+                                .slice(offset, offset + 500)
+                                .map((row) => row.id)
+                            const result = yield* peer.call(
+                                'fleet',
+                                fleetInternalReadsContract,
+                                (client) =>
+                                    client.resourceOwnership({
+                                        resourceKind: 'deployment',
+                                        resourceKeys: chunk,
+                                    })
+                            )
+                            for (const row of result.rows) {
+                                if (row.resourceKind !== 'deployment') continue
+                                const list =
+                                    ownedByNode.get(row.ownerNodeId) ?? []
+                                list.push(row.resourceKey)
+                                ownedByNode.set(row.ownerNodeId, list)
+                            }
+                        }
+                    }
+                    for (const nodeId of nodeIds) {
+                        deploymentIdsByNode.set(
+                            nodeId,
+                            ownedByNode.get(nodeId) ?? []
+                        )
+                    }
+                }
+
+                // The contract's filter language, resolved with the same targets the
+                // repository map declares. Relation-backed fields were resolved above
+                // through peer reads; the rest are local columns.
+                const filterClause = buildFilterCondition(
+                    input.filter,
+                    DEPLOYMENT_FILTERS({
+                        serviceIdsByProject,
+                        deploymentIdsByNode,
+                    })
+                )
+                // The tenant condition is unconditional and applies to BOTH the page
+                // and the total: a count that ignored it would leak the existence of
+                // another organization's deployments.
+                const organizationClause = eq(
+                    deployments.organizationId,
+                    currentOrganizationId()
+                )
+                const conditions: SQL[] = [
+                    organizationClause,
+                    ...(filterClause === undefined ? [] : [filterClause]),
+                ]
+
+                const sortColumn =
+                    sort === 'updatedAt'
+                        ? deployments.updatedAt
+                        : sort === 'status'
+                          ? deployments.status
+                          : sort === 'serviceId'
+                            ? deployments.serviceId
+                            : deployments.createdAt
+                const orderClause =
+                    direction === 'asc' ? asc(sortColumn) : desc(sortColumn)
+
+                // Keyset page: `(sortColumn, id)` strictly after the cursor. A cursor minted for another
+                // sort field (or not decodable) is ignored, so the offset path below still answers.
+                // `status` and `serviceId` are ordered on their raw text value; every other sort is a date.
+                const rawSort = sort === 'status' || sort === 'serviceId'
+                const decoded = decodeKeysetCursor(input.cursor)
+                const keysetValue = decoded && !rawSort ? new Date(decoded.value) : null
+                const keyset =
+                    decoded?.sortBy === sort &&
+                    (!keysetValue || !Number.isNaN(keysetValue.getTime()))
+                        ? decoded
+                        : null
+                const keysetBound = keyset
+                    ? rawSort
+                        ? keyset.value
+                        : keysetValue
+                    : null
+
+                // Count what the filters match, not just what remains after the cursor: `meta.total` means
+                // the same thing on every page.
+
+                if (keyset && keysetBound !== null) {
+                    const cmp = direction === 'asc' ? sql.raw('>') : sql.raw('<')
+                    conditions.push(
+                        sql`(${sortColumn} ${cmp} ${keysetBound} OR (${sortColumn} = ${keysetBound} AND ${deployments.id} ${cmp} ${keyset.id}))`
+                    )
+                }
+
+                const whereClause =
+                    conditions.length === 0
+                        ? undefined
+                        : conditions.length === 1
+                          ? conditions[0]
+                          : and(...conditions)
+
+                const dataQuery = db
+                    .select({ deployment: deployments })
+                    .from(deployments)
+                const countQuery = db
+                    .select({ count: count() })
+                    .from(deployments)
+
+                const pageLimit = keyset ? input.limit + 1 : input.limit
+
+                const [rows, totalResult] = yield* Effect.all([
+                    (whereClause ? dataQuery.where(whereClause) : dataQuery)
+                        .orderBy(
+                            orderClause,
+                            direction === 'asc'
+                                ? asc(deployments.id)
+                                : desc(deployments.id)
+                        )
+                        .limit(pageLimit)
+                        .offset(keyset ? 0 : input.offset),
+                    filterClause
+                        ? countQuery.where(and(organizationClause, filterClause))
+                        : countQuery.where(organizationClause),
+                ])
+
+                const total = totalResult[0]?.count ?? 0
+                const page = keyset ? rows.slice(0, input.limit) : rows
+                const hasMore = keyset
+                    ? rows.length > input.limit
+                    : input.offset + input.limit < total
+                const lastRow = page[page.length - 1]?.deployment
+
+                return {
+                    data: page.map((row) => toDto(row.deployment)),
+                    meta: {
+                        total,
+                        limit: input.limit,
+                        offset: input.offset,
+                        hasMore,
+                        nextCursor:
+                            keyset && hasMore && lastRow
+                                ? encodeKeysetCursor({
+                                      sortBy: sort,
+                                      value:
+                                          sort === 'status'
+                                              ? lastRow.status
+                                              : sort === 'serviceId'
+                                                ? lastRow.serviceId
+                                                : sort === 'updatedAt'
+                                                  ? lastRow.updatedAt.toISOString()
+                                                  : lastRow.createdAt.toISOString(),
+                                      id: lastRow.id,
+                                  })
+                                : null,
+                    },
+                }
+            })
+        )
     }
 
     /**
      * The deployment behind a preview host. `fullDomain` is the host the lane
      * publishes; the newest active row wins if history left more than one.
      */
-    async findPreviewDeploymentByHost(host: string) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ deployment: deployments })
-            .from(previewEnvironments)
-            .innerJoin(
-                deployments,
-                eq(previewEnvironments.deploymentId, deployments.id)
-            )
-            .where(
-                and(
-                    eq(previewEnvironments.isActive, true),
-                    eq(previewEnvironments.fullDomain, host)
+    findPreviewDeploymentByHost(host: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const peer = yield* requirePeerReads(this.peer)
+                const { previews } = yield* peer.call(
+                    'fleet',
+                    fleetInternalReadsContract,
+                    (client) => client.activePreviews({})
                 )
-            )
-            .orderBy(desc(previewEnvironments.createdAt))
-            .limit(1)
-        return row ? toDto(row.deployment) : null
+                const preview = previews
+                    .filter((row) => row.fullDomain === host)
+                    .sort(
+                        (left, right) =>
+                            right.createdAt.getTime() -
+                            left.createdAt.getTime()
+                    )[0]
+                if (preview === undefined) return null
+                const [row] = yield* db
+                    .select()
+                    .from(deployments)
+                    .where(eq(deployments.id, preview.deploymentId))
+                    .limit(1)
+                return row ? toDto(row) : null
+            })
+        )
     }
 
     /** The newest deployment for a service/environment, whatever its status. */
-    async findLatestDeploymentForServiceEnvironment(
+    findLatestDeploymentForServiceEnvironment(
         serviceId: string,
         environment: string
     ) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select()
-            .from(deployments)
-            .where(
-                and(
-                    eq(deployments.serviceId, serviceId),
-                    eq(deployments.environment, environment)
-                )
-            )
-            .orderBy(desc(deployments.createdAt))
-            .limit(1)
-        return row ? toDto(row) : null
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.serviceId, serviceId),
+                            eq(deployments.environment, environment)
+                        )
+                    )
+                    .orderBy(desc(deployments.createdAt))
+                    .limit(1)
+                return row ? toDto(row) : null
+            })
+        )
     }
 
     /**
@@ -649,24 +859,27 @@ export class DeploymentRepository {
      * serving. The environment label is lowercased by `dnsLabel`, so the lookup
      * is case-insensitive.
      */
-    async findLatestSuccessfulDeploymentForServiceEnvironment(
+    findLatestSuccessfulDeploymentForServiceEnvironment(
         serviceId: string,
         environment: string
     ) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select()
-            .from(deployments)
-            .where(
-                and(
-                    eq(deployments.serviceId, serviceId),
-                    eq(deployments.status, 'success'),
-                    sql`lower(${deployments.environment}) = ${environment.toLowerCase()}`
-                )
-            )
-            .orderBy(desc(deployments.createdAt))
-            .limit(1)
-        return row ? toDto(row) : null
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.serviceId, serviceId),
+                            eq(deployments.status, 'success'),
+                            sql`lower(${deployments.environment}) = ${environment.toLowerCase()}`
+                        )
+                    )
+                    .orderBy(desc(deployments.createdAt))
+                    .limit(1)
+                return row ? toDto(row) : null
+            })
+        )
     }
 
     /**
@@ -678,15 +891,18 @@ export class DeploymentRepository {
      * "its status changed". The merge is atomic, so it cannot drop another
      * writer's metadata keys.
      */
-    async touchAutoSleepAccess(deploymentId: string): Promise<void> {
-        const db = this.databaseService.db
-        await db
-            .update(deployments)
-            .set({
-                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('autoSleepAccess', jsonb_build_object('at', ${new Date().toISOString()}))`,
-                updatedAt: new Date(),
+    touchAutoSleepAccess(deploymentId: string): Effect.Effect<void, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                yield* db
+                    .update(deployments)
+                    .set({
+                        metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('autoSleepAccess', jsonb_build_object('at', ${new Date().toISOString()}))`,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(deployments.id, deploymentId))
             })
-            .where(eq(deployments.id, deploymentId))
+        )
     }
 
     /**
@@ -696,26 +912,29 @@ export class DeploymentRepository {
      * would read the deployments table once per candidate. The sealed policy is
      * filtered by the caller, because it lives in the release manifest.
      */
-    async listLatestSuccessfulNonPreviewDeployments() {
-        const db = this.databaseService.db
-        const rows = await db
-            .selectDistinctOn(
-                [deployments.serviceId, deployments.environment],
-                { deployment: deployments }
-            )
-            .from(deployments)
-            .where(
-                and(
-                    eq(deployments.status, 'success'),
-                    ne(deployments.environment, 'preview')
-                )
-            )
-            .orderBy(
-                deployments.serviceId,
-                deployments.environment,
-                desc(deployments.createdAt)
-            )
-        return rows.map((row) => toDto(row.deployment))
+    listLatestSuccessfulNonPreviewDeployments() {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const rows = yield* db
+                    .selectDistinctOn(
+                        [deployments.serviceId, deployments.environment],
+                        { deployment: deployments }
+                    )
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.status, 'success'),
+                            ne(deployments.environment, 'preview')
+                        )
+                    )
+                    .orderBy(
+                        deployments.serviceId,
+                        deployments.environment,
+                        desc(deployments.createdAt)
+                    )
+                return rows.map((row) => toDto(row.deployment))
+            })
+        )
     }
 
     /**
@@ -723,95 +942,67 @@ export class DeploymentRepository {
      * that replaced it. The preview row is the lane's source of truth, so this
      * is what makes the preview hostname follow a wake.
      */
-    async reattachPreviewDeployments(
+    reattachPreviewDeployments(
         fromDeploymentId: string,
         toDeploymentId: string
-    ): Promise<void> {
-        const db = this.databaseService.db
-        await db
-            .update(previewEnvironments)
-            .set({ deploymentId: toDeploymentId, updatedAt: new Date() })
-            .where(eq(previewEnvironments.deploymentId, fromDeploymentId))
+    ): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            yield* peer.call('fleet', fleetPeerWritesContract, (client) =>
+                client.previewReattachDeployments({
+                    fromDeploymentId,
+                    toDeploymentId,
+                })
+            )
+        })
     }
 
     /** The deployment behind a preview id (the local-lane label). */
-    async findPreviewDeploymentById(previewId: string) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ deployment: deployments })
-            .from(previewEnvironments)
-            .innerJoin(
-                deployments,
-                eq(previewEnvironments.deploymentId, deployments.id)
-            )
-            .where(
-                and(
-                    eq(previewEnvironments.isActive, true),
-                    eq(previewEnvironments.id, previewId)
+    findPreviewDeploymentById(previewId: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const peer = yield* requirePeerReads(this.peer)
+                const { previews } = yield* peer.call(
+                    'fleet',
+                    fleetInternalReadsContract,
+                    (client) => client.activePreviews({})
                 )
-            )
-            .orderBy(desc(previewEnvironments.createdAt))
-            .limit(1)
-        return row ? toDto(row.deployment) : null
+                const preview = previews
+                    .filter((row) => row.id === previewId)
+                    .sort(
+                        (left, right) =>
+                            right.createdAt.getTime() -
+                            left.createdAt.getTime()
+                    )[0]
+                if (preview === undefined) return null
+                const [row] = yield* db
+                    .select()
+                    .from(deployments)
+                    .where(eq(deployments.id, preview.deploymentId))
+                    .limit(1)
+                return row ? toDto(row) : null
+            })
+        )
     }
 
     /** Record a visit addressed by preview id (the local lane). */
-    async touchPreviewAccessById(previewId: string): Promise<void> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({
-                id: previewEnvironments.id,
-                metadata: previewEnvironments.metadata,
-            })
-            .from(previewEnvironments)
-            .where(eq(previewEnvironments.id, previewId))
-            .limit(1)
-        if (row === undefined) return
-        await this.touchPreviewAccessRow(row)
+    touchPreviewAccessById(previewId: string): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            yield* peer.call('fleet', fleetPeerWritesContract, (client) =>
+                client.previewTouchAccess({ previewId })
+            )
+        })
     }
 
     /** Record a visit so the idle sweeper knows this preview is still wanted. */
-    async touchPreviewAccess(host: string): Promise<void> {
-        const [row] = await this.databaseService.db
-            .select({
-                id: previewEnvironments.id,
-                metadata: previewEnvironments.metadata,
-            })
-            .from(previewEnvironments)
-            .where(
-                and(
-                    eq(previewEnvironments.isActive, true),
-                    eq(previewEnvironments.fullDomain, host)
-                )
+    touchPreviewAccess(host: string): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            yield* peer.call('fleet', fleetPeerWritesContract, (client) =>
+                client.previewTouchAccess({ host })
             )
-            .limit(1)
-        if (row === undefined) return
-        await this.touchPreviewAccessRow(row)
-    }
-
-    private async touchPreviewAccessRow(row: {
-        id: string
-        metadata: {
-            lastAccessedAt?: string
-            accessCount?: number
-            [key: string]: unknown
-        } | null
-    }): Promise<void> {
-        const db = this.databaseService.db
-        const current = row.metadata ?? {}
-        const accessCount =
-            typeof current.accessCount === 'number' ? current.accessCount : 0
-        await db
-            .update(previewEnvironments)
-            .set({
-                metadata: {
-                    ...current,
-                    lastAccessedAt: new Date().toISOString(),
-                    accessCount: accessCount + 1,
-                },
-                updatedAt: new Date(),
-            })
-            .where(eq(previewEnvironments.id, row.id))
+        })
     }
 
     /**
@@ -823,35 +1014,49 @@ export class DeploymentRepository {
      * `builderConfig`, so changing the policy takes effect on the next pass;
      * the sealed manifest still supplies the runner identity.
      */
-    async listAutoscalingCandidates() {
-        const db = this.databaseService.db
-        const rows = await db
-            .selectDistinctOn(
-                [deployments.serviceId, deployments.environment],
-                {
-                    deployment: deployments,
-                    builderConfig: services.builderConfig,
-                }
-            )
-            .from(deployments)
-            .innerJoin(services, eq(deployments.serviceId, services.id))
-            .where(
-                and(
-                    eq(deployments.status, 'success'),
-                    sql`${services.builderConfig} -> 'autoscaling' ->> 'enabled' = 'true'`
+    listAutoscalingCandidates() {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const rows = yield* db
+                    .selectDistinctOn(
+                        [deployments.serviceId, deployments.environment],
+                        { deployment: deployments }
+                    )
+                    .from(deployments)
+                    .where(eq(deployments.status, 'success'))
+                    .orderBy(
+                        deployments.serviceId,
+                        deployments.environment,
+                        desc(deployments.createdAt)
+                    )
+                if (rows.length === 0) return []
+                const refs = yield* this.serviceRefsByIds(
+                    rows.map((row) => row.deployment.serviceId)
                 )
-            )
-            .orderBy(
-                deployments.serviceId,
-                deployments.environment,
-                desc(deployments.createdAt)
-            )
-        return rows.map((row) => ({
-            deployment: toDto(row.deployment),
-            builderConfig: isRecord(row.builderConfig)
-                ? row.builderConfig
-                : null,
-        }))
+                const builderConfigByService = new Map(
+                    refs.map((ref) => [ref.id, ref.builderConfig] as const)
+                )
+                return rows.flatMap((row) => {
+                    const builderConfig =
+                        builderConfigByService.get(
+                            row.deployment.serviceId
+                        ) ?? null
+                    const autoscaling = isRecord(builderConfig?.autoscaling)
+                        ? builderConfig.autoscaling
+                        : null
+                    const enabled = autoscaling?.enabled
+                    if (enabled !== true && enabled !== 'true') return []
+                    return [
+                        {
+                            deployment: toDto(row.deployment),
+                            builderConfig: isRecord(builderConfig)
+                                ? builderConfig
+                                : null,
+                        },
+                    ]
+                })
+            })
+        )
     }
 
     /**
@@ -865,162 +1070,189 @@ export class DeploymentRepository {
      * null`) so the sweep can record an honest `unsupported` status instead of
      * leaving the screen blank.
      */
-    async listImageAutoUpdateCandidates(): Promise<ImageAutoUpdateCandidate[]> {
-        const db = this.databaseService.db
-        const rows = await db
-            .selectDistinctOn([services.id], {
-                serviceId: services.id,
-                providerId: services.providerId,
-                providerConfig: services.providerConfig,
-                builderConfig: services.builderConfig,
-                metadata: services.metadata,
-                deployment: deployments,
-            })
-            .from(services)
-            .leftJoin(
-                deployments,
-                and(
-                    eq(deployments.serviceId, services.id),
-                    eq(deployments.status, 'success'),
-                    ne(deployments.environment, 'preview')
+    listImageAutoUpdateCandidates(): Effect.Effect<ImageAutoUpdateCandidate[], StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const peer = yield* requirePeerReads(this.peer)
+                const { services: refs } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) => client.serviceRefs({ limit: 500 })
                 )
-            )
-            .where(
-                sql`${services.builderConfig} -> 'autoUpdate' ->> 'enabled' = 'true'`
-            )
-            .orderBy(services.id, desc(deployments.createdAt))
-        return rows.map((row) => ({
-            serviceId: row.serviceId,
-            providerId: row.providerId,
-            providerConfig: isRecord(row.providerConfig)
-                ? row.providerConfig
-                : null,
-            builderConfig: isRecord(row.builderConfig)
-                ? row.builderConfig
-                : null,
-            metadata: isRecord(row.metadata) ? row.metadata : null,
-            deployment: row.deployment === null ? null : toDto(row.deployment),
-        }))
+                const enabled = refs
+                    .filter((row) => {
+                        const autoUpdate = isRecord(
+                            row.builderConfig?.autoUpdate
+                        )
+                            ? row.builderConfig.autoUpdate
+                            : null
+                        const flag = autoUpdate?.enabled
+                        return flag === true || flag === 'true'
+                    })
+                    .sort((left, right) =>
+                        left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+                    )
+                if (enabled.length === 0) return []
+                const deploymentsRows = yield* db
+                    .selectDistinctOn([deployments.serviceId], {
+                        deployment: deployments,
+                    })
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.status, 'success'),
+                            ne(deployments.environment, 'preview'),
+                            inArray(
+                                deployments.serviceId,
+                                enabled.map((row) => row.id)
+                            )
+                        )
+                    )
+                    .orderBy(
+                        deployments.serviceId,
+                        desc(deployments.createdAt)
+                    )
+                const deploymentByService = new Map(
+                    deploymentsRows.map(
+                        (row) => [row.deployment.serviceId, row.deployment] as const
+                    )
+                )
+                return enabled.map((row) => {
+                    const deployment = deploymentByService.get(row.id)
+                    return {
+                        serviceId: row.id,
+                        providerId: row.providerId,
+                        providerConfig: isRecord(row.providerConfig)
+                            ? row.providerConfig
+                            : null,
+                        builderConfig: isRecord(row.builderConfig)
+                            ? row.builderConfig
+                            : null,
+                        metadata: isRecord(row.metadata) ? row.metadata : null,
+                        deployment:
+                            deployment === undefined
+                                ? null
+                                : toDto(deployment),
+                    }
+                })
+            })
+        )
     }
 
     /** One service, shaped exactly like a sweep candidate (manual "Check now"). */
-    async findImageAutoUpdateCandidate(
+    findImageAutoUpdateCandidate(
         serviceId: string
-    ): Promise<ImageAutoUpdateCandidate | null> {
-        const db = this.databaseService.db
-        const rows = await db
-            .selectDistinctOn([services.id], {
-                serviceId: services.id,
-                providerId: services.providerId,
-                providerConfig: services.providerConfig,
-                builderConfig: services.builderConfig,
-                metadata: services.metadata,
-                deployment: deployments,
+    ): Effect.Effect<ImageAutoUpdateCandidate | null, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const refs = yield* this.serviceRefsByIds([serviceId])
+                const row = refs.find((ref) => ref.id === serviceId)
+                if (row === undefined) return null
+                const [deploymentRow] = yield* db
+                    .select({ deployment: deployments })
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.serviceId, serviceId),
+                            eq(deployments.status, 'success'),
+                            ne(deployments.environment, 'preview')
+                        )
+                    )
+                    .orderBy(desc(deployments.createdAt))
+                    .limit(1)
+                return {
+                    serviceId: row.id,
+                    providerId: row.providerId,
+                    providerConfig: isRecord(row.providerConfig)
+                        ? row.providerConfig
+                        : null,
+                    builderConfig: isRecord(row.builderConfig)
+                        ? row.builderConfig
+                        : null,
+                    metadata: isRecord(row.metadata) ? row.metadata : null,
+                    deployment: deploymentRow
+                        ? toDto(deploymentRow.deployment)
+                        : null,
+                }
             })
-            .from(services)
-            .leftJoin(
-                deployments,
-                and(
-                    eq(deployments.serviceId, services.id),
-                    eq(deployments.status, 'success'),
-                    ne(deployments.environment, 'preview')
-                )
-            )
-            .where(eq(services.id, serviceId))
-            .orderBy(services.id, desc(deployments.createdAt))
-            .limit(1)
-        const row = rows[0]
-        if (row === undefined) return null
-        return {
-            serviceId: row.serviceId,
-            providerId: row.providerId,
-            providerConfig: isRecord(row.providerConfig)
-                ? row.providerConfig
-                : null,
-            builderConfig: isRecord(row.builderConfig)
-                ? row.builderConfig
-                : null,
-            metadata: isRecord(row.metadata) ? row.metadata : null,
-            deployment: row.deployment === null ? null : toDto(row.deployment),
-        }
-    }
-
-    /**
-     * Merge one patch into a service's metadata atomically.
-     *
-     * The image auto-updater records its last check here, so an unrelated
-     * service edit cannot drop the status and a status write cannot drop the
-     * service's own metadata keys.
-     */
-    async mergeServiceMetadata(
-        serviceId: string,
-        patch: Record<string, unknown>
-    ): Promise<boolean> {
-        const db = this.databaseService.db
-        const rows = await db
-            .update(services)
-            .set({
-                metadata: sql`coalesce(${services.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
-                updatedAt: new Date(),
-            })
-            .where(eq(services.id, serviceId))
-            .returning({ id: services.id })
-        return rows.length > 0
+        )
     }
 
     /** Active previews with their deployment, for the idle sweeper and the gateway. */
-    async listActivePreviewsWithDeployments() {
-        const db = this.databaseService.db
-        const rows = await db
-            .select({
-                preview: previewEnvironments,
-                deployment: deployments,
+    listActivePreviewsWithDeployments() {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const peer = yield* requirePeerReads(this.peer)
+                const { previews } = yield* peer.call(
+                    'fleet',
+                    fleetInternalReadsContract,
+                    (client) => client.activePreviews({})
+                )
+                if (previews.length === 0) return []
+                const rows = yield* db
+                    .select({ deployment: deployments })
+                    .from(deployments)
+                    .where(
+                        and(
+                            inArray(
+                                deployments.id,
+                                [
+                                    ...new Set(
+                                        previews.map(
+                                            (preview) => preview.deploymentId
+                                        )
+                                    ),
+                                ]
+                            ),
+                            eq(deployments.status, 'success')
+                        )
+                    )
+                const deploymentById = new Map(
+                    rows.map((row) => [
+                        row.deployment.id,
+                        toDto(row.deployment),
+                    ])
+                )
+                return previews.flatMap((preview) => {
+                    const deployment = deploymentById.get(
+                        preview.deploymentId
+                    )
+                    return deployment === undefined
+                        ? []
+                        : [{ preview, deployment }]
+                })
             })
-            .from(previewEnvironments)
-            .innerJoin(
-                deployments,
-                eq(previewEnvironments.deploymentId, deployments.id)
-            )
-            .where(
-                and(
-                    eq(previewEnvironments.isActive, true),
-                    eq(deployments.status, 'success')
-                )
-            )
-        return rows.map((row) => ({
-            preview: row.preview,
-            deployment: toDto(row.deployment),
-        }))
+        )
     }
 
-    async findServiceName(serviceId: string): Promise<string | null> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ name: services.name })
-            .from(services)
-            .where(
-                and(
-                    eq(services.id, serviceId),
-                    eq(services.organizationId, currentOrganizationId())
-                )
+    findServiceName(serviceId: string): Effect.Effect<string | null, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const refs = yield* this.serviceRefsByIds([serviceId])
+            const row = refs.find(
+                (ref) =>
+                    ref.id === serviceId &&
+                    ref.organizationId === currentOrganizationId()
             )
-            .limit(1)
-        return row?.name ?? null
+            return row?.name ?? null
+        })
     }
 
-    async findById(id: string) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select()
-            .from(deployments)
-            .where(
-                and(
-                    eq(deployments.id, id),
-                    eq(deployments.organizationId, currentOrganizationId())
-                )
-            )
-            .limit(1)
-        return row ? toDto(row) : null
+    findById(id: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.id, id),
+                            eq(deployments.organizationId, currentOrganizationId())
+                        )
+                    )
+                    .limit(1)
+                return row ? toDto(row) : null
+            })
+        )
     }
 
     /**
@@ -1046,78 +1278,87 @@ export class DeploymentRepository {
      * Merge one metadata patch atomically. The runner uses this to publish a
      * live canary window without racing the execution workflow's own writes.
      */
-    async mergeMetadata(id: string, patch: Record<string, unknown>) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .update(deployments)
-            .set({
-                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
-                updatedAt: new Date(),
+    mergeMetadata(id: string, patch: Record<string, unknown>) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .update(deployments)
+                    .set({
+                        metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(deployments.id, id))
+                    .returning()
+                return row ? toDto(row) : null
             })
-            .where(eq(deployments.id, id))
-            .returning()
-        return row ? toDto(row) : null
+        )
     }
 
     /** Remove one metadata key, e.g. a canary window that has closed. */
-    async removeMetadataKey(id: string, key: string) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .update(deployments)
-            .set({
-                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) - ${key}`,
-                updatedAt: new Date(),
+    removeMetadataKey(id: string, key: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .update(deployments)
+                    .set({
+                        metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) - ${key}`,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(deployments.id, id))
+                    .returning()
+                return row ? toDto(row) : null
             })
-            .where(eq(deployments.id, id))
-            .returning()
-        return row ? toDto(row) : null
+        )
     }
 
-    async setPreviewSleep(
+    setPreviewSleep(
         id: string,
         state: DeploymentPreviewSleepState | null
     ) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .update(deployments)
-            .set({
-                metadata:
-                    state === null
-                        ? sql`coalesce(${deployments.metadata}, '{}'::jsonb) - 'previewSleep'`
-                        : sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('previewSleep', ${JSON.stringify(state)}::jsonb)`,
-                updatedAt: new Date(),
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .update(deployments)
+                    .set({
+                        metadata:
+                            state === null
+                                ? sql`coalesce(${deployments.metadata}, '{}'::jsonb) - 'previewSleep'`
+                                : sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('previewSleep', ${JSON.stringify(state)}::jsonb)`,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(deployments.id, id))
+                    .returning()
+                return row ? toDto(row) : null
             })
-            .where(eq(deployments.id, id))
-            .returning()
-        return row ? toDto(row) : null
+        )
     }
 
-    async recordHealthProbe(id: string, probe: DeploymentHealthProbe) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .update(deployments)
-            .set({
-                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('healthProbe', ${JSON.stringify(probe)}::jsonb)`,
-                updatedAt: new Date(),
+    recordHealthProbe(id: string, probe: DeploymentHealthProbe) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .update(deployments)
+                    .set({
+                        metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('healthProbe', ${JSON.stringify(probe)}::jsonb)`,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(deployments.id, id))
+                    .returning()
+                return row ? toDto(row) : null
             })
-            .where(eq(deployments.id, id))
-            .returning()
-        return row ? toDto(row) : null
+        )
     }
 
-    async getServiceProjectId(serviceId: string): Promise<string | null> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({ projectId: services.projectId })
-            .from(services)
-            .where(
-                and(
-                    eq(services.id, serviceId),
-                    eq(services.organizationId, currentOrganizationId())
-                )
+    getServiceProjectId(serviceId: string): Effect.Effect<string | null, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const refs = yield* this.serviceRefsByIds([serviceId])
+            const row = refs.find(
+                (ref) =>
+                    ref.id === serviceId &&
+                    ref.organizationId === currentOrganizationId()
             )
-            .limit(1)
-        return row?.projectId ?? null
+            return row?.projectId ?? null
+        })
     }
 
     /**
@@ -1128,23 +1369,34 @@ export class DeploymentRepository {
      * may be linked to several services (a monorepo), so every match is returned. Selects only
      * what the trigger path needs rather than the whole service row.
      */
-    async findServicesBySourceUrl(
+    findServicesBySourceUrl(
         sourceUrl: string
-    ): Promise<{ id: string; providerConfig: unknown }[]> {
-        const normalize = (value: string) =>
-            value.trim().toLowerCase().replace(/\/+$/, '')
-        const target = normalize(sourceUrl)
-        const rows = await this.databaseService.db
-            .select({
-                id: services.id,
-                providerConfig: services.providerConfig,
-            })
-            .from(services)
-        return rows.filter((row) => {
-            const source = isRecord(row.providerConfig)
-                ? row.providerConfig.sourceUrl
-                : undefined
-            return typeof source === 'string' && normalize(source) === target
+    ): Effect.Effect<{ id: string; providerConfig: unknown }[], StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const normalize = (value: string) =>
+                value.trim().toLowerCase().replace(/\/+$/, '')
+            const target = normalize(sourceUrl)
+            const { services: rows } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({ sourceUrl, limit: 500 })
+            )
+            return rows
+                .filter((row) => {
+                    const source = isRecord(row.providerConfig)
+                        ? row.providerConfig.sourceUrl
+                        : undefined
+                    return (
+                        typeof source === 'string' &&
+                        normalize(source) === target
+                    )
+                })
+                .map((row) => ({
+                    id: row.id,
+                    providerConfig: row.providerConfig,
+                }))
         })
     }
 
@@ -1157,38 +1409,22 @@ export class DeploymentRepository {
      * Inactive environments are included on purpose: the trigger policy refuses
      * them with a stated reason instead of silently ignoring the mapping.
      */
-    async findEnvironmentTriggers(serviceId: string): Promise<
+    findEnvironmentTriggers(serviceId: string): Effect.Effect<
         {
             id: string
             name: string
             kind: EnvironmentRow['kind']
             trigger: EnvironmentTrigger
-        }[]
-    > {
-        const rows = await this.databaseService.db
-            .select({
-                id: environments.id,
-                name: environments.name,
-                kind: environments.kind,
-                trigger: environments.trigger,
-            })
-            .from(services)
-            .innerJoin(
-                environments,
-                eq(environments.projectId, services.projectId)
+        }[], StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { environments: rows } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.runtimeEnvironmentTriggers({ serviceId })
             )
-            .where(eq(services.id, serviceId))
-
-        return rows.filter(
-            (
-                row
-            ): row is (typeof rows)[number] & {
-                trigger: EnvironmentTrigger
-            } =>
-                row.trigger !== null &&
-                typeof row.trigger === 'object' &&
-                typeof row.trigger.source === 'string'
-        )
+            return rows
+        })
     }
 
     /**
@@ -1200,10 +1436,10 @@ export class DeploymentRepository {
      * `reference` is an environment id, slug or name (DEPLOY-007 resolves the trigger's
      * environment the same way), scoped to the service's project.
      */
-    async getDeploymentEnforcementSeed(
+    getDeploymentEnforcementSeed(
         serviceId: string,
         reference: string
-    ): Promise<{
+    ): Effect.Effect<{
         environment: {
             id: string
             isActive: boolean
@@ -1215,115 +1451,80 @@ export class DeploymentRepository {
             isEnabled: boolean
             overrides: Record<string, unknown> | null
         } | null
-    }> {
-        const isId =
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                reference
-            )
-        const [row] = await this.databaseService.db
-            .select({
-                environmentId: environments.id,
-                environmentName: environments.name,
-                environmentActive: environments.isActive,
-                environmentKind: environments.kind,
-                environmentRules: environments.rules,
-                environmentDeploymentConfig: environments.deploymentConfig,
-                linkEnabled: serviceEnvironments.isEnabled,
-                linkOverrides: serviceEnvironments.overrides,
-            })
-            .from(services)
-            .innerJoin(
-                environments,
-                and(
-                    eq(environments.projectId, services.projectId),
-                    isId
-                        ? eq(environments.id, reference)
-                        : or(
-                              eq(environments.name, reference),
-                              eq(environments.slug, reference)
-                          )
+    }, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { environment, serviceEnvironment, placementNames } =
+                yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) =>
+                        client.runtimeEnvironmentContext({
+                            serviceId,
+                            reference,
+                        })
                 )
-            )
-            .leftJoin(
-                serviceEnvironments,
-                and(
-                    eq(serviceEnvironments.serviceId, services.id),
-                    eq(serviceEnvironments.environmentId, environments.id)
-                )
-            )
-            .where(eq(services.id, serviceId))
-            // PROJ-050: name/slug are unique per project, so this resolves at
-            // most one row; the ordering makes it deterministic even for a
-            // legacy database that has not been deduplicated yet.
-            .orderBy(asc(environments.createdAt), asc(environments.id))
-            .limit(1)
-
-        if (!row) {
-            return { environment: null, link: null }
-        }
-
-        // The trigger policy must refuse an environment the service was never
-        // placed in, before an automatic trigger can create a deployment. The
-        // manual path is refused by `resolveEnvironment` as well.
-        const placement = await this.placementNames(serviceId)
-        if (!environmentPlacementAllows(placement, row.environmentName)) {
-            return { environment: null, link: null }
-        }
-
-        return {
-            environment: {
-                id: row.environmentId,
-                isActive: row.environmentActive,
-                kind: row.environmentKind,
-                rules: isRecord(row.environmentRules)
-                    ? row.environmentRules
-                    : null,
-                deploymentConfig: isRecord(row.environmentDeploymentConfig)
-                    ? row.environmentDeploymentConfig
-                    : null,
-            },
-            link:
-                row.linkEnabled === null
-                    ? null
-                    : {
-                          isEnabled: row.linkEnabled,
-                          overrides: isRecord(row.linkOverrides)
-                              ? row.linkOverrides
-                              : null,
-                      },
-        }
+            if (environment === null) {
+                return { environment: null, link: null }
+            }
+            // The trigger policy must refuse an environment the service was never
+            // placed in, before an automatic trigger can create a deployment. The
+            // manual path is refused by `resolveEnvironment` as well.
+            if (!environmentPlacementAllows(placementNames, environment.name)) {
+                return { environment: null, link: null }
+            }
+            return {
+                environment: {
+                    id: environment.id,
+                    isActive: environment.isActive,
+                    kind: environment.kind,
+                    rules: isRecord(environment.rules)
+                        ? environment.rules
+                        : null,
+                    deploymentConfig: isRecord(environment.deploymentConfig)
+                        ? environment.deploymentConfig
+                        : null,
+                },
+                link:
+                    serviceEnvironment === null
+                        ? null
+                        : {
+                              isEnabled: serviceEnvironment.isEnabled,
+                              overrides: isRecord(serviceEnvironment.overrides)
+                                  ? serviceEnvironment.overrides
+                                  : null,
+                          },
+            }
+        })
     }
 
     /**
      * Everything the deploy-hook endpoint needs to verify a call: the stored
      * token hash (never the token) and whether the service may be deployed at all.
      *
-     * Selected by id so a hook call costs one primary-key lookup. `null` means the
-     * service does not exist.
+     * `null` means the service does not exist.
      */
-    async findServiceDeployHook(serviceId: string): Promise<{
+    findServiceDeployHook(serviceId: string): Effect.Effect<{
         id: string
         projectId: string
         isActive: boolean
         deployHookTokenHash: string | null
-    } | null> {
-        const [row] = await this.databaseService.db
-            .select({
-                id: services.id,
-                projectId: services.projectId,
-                isActive: services.isActive,
-                deployHookTokenHash: services.deployHookTokenHash,
-            })
-            .from(services)
-            .where(eq(services.id, serviceId))
-            .limit(1)
-        return row ?? null
+    } | null, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { hook } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceDeployHook({ serviceId })
+            )
+            return hook
+        })
     }
 
-    async getRuntimeConfigurationSeed(
+    getRuntimeConfigurationSeed(
         serviceId: string,
         envKind: string | null = null
-    ): Promise<{
+    ): Effect.Effect<{
         projectId: string
         /** The project's name, for `project.NAME`-style builtins. */
         projectName: string
@@ -1401,231 +1602,170 @@ export class DeploymentRepository {
                 dnsSuffix?: unknown
             } | null
         }
-    } | null> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select({
-                projectId: services.projectId,
-                projectName: projects.name,
-                groupName: groups.name,
-                groupId: services.groupId,
-                projectSettings: projects.settings,
-                plan: platformPlans,
-                name: services.name,
-                providerId: services.providerId,
-                providerConfig: services.providerConfig,
-                builderId: services.builderId,
-                builderConfig: services.builderConfig,
-                port: services.port,
-                healthCheckPath: services.healthCheckPath,
-                healthCheckInterval: services.healthCheckInterval,
-                healthCheckTimeout: services.healthCheckTimeout,
-                healthCheckRetries: services.healthCheckRetries,
-                healthCheckMethod: services.healthCheckMethod,
-                healthCheckScheme: services.healthCheckScheme,
-                healthCheckHost: services.healthCheckHost,
-                healthCheckPort: services.healthCheckPort,
-                healthCheckStartPeriod: services.healthCheckStartPeriod,
-                healthCheckExpectedStatus: services.healthCheckExpectedStatus,
-                healthCheckExpectedText: services.healthCheckExpectedText,
-                healthCheckCommand: services.healthCheckCommand,
-                customDomains: services.customDomains,
-                environmentVariables: services.environmentVariables,
-                secretEnvironmentVariables: services.secretEnvironmentVariables,
-                environmentVariableScopes: services.environmentVariableScopes,
-                resourceLimits: services.resourceLimits,
-                replicas: services.replicas,
-                restartPolicy: services.restartPolicy,
-                processes: services.processes,
-                portMappings: services.portMappings,
-                sidecars: services.sidecars,
-                configFiles: services.configFiles,
-                metadata: services.metadata,
-            })
-            .from(services)
-            .innerJoin(projects, eq(projects.id, services.projectId))
-            .leftJoin(platformPlans, eq(platformPlans.id, projects.planId))
-            .leftJoin(groups, eq(groups.id, services.groupId))
-            .where(eq(services.id, serviceId))
-            .limit(1)
-
-        if (!row) {
-            return null
-        }
-
-        const settingRows = await db
-            .select({
-                key: serviceSettings.key,
-                value: serviceSettings.value,
-                envKind: serviceSettings.envKind,
-            })
-            .from(serviceSettings)
-            .where(eq(serviceSettings.serviceId, serviceId))
-
-        // FEAT-046: the overlays are re-validated by the resolver before they
-        // can become a plan. Ordered by path so the applied order is stable.
-        const patchRows = await db
-            .select({
-                path: servicePatches.path,
-                content: servicePatches.content,
-            })
-            .from(servicePatches)
-            .where(eq(servicePatches.serviceId, serviceId))
-            .orderBy(asc(servicePatches.path))
-
-        // Group settings are part of the effective configuration: a group value applies to
-        // every service below it, and an `enforced` row wins over the service's own value.
-        const lineage: string[] = []
-        let groupId = row.groupId ?? null
-        const seenGroups = new Set<string>()
-        while (
-            groupId !== null &&
-            !seenGroups.has(groupId) &&
-            lineage.length < 32
-        ) {
-            seenGroups.add(groupId)
-            const [group] = await db
-                .select({ id: groups.id, parentId: groups.parentId })
-                .from(groups)
-                .where(eq(groups.id, groupId))
-                .limit(1)
-            if (!group) break
-            lineage.unshift(group.id)
-            groupId = group.parentId
-        }
-        const groupRows =
-            lineage.length === 0
-                ? []
-                : await db
-                      .select({
-                          key: groupSettings.key,
-                          value: groupSettings.value,
-                          enforced: groupSettings.enforced,
-                          envKind: groupSettings.envKind,
-                          groupId: groupSettings.groupId,
-                      })
-                      .from(groupSettings)
-                      .where(inArray(groupSettings.groupId, lineage))
-        const depthOf = new Map(
-            lineage.map((id, depth) => [id, depth] as const)
-        )
-        const orderedGroups = [...groupRows].sort(
-            (left, right) =>
-                (depthOf.get(left.groupId) ?? 0) -
-                (depthOf.get(right.groupId) ?? 0)
-        )
-        // Scoped rows beat unscoped at the SAME level; nearest group wins over an ancestor; an
-        // enforced row wins over everything below it. Applying the environment overlay here is
-        // what makes a per-environment value reach a deployment.
-        const chooseScoped = <T extends { envKind: string | null }>(
-            rows: readonly T[]
-        ): T | undefined =>
-            rows.find((row) => envKind !== null && row.envKind === envKind) ??
-            rows.find((row) => row.envKind === null)
-
-        const effective: Record<string, unknown> = {}
-        const groupKeys = new Set(orderedGroups.map((entry) => entry.key))
-        for (const key of groupKeys) {
-            const atDepth = orderedGroups.filter((entry) => entry.key === key)
-            const enforced = atDepth.filter((entry) => entry.enforced)
-            const chosen =
-                enforced.length > 0
-                    ? chooseScoped(enforced)
-                    : chooseScoped(atDepth)
-            if (chosen !== undefined) effective[key] = chosen.value
-        }
-        const enforcedKeys = new Set(
-            orderedGroups
-                .filter((entry) => entry.enforced)
-                .map((entry) => entry.key)
-        )
-        const serviceKeys = new Set(settingRows.map((entry) => entry.key))
-        for (const key of serviceKeys) {
-            if (enforcedKeys.has(key)) continue
-            const chosen = chooseScoped(
-                settingRows.filter((entry) => entry.key === key)
+    } | null, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { seed } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.runtimeDeploymentSeed({ serviceId })
             )
-            if (chosen !== undefined) effective[key] = chosen.value
-        }
+            if (seed === null) return null
 
-        return {
-            projectId: row.projectId,
-            projectName: row.projectName,
-            groupName: row.groupName ?? null,
-            groupId: row.groupId ?? null,
-            projectSettings: row.projectSettings ?? null,
-            plan: row.plan
-                ? {
-                      id: row.plan.id as ProjectPlanId,
-                      entitlements: {
-                          seats: row.plan.seats,
-                          projects: row.plan.projects,
-                          services: row.plan.services,
-                          concurrency: row.plan.concurrency,
-                          deploysPerMonth: row.plan.deploysPerMonth,
-                          storageBytes: row.plan.storageBytes,
-                      },
-                  }
-                : null,
-            settings: effective,
-            service: {
-                name: row.name,
-                providerId: row.providerId,
-                builderId: row.builderId,
-                customDomains: row.customDomains ?? null,
-                environmentVariables: row.environmentVariables ?? null,
-                secretEnvironmentVariables:
-                    row.secretEnvironmentVariables ?? null,
-                environmentVariableScopes:
-                    row.environmentVariableScopes ?? null,
-                resourceLimits: row.resourceLimits ?? null,
-                replicas: row.replicas,
-                restartPolicy: row.restartPolicy ?? null,
-                processes: row.processes ?? null,
-                portMappings: row.portMappings ?? null,
-                sidecars: row.sidecars ?? null,
-                configFiles: row.configFiles ?? null,
-                metadata: row.metadata ?? null,
-                // C10: the group boundary decides the workload's egress mode. It travels on
-                // the seed's service (the resolver does not read group tables itself).
-                ...(effective['network.boundary'] === true ||
-                effective['network.egress'] !== undefined ||
-                effective['network.range'] !== undefined ||
-                effective['network.dnsSuffix'] !== undefined
-                    ? {
-                          networkSettings: {
-                              egress: effective['network.egress'],
-                              range: effective['network.range'],
-                              dnsSuffix: effective['network.dnsSuffix'],
-                          },
-                      }
-                    : {}),
-                providerConfig: isRecord(row.providerConfig)
-                    ? row.providerConfig
-                    : null,
-                builderConfig: isRecord(row.builderConfig)
-                    ? row.builderConfig
-                    : null,
-                port: row.port ?? null,
-                healthCheckPath: row.healthCheckPath ?? null,
-                healthCheckInterval: row.healthCheckInterval ?? null,
-                healthCheckTimeout: row.healthCheckTimeout ?? null,
-                healthCheckRetries: row.healthCheckRetries ?? null,
-                healthCheckMethod: row.healthCheckMethod ?? null,
-                healthCheckScheme: row.healthCheckScheme ?? null,
-                healthCheckHost: row.healthCheckHost ?? null,
-                healthCheckPort: row.healthCheckPort ?? null,
-                healthCheckStartPeriod: row.healthCheckStartPeriod ?? null,
-                healthCheckExpectedStatus:
-                    row.healthCheckExpectedStatus ?? null,
-                healthCheckExpectedText: row.healthCheckExpectedText ?? null,
-                healthCheckCommand: row.healthCheckCommand ?? null,
-                patches: patchRows,
-            },
-        }
+            const platform = this.platform
+            const planId = seed.project?.planId ?? null
+            let loadedPlan: SeedPlanRow | null = null
+            if (planId !== null) {
+                if (platform !== undefined) {
+                    loadedPlan = yield* platform.getPlatformPlan(planId)
+                } else if (this.platformDatabase !== undefined) {
+                    const [planRow] = yield* storage(
+                        this.platformDatabase,
+                        (platformDb) =>
+                            platformDb
+                                .select()
+                                .from(platformPlans)
+                                .where(eq(platformPlans.id, planId))
+                                .limit(1)
+                    )
+                    loadedPlan = planRow ?? null
+                }
+            }
+            const plan = toSeedPlan(loadedPlan)
+
+            // Group settings are part of the effective configuration: a group value applies to
+            // every service below it, and an `enforced` row wins over the service's own value.
+            const depthOf = new Map(
+                seed.groupLineage.map(
+                    (group, depth) => [group.id, depth] as const
+                )
+            )
+            const orderedGroups = [...seed.groupSettings].sort(
+                (left, right) =>
+                    (depthOf.get(left.groupId) ?? 0) -
+                    (depthOf.get(right.groupId) ?? 0)
+            )
+            // Scoped rows beat unscoped at the SAME level; nearest group wins over an ancestor; an
+            // enforced row wins over everything below it. Applying the environment overlay here is
+            // what makes a per-environment value reach a deployment.
+            const chooseScoped = <T extends { envKind: string | null }>(
+                rows: readonly T[]
+            ): T | undefined =>
+                rows.find((row) => envKind !== null && row.envKind === envKind) ??
+                rows.find((row) => row.envKind === null)
+
+            const effective: Record<string, unknown> = {}
+            const groupKeys = new Set(
+                orderedGroups.map((entry) => entry.key)
+            )
+            for (const key of groupKeys) {
+                const atDepth = orderedGroups.filter(
+                    (entry) => entry.key === key
+                )
+                const enforced = atDepth.filter((entry) => entry.enforced)
+                const chosen =
+                    enforced.length > 0
+                        ? chooseScoped(enforced)
+                        : chooseScoped(atDepth)
+                if (chosen !== undefined) effective[key] = chosen.value
+            }
+            const enforcedKeys = new Set(
+                orderedGroups
+                    .filter((entry) => entry.enforced)
+                    .map((entry) => entry.key)
+            )
+            const serviceKeys = new Set(
+                seed.serviceSettings.map((entry) => entry.key)
+            )
+            for (const key of serviceKeys) {
+                if (enforcedKeys.has(key)) continue
+                const chosen = chooseScoped(
+                    seed.serviceSettings.filter(
+                        (entry) => entry.key === key
+                    )
+                )
+                if (chosen !== undefined) effective[key] = chosen.value
+            }
+
+            return {
+                projectId: seed.service.projectId,
+                projectName: seed.service.projectName,
+                groupName: seed.service.groupName ?? null,
+                groupId: seed.service.groupId ?? null,
+                projectSettings:
+                    seed.project?.settings ??
+                    seed.service.projectSettings ??
+                    null,
+                plan,
+                settings: effective,
+                service: {
+                    name: seed.service.name,
+                    providerId: seed.service.providerId,
+                    builderId: seed.service.builderId,
+                    customDomains: seed.service.customDomains ?? null,
+                    environmentVariables:
+                        seed.service.environmentVariables ?? null,
+                    secretEnvironmentVariables:
+                        seed.service.secretEnvironmentVariables ?? null,
+                    environmentVariableScopes:
+                        seed.service.environmentVariableScopes ?? null,
+                    resourceLimits: seed.service.resourceLimits ?? null,
+                    replicas: seed.service.replicas,
+                    restartPolicy: seed.service.restartPolicy ?? null,
+                    processes: seed.service.processes ?? null,
+                    portMappings: seed.service.portMappings ?? null,
+                    sidecars: seed.service.sidecars ?? null,
+                    configFiles: seed.service.configFiles ?? null,
+                    metadata: seed.service.metadata ?? null,
+                    // C10: the group boundary decides the workload's egress mode. It travels on
+                    // the seed's service (the resolver does not read group tables itself).
+                    ...(effective['network.boundary'] === true ||
+                    effective['network.egress'] !== undefined ||
+                    effective['network.range'] !== undefined ||
+                    effective['network.dnsSuffix'] !== undefined
+                        ? {
+                              networkSettings: {
+                                  egress: effective['network.egress'],
+                                  range: effective['network.range'],
+                                  dnsSuffix: effective['network.dnsSuffix'],
+                              },
+                          }
+                        : {}),
+                    providerConfig: isRecord(seed.service.providerConfig)
+                        ? seed.service.providerConfig
+                        : null,
+                    builderConfig: isRecord(seed.service.builderConfig)
+                        ? seed.service.builderConfig
+                        : null,
+                    port: seed.service.port ?? null,
+                    healthCheckPath: seed.service.healthCheckPath ?? null,
+                    healthCheckInterval:
+                        seed.service.healthCheckInterval ?? null,
+                    healthCheckTimeout:
+                        seed.service.healthCheckTimeout ?? null,
+                    healthCheckRetries:
+                        seed.service.healthCheckRetries ?? null,
+                    healthCheckMethod:
+                        seed.service.healthCheckMethod ?? null,
+                    healthCheckScheme:
+                        seed.service.healthCheckScheme ?? null,
+                    healthCheckHost: seed.service.healthCheckHost ?? null,
+                    healthCheckPort: seed.service.healthCheckPort ?? null,
+                    healthCheckStartPeriod:
+                        seed.service.healthCheckStartPeriod ?? null,
+                    healthCheckExpectedStatus:
+                        seed.service.healthCheckExpectedStatus ?? null,
+                    healthCheckExpectedText:
+                        seed.service.healthCheckExpectedText ?? null,
+                    healthCheckCommand:
+                        seed.service.healthCheckCommand ?? null,
+                    patches: seed.patches,
+                },
+            }
+        })
     }
 
-    async getServiceDependencies(serviceId: string): Promise<
+    getServiceDependencies(serviceId: string): Effect.Effect<
         {
             dependsOnServiceId: string
             /** The dependency's name: what a `${{<name>.url}}` reference names. */
@@ -1634,26 +1774,16 @@ export class DeploymentRepository {
             isRequired: boolean
             dependsOnProjectId: string
             targetConfig: unknown
-        }[]
-    > {
-        const db = this.databaseService.db
-        const rows = await db
-            .select({
-                dependsOnServiceId: serviceDependencies.dependsOnServiceId,
-                dependsOnServiceName: services.name,
-                dependsOnPort: services.port,
-                isRequired: serviceDependencies.isRequired,
-                dependsOnProjectId: services.projectId,
-                targetConfig: serviceDependencies.targetConfig,
-            })
-            .from(serviceDependencies)
-            .innerJoin(
-                services,
-                eq(services.id, serviceDependencies.dependsOnServiceId)
+        }[], StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { dependencies } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.runtimeServiceDependencies({ serviceId })
             )
-            .where(eq(serviceDependencies.serviceId, serviceId))
-
-        return rows
+            return dependencies
+        })
     }
 
     /**
@@ -1661,19 +1791,18 @@ export class DeploymentRepository {
      * whether or not a dependency edge was declared. The deploy still reads only the
      * project's own services (a cross-project reference would leak another tenant).
      */
-    async getProjectServices(
+    getProjectServices(
         projectId: string
-    ): Promise<{ id: string; name: string; port: number | null }[]> {
-        const db = this.databaseService.db
-        const rows = await db
-            .select({
-                id: services.id,
-                name: services.name,
-                port: services.port,
-            })
-            .from(services)
-            .where(eq(services.projectId, projectId))
-        return rows
+    ): Effect.Effect<{ id: string; name: string; port: number | null }[], StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { services: rows } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectServices({ projectId })
+            )
+            return rows
+        })
     }
 
     /**
@@ -1684,10 +1813,10 @@ export class DeploymentRepository {
      * into another project's environment. Returns null when nothing matches;
      * the caller turns that into a typed not-found, never a fallback.
      */
-    async resolveEnvironment(
+    resolveEnvironment(
         serviceId: string,
         reference: string
-    ): Promise<{
+    ): Effect.Effect<{
         id: string
         name: string
         type: EnvironmentRow['type']
@@ -1696,87 +1825,48 @@ export class DeploymentRepository {
         requireApproval: boolean
         /** The env's deployment rules (traffic policy, profiles) — B05 reads `trafficPolicy`. */
         rules: Record<string, unknown> | null
-    } | null> {
-        const db = this.databaseService.db
-        const isId =
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                reference
+    } | null, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { environment, placementNames } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.runtimeEnvironmentContext({ serviceId, reference })
             )
-        const [row] = await db
-            .select({
-                id: environments.id,
-                name: environments.name,
-                type: environments.type,
-                kind: environments.kind,
-                metadata: environments.metadata,
-                rules: environments.rules,
-            })
-            .from(environments)
-            .innerJoin(services, eq(services.id, serviceId))
-            .where(
-                and(
-                    eq(environments.projectId, services.projectId),
-                    isId
-                        ? eq(environments.id, reference)
-                        : or(
-                              eq(environments.name, reference),
-                              eq(environments.slug, reference)
-                          )
-                )
-            )
-            // PROJ-050: at most one row now; ordering keeps it deterministic on
-            // an un-deduplicated legacy database.
-            .orderBy(asc(environments.createdAt), asc(environments.id))
-            .limit(1)
-        if (!row) return null
-        // The tree's placement choice is the ONE model for "which environments this
-        // service runs in". A service with no placement rows keeps every environment
-        // of its project; one with rows may deploy only into the selected ones.
-        const placement = await this.placementNames(serviceId)
-        if (!environmentPlacementAllows(placement, row.name)) return null
-        return {
-            id: row.id,
-            name: row.name,
-            type: row.type,
-            kind: row.kind,
-            requireApproval: row.metadata?.requireApproval === true,
-            rules: isRecord(row.rules) ? row.rules : null,
-        }
-    }
-
-    /**
-     * The declared environment names the tree placed this service in.
-     *
-     * `group_service_environments` holds declaration ids; a deployment addresses a
-     * project environment row, so the two are joined by NAME (the declaration's
-     * stable label). Empty means the service made no placement choice.
-     */
-    private async placementNames(serviceId: string): Promise<string[]> {
-        const rows = await this.databaseService.db
-            .select({ name: groupEnvironments.name })
-            .from(groupServiceEnvironments)
-            .innerJoin(
-                groupEnvironments,
-                eq(groupEnvironments.id, groupServiceEnvironments.environmentId)
-            )
-            .where(eq(groupServiceEnvironments.serviceId, serviceId))
-        return placementNamesOf(rows)
+            if (environment === null) return null
+            // The tree's placement choice is the ONE model for "which environments this
+            // service runs in". A service with no placement rows keeps every environment
+            // of its project; one with rows may deploy only into the selected ones.
+            if (!environmentPlacementAllows(placementNames, environment.name)) {
+                return null
+            }
+            return {
+                id: environment.id,
+                name: environment.name,
+                type: environment.type,
+                kind: environment.kind,
+                requireApproval: environment.metadata?.requireApproval === true,
+                rules: isRecord(environment.rules) ? environment.rules : null,
+            }
+        })
     }
 
     /**
      * The environment row's own `requireApproval` flag, or null when the row does
      * not exist. The flag lives in JSONB metadata because no column owns it.
      */
-    async getEnvironmentRequireApproval(
+    getEnvironmentRequireApproval(
         environmentId: string
-    ): Promise<boolean | null> {
-        const [row] = await this.databaseService.db
-            .select({ metadata: environments.metadata })
-            .from(environments)
-            .where(eq(environments.id, environmentId))
-            .limit(1)
-        if (row === undefined) return null
-        return row.metadata?.requireApproval === true
+    ): Effect.Effect<boolean | null, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { requireApproval } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceEnvironmentApproval({ environmentId })
+            )
+            return requireApproval
+        })
     }
 
     /**
@@ -1785,7 +1875,7 @@ export class DeploymentRepository {
      * deployment, success once it is accepted) and the two deployments it links, so the
      * promotion trail is readable without decoding deployment metadata.
      */
-    async recordEnvironmentPromotion(input: {
+    recordEnvironmentPromotion(input: {
         sourceEnvironmentId: string
         targetEnvironmentId: string
         serviceId: string
@@ -1797,21 +1887,24 @@ export class DeploymentRepository {
             reason?: string
             approvalRequired: boolean
         }
-    }): Promise<void> {
-        const db = this.databaseService.db
-        await db.insert(environmentPromotions).values({
-            sourceEnvironmentId: input.sourceEnvironmentId,
-            targetEnvironmentId: input.targetEnvironmentId,
-            serviceId: input.serviceId,
-            status: input.status,
-            promotedBy: input.promotedBy,
-            sourceDeploymentId: input.sourceDeploymentId,
-            targetDeploymentId: input.targetDeploymentId,
-            metadata: {
-                reason: input.metadata.reason,
-                approvalRequired: input.metadata.approvalRequired,
-            },
-        })
+    }): Effect.Effect<void, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                yield* db.insert(environmentPromotions).values({
+                    sourceEnvironmentId: input.sourceEnvironmentId,
+                    targetEnvironmentId: input.targetEnvironmentId,
+                    serviceId: input.serviceId,
+                    status: input.status,
+                    promotedBy: input.promotedBy,
+                    sourceDeploymentId: input.sourceDeploymentId,
+                    targetDeploymentId: input.targetDeploymentId,
+                    metadata: {
+                        reason: input.metadata.reason,
+                        approvalRequired: input.metadata.approvalRequired,
+                    },
+                })
+            })
+        )
     }
 
     /**
@@ -1827,228 +1920,108 @@ export class DeploymentRepository {
      * reached every sibling service. Passing the service is also what makes a
      * dynamic reference resolve in the scope it was saved for.
      */
-    async getEnvironmentVariableRows(
+    getEnvironmentVariableRows(
         environmentId: string,
         serviceId?: string
-    ): Promise<DynamicEnvironmentRow[]> {
-        const db = this.databaseService.db
-        const rows = await db
-            .select({
-                key: environmentVariables.key,
-                value: environmentVariables.value,
-                serviceId: environmentVariables.serviceId,
-                isDynamic: environmentVariables.isDynamic,
-                template: environmentVariables.template,
-                resolutionStatus: environmentVariables.resolutionStatus,
-                resolvedValue: environmentVariables.resolvedValue,
-                resolutionError: environmentVariables.resolutionError,
-            })
-            .from(environmentVariables)
-            .where(
-                and(
-                    eq(environmentVariables.environmentId, environmentId),
-                    eq(
-                        environmentVariables.organizationId,
-                        currentOrganizationId()
-                    ),
-                    serviceId === undefined
-                        ? undefined
-                        : or(
-                              isNull(environmentVariables.serviceId),
-                              eq(environmentVariables.serviceId, serviceId)
-                          )
-                )
+    ): Effect.Effect<DynamicEnvironmentRow[], StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { rows } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.runtimeEnvironmentVariables({
+                        environmentId,
+                        ...(serviceId === undefined ? {} : { serviceId }),
+                        organizationId: currentOrganizationId(),
+                    })
             )
-            // A later row wins a duplicate key, so the environment layer must come
-            // first and the service's own row last: that is the documented shadowing
-            // (a service row wins for that service only).
-            .orderBy(
-                asc(environmentVariables.key),
-                sql`${environmentVariables.serviceId} is not null`
-            )
-
-        return rows
+            return rows
+        })
     }
 
-    async create(data: DeploymentCreateInput) {
-        const row = await this.inTransaction((tx: GlobalDatabase) =>
-            this.insertDeploymentRow(tx, data)
-        )
-        if (!row)
-            throw new RuntimeConflict({ reason: 'Failed to create deployment' })
-        return toDto(row)
+    create(data: DeploymentCreateInput) {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.assertDeploymentServiceExists(data.serviceId)
+            const row = yield* databaseTransaction(this.databaseService, (tx) => this.insertDeploymentRow(tx, data))
+            if (!row)
+                return yield* new RuntimeConflict({ reason: 'Failed to create deployment' })
+            return toDto(row)
+        })
+    }
+
+    /**
+     * A deployment can only be created for a service of the active organization.
+     * Checked through the project peer before opening the transaction so a
+     * cross-tenant attempt still becomes a clean "conflict".
+     */
+    private assertDeploymentServiceExists(serviceId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const refs = yield* this.serviceRefsByIds([serviceId])
+            const service = refs.find(
+                (ref) =>
+                    ref.id === serviceId &&
+                    ref.organizationId === currentOrganizationId()
+            )
+            if (service === undefined) {
+                return yield* new RuntimeConflict({
+                    reason: 'Failed to create deployment',
+                })
+            }
+        })
     }
 
     /**
      * The deployment row and its `deployment.created` outbox entry, on the caller's transaction.
      * Shared by `create` and `createRollbackAttempt`, so every creation path emits the same event.
      */
-    private async insertDeploymentRow(
-        tx: GlobalDatabase,
+    private insertDeploymentRow(
+        tx: GlobalTransaction,
         data: DeploymentCreateInput
-    ): Promise<DeploymentRow | null> {
-        // A deployment can only be created for a service of the active
-        // organization. The trigger enforces the same at the database; this
-        // check turns a cross-tenant attempt into a clean "conflict".
-        const [service] = await tx
-            .select({ id: services.id })
-            .from(services)
-            .where(
-                and(
-                    eq(services.id, data.serviceId),
-                    eq(services.organizationId, currentOrganizationId())
-                )
-            )
-            .limit(1)
-        if (!service) return null
-
-        const [created] = await tx
-            .insert(deployments)
-            .values({
-                ...(data.id ? { id: data.id } : {}),
-                organizationId: currentOrganizationId(),
-                serviceId: data.serviceId,
-                triggeredBy: data.triggeredBy,
-                status: data.status ?? 'queued',
-                environment: data.environment,
-                environmentId: data.environmentId ?? null,
-                sourceType: data.sourceType,
-                sourceConfig: data.sourceConfig ?? null,
-                releaseManifest: data.releaseManifest ?? null,
-                containerImage: data.containerImage ?? null,
-                imageDigest: data.imageDigest ?? null,
-                metadata: data.metadata ?? null,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-            })
-            .returning()
-
-        if (!created) {
-            return null
-        }
-
-        // C02: the sealed row is written in the SAME transaction as the attempt. A
-        // restart between trigger and execution then has a verified manifest, not only
-        // the mutable working copy, and a replay never has to rebuild one.
-        await sealDeploymentManifest(tx, created)
-
-        await tx.insert(localEventOutbox).values({
-            id: randomUUID(),
-            nodeId: resolveNodeId(),
-            topic: 'deployment.created',
-            payload: this.buildDomainEventEnvelope({
-                aggregateType: 'deployment',
-                aggregateId: created.id,
-                eventType: 'deployment.created',
-                payload: {
-                    deploymentId: created.id,
-                    serviceId: created.serviceId,
-                    status: created.status,
-                },
-            }),
-            state: 'pending',
-            retryCount: 0,
-            nextRetryAt: new Date(),
-            createdAt: new Date(),
-            updatedAt: new Date(),
-        })
-
-        // A break-glass release that bypassed a freeze travels with the attempt: the
-        // audit rows commit or roll back with the deployment, never as a side effect.
-        if (data.auditEvents !== undefined && data.auditEvents.length > 0) {
-            await tx.insert(localEventOutbox).values(
-                data.auditEvents.map((audit) => ({
-                    id: randomUUID(),
-                    nodeId: resolveNodeId(),
-                    topic: 'deployment.break_glass',
-                    payload: this.buildDomainEventEnvelope({
-                        aggregateType: 'deployment',
-                        aggregateId: created.id,
-                        eventType: 'deployment.break_glass',
-                        payload: {
-                            deploymentId: created.id,
-                            serviceId: created.serviceId,
-                            actorId: audit.actorId,
-                            scope: audit.scope,
-                            reason: audit.reason,
-                        },
-                    }),
-                    state: 'pending' as const,
-                    retryCount: 0,
-                    nextRetryAt: new Date(),
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const [created] = yield* tx
+                .insert(deployments)
+                .values({
+                    ...(data.id ? { id: data.id } : {}),
+                    organizationId: currentOrganizationId(),
+                    serviceId: data.serviceId,
+                    triggeredBy: data.triggeredBy,
+                    status: data.status ?? 'queued',
+                    environment: data.environment,
+                    environmentId: data.environmentId ?? null,
+                    sourceType: data.sourceType,
+                    sourceConfig: data.sourceConfig ?? null,
+                    releaseManifest: data.releaseManifest ?? null,
+                    containerImage: data.containerImage ?? null,
+                    imageDigest: data.imageDigest ?? null,
+                    metadata: data.metadata ?? null,
                     createdAt: new Date(),
                     updatedAt: new Date(),
-                }))
-            )
-        }
-
-        return created
-    }
-
-    /** C02: the sealed manifest of one attempt, or null when the row predates the seal. */
-    async findDeploymentManifest(deploymentId: string) {
-        const [row] = await this.databaseService.db
-            .select()
-            .from(deploymentManifests)
-            .where(eq(deploymentManifests.deploymentId, deploymentId))
-            .limit(1)
-        return row ?? null
-    }
-
-    /** C02: a sealed manifest by its own id, used by rollback-from-manifest. */
-    async findDeploymentManifestById(manifestId: string) {
-        const [row] = await this.databaseService.db
-            .select()
-            .from(deploymentManifests)
-            .where(eq(deploymentManifests.id, manifestId))
-            .limit(1)
-        return row ?? null
-    }
-
-    async updateStatus(
-        id: string,
-        status: DeploymentStatus,
-        metadata?: DeploymentRow['metadata'],
-        /** Extra `WHERE` clause, e.g. the queue claim that must still own the row (DEPLOY-019). */
-        guard?: SQL,
-        /** Set when the status itself is the reason (a rejected production approval). */
-        errorMessage?: string | null
-    ) {
-        const updates: Partial<typeof deployments.$inferInsert> = {
-            status,
-            updatedAt: new Date(),
-        }
-        if (metadata !== undefined) {
-            updates.metadata = metadata
-        }
-        if (errorMessage !== undefined) {
-            updates.errorMessage = errorMessage
-        }
-        const [row] = await this.inTransaction(async (tx: GlobalDatabase) => {
-            const [updated] = await tx
-                .update(deployments)
-                .set(updates)
-                .where(
-                    and(eq(deployments.id, id), deploymentNotTerminal(), guard)
-                )
+                })
                 .returning()
 
-            if (!updated) {
-                return []
+            if (!created) {
+                return null
             }
 
-            await tx.insert(localEventOutbox).values({
+            // C02: the sealed row is written in the SAME transaction as the attempt. A
+            // restart between trigger and execution then has a verified manifest, not only
+            // the mutable working copy, and a replay never has to rebuild one.
+            yield* sealDeploymentManifest(tx, created)
+
+            yield* tx.insert(localEventOutbox).values({
                 id: randomUUID(),
                 nodeId: resolveNodeId(),
-                topic: 'deployment.status.updated',
+                topic: 'deployment.created',
                 payload: this.buildDomainEventEnvelope({
                     aggregateType: 'deployment',
-                    aggregateId: updated.id,
-                    eventType: 'deployment.status.updated',
+                    aggregateId: created.id,
+                    eventType: 'deployment.created',
                     payload: {
-                        deploymentId: updated.id,
-                        serviceId: updated.serviceId,
-                        status: updated.status,
+                        deploymentId: created.id,
+                        serviceId: created.serviceId,
+                        status: created.status,
                     },
                 }),
                 state: 'pending',
@@ -2058,9 +2031,127 @@ export class DeploymentRepository {
                 updatedAt: new Date(),
             })
 
-            return [updated]
+            // A break-glass release that bypassed a freeze travels with the attempt: the
+            // audit rows commit or roll back with the deployment, never as a side effect.
+            if (data.auditEvents !== undefined && data.auditEvents.length > 0) {
+                yield* tx.insert(localEventOutbox).values(
+                    data.auditEvents.map((audit) => ({
+                        id: randomUUID(),
+                        nodeId: resolveNodeId(),
+                        topic: 'deployment.break_glass',
+                        payload: this.buildDomainEventEnvelope({
+                            aggregateType: 'deployment',
+                            aggregateId: created.id,
+                            eventType: 'deployment.break_glass',
+                            payload: {
+                                deploymentId: created.id,
+                                serviceId: created.serviceId,
+                                actorId: audit.actorId,
+                                scope: audit.scope,
+                                reason: audit.reason,
+                            },
+                        }),
+                        state: 'pending' as const,
+                        retryCount: 0,
+                        nextRetryAt: new Date(),
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    }))
+                )
+            }
+
+            return created
         })
-        return row ? toDto(row) : null
+    }
+
+    /** C02: the sealed manifest of one attempt, or null when the row predates the seal. */
+    findDeploymentManifest(deploymentId: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deploymentManifests)
+                    .where(eq(deploymentManifests.deploymentId, deploymentId))
+                    .limit(1)
+                return row ?? null
+            })
+        )
+    }
+
+    /** C02: a sealed manifest by its own id, used by rollback-from-manifest. */
+    findDeploymentManifestById(manifestId: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deploymentManifests)
+                    .where(eq(deploymentManifests.id, manifestId))
+                    .limit(1)
+                return row ?? null
+            })
+        )
+    }
+
+    updateStatus(
+        id: string,
+        status: DeploymentStatus,
+        metadata?: DeploymentRow['metadata'],
+        /** Extra `WHERE` clause, e.g. the queue claim that must still own the row (DEPLOY-019). */
+        guard?: SQL,
+        /** Set when the status itself is the reason (a rejected production approval). */
+        errorMessage?: string | null
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const updates: Partial<typeof deployments.$inferInsert> = {
+                status,
+                updatedAt: new Date(),
+            }
+            if (metadata !== undefined) {
+                updates.metadata = metadata
+            }
+            if (errorMessage !== undefined) {
+                updates.errorMessage = errorMessage
+            }
+            const [row] = yield* databaseTransaction(this.databaseService, (tx) =>
+                Effect.gen({ self: this }, function* () {
+                    const [updated] = yield* tx
+                        .update(deployments)
+                        .set(updates)
+                        .where(
+                            and(eq(deployments.id, id), deploymentNotTerminal(), guard)
+                        )
+                        .returning()
+
+                    if (!updated) {
+                        return []
+                    }
+
+                    yield* tx.insert(localEventOutbox).values({
+                        id: randomUUID(),
+                        nodeId: resolveNodeId(),
+                        topic: 'deployment.status.updated',
+                        payload: this.buildDomainEventEnvelope({
+                            aggregateType: 'deployment',
+                            aggregateId: updated.id,
+                            eventType: 'deployment.status.updated',
+                            payload: {
+                                deploymentId: updated.id,
+                                serviceId: updated.serviceId,
+                                status: updated.status,
+                            },
+                        }),
+                        state: 'pending',
+                        retryCount: 0,
+                        nextRetryAt: new Date(),
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+
+                    return [updated]
+                })
+            )
+            return row ? toDto(row) : null
+        })
     }
 
     // ─── PROJ-089: production approvals ─────────────────────────────────────
@@ -2070,7 +2161,7 @@ export class DeploymentRepository {
      * a second trigger of the same attempt cannot ask twice (the trigger resolves
      * a fresh deployment id per attempt, so this is a guard, not a flow).
      */
-    async createApproval(input: {
+    createApproval(input: {
         deploymentId: string
         requestedBy: string | null
         requestedBySystem: string | null
@@ -2081,37 +2172,43 @@ export class DeploymentRepository {
          */
         requiredApprovals?: number
         expiresAt: Date
-    }): Promise<DeploymentApproval | null> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .insert(deploymentApprovals)
-            .values({
-                deploymentId: input.deploymentId,
-                requestedBy: input.requestedBy,
-                requestedBySystem: input.requestedBySystem,
-                requiredRole: input.requiredRole,
-                requiredApprovals: input.requiredApprovals ?? 1,
-                expiresAt: input.expiresAt,
+    }): Effect.Effect<DeploymentApproval | null, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .insert(deploymentApprovals)
+                    .values({
+                        deploymentId: input.deploymentId,
+                        requestedBy: input.requestedBy,
+                        requestedBySystem: input.requestedBySystem,
+                        requiredRole: input.requiredRole,
+                        requiredApprovals: input.requiredApprovals ?? 1,
+                        expiresAt: input.expiresAt,
+                    })
+                    .onConflictDoNothing({
+                        target: deploymentApprovals.deploymentId,
+                    })
+                    .returning()
+                return row ? toApprovalDto(row) : null
             })
-            .onConflictDoNothing({
-                target: deploymentApprovals.deploymentId,
-            })
-            .returning()
-        return row ? toApprovalDto(row) : null
+        )
     }
 
-    async findApproval(
+    findApproval(
         deploymentId: string
-    ): Promise<DeploymentApproval | null> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select()
-            .from(deploymentApprovals)
-            .where(eq(deploymentApprovals.deploymentId, deploymentId))
-            .limit(1)
-        if (!row) return null
-        const votes = await this.listApprovalVotes(deploymentId)
-        return toApprovalDto(row, votes)
+    ): Effect.Effect<DeploymentApproval | null, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deploymentApprovals)
+                    .where(eq(deploymentApprovals.deploymentId, deploymentId))
+                    .limit(1)
+                if (!row) return null
+                const votes = yield* this.listApprovalVotes(deploymentId)
+                return toApprovalDto(row, votes)
+            })
+        )
     }
 
     /**
@@ -2119,26 +2216,29 @@ export class DeploymentRepository {
      * its votes are read separately so the DTO's counts always reflect the rows
      * that exist now rather than a snapshot taken when the request was created.
      */
-    async listApprovalVotes(
+    listApprovalVotes(
         deploymentId: string
-    ): Promise<DeploymentApprovalVote[]> {
-        const db = this.databaseService.db
-        const rows = await db
-            .select({
-                userId: deploymentApprovalVotes.userId,
-                decision: deploymentApprovalVotes.decision,
-                comment: deploymentApprovalVotes.comment,
-                decidedAt: deploymentApprovalVotes.decidedAt,
+    ): Effect.Effect<DeploymentApprovalVote[], StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const rows = yield* db
+                    .select({
+                        userId: deploymentApprovalVotes.userId,
+                        decision: deploymentApprovalVotes.decision,
+                        comment: deploymentApprovalVotes.comment,
+                        decidedAt: deploymentApprovalVotes.decidedAt,
+                    })
+                    .from(deploymentApprovalVotes)
+                    .where(eq(deploymentApprovalVotes.deploymentId, deploymentId))
+                    .orderBy(asc(deploymentApprovalVotes.decidedAt))
+                return rows.map((row) => ({
+                    userId: row.userId,
+                    decision: row.decision,
+                    comment: row.comment,
+                    decidedAt: row.decidedAt.toISOString(),
+                }))
             })
-            .from(deploymentApprovalVotes)
-            .where(eq(deploymentApprovalVotes.deploymentId, deploymentId))
-            .orderBy(asc(deploymentApprovalVotes.decidedAt))
-        return rows.map((row) => ({
-            userId: row.userId,
-            decision: row.decision,
-            comment: row.comment,
-            decidedAt: row.decidedAt.toISOString(),
-        }))
+        )
     }
 
     /**
@@ -2147,7 +2247,7 @@ export class DeploymentRepository {
      * writes nothing. A break-glass release also writes its audit event in the
      * same transaction, so the vote can never exist without its record.
      */
-    async insertApprovalVote(input: {
+    insertApprovalVote(input: {
         deploymentId: string
         userId: string
         decision: 'approved' | 'rejected' | 'break_glass'
@@ -2158,58 +2258,62 @@ export class DeploymentRepository {
             scope: 'approval'
             reason: string
         }
-    }): Promise<DeploymentApprovalVote | null> {
-        return this.inTransaction(async (tx: GlobalDatabase) => {
-            const [row] = await tx
-                .insert(deploymentApprovalVotes)
-                .values({
-                    deploymentId: input.deploymentId,
-                    userId: input.userId,
-                    decision: input.decision,
-                    comment: input.comment,
-                    decidedAt: new Date(input.decidedAt),
-                })
-                .onConflictDoNothing({
-                    target: [
-                        deploymentApprovalVotes.deploymentId,
-                        deploymentApprovalVotes.userId,
-                    ],
-                })
-                .returning()
-
-            if (!row) return null
-
-            if (input.audit) {
-                await tx.insert(localEventOutbox).values({
-                    id: randomUUID(),
-                    nodeId: resolveNodeId(),
-                    topic: 'deployment.break_glass',
-                    payload: this.buildDomainEventEnvelope({
-                        aggregateType: 'deployment',
-                        aggregateId: input.deploymentId,
-                        eventType: 'deployment.break_glass',
-                        payload: {
+    }): Effect.Effect<DeploymentApprovalVote | null, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            return yield* databaseTransaction(this.databaseService, (tx) =>
+                Effect.gen({ self: this }, function* () {
+                    const [row] = yield* tx
+                        .insert(deploymentApprovalVotes)
+                        .values({
                             deploymentId: input.deploymentId,
-                            serviceId: input.audit.serviceId,
-                            actorId: input.userId,
-                            scope: input.audit.scope,
-                            reason: input.audit.reason,
-                        },
-                    }),
-                    state: 'pending',
-                    retryCount: 0,
-                    nextRetryAt: new Date(),
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
-                })
-            }
+                            userId: input.userId,
+                            decision: input.decision,
+                            comment: input.comment,
+                            decidedAt: new Date(input.decidedAt),
+                        })
+                        .onConflictDoNothing({
+                            target: [
+                                deploymentApprovalVotes.deploymentId,
+                                deploymentApprovalVotes.userId,
+                            ],
+                        })
+                        .returning()
 
-            return {
-                userId: row.userId,
-                decision: row.decision,
-                comment: row.comment,
-                decidedAt: row.decidedAt.toISOString(),
-            }
+                    if (!row) return null
+
+                    if (input.audit) {
+                        yield* tx.insert(localEventOutbox).values({
+                            id: randomUUID(),
+                            nodeId: resolveNodeId(),
+                            topic: 'deployment.break_glass',
+                            payload: this.buildDomainEventEnvelope({
+                                aggregateType: 'deployment',
+                                aggregateId: input.deploymentId,
+                                eventType: 'deployment.break_glass',
+                                payload: {
+                                    deploymentId: input.deploymentId,
+                                    serviceId: input.audit.serviceId,
+                                    actorId: input.userId,
+                                    scope: input.audit.scope,
+                                    reason: input.audit.reason,
+                                },
+                            }),
+                            state: 'pending',
+                            retryCount: 0,
+                            nextRetryAt: new Date(),
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                    }
+
+                    return {
+                        userId: row.userId,
+                        decision: row.decision,
+                        comment: row.comment,
+                        decidedAt: row.decidedAt.toISOString(),
+                    }
+                })
+            )
         })
     }
 
@@ -2219,7 +2323,7 @@ export class DeploymentRepository {
      * The votes are read back so the returned DTO carries the same counts a fresh
      * read would.
      */
-    async settleApproval(
+    settleApproval(
         deploymentId: string,
         input: {
             status: Extract<
@@ -2229,132 +2333,143 @@ export class DeploymentRepository {
             decidedBy: string | null
             comment: string | null
         }
-    ): Promise<DeploymentApproval | null> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .update(deploymentApprovals)
-            .set({
-                status: input.status,
-                decidedBy: input.decidedBy,
-                decidedAt: new Date(),
-                comment: input.comment,
-                updatedAt: new Date(),
+    ): Effect.Effect<DeploymentApproval | null, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .update(deploymentApprovals)
+                    .set({
+                        status: input.status,
+                        decidedBy: input.decidedBy,
+                        decidedAt: new Date(),
+                        comment: input.comment,
+                        updatedAt: new Date(),
+                    })
+                    .where(
+                        and(
+                            eq(deploymentApprovals.deploymentId, deploymentId),
+                            eq(deploymentApprovals.status, 'pending')
+                        )
+                    )
+                    .returning()
+                if (!row) return null
+                const votes = yield* this.listApprovalVotes(deploymentId)
+                return toApprovalDto(row, votes)
             })
-            .where(
-                and(
-                    eq(deploymentApprovals.deploymentId, deploymentId),
-                    eq(deploymentApprovals.status, 'pending')
-                )
-            )
-            .returning()
-        if (!row) return null
-        const votes = await this.listApprovalVotes(deploymentId)
-        return toApprovalDto(row, votes)
+        )
     }
 
     /** Every request whose deadline has passed, settled as `expired` in one statement. */
-    async expireOverdueApprovals(
+    expireOverdueApprovals(
         now: Date = new Date()
-    ): Promise<DeploymentApproval[]> {
-        const db = this.databaseService.db
-        const rows = await db
-            .update(deploymentApprovals)
-            .set({
-                status: 'expired',
-                decidedAt: now,
-                comment: 'Approval expired without a decision',
-                updatedAt: now,
+    ): Effect.Effect<DeploymentApproval[], StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const rows = yield* db
+                    .update(deploymentApprovals)
+                    .set({
+                        status: 'expired',
+                        decidedAt: now,
+                        comment: 'Approval expired without a decision',
+                        updatedAt: now,
+                    })
+                    .where(
+                        and(
+                            eq(deploymentApprovals.status, 'pending'),
+                            lte(deploymentApprovals.expiresAt, now)
+                        )
+                    )
+                    .returning()
+                // An expired request has no decision to report: the empty vote list is the fact.
+                return rows.map((row) => toApprovalDto(row))
             })
-            .where(
-                and(
-                    eq(deploymentApprovals.status, 'pending'),
-                    lte(deploymentApprovals.expiresAt, now)
-                )
-            )
-            .returning()
-        // An expired request has no decision to report: the empty vote list is the fact.
-        return rows.map((row) => toApprovalDto(row))
+        )
     }
 
     /** The approval inbox: pending requests for one service or one project. */
-    async listPendingApprovals(filter: {
+    listPendingApprovals(filter: {
         serviceId?: string
         projectId?: string
-    }): Promise<
-        (DeploymentApproval & { serviceId: string; environment: string })[]
-    > {
-        const db = this.databaseService.db
-        const conditions: SQL[] = [
-            eq(deploymentApprovals.status, 'pending'),
-            // A request whose deployment already moved on (cancelled, failed) is not
-            // decidable any more, whatever the row says.
-            eq(deployments.status, 'awaiting_approval'),
-            gt(deploymentApprovals.expiresAt, new Date()),
-        ]
-        if (filter.serviceId !== undefined) {
-            conditions.push(eq(deployments.serviceId, filter.serviceId))
-        }
-        if (filter.projectId !== undefined) {
-            conditions.push(eq(services.projectId, filter.projectId))
-        }
-        const rows = await db
-            .select({
-                approval: deploymentApprovals,
-                serviceId: deployments.serviceId,
-                environment: deployments.environment,
-            })
-            .from(deploymentApprovals)
-            .innerJoin(
-                deployments,
-                eq(deployments.id, deploymentApprovals.deploymentId)
-            )
-            .innerJoin(services, eq(services.id, deployments.serviceId))
-            .where(and(...conditions))
-            .orderBy(asc(deploymentApprovals.expiresAt))
-
-        // ONE votes read for the whole inbox instead of one per request (N+1).
-        const grouped = new Map<string, DeploymentApprovalVote[]>()
-        if (rows.length > 0) {
-            const voteRows = await db
-                .select({
-                    deploymentId: deploymentApprovalVotes.deploymentId,
-                    userId: deploymentApprovalVotes.userId,
-                    decision: deploymentApprovalVotes.decision,
-                    comment: deploymentApprovalVotes.comment,
-                    decidedAt: deploymentApprovalVotes.decidedAt,
-                })
-                .from(deploymentApprovalVotes)
-                .where(
-                    inArray(
-                        deploymentApprovalVotes.deploymentId,
-                        rows.map((row) => row.approval.deploymentId)
+    }): Effect.Effect<
+        (DeploymentApproval & { serviceId: string; environment: string })[], StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const conditions: SQL[] = [
+                    eq(deploymentApprovals.status, 'pending'),
+                    // A request whose deployment already moved on (cancelled, failed) is not
+                    // decidable any more, whatever the row says.
+                    eq(deployments.status, 'awaiting_approval'),
+                    gt(deploymentApprovals.expiresAt, new Date()),
+                ]
+                if (filter.serviceId !== undefined) {
+                    conditions.push(eq(deployments.serviceId, filter.serviceId))
+                }
+                if (filter.projectId !== undefined) {
+                    const serviceIds = yield* this.projectServiceIds(
+                        filter.projectId
                     )
-                )
-                .orderBy(asc(deploymentApprovalVotes.decidedAt))
-            for (const vote of voteRows) {
-                const voteDto: DeploymentApprovalVote = {
-                    userId: vote.userId,
-                    decision: vote.decision,
-                    comment: vote.comment,
-                    decidedAt: vote.decidedAt.toISOString(),
+                    if (serviceIds.length === 0) return []
+                    conditions.push(inArray(deployments.serviceId, serviceIds))
                 }
-                const existing = grouped.get(vote.deploymentId)
-                if (existing === undefined) {
-                    grouped.set(vote.deploymentId, [voteDto])
-                } else {
-                    existing.push(voteDto)
-                }
-            }
-        }
+                const rows = yield* db
+                    .select({
+                        approval: deploymentApprovals,
+                        serviceId: deployments.serviceId,
+                        environment: deployments.environment,
+                    })
+                    .from(deploymentApprovals)
+                    .innerJoin(
+                        deployments,
+                        eq(deployments.id, deploymentApprovals.deploymentId)
+                    )
+                    .where(and(...conditions))
+                    .orderBy(asc(deploymentApprovals.expiresAt))
 
-        return rows.map((row) => ({
-            ...toApprovalDto(
-                row.approval,
-                grouped.get(row.approval.deploymentId) ?? []
-            ),
-            serviceId: row.serviceId,
-            environment: row.environment,
-        }))
+                // ONE votes read for the whole inbox instead of one per request (N+1).
+                const grouped = new Map<string, DeploymentApprovalVote[]>()
+                if (rows.length > 0) {
+                    const voteRows = yield* db
+                        .select({
+                            deploymentId: deploymentApprovalVotes.deploymentId,
+                            userId: deploymentApprovalVotes.userId,
+                            decision: deploymentApprovalVotes.decision,
+                            comment: deploymentApprovalVotes.comment,
+                            decidedAt: deploymentApprovalVotes.decidedAt,
+                        })
+                        .from(deploymentApprovalVotes)
+                        .where(
+                            inArray(
+                                deploymentApprovalVotes.deploymentId,
+                                rows.map((row) => row.approval.deploymentId)
+                            )
+                        )
+                        .orderBy(asc(deploymentApprovalVotes.decidedAt))
+                    for (const vote of voteRows) {
+                        const voteDto: DeploymentApprovalVote = {
+                            userId: vote.userId,
+                            decision: vote.decision,
+                            comment: vote.comment,
+                            decidedAt: vote.decidedAt.toISOString(),
+                        }
+                        const existing = grouped.get(vote.deploymentId)
+                        if (existing === undefined) {
+                            grouped.set(vote.deploymentId, [voteDto])
+                        } else {
+                            existing.push(voteDto)
+                        }
+                    }
+                }
+
+                return rows.map((row) => ({
+                    ...toApprovalDto(
+                        row.approval,
+                        grouped.get(row.approval.deploymentId) ?? []
+                    ),
+                    serviceId: row.serviceId,
+                    environment: row.environment,
+                }))
+            })
+        )
     }
 
     /**
@@ -2362,22 +2477,20 @@ export class DeploymentRepository {
      * approval normally needs a second person; a one-person project must still be
      * deployable, so that is the one case self-approval is allowed.
      */
-    async isSoleProjectMember(
+    isSoleProjectMember(
         projectId: string,
         userId: string
-    ): Promise<boolean> {
-        const db = this.databaseService.db
-        const [project] = await db
-            .select({ ownerId: projects.ownerId })
-            .from(projects)
-            .where(eq(projects.id, projectId))
-            .limit(1)
-        if (project?.ownerId !== userId) return false
-        const [members] = await db
-            .select({ count: count() })
-            .from(projectCollaborators)
-            .where(eq(projectCollaborators.projectId, projectId))
-        return (members?.count ?? 0) === 0
+    ): Effect.Effect<boolean, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { members } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectMembers({ projectId })
+            )
+            if (members === null || members.ownerId !== userId) return false
+            return members.collaborators.length === 0
+        })
     }
 
     /**
@@ -2385,64 +2498,63 @@ export class DeploymentRepository {
      * plus every owner/maintainer collaborator, deduplicated by user id. A caller
      * that must not approve its own request excludes itself.
      */
-    async countEligibleApprovers(
+    countEligibleApprovers(
         projectId: string,
         excludeUserId?: string | null
-    ): Promise<number> {
-        const db = this.databaseService.db
-        const [owner, collaborators] = await Promise.all([
-            db
-                .select({ ownerId: projects.ownerId })
-                .from(projects)
-                .where(eq(projects.id, projectId))
-                .limit(1),
-            db
-                .select({ userId: projectCollaborators.userId })
-                .from(projectCollaborators)
-                .where(
-                    and(
-                        eq(projectCollaborators.projectId, projectId),
-                        inArray(projectCollaborators.role, [
-                            'owner',
-                            'maintainer',
-                        ])
-                    )
-                ),
-        ])
-        const eligible = new Set<string>()
-        for (const row of owner) eligible.add(row.ownerId)
-        for (const row of collaborators) eligible.add(row.userId)
-        if (excludeUserId !== undefined && excludeUserId !== null) {
-            eligible.delete(excludeUserId)
-        }
-        return eligible.size
+    ): Effect.Effect<number, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { members } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectMembers({ projectId })
+            )
+            if (members === null) return 0
+            const eligible = new Set<string>()
+            if (members.ownerId !== null) eligible.add(members.ownerId)
+            for (const collaborator of members.collaborators) {
+                if (
+                    collaborator.role === 'owner' ||
+                    collaborator.role === 'maintainer'
+                ) {
+                    eligible.add(collaborator.userId)
+                }
+            }
+            if (excludeUserId !== undefined && excludeUserId !== null) {
+                eligible.delete(excludeUserId)
+            }
+            return eligible.size
+        })
     }
 
-    async updatePhase(
+    updatePhase(
         id: string,
         phase: DeploymentPhase,
         progress: number,
         metadata?: DeploymentRow['phaseMetadata']
     ) {
-        const db = this.databaseService.db
-        const updates: Partial<typeof deployments.$inferInsert> = {
-            phase,
-            phaseProgress: progress,
-            phaseUpdatedAt: new Date(),
-            updatedAt: new Date(),
-        }
-        if (metadata !== undefined) {
-            updates.phaseMetadata = metadata
-        }
-        const [row] = await db
-            .update(deployments)
-            .set(updates)
-            .where(eq(deployments.id, id))
-            .returning()
-        return row ? toDto(row) : null
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const updates: Partial<typeof deployments.$inferInsert> = {
+                    phase,
+                    phaseProgress: progress,
+                    phaseUpdatedAt: new Date(),
+                    updatedAt: new Date(),
+                }
+                if (metadata !== undefined) {
+                    updates.phaseMetadata = metadata
+                }
+                const [row] = yield* db
+                    .update(deployments)
+                    .set(updates)
+                    .where(eq(deployments.id, id))
+                    .returning()
+                return row ? toDto(row) : null
+            })
+        )
     }
 
-    async persistBuildArtifacts(
+    persistBuildArtifacts(
         id: string,
         data: {
             buildStartedAt?: Date
@@ -2461,78 +2573,82 @@ export class DeploymentRepository {
             metadata?: DeploymentRow['metadata']
         }
     ) {
-        const updates: Partial<typeof deployments.$inferInsert> = {
-            updatedAt: new Date(),
-        }
-
-        if (data.buildStartedAt !== undefined) {
-            updates.buildStartedAt = data.buildStartedAt
-        }
-        if (data.buildCompletedAt !== undefined) {
-            updates.buildCompletedAt = data.buildCompletedAt
-        }
-        if (data.deployStartedAt !== undefined) {
-            updates.deployStartedAt = data.deployStartedAt
-        }
-        if (data.deployCompletedAt !== undefined) {
-            updates.deployCompletedAt = data.deployCompletedAt
-        }
-        if (data.containerImage !== undefined) {
-            updates.containerImage = data.containerImage
-        }
-        if (data.imageDigest !== undefined) {
-            updates.imageDigest = data.imageDigest
-        }
-        if (data.containerName !== undefined) {
-            updates.containerName = data.containerName
-        }
-        if (data.domainUrl !== undefined) {
-            updates.domainUrl = data.domainUrl
-        }
-        if (data.healthCheckUrl !== undefined) {
-            updates.healthCheckUrl = data.healthCheckUrl
-        }
-        if (data.status !== undefined) {
-            updates.status = data.status
-        }
-        if (data.phase !== undefined) {
-            updates.phase = data.phase
-            updates.phaseUpdatedAt = new Date()
-        }
-        if (data.phaseProgress !== undefined) {
-            updates.phaseProgress = data.phaseProgress
-        }
-        if (data.metadata !== undefined) {
-            updates.metadata = data.metadata
-        }
-
-        const row = await this.inTransaction(async (tx: GlobalDatabase) => {
-            const [updated] = await tx
-                .update(deployments)
-                .set(updates)
-                .where(
-                    data.status === undefined
-                        ? eq(deployments.id, id)
-                        : and(eq(deployments.id, id), deploymentNotTerminal())
-                )
-                .returning()
-
-            if (!updated) return null
-
-            // C02: the artifact columns are part of the sealed identity. A build that
-            // recorded an image re-seals the manifest row from the SAME transaction, so
-            // the passport/replay never see a seal that predates the bytes it describes.
-            if (
-                data.containerImage !== undefined ||
-                data.imageDigest !== undefined
-            ) {
-                await sealDeploymentManifest(tx, updated)
+        return Effect.gen({ self: this }, function* () {
+            const updates: Partial<typeof deployments.$inferInsert> = {
+                updatedAt: new Date(),
             }
 
-            return updated
-        })
+            if (data.buildStartedAt !== undefined) {
+                updates.buildStartedAt = data.buildStartedAt
+            }
+            if (data.buildCompletedAt !== undefined) {
+                updates.buildCompletedAt = data.buildCompletedAt
+            }
+            if (data.deployStartedAt !== undefined) {
+                updates.deployStartedAt = data.deployStartedAt
+            }
+            if (data.deployCompletedAt !== undefined) {
+                updates.deployCompletedAt = data.deployCompletedAt
+            }
+            if (data.containerImage !== undefined) {
+                updates.containerImage = data.containerImage
+            }
+            if (data.imageDigest !== undefined) {
+                updates.imageDigest = data.imageDigest
+            }
+            if (data.containerName !== undefined) {
+                updates.containerName = data.containerName
+            }
+            if (data.domainUrl !== undefined) {
+                updates.domainUrl = data.domainUrl
+            }
+            if (data.healthCheckUrl !== undefined) {
+                updates.healthCheckUrl = data.healthCheckUrl
+            }
+            if (data.status !== undefined) {
+                updates.status = data.status
+            }
+            if (data.phase !== undefined) {
+                updates.phase = data.phase
+                updates.phaseUpdatedAt = new Date()
+            }
+            if (data.phaseProgress !== undefined) {
+                updates.phaseProgress = data.phaseProgress
+            }
+            if (data.metadata !== undefined) {
+                updates.metadata = data.metadata
+            }
 
-        return row ? toDto(row) : null
+            const row = yield* databaseTransaction(this.databaseService, (tx) =>
+                Effect.gen({ self: this }, function* () {
+                    const [updated] = yield* tx
+                        .update(deployments)
+                        .set(updates)
+                        .where(
+                            data.status === undefined
+                                ? eq(deployments.id, id)
+                                : and(eq(deployments.id, id), deploymentNotTerminal())
+                        )
+                        .returning()
+
+                    if (!updated) return null
+
+                    // C02: the artifact columns are part of the sealed identity. A build that
+                    // recorded an image re-seals the manifest row from the SAME transaction, so
+                    // the passport/replay never see a seal that predates the bytes it describes.
+                    if (
+                        data.containerImage !== undefined ||
+                        data.imageDigest !== undefined
+                    ) {
+                        yield* sealDeploymentManifest(tx, updated)
+                    }
+
+                    return updated
+                })
+            )
+
+            return row ? toDto(row) : null
+        })
     }
 
     /**
@@ -2542,16 +2658,20 @@ export class DeploymentRepository {
      * container lifecycle wrote it), and `deploymentNotTerminal()` correctly refuses a second status write.
      * The metadata is what records that the revert completed, so it is written on its own.
      */
-    async updateMetadata(
+    updateMetadata(
         id: string,
         metadata: DeploymentRow['metadata'],
         /** Extra `WHERE` clause; the queue claim uses it so a retry that took the row keeps its own state. */
         guard?: SQL
-    ): Promise<void> {
-        await this.databaseService.db
-            .update(deployments)
-            .set({ metadata, updatedAt: new Date() })
-            .where(and(eq(deployments.id, id), guard))
+    ): Effect.Effect<void, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                yield* db
+                    .update(deployments)
+                    .set({ metadata, updatedAt: new Date() })
+                    .where(and(eq(deployments.id, id), guard))
+            })
+        )
     }
 
     /**
@@ -2564,41 +2684,45 @@ export class DeploymentRepository {
      * row describing an older plan, and verification would (correctly) call the
      * deployment tampered.
      */
-    private async mergeReleaseManifest(
+    private mergeReleaseManifest(
         id: string,
         merge: (manifest: Record<string, unknown>) => {
             manifest: Record<string, unknown>
             imageDigest?: string
         }
-    ): Promise<void> {
-        await this.inTransaction(async (tx: GlobalDatabase) => {
-            const [row] = await tx
-                .select()
-                .from(deployments)
-                .where(eq(deployments.id, id))
-                .limit(1)
-            if (!row) return
+    ): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            yield* databaseTransaction(this.databaseService, (tx) =>
+                Effect.gen({ self: this }, function* () {
+                    const [row] = yield* tx
+                        .select()
+                        .from(deployments)
+                        .where(eq(deployments.id, id))
+                        .limit(1)
+                    if (!row) return
 
-            const current = isRecord(row.releaseManifest)
-                ? row.releaseManifest
-                : {}
-            const merged = merge(current)
+                    const current = isRecord(row.releaseManifest)
+                        ? row.releaseManifest
+                        : {}
+                    const merged = merge(current)
 
-            await tx
-                .update(deployments)
-                .set({
-                    releaseManifest: merged.manifest,
-                    ...(merged.imageDigest === undefined
-                        ? {}
-                        : { imageDigest: merged.imageDigest }),
-                    updatedAt: new Date(),
+                    yield* tx
+                        .update(deployments)
+                        .set({
+                            releaseManifest: merged.manifest,
+                            ...(merged.imageDigest === undefined
+                                ? {}
+                                : { imageDigest: merged.imageDigest }),
+                            updatedAt: new Date(),
+                        })
+                        .where(eq(deployments.id, id))
+
+                    yield* sealDeploymentManifest(tx, row, {
+                        manifest: merged.manifest,
+                        imageDigest: merged.imageDigest,
+                    })
                 })
-                .where(eq(deployments.id, id))
-
-            await sealDeploymentManifest(tx, row, {
-                manifest: merged.manifest,
-                imageDigest: merged.imageDigest,
-            })
+            )
         })
     }
 
@@ -2612,90 +2736,97 @@ export class DeploymentRepository {
      * written to `image_digest` (DEPLOY-005): that column is what image GC, CVE
      * mapping and rollback pin, and it exists before the deployment goes `success`.
      */
-    async recordReleaseArtifact(
+    recordReleaseArtifact(
         id: string,
         artifact: { image: string; digest: string; recordedAt: string }
-    ): Promise<void> {
-        await this.mergeReleaseManifest(id, (manifest) => ({
-            manifest: { ...manifest, artifact },
-            imageDigest: artifact.digest,
-        }))
+    ): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.mergeReleaseManifest(id, (manifest) => ({
+                manifest: { ...manifest, artifact },
+                imageDigest: artifact.digest,
+            }))
+        })
     }
 
     /**
      * C10: merge the supply-chain evidence into the sealed release plan. The manifest is the
      * dry-run's source of truth; the SBOM row below is the durable document.
      */
-    async recordReleaseSupplyChain(
+    recordReleaseSupplyChain(
         id: string,
         evidence: SupplyChainEvidence
-    ): Promise<void> {
-        await this.mergeReleaseManifest(id, (manifest) => ({
-            manifest: { ...manifest, supplyChain: evidence },
-        }))
+    ): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.mergeReleaseManifest(id, (manifest) => ({
+                manifest: { ...manifest, supplyChain: evidence },
+            }))
+        })
     }
 
     /** C10: one row per image/digest/format; a rebuild of the same bytes updates the evidence. */
-    async recordImageSupplyChain(record: {
+    recordImageSupplyChain(record: {
         deploymentId: string
         serviceId: string
         image: string
         digest: string
         evidence: SupplyChainEvidence
         document: Record<string, unknown> | null
-    }): Promise<void> {
-        const db = this.databaseService.db
-        const { evidence } = record
-        const document = record.document ?? {}
-        const values = {
-            deploymentId: record.deploymentId || null,
-            serviceId: record.serviceId || null,
-            image: record.image,
-            digest: record.digest,
-            format: evidence.sbom.format,
-            document,
-            documentSha256: evidence.sbom.digest ?? '',
-            generator: evidence.sbom.generator,
-            packageCount: evidence.sbom.packageCount,
-            sbomStatus: evidence.sbom.status,
-            sbomPath: evidence.sbom.path,
-            sbomReason: evidence.sbom.reason,
-            cosignStatus: evidence.cosign.status,
-            cosignSignature: evidence.cosign.signature,
-            cosignAttestation: evidence.cosign.attestation,
-            cosignDetail: evidence.cosign.detail,
-            verifiedAt:
-                evidence.cosign.checkedAt === null
-                    ? null
-                    : new Date(evidence.cosign.checkedAt),
-        }
-        await db
-            .insert(dockerImageSboms)
-            .values(values)
-            .onConflictDoUpdate({
-                target: [
-                    dockerImageSboms.image,
-                    dockerImageSboms.digest,
-                    dockerImageSboms.format,
-                ],
-                set: {
-                    deploymentId: values.deploymentId,
-                    serviceId: values.serviceId,
-                    document: values.document,
-                    documentSha256: values.documentSha256,
-                    generator: values.generator,
-                    packageCount: values.packageCount,
-                    sbomStatus: values.sbomStatus,
-                    sbomPath: values.sbomPath,
-                    sbomReason: values.sbomReason,
-                    cosignStatus: values.cosignStatus,
-                    cosignSignature: values.cosignSignature,
-                    cosignAttestation: values.cosignAttestation,
-                    cosignDetail: values.cosignDetail,
-                    verifiedAt: values.verifiedAt,
-                    updatedAt: new Date(),
-                },
+    }): Effect.Effect<void, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const { evidence } = record
+                const document = record.document ?? {}
+                const values = {
+                    deploymentId: record.deploymentId || null,
+                    serviceId: record.serviceId || null,
+                    image: record.image,
+                    digest: record.digest,
+                    format: evidence.sbom.format,
+                    document,
+                    documentSha256: evidence.sbom.digest ?? '',
+                    generator: evidence.sbom.generator,
+                    packageCount: evidence.sbom.packageCount,
+                    sbomStatus: evidence.sbom.status,
+                    sbomPath: evidence.sbom.path,
+                    sbomReason: evidence.sbom.reason,
+                    cosignStatus: evidence.cosign.status,
+                    cosignSignature: evidence.cosign.signature,
+                    cosignAttestation: evidence.cosign.attestation,
+                    cosignDetail: evidence.cosign.detail,
+                    verifiedAt:
+                        evidence.cosign.checkedAt === null
+                            ? null
+                            : new Date(evidence.cosign.checkedAt),
+                }
+                yield* db
+                    .insert(dockerImageSboms)
+                    .values(values)
+                    .onConflictDoUpdate({
+                        target: [
+                            dockerImageSboms.image,
+                            dockerImageSboms.digest,
+                            dockerImageSboms.format,
+                        ],
+                        set: {
+                            deploymentId: values.deploymentId,
+                            serviceId: values.serviceId,
+                            document: values.document,
+                            documentSha256: values.documentSha256,
+                            generator: values.generator,
+                            packageCount: values.packageCount,
+                            sbomStatus: values.sbomStatus,
+                            sbomPath: values.sbomPath,
+                            sbomReason: values.sbomReason,
+                            cosignStatus: values.cosignStatus,
+                            cosignSignature: values.cosignSignature,
+                            cosignAttestation: values.cosignAttestation,
+                            cosignDetail: values.cosignDetail,
+                            verifiedAt: values.verifiedAt,
+                            updatedAt: new Date(),
+                        },
+                    })
             })
+        )
     }
 
     /**
@@ -2704,17 +2835,19 @@ export class DeploymentRepository {
      * `schemaMigrated` to know a plain revert does not undo the migration; the command itself is
      * recorded so the audit can say WHAT ran, and it must already be redacted by the caller.
      */
-    async recordSchemaMigration(
+    recordSchemaMigration(
         id: string,
         migration: { command: string; ranAt: string; exitCode: number }
-    ): Promise<void> {
-        await this.mergeReleaseManifest(id, (manifest) => ({
-            manifest: {
-                ...manifest,
-                schemaMigrated: true,
-                schemaMigration: migration,
-            },
-        }))
+    ): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.mergeReleaseManifest(id, (manifest) => ({
+                manifest: {
+                    ...manifest,
+                    schemaMigrated: true,
+                    schemaMigration: migration,
+                },
+            }))
+        })
     }
 
     /**
@@ -2724,7 +2857,7 @@ export class DeploymentRepository {
      * has `null` there until the checkout exists. This merges the resolved builder beside it, so a
      * deployment names the build it actually ran and the file that decided it.
      */
-    async recordReleaseBuilderSelection(
+    recordReleaseBuilderSelection(
         id: string,
         selection: {
             builder: string
@@ -2732,15 +2865,17 @@ export class DeploymentRepository {
             source: 'configured' | 'detected' | 'plan'
             recordedAt: string
         }
-    ): Promise<void> {
-        await this.mergeReleaseManifest(id, (manifest) => {
-            const plan = isRecord(manifest.plan) ? manifest.plan : {}
-            return {
-                manifest: {
-                    ...manifest,
-                    plan: { ...plan, resolvedBuilder: selection },
-                },
-            }
+    ): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.mergeReleaseManifest(id, (manifest) => {
+                const plan = isRecord(manifest.plan) ? manifest.plan : {}
+                return {
+                    manifest: {
+                        ...manifest,
+                        plan: { ...plan, resolvedBuilder: selection },
+                    },
+                }
+            })
         })
     }
 
@@ -2749,7 +2884,7 @@ export class DeploymentRepository {
      * context. The manifest keeps the path, byte size and SHA-256 of each
      * applied patch — never the content, which stays on the service row.
      */
-    async recordReleasePatches(
+    recordReleasePatches(
         id: string,
         patches: {
             applied: {
@@ -2759,45 +2894,51 @@ export class DeploymentRepository {
             }[]
             recordedAt: string
         }
-    ): Promise<void> {
-        await this.mergeReleaseManifest(id, (manifest) => ({
-            manifest: { ...manifest, patches },
-        }))
+    ): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.mergeReleaseManifest(id, (manifest) => ({
+                manifest: { ...manifest, patches },
+            }))
+        })
     }
 
-    async delete(id: string) {
-        await this.inTransaction(async (tx: GlobalDatabase) => {
-            const [existing] = await tx
-                .select()
-                .from(deployments)
-                .where(eq(deployments.id, id))
-                .limit(1)
+    delete(id: string) {
+        return Effect.gen({ self: this }, function* () {
+            yield* databaseTransaction(this.databaseService, (tx) =>
+                Effect.gen({ self: this }, function* () {
+                    const [existing] = yield* tx
+                        .select()
+                        .from(deployments)
+                        .where(eq(deployments.id, id))
+                        .limit(1)
 
-            await tx.delete(deployments).where(eq(deployments.id, id))
+                    yield* tx.delete(deployments).where(eq(deployments.id, id))
 
-            if (!existing) {
-                return
-            }
+                    if (!existing) {
+                        return
+                    }
 
-            await tx.insert(localEventOutbox).values({
-                id: randomUUID(),
-                nodeId: resolveNodeId(),
-                topic: 'deployment.deleted',
-                payload: this.buildDomainEventEnvelope({
-                    aggregateType: 'deployment',
-                    aggregateId: existing.id,
-                    eventType: 'deployment.deleted',
-                    payload: {
-                        deploymentId: existing.id,
-                        serviceId: existing.serviceId,
-                    },
-                }),
-                state: 'pending',
-                retryCount: 0,
-                nextRetryAt: new Date(),
-                createdAt: new Date(),
-                updatedAt: new Date(),
-            })
+                    yield* tx.insert(localEventOutbox).values({
+                        id: randomUUID(),
+                        nodeId: resolveNodeId(),
+                        topic: 'deployment.deleted',
+                        payload: this.buildDomainEventEnvelope({
+                            aggregateType: 'deployment',
+                            aggregateId: existing.id,
+                            eventType: 'deployment.deleted',
+                            payload: {
+                                deploymentId: existing.id,
+                                serviceId: existing.serviceId,
+                            },
+                        }),
+                        state: 'pending',
+                        retryCount: 0,
+                        nextRetryAt: new Date(),
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+                })
+            )
         })
     }
 
@@ -2821,70 +2962,76 @@ export class DeploymentRepository {
         }
     }
 
-    async findLogs(
+    findLogs(
         deploymentId: string,
         limit: number,
         offset: number,
         filters?: DeploymentLogFilters
     ) {
-        const db = this.databaseService.db
-        const conditions: SQL[] = [
-            eq(deploymentLogs.deploymentId, deploymentId),
-        ]
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const conditions: SQL[] = [
+                    eq(deploymentLogs.deploymentId, deploymentId),
+                ]
 
-        if (filters?.level) {
-            conditions.push(eq(deploymentLogs.level, filters.level))
-        }
-        if (filters?.phase) {
-            conditions.push(eq(deploymentLogs.phase, filters.phase))
-        }
-        if (filters?.step) {
-            conditions.push(eq(deploymentLogs.step, filters.step))
-        }
+                if (filters?.level) {
+                    conditions.push(eq(deploymentLogs.level, filters.level))
+                }
+                if (filters?.phase) {
+                    conditions.push(eq(deploymentLogs.phase, filters.phase))
+                }
+                if (filters?.step) {
+                    conditions.push(eq(deploymentLogs.step, filters.step))
+                }
 
-        const whereClause =
-            conditions.length === 1 ? conditions[0] : and(...conditions)
+                const whereClause =
+                    conditions.length === 1 ? conditions[0] : and(...conditions)
 
-        const rows = await db
-            .select()
-            .from(deploymentLogs)
-            .where(whereClause)
-            .limit(limit)
-            .offset(offset)
-            // id is the tie-break: a paged window must land on the SAME total
-            // order every time, or two lines with one timestamp can be served
-            // twice (or skipped) across pages.
-            .orderBy(deploymentLogs.timestamp, deploymentLogs.id)
-        return rows.map(toLogDto)
+                const rows = yield* db
+                    .select()
+                    .from(deploymentLogs)
+                    .where(whereClause)
+                    .limit(limit)
+                    .offset(offset)
+                    // id is the tie-break: a paged window must land on the SAME total
+                    // order every time, or two lines with one timestamp can be served
+                    // twice (or skipped) across pages.
+                    .orderBy(deploymentLogs.timestamp, deploymentLogs.id)
+                return rows.map(toLogDto)
+            })
+        )
     }
 
-    async countLogs(deploymentId: string, filters?: DeploymentLogFilters) {
-        const db = this.databaseService.db
-        const conditions: SQL[] = [
-            eq(deploymentLogs.deploymentId, deploymentId),
-        ]
+    countLogs(deploymentId: string, filters?: DeploymentLogFilters) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const conditions: SQL[] = [
+                    eq(deploymentLogs.deploymentId, deploymentId),
+                ]
 
-        if (filters?.level) {
-            conditions.push(eq(deploymentLogs.level, filters.level))
-        }
-        if (filters?.phase) {
-            conditions.push(eq(deploymentLogs.phase, filters.phase))
-        }
-        if (filters?.step) {
-            conditions.push(eq(deploymentLogs.step, filters.step))
-        }
+                if (filters?.level) {
+                    conditions.push(eq(deploymentLogs.level, filters.level))
+                }
+                if (filters?.phase) {
+                    conditions.push(eq(deploymentLogs.phase, filters.phase))
+                }
+                if (filters?.step) {
+                    conditions.push(eq(deploymentLogs.step, filters.step))
+                }
 
-        const whereClause =
-            conditions.length === 1 ? conditions[0] : and(...conditions)
+                const whereClause =
+                    conditions.length === 1 ? conditions[0] : and(...conditions)
 
-        const [row] = await db
-            .select({ count: count() })
-            .from(deploymentLogs)
-            .where(whereClause)
-        return row?.count ?? 0
+                const [row] = yield* db
+                    .select({ count: count() })
+                    .from(deploymentLogs)
+                    .where(whereClause)
+                return row?.count ?? 0
+            })
+        )
     }
 
-    async insertLog(
+    insertLog(
         deploymentId: string,
         data: {
             level?: DeploymentLogRow['level']
@@ -2899,144 +3046,153 @@ export class DeploymentRepository {
             metadata?: Record<string, unknown> | null
         }
     ) {
-        const baseMetadata =
-            data.metadata &&
-            typeof data.metadata === 'object' &&
-            !Array.isArray(data.metadata)
-                ? { ...data.metadata }
-                : {}
+        return Effect.gen({ self: this }, function* () {
+            const baseMetadata =
+                data.metadata &&
+                typeof data.metadata === 'object' &&
+                !Array.isArray(data.metadata)
+                    ? { ...data.metadata }
+                    : {}
 
-        const metadata = {
-            ...baseMetadata,
-            ...(data.correlationId
-                ? { correlationId: data.correlationId }
-                : {}),
-            ...(data.traceId ? { traceId: data.traceId } : {}),
-            ...(data.spanId ? { spanId: data.spanId } : {}),
-        }
-
-        const now = new Date()
-
-        const [row] = await this.inTransaction(async (tx: GlobalDatabase) => {
-            const [created] = await tx
-                .insert(deploymentLogs)
-                .values({
-                    id: randomUUID(),
-                    deploymentId,
-                    level: data.level ?? 'info',
-                    // DEPLOY-055: one row is bounded; a container dump or a stack trace names its
-                    // own truncation instead of making the table unbounded.
-                    message: truncateLogMessage(data.message),
-                    phase: data.phase ?? null,
-                    step: data.step ?? null,
-                    service: data.service ?? null,
-                    stage: data.stage ?? null,
-                    metadata:
-                        Object.keys(metadata).length > 0 ? metadata : null,
-                    timestamp: now,
-                })
-                .returning()
-
-            if (!created) {
-                return []
+            const metadata = {
+                ...baseMetadata,
+                ...(data.correlationId
+                    ? { correlationId: data.correlationId }
+                    : {}),
+                ...(data.traceId ? { traceId: data.traceId } : {}),
+                ...(data.spanId ? { spanId: data.spanId } : {}),
             }
 
-            const lifecycleEventType = this.buildLifecycleEventType({
-                stage: created.stage,
-                step: created.step,
-                level: created.level,
-            })
+            const now = new Date()
 
-            await tx.insert(localEventOutbox).values({
-                id: randomUUID(),
-                nodeId: resolveNodeId(),
-                topic: 'deployment.lifecycle',
-                payload: this.buildDomainEventEnvelope({
-                    aggregateType: 'deployment',
-                    aggregateId: deploymentId,
-                    eventType: lifecycleEventType,
-                    payload: {
-                        deploymentId,
-                        logId: created.id,
-                        level: created.level,
-                        message: created.message,
-                        phase: created.phase,
-                        step: created.step,
+            const [row] = yield* databaseTransaction(this.databaseService, (tx) =>
+                Effect.gen({ self: this }, function* () {
+                    const [created] = yield* tx
+                        .insert(deploymentLogs)
+                        .values({
+                            id: randomUUID(),
+                            deploymentId,
+                            level: data.level ?? 'info',
+                            // DEPLOY-055: one row is bounded; a container dump or a stack trace names its
+                            // own truncation instead of making the table unbounded.
+                            message: truncateLogMessage(data.message),
+                            phase: data.phase ?? null,
+                            step: data.step ?? null,
+                            service: data.service ?? null,
+                            stage: data.stage ?? null,
+                            metadata:
+                                Object.keys(metadata).length > 0 ? metadata : null,
+                            timestamp: now,
+                        })
+                        .returning()
+
+                    if (!created) {
+                        return []
+                    }
+
+                    const lifecycleEventType = this.buildLifecycleEventType({
                         stage: created.stage,
-                        timestamp: created.timestamp.toISOString(),
-                        metadata: created.metadata ?? null,
-                    },
-                }),
-                state: 'pending',
-                retryCount: 0,
-                nextRetryAt: now,
-                createdAt: now,
-                updatedAt: now,
-            })
-
-            return [created]
-        })
-        if (!row)
-            throw new RuntimeConflict({
-                reason: 'Failed to insert deployment log',
-            })
-
-        // DEPLOY-LOG-DRAIN: the row is committed above. This lookup only supplies the
-        // project/service/environment filters, and only when a drain pipeline is wired;
-        // a failed lookup or a throwing sink is swallowed so a drain can never roll back
-        // or fail the local write. The sink requires a concrete environment, so a record
-        // whose deployment context cannot be read is skipped rather than labelled
-        // `production`: an unknown environment is not the same as the default one.
-        if (this.logDrainSink !== undefined) {
-            const context = await this.findLogDrainContext(deploymentId)
-            if (context !== null) {
-                try {
-                    this.logDrainSink.record({
-                        id: row.id,
-                        deploymentId,
-                        serviceId: context.serviceId,
-                        projectId: context.projectId,
-                        serviceName: context.serviceName ?? row.service,
-                        environment: context.environment,
-                        level: row.level,
-                        message: row.message,
-                        phase: row.phase,
-                        step: row.step,
-                        stage: row.stage,
-                        timestamp: row.timestamp,
+                        step: created.step,
+                        level: created.level,
                     })
-                } catch {
-                    // Logging must never fail a deployment that otherwise succeeded.
+
+                    yield* tx.insert(localEventOutbox).values({
+                        id: randomUUID(),
+                        nodeId: resolveNodeId(),
+                        topic: 'deployment.lifecycle',
+                        payload: this.buildDomainEventEnvelope({
+                            aggregateType: 'deployment',
+                            aggregateId: deploymentId,
+                            eventType: lifecycleEventType,
+                            payload: {
+                                deploymentId,
+                                logId: created.id,
+                                level: created.level,
+                                message: created.message,
+                                phase: created.phase,
+                                step: created.step,
+                                stage: created.stage,
+                                timestamp: created.timestamp.toISOString(),
+                                metadata: created.metadata ?? null,
+                            },
+                        }),
+                        state: 'pending',
+                        retryCount: 0,
+                        nextRetryAt: now,
+                        createdAt: now,
+                        updatedAt: now,
+                    })
+
+                    return [created]
+                })
+            )
+            if (!row)
+                return yield* new RuntimeConflict({
+                    reason: 'Failed to insert deployment log',
+                })
+
+            // DEPLOY-LOG-DRAIN: the row is committed above. This lookup only supplies the
+            // project/service/environment filters, and only when a drain pipeline is wired;
+            // a failed lookup or a throwing sink is swallowed so a drain can never roll back
+            // or fail the local write. The sink requires a concrete environment, so a record
+            // whose deployment context cannot be read is skipped rather than labelled
+            // `production`: an unknown environment is not the same as the default one.
+            if (this.logDrainSink !== undefined) {
+                const context = yield* this.findLogDrainContext(deploymentId)
+                if (context !== null) {
+                    try {
+                        this.logDrainSink.record({
+                            id: row.id,
+                            deploymentId,
+                            serviceId: context.serviceId,
+                            projectId: context.projectId,
+                            serviceName: context.serviceName ?? row.service,
+                            environment: context.environment,
+                            level: row.level,
+                            message: row.message,
+                            phase: row.phase,
+                            step: row.step,
+                            stage: row.stage,
+                            timestamp: row.timestamp,
+                        })
+                    } catch {
+                        // Logging must never fail a deployment that otherwise succeeded.
+                    }
                 }
             }
-        }
 
-        return toLogDto(row)
+            return toLogDto(row)
+        })
     }
 
     /** Best-effort filter context for the drain pipeline; null means "unknown, let the drain decide". */
-    private async findLogDrainContext(deploymentId: string): Promise<{
+    private findLogDrainContext(deploymentId: string): Effect.Effect<{
         readonly serviceId: string
         readonly projectId: string | null
         readonly serviceName: string | null
         readonly environment: string
     } | null> {
-        try {
-            const [row] = await this.databaseService.db
-                .select({
-                    serviceId: deployments.serviceId,
-                    environment: deployments.environment,
-                    projectId: services.projectId,
-                    serviceName: services.name,
-                })
-                .from(deployments)
-                .leftJoin(services, eq(services.id, deployments.serviceId))
-                .where(eq(deployments.id, deploymentId))
-                .limit(1)
-            return row ?? null
-        } catch {
-            return null
-        }
+        return Effect.gen({ self: this }, function* () {
+            const [row] = yield* storage(this.databaseService, (db) =>
+                db
+                    .select({
+                        serviceId: deployments.serviceId,
+                        environment: deployments.environment,
+                    })
+                    .from(deployments)
+                    .where(eq(deployments.id, deploymentId))
+                    .limit(1)
+            )
+            if (row === undefined) return null
+            const refs = yield* this.serviceRefsByIds([row.serviceId])
+            const ref = refs.find((entry) => entry.id === row.serviceId)
+            return {
+                serviceId: row.serviceId,
+                environment: row.environment,
+                projectId: ref?.projectId ?? null,
+                serviceName: ref?.name ?? null,
+            }
+        }).pipe(Effect.catch(() => Effect.succeed(null)))
     }
 
     private buildLifecycleEventType(input: {
@@ -3061,56 +3217,65 @@ export class DeploymentRepository {
         return `deployment.lifecycle.${stage}.${step}`
     }
 
-    async findRollbacks(id: string) {
-        const db = this.databaseService.db
-        const rows = await db
-            .select()
-            .from(deploymentRollbacks)
-            .where(
-                or(
-                    eq(deploymentRollbacks.fromDeploymentId, id),
-                    eq(deploymentRollbacks.toDeploymentId, id)
-                )
-            )
-            .orderBy(desc(deploymentRollbacks.createdAt))
-        return rows.map(toRollbackDto)
+    findRollbacks(id: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const rows = yield* db
+                    .select()
+                    .from(deploymentRollbacks)
+                    .where(
+                        or(
+                            eq(deploymentRollbacks.fromDeploymentId, id),
+                            eq(deploymentRollbacks.toDeploymentId, id)
+                        )
+                    )
+                    .orderBy(desc(deploymentRollbacks.createdAt))
+                return rows.map(toRollbackDto)
+            })
+        )
     }
 
     /** The ledger entry that created this rollback deployment, if it is one. */
-    async findRollbackByToDeploymentId(id: string) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select()
-            .from(deploymentRollbacks)
-            .where(eq(deploymentRollbacks.toDeploymentId, id))
-            .limit(1)
-        return row ? toRollbackDto(row) : null
+    findRollbackByToDeploymentId(id: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deploymentRollbacks)
+                    .where(eq(deploymentRollbacks.toDeploymentId, id))
+                    .limit(1)
+                return row ? toRollbackDto(row) : null
+            })
+        )
     }
 
-    async createRollback(input: CreateRollbackInput) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .insert(deploymentRollbacks)
-            .values({
-                id: randomUUID(),
-                fromDeploymentId: input.fromDeploymentId,
-                toDeploymentId: input.toDeploymentId,
-                triggeredBy: input.triggeredBy,
-                status: 'pending',
-                reason: input.reason ?? null,
-                metadata: input.metadata ?? null,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-            })
-            .returning()
+    createRollback(input: CreateRollbackInput) {
+        return Effect.gen({ self: this }, function* () {
+            const [row] = yield* storage(this.databaseService, (db) =>
+                db
+                    .insert(deploymentRollbacks)
+                    .values({
+                        id: randomUUID(),
+                        fromDeploymentId: input.fromDeploymentId,
+                        toDeploymentId: input.toDeploymentId,
+                        triggeredBy: input.triggeredBy,
+                        status: 'pending',
+                        reason: input.reason ?? null,
+                        metadata: input.metadata ?? null,
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+                    .returning()
+            )
 
-        if (!row) {
-            throw new RuntimeConflict({
-                reason: 'Failed to create deployment rollback',
-            })
-        }
+            if (!row) {
+                return yield* new RuntimeConflict({
+                    reason: 'Failed to create deployment rollback',
+                })
+            }
 
-        return toRollbackDto(row)
+            return toRollbackDto(row)
+        })
     }
 
     /**
@@ -3118,155 +3283,173 @@ export class DeploymentRepository {
      * outbox entry, the `deployment_rollbacks` ledger row and the queue job that drives it. A
      * failure anywhere rolls the whole attempt back, so the caller never sees a row without its job.
      */
-    async createRollbackAttempt(input: CreateRollbackAttemptInput) {
-        return this.inTransaction(async (tx: GlobalDatabase) => {
-            const created = await this.insertDeploymentRow(tx, input.deployment)
-            if (!created) {
-                throw new RuntimeConflict({
-                    reason: 'Failed to create deployment',
-                })
-            }
+    createRollbackAttempt(input: CreateRollbackAttemptInput) {
+        return Effect.gen({ self: this }, function* () {
+            yield* this.assertDeploymentServiceExists(input.deployment.serviceId)
+            return yield* databaseTransaction(this.databaseService, (tx) =>
+                Effect.gen({ self: this }, function* () {
+                    const created = yield* this.insertDeploymentRow(tx, input.deployment)
+                    if (!created) {
+                        return yield* new RuntimeConflict({
+                            reason: 'Failed to create deployment',
+                        })
+                    }
 
-            const now = new Date()
-            const [rollback] = await tx
-                .insert(deploymentRollbacks)
-                .values({
-                    id: input.rollback.id,
-                    fromDeploymentId: input.rollback.fromDeploymentId,
-                    toDeploymentId: input.rollback.toDeploymentId,
-                    triggeredBy: input.rollback.triggeredBy,
-                    status: 'pending',
-                    reason: input.rollback.reason,
-                    metadata: input.rollback.metadata,
-                    createdAt: now,
-                    updatedAt: now,
-                })
-                .returning()
-            if (!rollback) {
-                throw new RuntimeConflict({
-                    reason: 'Failed to create deployment rollback',
-                })
-            }
+                    const now = new Date()
+                    const [rollback] = yield* tx
+                        .insert(deploymentRollbacks)
+                        .values({
+                            id: input.rollback.id,
+                            fromDeploymentId: input.rollback.fromDeploymentId,
+                            toDeploymentId: input.rollback.toDeploymentId,
+                            triggeredBy: input.rollback.triggeredBy,
+                            status: 'pending',
+                            reason: input.rollback.reason,
+                            metadata: input.rollback.metadata,
+                            createdAt: now,
+                            updatedAt: now,
+                        })
+                        .returning()
+                    if (!rollback) {
+                        return yield* new RuntimeConflict({
+                            reason: 'Failed to create deployment rollback',
+                        })
+                    }
 
-            const [job] = await tx
-                .insert(deploymentQueueJobs)
-                .values({
-                    type: 'rollback',
-                    idempotencyKey: input.job.idempotencyKey,
-                    payload: input.job.payload,
-                    deploymentId: created.id,
-                    projectId: input.job.payload.projectId ?? null,
-                    maxAttempts: input.job.maxAttempts,
-                    metadata: input.job.metadata,
-                    ...(input.job.availableAt === undefined
-                        ? {}
-                        : { availableAt: input.job.availableAt }),
-                })
-                .returning()
-            if (!job) {
-                throw new RuntimeConflict({
-                    reason: 'Failed to create deployment queue job',
-                })
-            }
+                    const [job] = yield* tx
+                        .insert(deploymentQueueJobs)
+                        .values({
+                            type: 'rollback',
+                            idempotencyKey: input.job.idempotencyKey,
+                            payload: input.job.payload,
+                            deploymentId: created.id,
+                            projectId: input.job.payload.projectId ?? null,
+                            maxAttempts: input.job.maxAttempts,
+                            metadata: input.job.metadata,
+                            ...(input.job.availableAt === undefined
+                                ? {}
+                                : { availableAt: input.job.availableAt }),
+                        })
+                        .returning()
+                    if (!job) {
+                        return yield* new RuntimeConflict({
+                            reason: 'Failed to create deployment queue job',
+                        })
+                    }
 
-            return {
-                deployment: toDto(created),
-                rollback: toRollbackDto(rollback),
-                job: toQueueJob(job),
-            }
+                    return {
+                        deployment: toDto(created),
+                        rollback: toRollbackDto(rollback),
+                        job: toQueueJob(job),
+                    }
+                })
+            )
         })
     }
 
-    async updateRollbackStatus(
+    updateRollbackStatus(
         rollbackId: string,
         status: DeploymentRollbackRow['status'],
         input?: UpdateRollbackStatusInput
     ) {
-        const db = this.databaseService.db
-        const updates: Partial<typeof deploymentRollbacks.$inferInsert> = {
-            status,
-            updatedAt: new Date(),
-        }
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const updates: Partial<typeof deploymentRollbacks.$inferInsert> = {
+                    status,
+                    updatedAt: new Date(),
+                }
 
-        if (input?.startedAt !== undefined) {
-            updates.startedAt = input.startedAt
-        }
-        if (input?.completedAt !== undefined) {
-            updates.completedAt = input.completedAt
-        }
-        if (input?.failedAt !== undefined) {
-            updates.failedAt = input.failedAt
-        }
-        if (input?.errorMessage !== undefined) {
-            updates.errorMessage = input.errorMessage
-        }
-        if (input?.metadata !== undefined) {
-            updates.metadata = input.metadata
-        }
+                if (input?.startedAt !== undefined) {
+                    updates.startedAt = input.startedAt
+                }
+                if (input?.completedAt !== undefined) {
+                    updates.completedAt = input.completedAt
+                }
+                if (input?.failedAt !== undefined) {
+                    updates.failedAt = input.failedAt
+                }
+                if (input?.errorMessage !== undefined) {
+                    updates.errorMessage = input.errorMessage
+                }
+                if (input?.metadata !== undefined) {
+                    updates.metadata = input.metadata
+                }
 
-        const [row] = await db
-            .update(deploymentRollbacks)
-            .set(updates)
-            .where(eq(deploymentRollbacks.id, rollbackId))
-            .returning()
+                const [row] = yield* db
+                    .update(deploymentRollbacks)
+                    .set(updates)
+                    .where(eq(deploymentRollbacks.id, rollbackId))
+                    .returning()
 
-        return row ? toRollbackDto(row) : null
-    }
-
-    async findServiceIdsByProject(projectId: string) {
-        const db = this.databaseService.db
-        const rows = await db
-            .select({ id: services.id })
-            .from(services)
-            .where(eq(services.projectId, projectId))
-        return rows.map((row) => row.id)
-    }
-
-    async findRecentDeployments(filters: StreamFilters, limit: number) {
-        const db = this.databaseService.db
-        const conditions: SQL[] = []
-
-        if (filters.deploymentId) {
-            conditions.push(eq(deployments.id, filters.deploymentId))
-        }
-        if (filters.serviceId) {
-            conditions.push(eq(deployments.serviceId, filters.serviceId))
-        }
-        if (filters.status) {
-            conditions.push(eq(deployments.status, filters.status))
-        }
-        if (filters.environment) {
-            conditions.push(eq(deployments.environment, filters.environment))
-        }
-        if (filters.projectId) {
-            conditions.push(eq(services.projectId, filters.projectId))
-        }
-
-        const baseQuery = db
-            .select({
-                deployment: deployments,
-                projectId: services.projectId,
+                return row ? toRollbackDto(row) : null
             })
-            .from(deployments)
-            .leftJoin(services, eq(services.id, deployments.serviceId))
-
-        const whereClause =
-            conditions.length === 0
-                ? undefined
-                : conditions.length === 1
-                  ? conditions[0]
-                  : and(...conditions)
-
-        const rows = await (
-            whereClause ? baseQuery.where(whereClause) : baseQuery
         )
-            .orderBy(desc(deployments.createdAt))
-            .limit(limit)
+    }
 
-        return rows.map((row) => ({
-            deployment: toDto(row.deployment),
-            projectId: row.projectId ?? null,
-        }))
+    findServiceIdsByProject(projectId: string) {
+        return Effect.gen({ self: this }, function* () {
+            return yield* this.projectServiceIds(projectId)
+        })
+    }
+
+    findRecentDeployments(filters: StreamFilters, limit: number) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const conditions: SQL[] = []
+
+                if (filters.deploymentId) {
+                    conditions.push(eq(deployments.id, filters.deploymentId))
+                }
+                if (filters.serviceId) {
+                    conditions.push(eq(deployments.serviceId, filters.serviceId))
+                }
+                if (filters.status) {
+                    conditions.push(eq(deployments.status, filters.status))
+                }
+                if (filters.environment) {
+                    conditions.push(eq(deployments.environment, filters.environment))
+                }
+                if (filters.projectId) {
+                    const serviceIds = yield* this.projectServiceIds(
+                        filters.projectId
+                    )
+                    if (serviceIds.length === 0) return []
+                    conditions.push(
+                        inArray(deployments.serviceId, serviceIds)
+                    )
+                }
+
+                const baseQuery = db
+                    .select({ deployment: deployments })
+                    .from(deployments)
+
+                const whereClause =
+                    conditions.length === 0
+                        ? undefined
+                        : conditions.length === 1
+                          ? conditions[0]
+                          : and(...conditions)
+
+                const rows = yield* (
+                    whereClause ? baseQuery.where(whereClause) : baseQuery
+                )
+                    .orderBy(desc(deployments.createdAt))
+                    .limit(limit)
+
+                if (rows.length === 0) return []
+                const refs = yield* this.serviceRefsByIds(
+                    rows.map((row) => row.deployment.serviceId)
+                )
+                const projectByService = new Map(
+                    refs.map((ref) => [ref.id, ref.projectId] as const)
+                )
+                return rows.map((row) => ({
+                    deployment: toDto(row.deployment),
+                    projectId:
+                        projectByService.get(row.deployment.serviceId) ?? null,
+                }))
+            })
+        )
     }
 
     /**
@@ -3278,58 +3461,92 @@ export class DeploymentRepository {
      * production. Rows created before `environment_id` existed match by the
      * legacy name instead of disappearing from the comparison.
      */
-    async findLatestSuccessfulDeployment(
+    findLatestSuccessfulDeployment(
         serviceId: string,
         environment?: { id: string; name: string }
     ) {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select()
-            .from(deployments)
-            .where(
-                and(
-                    eq(deployments.serviceId, serviceId),
-                    eq(deployments.status, 'success'),
-                    ...(environment
-                        ? [
-                              or(
-                                  eq(deployments.environmentId, environment.id),
-                                  and(
-                                      isNull(deployments.environmentId),
-                                      eq(
-                                          deployments.environment,
-                                          environment.name
-                                      )
-                                  )
-                              ),
-                          ]
-                        : [])
-                )
-            )
-            .orderBy(desc(deployments.createdAt))
-            .limit(1)
-        return row ? toDto(row) : null
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deployments)
+                    .where(
+                        and(
+                            eq(deployments.serviceId, serviceId),
+                            eq(deployments.status, 'success'),
+                            ...(environment
+                                ? [
+                                      or(
+                                          eq(deployments.environmentId, environment.id),
+                                          and(
+                                              isNull(deployments.environmentId),
+                                              eq(
+                                                  deployments.environment,
+                                                  environment.name
+                                              )
+                                          )
+                                      ),
+                                  ]
+                                : [])
+                        )
+                    )
+                    .orderBy(desc(deployments.createdAt))
+                    .limit(1)
+                return row ? toDto(row) : null
+            })
+        )
     }
 
     /** Services carrying a retention policy, for the retention sweep (FEAT-050). */
-    async findRetentionTargets(): Promise<
+    findRetentionTargets(): Effect.Effect<
         {
             id: string
-            deploymentRetention:
-                (typeof services.$inferSelect)['deploymentRetention'] | null
+            deploymentRetention: PeerServiceRef['deploymentRetention']
             /** The project's settings: `autoCleanupDays` also bounds log history (DEPLOY-055). */
-            projectSettings: (typeof projects.$inferSelect)['settings'] | null
-        }[]
-    > {
-        const rows = await this.databaseService.db
-            .select({
-                id: services.id,
-                deploymentRetention: services.deploymentRetention,
-                projectSettings: projects.settings,
+            projectSettings: RetentionProjectSettings | null
+        }[], StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            const peer = yield* requirePeerReads(this.peer)
+            const { services: refs } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ limit: 500 })
+            )
+            if (refs.length === 0) return []
+            const projectIds = [...new Set(refs.map((ref) => ref.projectId))]
+            const projectsById = new Map<
+                string,
+                {
+                    readonly settings: Record<string, unknown> | null
+                }
+            >()
+            for (let offset = 0; offset < projectIds.length; offset += 500) {
+                const chunk = projectIds.slice(offset, offset + 500)
+                const { projects: projectRows } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) =>
+                        client.projectRefs({ ids: chunk, limit: 500 })
+                )
+                for (const project of projectRows) {
+                    projectsById.set(project.id, project)
+                }
+            }
+            return refs.flatMap((ref) => {
+                const project = projectsById.get(ref.projectId)
+                if (project === undefined) return []
+                return [
+                    {
+                        id: ref.id,
+                        deploymentRetention: ref.deploymentRetention,
+                        projectSettings:
+                            project.settings === null
+                                ? null
+                                : (project.settings as unknown as RetentionProjectSettings),
+                    },
+                ]
             })
-            .from(services)
-            .innerJoin(projects, eq(projects.id, services.projectId))
-        return rows
+        })
     }
 
     /**
@@ -3337,49 +3554,58 @@ export class DeploymentRepository {
      * globally) because the cutoff comes from that service's project; the count is what the sweep
      * reports. A deployment row kept for rollback keeps its row, never its old lines.
      */
-    async pruneLogsOlderThan(serviceId: string, cutoff: Date): Promise<number> {
-        const serviceDeployments = this.databaseService.db
-            .select({ id: deployments.id })
-            .from(deployments)
-            .where(eq(deployments.serviceId, serviceId))
+    pruneLogsOlderThan(serviceId: string, cutoff: Date): Effect.Effect<number, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const serviceDeployments = db
+                    .select({ id: deployments.id })
+                    .from(deployments)
+                    .where(eq(deployments.serviceId, serviceId))
 
-        const deleted = await this.databaseService.db
-            .delete(deploymentLogs)
-            .where(
-                and(
-                    inArray(deploymentLogs.deploymentId, serviceDeployments),
-                    lt(deploymentLogs.timestamp, cutoff)
-                )
-            )
-            .returning({ id: deploymentLogs.id })
-        return deleted.length
+                const deleted = yield* db
+                    .delete(deploymentLogs)
+                    .where(
+                        and(
+                            inArray(deploymentLogs.deploymentId, serviceDeployments),
+                            lt(deploymentLogs.timestamp, cutoff)
+                        )
+                    )
+                    .returning({ id: deploymentLogs.id })
+                return deleted.length
+            })
+        )
     }
 
     /** One service's retention policy, read when a DELETE must decide whether its image is disposable (DEPLOY-077). */
-    async findServiceRetention(serviceId: string) {
-        const [row] = await this.databaseService.db
-            .select({ deploymentRetention: services.deploymentRetention })
-            .from(services)
-            .where(eq(services.id, serviceId))
-            .limit(1)
-        return row?.deploymentRetention ?? null
+    findServiceRetention(serviceId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const refs = yield* this.serviceRefsByIds([serviceId])
+            return (
+                refs.find((ref) => ref.id === serviceId)
+                    ?.deploymentRetention ?? null
+            )
+        })
     }
 
     /** Every deployment of a service, newest first: what the retention policy chooses between. */
-    async findRetentionCandidates(serviceId: string) {
-        const rows = await this.databaseService.db
-            .select({
-                id: deployments.id,
-                status: deployments.status,
-                createdAt: deployments.createdAt,
-                containerImage: deployments.containerImage,
-                // DEPLOY-052: image GC prunes the digest-pinned artifact, not only the tag.
-                releaseManifest: deployments.releaseManifest,
+    findRetentionCandidates(serviceId: string) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const rows = yield* db
+                    .select({
+                        id: deployments.id,
+                        status: deployments.status,
+                        createdAt: deployments.createdAt,
+                        containerImage: deployments.containerImage,
+                        // DEPLOY-052: image GC prunes the digest-pinned artifact, not only the tag.
+                        releaseManifest: deployments.releaseManifest,
+                    })
+                    .from(deployments)
+                    .where(eq(deployments.serviceId, serviceId))
+                    .orderBy(desc(deployments.createdAt))
+                return rows
             })
-            .from(deployments)
-            .where(eq(deployments.serviceId, serviceId))
-            .orderBy(desc(deployments.createdAt))
-        return rows
+        )
     }
 
     /**
@@ -3389,23 +3615,27 @@ export class DeploymentRepository {
      * restores in `metadata.targetDeploymentId`; the target's image is the one the
      * image GC must not remove, however old the row is.
      */
-    async findRollbackTargetDeploymentIds(
+    findRollbackTargetDeploymentIds(
         serviceId: string
-    ): Promise<string[]> {
-        const rows = await this.databaseService.db
-            .select({ metadata: deploymentRollbacks.metadata })
-            .from(deploymentRollbacks)
-            .innerJoin(
-                deployments,
-                eq(deployments.id, deploymentRollbacks.fromDeploymentId)
-            )
-            .where(eq(deployments.serviceId, serviceId))
-        return rows.flatMap((row) => {
-            const targetId = row.metadata?.targetDeploymentId
-            return typeof targetId === 'string' && targetId.length > 0
-                ? [targetId]
-                : []
-        })
+    ): Effect.Effect<string[], StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const rows = yield* db
+                    .select({ metadata: deploymentRollbacks.metadata })
+                    .from(deploymentRollbacks)
+                    .innerJoin(
+                        deployments,
+                        eq(deployments.id, deploymentRollbacks.fromDeploymentId)
+                    )
+                    .where(eq(deployments.serviceId, serviceId))
+                return rows.flatMap((row) => {
+                    const targetId = row.metadata?.targetDeploymentId
+                    return typeof targetId === 'string' && targetId.length > 0
+                        ? [targetId]
+                        : []
+                })
+            })
+        )
     }
 
     /**
@@ -3413,91 +3643,111 @@ export class DeploymentRepository {
      * later rollback or replay refuses with a reason instead of starting a container
      * from an image the node no longer has.
      */
-    async markImagePruned(
+    markImagePruned(
         ids: readonly string[],
         prunedAt: Date
-    ): Promise<void> {
-        if (ids.length === 0) return
-        for (const id of ids) {
-            await this.mergeReleaseManifest(id, (manifest) => ({
-                manifest: {
-                    ...manifest,
-                    imagePrunedAt: prunedAt.toISOString(),
-                },
-            }))
-        }
+    ): Effect.Effect<void, StorageFailure> {
+        return Effect.gen({ self: this }, function* () {
+            if (ids.length === 0) return
+            for (const id of ids) {
+                yield* this.mergeReleaseManifest(id, (manifest) => ({
+                    manifest: {
+                        ...manifest,
+                        imagePrunedAt: prunedAt.toISOString(),
+                    },
+                }))
+            }
+        })
     }
 
     /** Which of `ids` still have a deployment row (orphan reconciliation, FEAT-052). */
-    async findExistingDeploymentIds(ids: readonly string[]): Promise<string[]> {
-        if (ids.length === 0) return []
-        const rows = await this.databaseService.db
-            .select({ id: deployments.id })
-            .from(deployments)
-            .where(inArray(deployments.id, [...ids]))
-        return rows.map((row) => row.id)
-    }
-
-    async findRecentLogs(filters: StreamFilters, limit: number) {
-        const db = this.databaseService.db
-        const conditions: SQL[] = []
-
-        if (filters.deploymentId) {
-            conditions.push(
-                eq(deploymentLogs.deploymentId, filters.deploymentId)
-            )
-        }
-        if (filters.serviceId) {
-            conditions.push(eq(deployments.serviceId, filters.serviceId))
-        }
-        if (filters.projectId) {
-            conditions.push(eq(services.projectId, filters.projectId))
-        }
-        if (filters.status) {
-            conditions.push(eq(deployments.status, filters.status))
-        }
-        if (filters.environment) {
-            conditions.push(eq(deployments.environment, filters.environment))
-        }
-
-        const baseQuery = db
-            .select({
-                log: deploymentLogs,
-                deploymentId: deployments.id,
-                serviceId: deployments.serviceId,
-                projectId: services.projectId,
+    findExistingDeploymentIds(ids: readonly string[]): Effect.Effect<string[], StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                if (ids.length === 0) return []
+                const rows = yield* db
+                    .select({ id: deployments.id })
+                    .from(deployments)
+                    .where(inArray(deployments.id, [...ids]))
+                return rows.map((row) => row.id)
             })
-            .from(deploymentLogs)
-            .innerJoin(
-                deployments,
-                eq(deployments.id, deploymentLogs.deploymentId)
-            )
-            .leftJoin(services, eq(services.id, deployments.serviceId))
-
-        const whereClause =
-            conditions.length === 0
-                ? undefined
-                : conditions.length === 1
-                  ? conditions[0]
-                  : and(...conditions)
-
-        const rows = await (
-            whereClause ? baseQuery.where(whereClause) : baseQuery
         )
-            .orderBy(desc(deploymentLogs.timestamp))
-            .limit(limit)
-
-        return rows.map((row) => ({
-            log: toLogDto(row.log),
-            deploymentId: row.deploymentId,
-            serviceId: row.serviceId,
-            projectId: row.projectId ?? null,
-        }))
     }
 
-    async findStreamMany(
+    findRecentLogs(filters: StreamFilters, limit: number) {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const conditions: SQL[] = []
+
+                if (filters.deploymentId) {
+                    conditions.push(
+                        eq(deploymentLogs.deploymentId, filters.deploymentId)
+                    )
+                }
+                if (filters.serviceId) {
+                    conditions.push(eq(deployments.serviceId, filters.serviceId))
+                }
+                if (filters.projectId) {
+                    const serviceIds = yield* this.projectServiceIds(
+                        filters.projectId
+                    )
+                    if (serviceIds.length === 0) return []
+                    conditions.push(
+                        inArray(deployments.serviceId, serviceIds)
+                    )
+                }
+                if (filters.status) {
+                    conditions.push(eq(deployments.status, filters.status))
+                }
+                if (filters.environment) {
+                    conditions.push(eq(deployments.environment, filters.environment))
+                }
+
+                const baseQuery = db
+                    .select({
+                        log: deploymentLogs,
+                        deploymentId: deployments.id,
+                        serviceId: deployments.serviceId,
+                    })
+                    .from(deploymentLogs)
+                    .innerJoin(
+                        deployments,
+                        eq(deployments.id, deploymentLogs.deploymentId)
+                    )
+
+                const whereClause =
+                    conditions.length === 0
+                        ? undefined
+                        : conditions.length === 1
+                          ? conditions[0]
+                          : and(...conditions)
+
+                const rows = yield* (
+                    whereClause ? baseQuery.where(whereClause) : baseQuery
+                )
+                    .orderBy(desc(deploymentLogs.timestamp))
+                    .limit(limit)
+
+                if (rows.length === 0) return []
+                const refs = yield* this.serviceRefsByIds(
+                    rows.map((row) => row.serviceId)
+                )
+                const projectByService = new Map(
+                    refs.map((ref) => [ref.id, ref.projectId] as const)
+                )
+                return rows.map((row) => ({
+                    log: toLogDto(row.log),
+                    deploymentId: row.deploymentId,
+                    serviceId: row.serviceId,
+                    projectId: projectByService.get(row.serviceId) ?? null,
+                }))
+            })
+        )
+    }
+
+    findStreamMany(
         input: DeploymentStreamListInput | undefined
-    ): Promise<{
+    ): Effect.Effect<{
         data: DeploymentStream[]
         meta: {
             total: number
@@ -3505,53 +3755,59 @@ export class DeploymentRepository {
             offset: number
             hasMore: boolean
         }
-    }> {
-        const db = this.databaseService.db
-        const sort = input?.sortBy ?? 'createdAt'
-        const direction = input?.sortDirection ?? 'desc'
+    }, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const sort = input?.sortBy ?? 'createdAt'
+                const direction = input?.sortDirection ?? 'desc'
 
-        const result = await listBuilder(input?.filter)
-            .filter({
-                name: deploymentStreams.name,
-                isActive: deploymentStreams.isActive,
-                deploymentId: deploymentStreams.deploymentId,
-                serviceId: deploymentStreams.serviceId,
-                projectId: deploymentStreams.projectId,
-                statusFilter: deploymentStreams.statusFilter,
-                environmentFilter: deploymentStreams.environmentFilter,
-                createdBy: deploymentStreams.createdBy,
-            })
-            .order(
-                sort,
-                direction,
-                {
-                    createdAt: deploymentStreams.createdAt,
-                    updatedAt: deploymentStreams.updatedAt,
-                    name: deploymentStreams.name,
-                },
-                deploymentStreams.createdAt
-            )
-            .pagination({
-                limit: input?.limit ?? 20,
-                offset: input?.offset ?? 0,
-            })
-            .execute(db, deploymentStreams)
+                const result = yield* listBuilder(input?.filter)
+                    .filter({
+                        name: deploymentStreams.name,
+                        isActive: deploymentStreams.isActive,
+                        deploymentId: deploymentStreams.deploymentId,
+                        serviceId: deploymentStreams.serviceId,
+                        projectId: deploymentStreams.projectId,
+                        statusFilter: deploymentStreams.statusFilter,
+                        environmentFilter: deploymentStreams.environmentFilter,
+                        createdBy: deploymentStreams.createdBy,
+                    })
+                    .order(
+                        sort,
+                        direction,
+                        {
+                            createdAt: deploymentStreams.createdAt,
+                            updatedAt: deploymentStreams.updatedAt,
+                            name: deploymentStreams.name,
+                        },
+                        deploymentStreams.createdAt
+                    )
+                    .pagination({
+                        limit: input?.limit ?? 20,
+                        offset: input?.offset ?? 0,
+                    })
+                    .execute(db, deploymentStreams)
 
-        return {
-            data: result.data.map(toStreamDto),
-            meta: result.meta,
-        }
+                return {
+                    data: result.data.map(toStreamDto),
+                    meta: result.meta,
+                }
+            })
+        )
     }
 
-    async findStreamById(id: string): Promise<DeploymentStream | null> {
-        const db = this.databaseService.db
-        const [row] = await db
-            .select()
-            .from(deploymentStreams)
-            .where(eq(deploymentStreams.id, id))
-            .limit(1)
+    findStreamById(id: string): Effect.Effect<DeploymentStream | null, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(deploymentStreams)
+                    .where(eq(deploymentStreams.id, id))
+                    .limit(1)
 
-        return row ? toStreamDto(row) : null
+                return row ? toStreamDto(row) : null
+            })
+        )
     }
 
     /**
@@ -3559,36 +3815,40 @@ export class DeploymentRepository {
      * service/environment, summed. `null` when no bucket measured a storage
      * value — a missing source must not be read as zero by a quota.
      */
-    async getProjectStorageBytes(projectId: string): Promise<number | null> {
-        // The LATEST measured value per service/environment, not a lifetime
-        // maximum: storage shrinks when volumes are removed. Rows are ordered
-        // newest first, so the first row for a key wins.
-        const rows = await this.databaseService.db
-            .select({
-                serviceId: meteringRollups.serviceId,
-                environment: meteringRollups.environment,
-                bytes: meteringRollups.storageBytesMax,
+    getProjectStorageBytes(projectId: string): Effect.Effect<number | null, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                // The LATEST measured value per service/environment, not a lifetime
+                // maximum: storage shrinks when volumes are removed. Rows are ordered
+                // newest first, so the first row for a key wins.
+                const rows = yield* db
+                    .select({
+                        serviceId: meteringRollups.serviceId,
+                        environment: meteringRollups.environment,
+                        bytes: meteringRollups.storageBytesMax,
+                    })
+                    .from(meteringRollups)
+                    .where(
+                        and(
+                            eq(meteringRollups.projectId, projectId),
+                            isNotNull(meteringRollups.storageBytesMax)
+                        )
+                    )
+                    .orderBy(
+                        asc(meteringRollups.serviceId),
+                        asc(meteringRollups.environment),
+                        desc(meteringRollups.bucketStart)
+                    )
+                const latest = new Map<string, number>()
+                for (const row of rows) {
+                    if (typeof row.bytes !== 'number') continue
+                    const key = `${row.serviceId}|${row.environment}`
+                    if (!latest.has(key)) latest.set(key, row.bytes)
+                }
+                if (latest.size === 0) return null
+                return [...latest.values()].reduce((sum, value) => sum + value, 0)
             })
-            .from(meteringRollups)
-            .where(
-                and(
-                    eq(meteringRollups.projectId, projectId),
-                    isNotNull(meteringRollups.storageBytesMax)
-                )
-            )
-            .orderBy(
-                asc(meteringRollups.serviceId),
-                asc(meteringRollups.environment),
-                desc(meteringRollups.bucketStart)
-            )
-        const latest = new Map<string, number>()
-        for (const row of rows) {
-            if (typeof row.bytes !== 'number') continue
-            const key = `${row.serviceId}|${row.environment}`
-            if (!latest.has(key)) latest.set(key, row.bytes)
-        }
-        if (latest.size === 0) return null
-        return [...latest.values()].reduce((sum, value) => sum + value, 0)
+        )
     }
 
     /**
@@ -3596,52 +3856,61 @@ export class DeploymentRepository {
      * deploys-per-month entitlement. Every attempt counts — a failed build is
      * still work the platform performed.
      */
-    async countProjectDeploymentsSince(
+    countProjectDeploymentsSince(
         projectId: string,
         since: Date
-    ): Promise<number> {
-        const [row] = await this.databaseService.db
-            .select({ value: count() })
-            .from(deployments)
-            .innerJoin(services, eq(services.id, deployments.serviceId))
-            .where(
-                and(
-                    eq(services.projectId, projectId),
-                    gte(deployments.createdAt, since)
-                )
-            )
-        return row?.value ?? 0
+    ): Effect.Effect<number, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const serviceIds = yield* this.projectServiceIds(projectId)
+                if (serviceIds.length === 0) return 0
+                const [row] = yield* db
+                    .select({ value: count() })
+                    .from(deployments)
+                    .where(
+                        and(
+                            inArray(deployments.serviceId, serviceIds),
+                            gte(deployments.createdAt, since)
+                        )
+                    )
+                return row?.value ?? 0
+            })
+        )
     }
 
     /**
      * The service's latest measured storage, summed over environments. Null when
      * no rollup measured it; the caller must not read null as zero.
      */
-    async getServiceStorageBytes(serviceId: string): Promise<number | null> {
-        const rows = await this.databaseService.db
-            .select({
-                environment: meteringRollups.environment,
-                bytes: meteringRollups.storageBytesMax,
+    getServiceStorageBytes(serviceId: string): Effect.Effect<number | null, StorageFailure> {
+        return storage(this.databaseService, (db) =>
+            Effect.gen({ self: this }, function* () {
+                const rows = yield* db
+                    .select({
+                        environment: meteringRollups.environment,
+                        bytes: meteringRollups.storageBytesMax,
+                    })
+                    .from(meteringRollups)
+                    .where(
+                        and(
+                            eq(meteringRollups.serviceId, serviceId),
+                            isNotNull(meteringRollups.storageBytesMax)
+                        )
+                    )
+                    .orderBy(
+                        asc(meteringRollups.environment),
+                        desc(meteringRollups.bucketStart)
+                    )
+                const latest = new Map<string, number>()
+                for (const row of rows) {
+                    if (typeof row.bytes !== 'number') continue
+                    if (!latest.has(row.environment)) {
+                        latest.set(row.environment, row.bytes)
+                    }
+                }
+                if (latest.size === 0) return null
+                return [...latest.values()].reduce((sum, value) => sum + value, 0)
             })
-            .from(meteringRollups)
-            .where(
-                and(
-                    eq(meteringRollups.serviceId, serviceId),
-                    isNotNull(meteringRollups.storageBytesMax)
-                )
-            )
-            .orderBy(
-                asc(meteringRollups.environment),
-                desc(meteringRollups.bucketStart)
-            )
-        const latest = new Map<string, number>()
-        for (const row of rows) {
-            if (typeof row.bytes !== 'number') continue
-            if (!latest.has(row.environment)) {
-                latest.set(row.environment, row.bytes)
-            }
-        }
-        if (latest.size === 0) return null
-        return [...latest.values()].reduce((sum, value) => sum + value, 0)
+        )
     }
 }

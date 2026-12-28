@@ -1,15 +1,18 @@
 import { eq } from 'drizzle-orm'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import { appConfig } from '@deployer/schema/global/platform/app-config'
+import { PlatformControlStore } from '@deployer/shared/core/modules/platform-control/platform-control.store'
+import {
+    PlatformDatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import {
     secretsProviderKindLabel,
     type SecretsProviderConfig,
     type SecretsProviderKind,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
-
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 
 import {
     SECRETS_PROVIDER_CONFIG_DESCRIPTION,
@@ -21,8 +24,6 @@ import {
     type SecretsProviderConfigRead,
     type StoredSecretsProviderRead,
 } from './secrets-provider.model'
-
-type DbRequirements = RuntimeDb | RuntimeDatabasePort
 
 function iso(value: Date | string | null): string | null {
     if (value === null) return null
@@ -41,17 +42,17 @@ function iso(value: Date | string | null): string | null {
 export type SecretsProviderStoreShape = {
     readonly readStored: (
         kind: SecretsProviderKind
-    ) => Effect.Effect<StoredSecretsProviderRead, never, DbRequirements>
+    ) => Effect.Effect<StoredSecretsProviderRead, never, PlatformDatabasePort>
     readonly read: (
         kind: SecretsProviderKind
-    ) => Effect.Effect<SecretsProviderConfigRead, never, DbRequirements>
+    ) => Effect.Effect<SecretsProviderConfigRead, never, PlatformDatabasePort>
     readonly save: (
         config: SecretsProviderConfig,
         actorId: string | null
-    ) => Effect.Effect<SecretsProviderConfig, DbError, DbRequirements>
+    ) => Effect.Effect<SecretsProviderConfig, StorageFailure, PlatformDatabasePort>
     readonly remove: (
         kind: SecretsProviderKind
-    ) => Effect.Effect<void, DbError, DbRequirements>
+    ) => Effect.Effect<void, StorageFailure, PlatformDatabasePort>
 }
 
 export class SecretsProviderStore extends Context.Service<
@@ -64,32 +65,57 @@ export class SecretsProviderStore extends Context.Service<
         ): ReturnType<SecretsProviderStoreShape['readStored']> {
             return Effect.gen(function* () {
                 const key = secretsProviderConfigKey(kind)
-                const database = yield* RuntimeDb
-                const loaded = yield* database
-                    .use(async (db) =>
-                        db
-                            .select({
-                                value: appConfig.value,
-                                updatedAt: appConfig.updatedAt,
-                                updatedBy: appConfig.updatedBy,
-                            })
-                            .from(appConfig)
-                            .where(eq(appConfig.key, key))
-                            .limit(1)
-                    )
-                    .pipe(
-                        Effect.map((rows) => ({ ok: true, rows }) as const),
-                        Effect.catch((error: DbError) =>
-                            Effect.logWarning(
-                                `The ${secretsProviderKindLabel[kind]} provider configuration could not be read: ${String(error)}`
-                            ).pipe(
-                                Effect.as({
-                                    ok: false,
-                                    reason: String(error),
-                                } as const)
-                            )
-                        )
-                    )
+                const platformOption = yield* Effect.serviceOption(
+                    PlatformControlStore
+                )
+                const loaded = yield* (Option.isSome(platformOption)
+                    ? platformOption.value.getConfig(key).pipe(
+                          Effect.map(
+                              (row) =>
+                                  ({
+                                      ok: true,
+                                      rows: row === null ? [] : [row],
+                                  }) as const
+                          ),
+                          Effect.catch((error) =>
+                              Effect.logWarning(
+                                  `The ${secretsProviderKindLabel[kind]} provider configuration could not be read: ${String(error)}`
+                              ).pipe(
+                                  Effect.as({
+                                      ok: false,
+                                      reason: String(error),
+                                  } as const)
+                              )
+                          )
+                      )
+                    : Effect.gen(function* () {
+                          const database = yield* PlatformDatabasePort
+                          return yield* storage(database, (db) =>
+                              db
+                                  .select({
+                                      value: appConfig.value,
+                                      updatedAt: appConfig.updatedAt,
+                                      updatedBy: appConfig.updatedBy,
+                                  })
+                                  .from(appConfig)
+                                  .where(eq(appConfig.key, key))
+                                  .limit(1)
+                          ).pipe(
+                              Effect.map(
+                                  (rows) => ({ ok: true, rows }) as const
+                              ),
+                              Effect.catch((error: StorageFailure) =>
+                                  Effect.logWarning(
+                                      `The ${secretsProviderKindLabel[kind]} provider configuration could not be read: ${String(error)}`
+                                  ).pipe(
+                                      Effect.as({
+                                          ok: false,
+                                          reason: String(error),
+                                      } as const)
+                                  )
+                              )
+                          )
+                      }))
                 if (!loaded.ok) {
                     return {
                         state: 'invalid',
@@ -163,12 +189,25 @@ export class SecretsProviderStore extends Context.Service<
         ): ReturnType<SecretsProviderStoreShape['save']> {
             return Effect.gen(function* () {
                 const stored = sealSecretsProvider(config)
-                const database = yield* RuntimeDb
-                yield* database.use(async (db) => {
-                    await db
+                const key = secretsProviderConfigKey(config.type)
+                const platformOption = yield* Effect.serviceOption(
+                    PlatformControlStore
+                )
+                if (Option.isSome(platformOption)) {
+                    yield* platformOption.value.upsertConfig({
+                        key,
+                        value: JSON.stringify(stored),
+                        description: SECRETS_PROVIDER_CONFIG_DESCRIPTION,
+                        updatedBy: actorId,
+                    })
+                    return config
+                }
+                const database = yield* PlatformDatabasePort
+                yield* storage(database, (db) =>
+                    db
                         .insert(appConfig)
                         .values({
-                            key: secretsProviderConfigKey(config.type),
+                            key,
                             value: JSON.stringify(stored),
                             description: SECRETS_PROVIDER_CONFIG_DESCRIPTION,
                             updatedBy: actorId,
@@ -183,7 +222,7 @@ export class SecretsProviderStore extends Context.Service<
                                 updatedAt: new Date(),
                             },
                         })
-                })
+                )
                 return config
             })
         }
@@ -192,14 +231,18 @@ export class SecretsProviderStore extends Context.Service<
             kind: SecretsProviderKind
         ): ReturnType<SecretsProviderStoreShape['remove']> {
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                yield* database.use(async (db) => {
-                    await db
-                        .delete(appConfig)
-                        .where(
-                            eq(appConfig.key, secretsProviderConfigKey(kind))
-                        )
-                })
+                const key = secretsProviderConfigKey(kind)
+                const platformOption = yield* Effect.serviceOption(
+                    PlatformControlStore
+                )
+                if (Option.isSome(platformOption)) {
+                    yield* platformOption.value.deleteConfig(key)
+                    return
+                }
+                const database = yield* PlatformDatabasePort
+                yield* storage(database, (db) =>
+                    db.delete(appConfig).where(eq(appConfig.key, key))
+                )
             })
         }
     }

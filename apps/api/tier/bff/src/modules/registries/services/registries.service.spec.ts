@@ -17,11 +17,11 @@ const registry = {
 }
 
 function makeService() {
-    const effectFor = vi.fn(() => ({ registry }))
+    const bindEffect = vi.fn(() => ({ registry }))
     const service = provideTo(new RegistriesService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(RegistriesClientsPort, {
-                effectFor,
+                bindEffect,
             } as never),
             Effect.provideService(ProjectReadsPort, {
                 effect: {
@@ -34,7 +34,7 @@ function makeService() {
             } as never)
         )
     )
-    return { service, effectFor }
+    return { service, bindEffect }
 }
 
 describe('the registry browser mapping', () => {
@@ -51,13 +51,13 @@ describe('the registry browser mapping', () => {
                 truncated: false,
             })
         )
-        const { service, effectFor } = makeService()
+        const { service, bindEffect } = makeService()
 
         const result = await Effect.runPromise(
             service.repositories('r1', { q: 'api' })
         )
 
-        expect(effectFor).toHaveBeenCalledWith('fleet', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('fleet', expect.anything())
         expect(registry.repositories).toHaveBeenCalledWith({
             query: { id: 'r1', q: 'api' },
         })
@@ -204,11 +204,11 @@ describe('the registry browser mapping', () => {
             checkedAt: '2026-12-07T00:00:00.000Z',
         }
         registry.status.mockReturnValue(Effect.succeed(status))
-        const { service, effectFor } = makeService()
+        const { service, bindEffect } = makeService()
 
         const result = await Effect.runPromise(service.embeddedStatus())
 
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
         expect(result).toBe(status)
         expect(JSON.stringify(result)).not.toContain('password')
     })

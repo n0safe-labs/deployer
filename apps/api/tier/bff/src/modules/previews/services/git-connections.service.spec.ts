@@ -57,15 +57,15 @@ const connections = {
 }
 
 function makeService() {
-    const effectFor = vi.fn(() => ({ connections }))
+    const bindEffect = vi.fn(() => ({ connections }))
     const service = provideTo(new GitConnectionsService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(PreviewsClientsPort, {
-                effectFor,
+                bindEffect,
             } as never)
         )
     )
-    return { service, effectFor }
+    return { service, bindEffect }
 }
 
 describe('the git-connection delegation', () => {
@@ -73,11 +73,11 @@ describe('the git-connection delegation', () => {
         connections.list.mockReturnValue(
             Effect.succeed({ connections: [connection] })
         )
-        const { service, effectFor } = makeService()
+        const { service, bindEffect } = makeService()
 
         const result = await Effect.runPromise(service.list())
 
-        expect(effectFor).toHaveBeenCalledWith('fleet', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('fleet', expect.anything())
         expect(connections.list).toHaveBeenCalledWith({})
         expect(result).toEqual({ connections: [connection] })
     })

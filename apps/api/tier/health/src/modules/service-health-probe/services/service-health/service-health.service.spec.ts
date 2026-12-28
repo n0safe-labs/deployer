@@ -2,7 +2,6 @@ import { Deferred, Effect, Fiber } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
 
 import {
     ServiceHealthRepository,
@@ -232,7 +231,6 @@ function withFakes<A, E, R>(
             fakes.events ?? { enqueue: () => Effect.void }
         ),
         Effect.provideService(DatabasePort, { db: {} as never }),
-        Effect.provideService(PlatformRoutesSource, {} as never),
         Effect.provideService(StatusCheckTargets, {} as never)
     ) as Effect.Effect<A, E>
 }
@@ -465,14 +463,50 @@ describe('ServiceHealthService transition alerts', () => {
                     checkedAt: NOW.toISOString(),
                     httpStatus: 503,
                     latencyMs: 80,
+                    alertConfig: {
+                        alertOnFailure: true,
+                        alertWebhookUrl: null,
+                        alertEmail: null,
+                    },
                 },
             },
         })
-        // No response body, webhook URL or secret may travel with the event.
+        // No response body or secret may travel with the event.
         const serialized = JSON.stringify(eventPort.enqueued)
         expect(serialized).not.toContain('SECRET')
-        expect(serialized).not.toContain('http://')
-        expect(serialized).not.toContain('https://')
+    })
+
+    it('carries the config row alert fields on the event', async () => {
+        const eventPort = events()
+        const service = new ServiceHealthService.live(() => NOW)
+        await run(service, {
+            repository: repository({
+                listConfigs: () =>
+                    Effect.succeed(
+                        new Map([
+                            [
+                                SERVICE_ID,
+                                configRow({
+                                    alertWebhookUrl:
+                                        'https://hooks.example.com/health',
+                                    alertEmail: 'ops@example.com',
+                                }),
+                            ],
+                        ])
+                    ),
+            }),
+            events: eventPort,
+            probe: probe(UNHEALTHY),
+        })
+
+        expect(eventPort.enqueued).toHaveLength(1)
+        expect(eventPort.enqueued[0]?.payload.payload).toMatchObject({
+            alertConfig: {
+                alertOnFailure: true,
+                alertWebhookUrl: 'https://hooks.example.com/health',
+                alertEmail: 'ops@example.com',
+            },
+        })
     })
 
     it('does not repeat service.down while the service stays unhealthy', async () => {

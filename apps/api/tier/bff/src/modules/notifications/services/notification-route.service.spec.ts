@@ -2,22 +2,18 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { NotificationRouteCreate } from '@deployer/bff-contracts/modules/notifications'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import {
-    AlertRuleRepository,
-    NotificationRepository,
-    OnCallRepository,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    AlertRuleRepositoryShape,
-    AlertRuleRow,
-    AlertRuleWrite,
-    NotificationRepositoryShape,
-} from '@deployer/shared/core/modules/notifications/index'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
+import { AlertRuleRepository } from '../../alerts/remote/alert-rule.repository'
+import type { AlertRuleRepositoryShape } from '../../alerts/remote/alert-rule.repository'
+import type { AlertRuleRow, AlertRuleWrite } from '../../alerts/remote/types'
+import { OnCallRepository } from '../../on-call/remote/on-call.repository'
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { NotificationEnvPort } from '../notifications.ports'
+import { NotificationRepository } from '../remote/notification.repository'
+import type { NotificationRepositoryShape } from '../remote/notification.repository'
 import {
     NotificationRouteRepository,
     type NotificationRouteRepositoryShape,
@@ -127,15 +123,6 @@ function makeRuleRepository() {
         deleteAlertSilence: () => Effect.succeed(false),
         listAlertRuleStates: () => Effect.succeed([]),
         reconcileAlertRuleStates: () => Effect.void,
-        markAlertRuleNotified: () => Effect.void,
-        matchEventRules: () => Effect.succeed([]),
-        evaluateSilences: () =>
-            Effect.succeed({
-                silenced: false,
-                silence: null,
-                reason: null,
-                until: null,
-            }),
         listOpenIncidentsByResourcePrefix: () => Effect.succeed([]),
         resolveIncident: () => Effect.void,
     }
@@ -247,7 +234,8 @@ function run(
         | NotificationRouteRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >,
     options: {
         rules: AlertRuleRepositoryShape
@@ -259,13 +247,6 @@ function run(
         listChannels: () => Effect.succeed([]),
         createChannel: () => Effect.die('unused'),
         updateChannel: () => Effect.succeed(null),
-        deleteChannel: () => Effect.succeed(false),
-        findChannelsForEvent: () => Effect.succeed([]),
-        findOpenIncident: () => Effect.succeed(null),
-        openIncident: () => Effect.die('unused'),
-        touchIncident: () => Effect.void,
-        resolveIncident: () => Effect.void,
-        findDelivery: () => Effect.succeed(null),
         recordDelivery: () => Effect.void,
         listDeliveries: () => Effect.succeed([]),
         resolveEventContext: () =>
@@ -276,11 +257,26 @@ function run(
                 environmentId: null,
                 serviceName: null,
             }),
-        syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
     const onCall = {
+        listSchedulesWithMembers: () => Effect.succeed([]),
+        findScheduleWithMembers: () => Effect.succeed(null),
+        createSchedule: () => Effect.die('unused'),
+        updateSchedule: () => Effect.succeed(null),
+        deleteSchedule: () => Effect.succeed(false),
+        listOverrides: () => Effect.succeed([]),
+        createOverride: () => Effect.die('unused'),
+        deleteOverride: () => Effect.succeed(false),
         listPoliciesWithSteps: () => Effect.succeed([]),
         findPolicyWithSteps: () => Effect.succeed(null),
+        createPolicy: () => Effect.die('unused'),
+        updatePolicy: () => Effect.succeed(null),
+        deletePolicy: () => Effect.succeed(false),
+        listUsers: () => Effect.succeed([]),
+        findUsersByIds: () => Effect.succeed([]),
+        listChannels: () => Effect.succeed([]),
+        listEscalationStates: () => Effect.succeed([]),
+        listEscalationEvents: () => Effect.succeed([]),
         acknowledgeEscalationsForResource: () => Effect.succeed(0),
     } as never
     return Effect.runPromise(
@@ -294,7 +290,11 @@ function run(
             }),
             Effect.provideService(PlatformAuditService, auditService()),
             Effect.provideService(PlatformAuditRepository, {} as never),
-            Effect.provideService(DatabasePort, { db: {} } as never)
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         )
     )
 }

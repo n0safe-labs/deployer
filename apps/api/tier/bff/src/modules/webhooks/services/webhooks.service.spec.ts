@@ -54,25 +54,25 @@ const deliveryRow = {
 }
 
 const makeService = (runtime: Record<string, unknown>) => {
-    const effectFor = vi.fn(() => runtime)
+    const bindEffect = vi.fn(() => runtime)
     const service = provideTo(new WebhooksService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(WebhooksClientsPort, {
-                effectFor,
+                bindEffect,
             } as never)
         )
     )
-    return { service, effectFor, runtime }
+    return { service, bindEffect, runtime }
 }
 
 describe('the webhooks screen forwarding', () => {
     it('binds the runtime client and returns the list unchanged', async () => {
         const list = { webhooks: [webhook()], generatedAt: NOW }
-        const { service, effectFor } = makeService({
+        const { service, bindEffect } = makeService({
             list: vi.fn(() => Effect.succeed(list)),
         })
         const result = await Effect.runPromise(service.list())
-        expect(effectFor).toHaveBeenCalledWith('runtime', webhooksContract)
+        expect(bindEffect).toHaveBeenCalledWith('runtime', webhooksContract)
         expect(result).toBe(list)
     })
 

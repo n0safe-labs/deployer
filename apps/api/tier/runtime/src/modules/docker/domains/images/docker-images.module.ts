@@ -6,6 +6,7 @@ import {
     type EffectHostShape,
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { isWorkerProcess } from '@deployer/shared/server'
 
 import { DockerCommonModule } from '../../common/docker-common.module'
 import {
@@ -107,7 +108,10 @@ export class DockerImagesModule extends createModuleContext({
                 EnvService,
             ],
         },
-        serviceLifecycle(DockerImageAutoScanListenerService),
+        // Auto-scan listener lifecycle runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(DockerImageAutoScanListenerService)]
+            : []),
     ],
     exports: [
         DockerImageSecurityScanService,

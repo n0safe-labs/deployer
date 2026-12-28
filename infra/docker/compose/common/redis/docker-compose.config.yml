@@ -3,13 +3,21 @@
 # data volume). Extended by the dev orchestrator (compose-managed,
 # MANAGED_REDIS_ENABLED=true); networks are wired there.
 # =====================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *logging
     command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # Report redis-cli's exit code and output (connection error or non-PONG) on failure.
+      test: ["CMD-SHELL", "out=$$(redis-cli ping 2>&1); rc=$$?; if [ $$rc -ne 0 ] || [ \"$$out\" != PONG ]; then echo \"healthcheck redis-cli ping failed (exit $$rc): $$out\" >&2; exit 1; fi"]
       interval: 5s
       timeout: 3s
       retries: 10

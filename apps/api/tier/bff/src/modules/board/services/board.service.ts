@@ -3,7 +3,10 @@ import { Context, Effect } from 'effect'
 import type { Board, Release } from '@deployer/bff-contracts'
 import type { Deployment } from '@deployer/contracts-entities'
 
-import { AttentionService } from '../../attention/services/attention/attention.service'
+import {
+    ATTENTION_AGGREGATE_BUDGET_MS,
+    AttentionService,
+} from '../../attention/services/attention/attention.service'
 import {
     optional,
     ScreenReadService,
@@ -66,10 +69,14 @@ class BoardServiceImpl {
                         'releases',
                         reads.listDeployments({ limit: WINDOW, offset: 0 })
                     ),
+                    // The attention fan-out's own legs are bounded at 2 s each and
+                    // run concurrently; the aggregate deadline must exceed one leg
+                    // budget (2.5 s) so it cannot race and kill the final answer.
                     optional(
                         sections,
                         'needsYou',
-                        attention.list(userId, 'open')
+                        attention.list(userId, 'open'),
+                        { timeoutMs: ATTENTION_AGGREGATE_BUDGET_MS }
                     ),
                 ] as const,
                 { concurrency: 'unbounded' }

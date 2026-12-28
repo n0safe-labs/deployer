@@ -1,17 +1,12 @@
-import { randomUUID } from 'node:crypto'
-
-import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { fleetInternalContract } from '@deployer/shared/core/modules/peer-reads/index'
 import {
-    registries,
-    type RegistryRow,
-} from '@deployer/schema/global/fleet/registries'
+    fleetInternalReadsContract,
+    PeerReads,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 /**
@@ -37,7 +32,7 @@ export type EmbeddedRegistryCredential = {
     readonly isActive: boolean
 }
 
-export type EmbeddedRegistryStoreRequirements = RuntimeDb | RuntimeDatabasePort
+export type EmbeddedRegistryStoreRequirements = never
 
 export type EmbeddedRegistryStoreShape = {
     readonly findByHost: (
@@ -73,7 +68,13 @@ export type EmbeddedRegistryStoreShape = {
 }
 
 const toCredential = (
-    row: Pick<RegistryRow, 'id' | 'host' | 'username' | 'password' | 'isActive'>
+    row: {
+        readonly id: string
+        readonly host: string
+        readonly username: string
+        readonly password: string
+        readonly isActive: boolean
+    }
 ): EmbeddedRegistryCredential => ({
     id: row.id,
     host: row.host,
@@ -99,20 +100,22 @@ function wrap<A>(
 }
 
 class EmbeddedRegistryStoreImpl implements EmbeddedRegistryStoreShape {
+    constructor(private readonly peer?: PeerReads) {}
+
     findByHost(
         host: string
     ): ReturnType<EmbeddedRegistryStoreShape['findByHost']> {
+        const peerReads = this.peer
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(registries)
-                        .where(eq(registries.host, host))
-                        .limit(1)
-                    return row === undefined ? null : toCredential(row)
-                })
+                const peer = yield* requirePeerReads(peerReads)
+                const { rows } = yield* peer.call(
+                    'fleet',
+                    fleetInternalReadsContract,
+                    (client) => client.registryCredentials({ host })
+                )
+                const row = rows[0]
+                return row === undefined ? null : toCredential(row)
             })
         )
     }
@@ -120,24 +123,16 @@ class EmbeddedRegistryStoreImpl implements EmbeddedRegistryStoreShape {
     insert(
         input: Parameters<EmbeddedRegistryStoreShape['insert']>[0]
     ): ReturnType<EmbeddedRegistryStoreShape['insert']> {
+        const peerReads = this.peer
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .insert(registries)
-                        .values({
-                            id: randomUUID(),
-                            name: input.name,
-                            host: input.host,
-                            username: input.username,
-                            password: input.password,
-                            isActive: input.isActive,
-                        })
-                        .returning()
-                    if (row === undefined) throw readFailure()
-                    return toCredential(row)
-                })
+                const peer = yield* requirePeerReads(peerReads)
+                const { credential } = yield* peer.call(
+                    'fleet',
+                    fleetInternalContract,
+                    (client) => client.createRegistryCredential(input)
+                )
+                return toCredential(credential)
             })
         )
     }
@@ -146,29 +141,19 @@ class EmbeddedRegistryStoreImpl implements EmbeddedRegistryStoreShape {
         id: string,
         patch: Parameters<EmbeddedRegistryStoreShape['update']>[1]
     ): ReturnType<EmbeddedRegistryStoreShape['update']> {
+        const peerReads = this.peer
         return wrap(
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .update(registries)
-                        .set({
-                            ...(patch.username === undefined
-                                ? {}
-                                : { username: patch.username }),
-                            ...(patch.password === undefined
-                                ? {}
-                                : { password: patch.password }),
-                            ...(patch.isActive === undefined
-                                ? {}
-                                : { isActive: patch.isActive }),
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(registries.id, id))
-                        .returning()
-                    if (row === undefined) throw readFailure()
-                    return toCredential(row)
-                })
+                const peer = yield* requirePeerReads(peerReads)
+                const { credential } = yield* peer.call(
+                    'fleet',
+                    fleetInternalContract,
+                    (client) => client.updateRegistryCredential({ id, patch })
+                )
+                if (credential === null) {
+                    return yield* Effect.fail(readFailure())
+                }
+                return toCredential(credential)
             })
         )
     }

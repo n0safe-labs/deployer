@@ -1,6 +1,6 @@
 # =====================================================================
-# The dev stack: infrastructure, the API tier (bff + five services), the
-# orchestrator, setup, the dashboard (the console) and the mesh agent.
+# The dev stack: infrastructure, the API tier (bff + services + standalone
+# workers), the orchestrator, setup, the dashboard (the console) and the mesh agent.
 #
 #   bun run dev            # up, with file sync
 #   bun run dev:logs
@@ -14,9 +14,27 @@
 #   http://api.deployer.localhost                 bff, the only public API
 #   http://setup.deployer.localhost               the first-run wizard, until the node is configured
 #
+# Profiles (`COMPOSE_PROFILES=`):
+#   COMPOSE_PROFILES=all        every dev service (default)
+#   COMPOSE_PROFILES=services   every dev application + infrastructure (same set as all)
+#   COMPOSE_PROFILES=dashboard  console stack: dashboard-dev + bff + setup-dev + API tier/workers
+#   COMPOSE_PROFILES=api        backend stack without console: bff + setup-dev + API tier/workers
+#   COMPOSE_PROFILES=setup      onboarding stack: setup-dev + bff + API tier/workers
+#   COMPOSE_PROFILES=doc        docs dev server (+ builder/support services)
+# Profile rules: `bff`, `setup-dev` and the tier/workers belong to every
+# application stack; `dashboard-dev` is in dashboard/services/all only; the
+# always-on support services (builder, redis, observability) have no profile.
+#
 # Nothing is published on a LAN interface. The BFF has no direct host port; host
 # clients (the CLI, MCP) use the same `api.deployer.localhost` origin.
 # =====================================================================
+# Shared bounded log rotation (DL-005, R3.2).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 include:
   - path: ./docker-compose.services.dev.yml
 
@@ -24,14 +42,16 @@ services:
   # ── bff: the dashboard's edge ──────────────────────────────────────
   # Extends `svc-health`, not `bff`: it is the smallest tier definition, with no Docker
   # socket (compose cannot remove an inherited volume, and an edge has no business
-  # driving the engine) and a readiness healthcheck keyed on `APP_PORT`. It mounts only
-  # the shared package output (read-only) and the node's local data.
+  # driving the engine) and a readiness healthcheck keyed on `APP_PORT`. It mounts the
+  # shared package output (read-only), the agent run socket, and the read-only secrets
+  # projection.
   bff:
     extends:
       file: ./common/api/docker-compose.config.services.yml
       service: svc-health
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-bff-dev
-    profiles: ["all", "services"]
+    profiles: ["all", "services", "dashboard", "api", "setup"]
+    logging: *logging
     build:
       args:
         - APP=@deployer/bff
@@ -42,11 +62,13 @@ services:
       # service and handing that app the BFF's port and routes).
     image: "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-bff:latest"
     environment:
-      # BOTH NAMES, SET FROM ONE EXPRESSION: the healthcheck probes `APP_PORT`, `main.ts`
-      # binds `BFF_PORT`. Two variables for one port is how the old BFF once booted
-      # healthy-looking and unreachable.
+      # ALL THREE NAMES, SET FROM ONE EXPRESSION: the healthcheck probes `APP_PORT`,
+      # `main.ts` binds `BFF_PORT`, and shared supervisors/ingress read `API_PORT`.
+      # One variable for one port prevents the old healthy-looking-but-unreachable
+      # drift and the schema's 3001 fallback.
       APP_PORT: ${BFF_PORT:-3007}
       BFF_PORT: ${BFF_PORT:-3007}
+      API_PORT: ${BFF_PORT:-3007}
       OTEL_SERVICE_NAME: bff
       SERVICE_NAME: bff
       # The background alert evaluator has no request session; this key is its
@@ -60,17 +82,24 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:-dev-only-auth-secret-change-me-0123456789abcdef}
       BETTER_AUTH_SECRET: ${AUTH_SECRET:-dev-only-auth-secret-change-me-0123456789abcdef}
       ACTOR_CLAIM_SECRET: ${ACTOR_CLAIM_SECRET:-dev-only-actor-claim-secret-change-me-0123456789abcdef}
+      # BFF is stateless: no database credentials of any kind (no service or
+      # platform DB env). Peer and platform data come through contracts.
+      # Identity is always split: BFF uses the same identity-split remote auth
+      # wiring as every other non-identity process.
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-remote}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://svc-identity:3102}
       # Dev-only API door for scripted runs: `Authorization: Bearer <key>` authenticates
       # as DEFAULT_ADMIN_EMAIL. The doors are never registered when NODE_ENV=production.
       DEV_AUTH_KEY: ${DEV_AUTH_KEY:-local-test-door}
       ENABLE_MASTER_TOKEN: "true"
       AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
       # The console's origins. It answers as `web`, so that is the first-party origin;
-      # `AUTH_BASE_DOMAIN` already derives `web.<domain>` too, and the direct ports stay
-      # listed for the bypass routes. Without the explicit host the preflight answers
-      # WITHOUT `Allow-Credentials` and the browser refuses the sign-in request
-      # (`PreflightInvalidAllowCredential`).
-      TRUSTED_ORIGINS: ${DASHBOARD_TRUSTED_ORIGINS:-http://web.deployer.localhost,http://localhost:${DASHBOARD_PORT:-3100},http://127.0.0.1:${DASHBOARD_PORT:-3100}}
+      # `AUTH_BASE_DOMAIN` already derives `web.<domain>` too. The dashboard publishes
+      # no host port (only Traefik routes `web.deployer.localhost`), so no direct
+      # localhost/127.0.0.1:3100 origins are listed (DL-054). Without the explicit host
+      # the preflight answers WITHOUT `Allow-Credentials` and the browser refuses the
+      # sign-in request (`PreflightInvalidAllowCredential`).
+      TRUSTED_ORIGINS: ${DASHBOARD_TRUSTED_ORIGINS:-http://web.deployer.localhost}
       # ── THE DUTIES bff STILL OWNS ─────────────────────────────────────────
       # The boot pipeline (global migrations, default admin) and the platform supervisors
       # now run in `svc-orchestrator` (phases 2–3 of bff-v2-migration.md). This process
@@ -80,10 +109,22 @@ services:
       # (swarm is the default everywhere else). Without this bff would register the swarm agent supervisor and
       # contend with the host container the launcher creates.
       NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
+      # Projection: reads the agent-written secrets instead of the shared local DB.
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_CONFIG_SOURCE: projection
+      NODE_LOCAL_DB_ENABLED: 'false'
+      NODE_CONFIG_PROJECTION_APP: bff
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       # Where `/setup/done` sends the operator once the node is configured.
       DASHBOARD_URL: ${DASHBOARD_URL:-http://web.deployer.localhost}
+    # `bff` extends common `svc-health`, which is the projection canary base and
+    # no longer mounts `/app/data`. Phase 3 moves BFF onto the same projection as
+    # every scheduled tier app: agent run socket + read-only secrets volume, no
+    # admin door.
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-secrets-bff:/run/deployer-secrets:ro
     # The same prerequisites as the old BFF: Redis, the package builder and the orchestrator
     # (the boot gate). It does NOT wait for the old BFF: its own preflight refuses readiness
     # until the schema exists, so it cannot serve early.
@@ -103,14 +144,22 @@ services:
     # `Object.entries requires that input parameter not be null or undefined`.
     develop:
       watch:
+        # `initial_sync: false`: the image already carries the workspace source;
+        # re-copying it at watch start only triggers `bun --watch` reload storms.
         - action: sync
-          initial_sync: true
+          initial_sync: false
           path: ../../../packages/contracts/bff
           target: /app/packages/contracts/bff
           ignore:
             - "**/node_modules/"
-            - "**/dist/"
-            - "**/.turbo/"
+            - "**/dist/**"
+            - "**/build/**"
+            - "**/.turbo/**"
+            - "**/*.tsbuildinfo"
+            - "**/dep-output/**"
+            - "**/coverage/**"
+            - "**/.next/**"
+            - "**/*.log"
     # NO `ports:` — the BFF is reached through the ingress (`api.deployer.localhost`),
     # exactly like the dashboard and setup. Publishing 3007 here was a second host
     # entrypoint that existed only for the host CLI; the CLI now uses the ingress too.
@@ -128,9 +177,10 @@ services:
       file: ./common/dashboard/docker-compose.config.dev.yml
       service: dashboard
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-dashboard-dev
-    # `dashboard` selects it on its own; `all`/`services` keep it in the default
-    # set, exactly like `web-dev`.
-    profiles: ["all", "services"]
+    # `dashboard` selects the console with its BFF/tier dependencies;
+    # `all`/`services` keep it in the full default set.
+    profiles: ["all", "services", "dashboard"]
+    logging: *logging
     depends_on:
       # STARTED, not healthy. On a node that has not been set up bff cannot be ready (its own
       # preflight holds readiness at 503 until the wizard has created the schema), so waiting for
@@ -157,16 +207,18 @@ services:
   # ── setup: the first-run wizard ───────────────────────────────────────
   # Replaces `setup-dev` (the Nest/SSR app) in this stack. It takes over its network ALIASES
   # (`setup`, `setup-dev`) because the orchestrator writes `setup.<host>`'s route to
-  # `http://setup:3016`, and its port. `profiles: ["all", "setup", "services"]` only, NOT `all`: with `all`
-  # the old `setup-dev` would start beside it and the two would share one alias.
-  # It holds no privileged mount; the gate (not a timer) withdraws it once the node is
-  # configured, and `restart: on-failure` keeps that exit-0 from looping.
+  # `http://setup:3016`, and its port. It is part of every application profile
+  # (`all`, `services`, `dashboard`, `api`, `setup`) so onboarding works whichever
+  # self-contained stack is selected. It holds no privileged mount; the gate (not a
+  # timer) withdraws it once the node is configured, and `restart: on-failure` keeps
+  # that exit-0 from looping.
   setup-dev:
     extends:
       file: ./common/setup/docker-compose.config.dev.yml
       service: setup
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-dev
-    profiles: ["all", "setup", "services"]
+    profiles: ["all", "setup", "services", "dashboard", "api"]
+    logging: *logging
     depends_on:
       dependency-builder:
         condition: service_healthy
@@ -178,12 +230,10 @@ services:
         aliases:
           - setup
           - setup-dev
-          - setup
       deployer_platform:
         aliases:
           - setup
           - setup-dev
-          - setup
       shared: {}
 
 # Turbopack's filesystem cache, one per app: each app has its own graph root.

@@ -80,10 +80,6 @@ export class DockerRuntimeEventsSourceService extends AbstractDomainEventStreamS
             actions: fastPath.actions,
         }
 
-        this.logger.log(
-            `[docker-runtime-sse] stream request -> since=${streamQuery.since ?? ''} until=${streamQuery.until ?? ''} sources=${JSON.stringify(streamQuery.sources ?? [])} actions=${JSON.stringify(streamQuery.actions ?? [])}`
-        )
-
         return this.createRetryableStream(streamQuery)
     }
 
@@ -153,12 +149,19 @@ export class DockerRuntimeEventsSourceService extends AbstractDomainEventStreamS
     ): Stream.Stream<DockerRuntimeEvent, DockerError> {
         const getEventsOptions = buildGetEventsOptions(query)
 
-        this.logger.log(
-            `[docker-runtime-sse] docker.getEvents options=${JSON.stringify(getEventsOptions)}`
-        )
+        // `Stream.suspend` runs per actual subscription, so the request is logged once
+        // per engine connection — not once per subscriber or stream description.
+        return Stream.suspend(() => {
+            this.logger.log(
+                `[docker-runtime-sse] stream request -> since=${query.since ?? ''} until=${query.until ?? ''} sources=${JSON.stringify(query.sources ?? [])} actions=${JSON.stringify(query.actions ?? [])}`
+            )
+            this.logger.log(
+                `[docker-runtime-sse] docker.getEvents options=${JSON.stringify(getEventsOptions)}`
+            )
 
-        return this.dockerEngine.events
-            .stream(getEventsOptions)
-            .pipe(Stream.map(mapDockerEvent))
+            return this.dockerEngine.events
+                .stream(getEventsOptions)
+                .pipe(Stream.map(mapDockerEvent))
+        })
     }
 }

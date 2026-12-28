@@ -7,7 +7,13 @@ import {
     type BucketVisibility,
 } from '@deployer/schema/global/runtime/bucket-policy'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+
 import { RuntimeConflict } from '../../../core/runtime.errors'
 
 /**
@@ -48,8 +54,6 @@ export type BucketPolicyRemovedInput = {
     readonly appliedBy: string
 }
 
-export type BucketPolicyRepositoryShape = BucketPolicyRepositoryImpl
-
 function wrap<A, E, R>(
     label: string,
     effect: Effect.Effect<A, E, R>
@@ -81,20 +85,28 @@ function toRecord(row: typeof bucketPolicies.$inferSelect): BucketPolicyRecord {
 }
 
 export class BucketPolicyRepositoryImpl {
+    private use<A, E>(
+        run: (db: GlobalDatabase) => Effect.Effect<A, E>
+    ): Effect.Effect<A, StorageFailure, DatabasePort> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, run)
+        })
+    }
+
     findByBucketId(bucketId: string) {
         return wrap(
             'Failed to read the bucket access policy',
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
+            this.use((db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
                         .select()
                         .from(bucketPolicies)
                         .where(eq(bucketPolicies.bucketId, bucketId))
                         .limit(1)
                     return row === undefined ? null : toRecord(row)
                 })
-            })
+            )
         )
     }
 
@@ -105,39 +117,40 @@ export class BucketPolicyRepositoryImpl {
     recordApplied(input: BucketPolicyAppliedInput) {
         return wrap(
             'Failed to record the applied bucket access policy',
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
+            Effect.gen({ self: this }, function* () {
                 const now = new Date()
-                const inserted = yield* database.use(async (db) => {
-                    const [row] = await db
-                        .insert(bucketPolicies)
-                        .values({
-                            bucketId: input.bucketId,
-                            visibility: input.visibility,
-                            policy: input.policy,
-                            status: 'applied',
-                            version: 1,
-                            appliedAt: input.appliedAt,
-                            appliedBy: input.appliedBy,
-                            createdAt: now,
-                            updatedAt: now,
-                        })
-                        .onConflictDoUpdate({
-                            target: bucketPolicies.bucketId,
-                            set: {
+                const inserted = yield* this.use((db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .insert(bucketPolicies)
+                            .values({
+                                bucketId: input.bucketId,
                                 visibility: input.visibility,
                                 policy: input.policy,
                                 status: 'applied',
-                                version: sql`${bucketPolicies.version} + 1`,
-                                lastError: null,
+                                version: 1,
                                 appliedAt: input.appliedAt,
                                 appliedBy: input.appliedBy,
+                                createdAt: now,
                                 updatedAt: now,
-                            },
-                        })
-                        .returning()
-                    return row ?? null
-                })
+                            })
+                            .onConflictDoUpdate({
+                                target: bucketPolicies.bucketId,
+                                set: {
+                                    visibility: input.visibility,
+                                    policy: input.policy,
+                                    status: 'applied',
+                                    version: sql`${bucketPolicies.version} + 1`,
+                                    lastError: null,
+                                    appliedAt: input.appliedAt,
+                                    appliedBy: input.appliedBy,
+                                    updatedAt: now,
+                                },
+                            })
+                            .returning()
+                        return row ?? null
+                    })
+                )
                 if (inserted === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -158,35 +171,36 @@ export class BucketPolicyRepositoryImpl {
     recordFailure(input: BucketPolicyFailureInput) {
         return wrap(
             'Failed to record the refused bucket access policy',
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
+            Effect.gen({ self: this }, function* () {
                 const now = new Date()
-                const inserted = yield* database.use(async (db) => {
-                    const [row] = await db
-                        .insert(bucketPolicies)
-                        .values({
-                            bucketId: input.bucketId,
-                            visibility: input.visibility,
-                            policy: input.policy,
-                            status: 'failed',
-                            version: 0,
-                            lastError: input.lastError,
-                            createdAt: now,
-                            updatedAt: now,
-                        })
-                        .onConflictDoUpdate({
-                            target: bucketPolicies.bucketId,
-                            set: {
+                const inserted = yield* this.use((db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .insert(bucketPolicies)
+                            .values({
+                                bucketId: input.bucketId,
                                 visibility: input.visibility,
                                 policy: input.policy,
                                 status: 'failed',
+                                version: 0,
                                 lastError: input.lastError,
+                                createdAt: now,
                                 updatedAt: now,
-                            },
-                        })
-                        .returning()
-                    return row ?? null
-                })
+                            })
+                            .onConflictDoUpdate({
+                                target: bucketPolicies.bucketId,
+                                set: {
+                                    visibility: input.visibility,
+                                    policy: input.policy,
+                                    status: 'failed',
+                                    lastError: input.lastError,
+                                    updatedAt: now,
+                                },
+                            })
+                            .returning()
+                        return row ?? null
+                    })
+                )
                 if (inserted === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -208,39 +222,40 @@ export class BucketPolicyRepositoryImpl {
     recordRemoved(input: BucketPolicyRemovedInput) {
         return wrap(
             'Failed to record the removed bucket access policy',
-            Effect.gen(function* () {
-                const database = yield* RuntimeDb
+            Effect.gen({ self: this }, function* () {
                 const now = new Date()
-                const inserted = yield* database.use(async (db) => {
-                    const [row] = await db
-                        .insert(bucketPolicies)
-                        .values({
-                            bucketId: input.bucketId,
-                            visibility: 'private',
-                            policy: null,
-                            status: 'removed',
-                            version: 1,
-                            appliedAt: input.appliedAt,
-                            appliedBy: input.appliedBy,
-                            createdAt: now,
-                            updatedAt: now,
-                        })
-                        .onConflictDoUpdate({
-                            target: bucketPolicies.bucketId,
-                            set: {
+                const inserted = yield* this.use((db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .insert(bucketPolicies)
+                            .values({
+                                bucketId: input.bucketId,
                                 visibility: 'private',
                                 policy: null,
                                 status: 'removed',
-                                version: sql`${bucketPolicies.version} + 1`,
-                                lastError: null,
+                                version: 1,
                                 appliedAt: input.appliedAt,
                                 appliedBy: input.appliedBy,
+                                createdAt: now,
                                 updatedAt: now,
-                            },
-                        })
-                        .returning()
-                    return row ?? null
-                })
+                            })
+                            .onConflictDoUpdate({
+                                target: bucketPolicies.bucketId,
+                                set: {
+                                    visibility: 'private',
+                                    policy: null,
+                                    status: 'removed',
+                                    version: sql`${bucketPolicies.version} + 1`,
+                                    lastError: null,
+                                    appliedAt: input.appliedAt,
+                                    appliedBy: input.appliedBy,
+                                    updatedAt: now,
+                                },
+                            })
+                            .returning()
+                        return row ?? null
+                    })
+                )
                 if (inserted === null) {
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -253,6 +268,11 @@ export class BucketPolicyRepositoryImpl {
         )
     }
 }
+
+export type BucketPolicyRepositoryShape = Pick<
+    BucketPolicyRepositoryImpl,
+    'findByBucketId' | 'recordApplied' | 'recordFailure' | 'recordRemoved'
+>
 
 export class BucketPolicyRepository extends Context.Service<
     BucketPolicyRepository,

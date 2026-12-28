@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { PlatformRoutesInvalid } from '../../platform-ingress.errors'
 import {
     PlatformRoutesSource,
     dedupeRoutes,
@@ -13,245 +14,463 @@ import {
     type SupervisedRoute,
 } from './platform-routes-source.service'
 
-import type { GlobalDatabase } from '../../../database/global/global-database/global-database.service'
+type DeploymentRow = {
+    id: string
+    serviceId: string
+    status: 'success' | 'deploying' | 'failed'
+    environment: string
+    containerName: string | null
+    metadata: Record<string, unknown> | null
+    createdAt: Date
+}
+
+type ServiceRow = {
+    id: string
+    port: number | null
+    network: Record<string, unknown> | null
+}
+
+type MappingRow = {
+    id: string
+    serviceId: string
+    host: string
+    normalizedBasePath: string | null
+    servicePort: number | null
+    serviceVisibility: 'public' | 'private'
+    createdAt: Date
+}
+
+type PreviewRow = {
+    id: string
+    deploymentId: string
+    fullDomain: string
+    subdomain: string
+}
+
+type Fixtures = {
+    publicAddress?: string | null
+    previews?: PreviewRow[]
+    deploymentRows?: DeploymentRow[]
+    accessRows?: DeploymentRow[]
+    mappings?: MappingRow[]
+    services?: ServiceRow[]
+}
+
+const WEB_ID = '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d'
+const API_ID = '0b6a1e9c-7d34-4f52-8c11-2e9d4a6b8c01'
+const EMPTY_ID = '11111111-1111-4111-8111-111111111111'
+const MISSING_ID = '22222222-2222-4222-8222-222222222222'
+
+const D1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const D2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const D3 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const D4 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+
+const deployment = (
+    overrides: Partial<DeploymentRow> = {}
+): DeploymentRow => ({
+    id: D1,
+    serviceId: WEB_ID,
+    status: 'success',
+    environment: 'production',
+    containerName: 'web-abc',
+    metadata: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    ...overrides,
+})
+
+const service = (overrides: Partial<ServiceRow> = {}): ServiceRow => ({
+    id: WEB_ID,
+    port: 3000,
+    network: { visibility: 'private' },
+    ...overrides,
+})
+
+const mapping = (overrides: Partial<MappingRow> = {}): MappingRow => ({
+    id: 'm1',
+    serviceId: WEB_ID,
+    host: 'app.example.com',
+    normalizedBasePath: null,
+    servicePort: 3000,
+    serviceVisibility: 'public',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    ...overrides,
+})
 
 /**
- * Fake drizzle client: every `select()` returns a thenable query chain that
- * resolves to the NEXT queued fixture group (the service calls five queries
- * sequentially: node_network_config, deployments, deployment access,
- * service-domain mappings, previews).
+ * Fake PeerReads: `call(service, contract, run)` hands `run` a contract-shaped
+ * client returning the canned fixtures, and records every operation invoked.
  */
-function fakeDb(
-    groups: readonly (readonly Record<string, unknown>[])[]
-): GlobalDatabase {
-    const queue = [...groups.map((g) => [...g])]
-    const chain = (rows: Record<string, unknown>[]): unknown => ({
-        from: () => chain(rows),
-        innerJoin: () => chain(rows),
-        where: () => chain(rows),
-        orderBy: () => chain(rows),
-        limit: () => chain(rows),
-        then: (onFulfilled: (value: Record<string, unknown>[]) => unknown) =>
-            Promise.resolve(rows).then(onFulfilled),
-    })
-    return {
-        select: () => chain(queue.shift() ?? []),
-    } as unknown as GlobalDatabase
+function fakePeer(fixtures: Fixtures = {}) {
+    const calls: string[] = []
+    const client = {
+        nodePublicAddress: () => {
+            calls.push('fleet.nodePublicAddress')
+            return Effect.succeed({
+                publicAddress: fixtures.publicAddress ?? null,
+            })
+        },
+        activePreviews: () => {
+            calls.push('fleet.activePreviews')
+            return Effect.succeed({ previews: fixtures.previews ?? [] })
+        },
+        deploymentRouteFacts: () => {
+            calls.push('runtime.deploymentRouteFacts')
+            return Effect.succeed({ rows: fixtures.deploymentRows ?? [] })
+        },
+        deploymentAccessRouteFacts: () => {
+            calls.push('runtime.deploymentAccessRouteFacts')
+            return Effect.succeed({ rows: fixtures.accessRows ?? [] })
+        },
+        verifiedDomainMappings: () => {
+            calls.push('project.verifiedDomainMappings')
+            return Effect.succeed({ mappings: fixtures.mappings ?? [] })
+        },
+        serviceRefs: (input: { ids?: string[]; limit?: number }) => {
+            calls.push('project.serviceRefs')
+            const ids = new Set(input.ids ?? [])
+            return Effect.succeed({
+                services: (fixtures.services ?? [])
+                    .filter((row) => ids.has(row.id))
+                    .slice(0, input.limit ?? 500),
+            })
+        },
+    }
+    const peer = {
+        call<A, E>(
+            _service: string,
+            _contract: unknown,
+            run: (client: never) => Effect.Effect<A, E, never>
+        ): Effect.Effect<A, E, never> {
+            return run(client as never)
+        },
+    }
+    return { peer: peer as never, calls }
+}
+
+async function listRoutes(fixtures: Fixtures = {}) {
+    const { peer, calls } = fakePeer(fixtures)
+    const source = new PlatformRoutesSource.live(peer)
+    const routes = await Effect.runPromise(source.listSupervisedRoutes())
+    return { routes, calls }
 }
 
 describe('PlatformRoutesSource', () => {
-    it("publishes the node's global hostname as a rule that targets the API", async () => {
-        const db = fakeDb([
-            [
+    it("publishes the node's global hostname or IP as a rule that targets the API", async () => {
+        for (const publicAddress of ['deployer.sebille.net', '203.0.113.10']) {
+            const { routes } = await listRoutes({ publicAddress })
+
+            expect(routes).toEqual([
                 {
-                    publicAddress: 'deployer.sebille.net',
-                    addressKind: 'hostname',
-                    // A per-node tunnel hostname is NO LONGER read: the tunnel
-                    // belongs to the stack and routes through one wildcard rule
-                    // (see Network → Ingress & edge), so a node publishes only its address.
-                    tunnelHostname: 'tunnel.sebille.net',
+                    name: routeNameFromHost(publicAddress),
+                    label: null,
+                    hosts: [publicAddress],
+                    basePath: null,
+                    visibility: 'public',
+                    source: 'global-hostname',
+                    target: { kind: 'api' },
                 },
-            ],
-            [],
-            [],
-        ])
-        const source = new PlatformRoutesSource.live({ db })
-
-        const routes = await Effect.runPromise(source.listSupervisedRoutes())
-
-        expect(routes).toHaveLength(1)
-        const global = routes[0]
-        expect(global).toMatchObject({
-            name: 'deploy-deployer-sebille-net',
-            hosts: ['deployer.sebille.net'],
-            source: 'global-hostname',
-            target: { kind: 'api' },
-        })
+            ])
+        }
     })
 
-    it('routes a public IP address to the API via Traefik (Host(<ip>) → api)', async () => {
-        const db = fakeDb([
-            [
-                {
-                    publicAddress: '203.0.113.10',
-                    addressKind: 'ip',
-                    tunnelHostname: '',
-                },
+    it('routes successful deployments to their container or published URL and honours visibility', async () => {
+        const { routes } = await listRoutes({
+            services: [
+                service(),
+                service({
+                    id: API_ID,
+                    port: 8080,
+                    network: { visibility: 'public' },
+                }),
             ],
-            [],
-            [],
-        ])
-        const source = new PlatformRoutesSource.live({ db })
-
-        const routes = await Effect.runPromise(source.listSupervisedRoutes())
-
-        expect(routes).toHaveLength(1)
-        expect(routes[0]).toMatchObject({
-            hosts: ['203.0.113.10'],
-            source: 'global-hostname',
-            target: { kind: 'api' },
+            deploymentRows: [
+                deployment(),
+                deployment({
+                    id: D2,
+                    serviceId: API_ID,
+                    containerName: null,
+                    metadata: {
+                        routeTarget: {
+                            kind: 'url',
+                            url: 'https://nomad-apps.example.com',
+                        },
+                    },
+                }),
+                deployment({
+                    id: D3,
+                    environment: 'staging',
+                    containerName: 'web-staging',
+                    metadata: {
+                        routeTarget: {
+                            kind: 'url',
+                            url: 'http://user:pass@internal:3000',
+                        },
+                    },
+                }),
+            ],
         })
-    })
 
-    it('routes successful deployments to their container:port, labelled with the service id', async () => {
-        const db = fakeDb([
-            [],
-            [
-                {
-                    deployment: {
-                        containerName: 'myapp-web-abc',
-                        domainUrl: 'https://app.example.com',
-                        status: 'success',
-                        environment: 'production',
-                        createdAt: new Date(),
-                    },
-                    service: {
-                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
-                        name: 'web',
-                        port: 3000,
-                        customDomains: ['alt.example.com'],
-                        network: { visibility: 'private' },
-                    },
-                },
-            ],
-            [],
-            [],
-        ])
-        const source = new PlatformRoutesSource.live({ db })
-
-        const routes = await Effect.runPromise(source.listSupervisedRoutes())
-
-        expect(routes).toHaveLength(1)
+        expect(routes).toHaveLength(3)
         expect(routes[0]).toMatchObject({
-            label: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d-production',
+            name: `deploy-${WEB_ID}-production`,
+            label: `${WEB_ID}-production`,
             hosts: [],
             visibility: 'private',
             source: 'deployment',
-            target: { kind: 'container', name: 'myapp-web-abc', port: 3000 },
+            target: { kind: 'container', name: 'web-abc', port: 3000 },
         })
-    })
-
-    it('routes a Kubernetes/Nomad deployment to the URL it published, with no container', async () => {
-        const db = fakeDb([
-            [],
-            [
-                {
-                    deployment: {
-                        containerName: null,
-                        status: 'success',
-                        environment: 'production',
-                        createdAt: new Date(),
-                        metadata: {
-                            routeTarget: {
-                                kind: 'url',
-                                url: 'http://web.deployer.svc.cluster.local:3000',
-                            },
-                        },
-                    },
-                    service: {
-                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'private' },
-                    },
-                },
-            ],
-            [],
-            [],
-        ])
-        const source = new PlatformRoutesSource.live({ db })
-
-        const routes = await Effect.runPromise(source.listSupervisedRoutes())
-
-        expect(routes).toHaveLength(1)
-        expect(routes[0]).toMatchObject({
-            label: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d-production',
+        expect(routes[1]).toMatchObject({
+            label: `${API_ID}-production`,
+            visibility: 'public',
             source: 'deployment',
             target: {
                 kind: 'url',
-                url: 'http://web.deployer.svc.cluster.local:3000',
+                url: 'https://nomad-apps.example.com',
             },
         })
-    })
-
-    it('ignores an invalid route URL and falls back to the container target', async () => {
-        const db = fakeDb([
-            [],
-            [
-                {
-                    deployment: {
-                        containerName: 'myapp-web-abc',
-                        status: 'success',
-                        environment: 'production',
-                        createdAt: new Date(),
-                        metadata: {
-                            routeTarget: {
-                                kind: 'url',
-                                url: 'http://user:pass@internal:3000',
-                            },
-                        },
-                    },
-                    service: {
-                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'private' },
-                    },
-                },
-            ],
-            [],
-            [],
-        ])
-        const routes = await Effect.runPromise(
-            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
-        )
-
-        expect(routes[0]?.target).toEqual({
+        expect(routes[2]?.target).toEqual({
             kind: 'container',
-            name: 'myapp-web-abc',
+            name: 'web-staging',
             port: 3000,
         })
     })
 
-    it('routes a verified custom domain to the published URL', async () => {
-        const db = fakeDb([
-            [],
-            [],
-            [],
-            [
-                {
-                    mapping: {
-                        id: 'm-url',
-                        subdomain: 'app',
-                        basePath: null,
-                        isPrimary: true,
-                    },
-                    domain: { domain: 'example.com' },
-                    service: {
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'public' },
-                    },
-                    deployment: {
-                        containerName: null,
-                        metadata: {
-                            routeTarget: {
-                                kind: 'url',
-                                url: 'https://nomad-apps.example.com',
-                            },
+    it('splits canary traffic, routes cutover and sleeping lanes, and skips expired or aborted windows', async () => {
+        const until = new Date(Date.now() + 60_000).toISOString()
+        const { routes } = await listRoutes({
+            services: [service()],
+            deploymentRows: [
+                deployment({
+                    status: 'deploying',
+                    environment: 'production',
+                    containerName: null,
+                    metadata: {
+                        canary: {
+                            oldContainerName: 'web-old',
+                            newContainerName: 'web-new',
+                            oldWeight: 90,
+                            newWeight: 10,
+                            until,
                         },
-                        createdAt: new Date(),
                     },
-                },
+                }),
+                deployment({
+                    id: D2,
+                    status: 'deploying',
+                    environment: 'staging',
+                    containerName: null,
+                    metadata: {
+                        canary: {
+                            oldContainerName: 'web-old',
+                            newContainerName: 'web-new',
+                            oldWeight: 0,
+                            newWeight: 100,
+                            step: 3,
+                            totalSteps: 4,
+                            until,
+                        },
+                    },
+                }),
+                deployment({
+                    id: D3,
+                    environment: 'qa',
+                    containerName: 'removed-container',
+                    metadata: {
+                        previewSleep: {
+                            at: new Date().toISOString(),
+                            image: 'app:latest',
+                            containerName: 'removed-container',
+                            port: null,
+                        },
+                    },
+                }),
+                deployment({
+                    id: D4,
+                    status: 'deploying',
+                    environment: 'expired',
+                    containerName: null,
+                    metadata: {
+                        canary: {
+                            oldContainerName: 'old',
+                            newContainerName: 'new',
+                            oldWeight: 90,
+                            newWeight: 10,
+                            until: new Date(
+                                Date.now() - 60_000
+                            ).toISOString(),
+                        },
+                    },
+                }),
+                deployment({
+                    id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                    status: 'deploying',
+                    environment: 'aborted',
+                    containerName: null,
+                    metadata: {
+                        canary: {
+                            oldContainerName: 'old',
+                            newContainerName: 'new',
+                            oldWeight: 90,
+                            newWeight: 10,
+                            state: 'aborted',
+                            until,
+                        },
+                    },
+                }),
             ],
-            [],
-        ])
-        const routes = await Effect.runPromise(
-            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
-        )
+        })
 
+        expect(routes).toHaveLength(3)
+        expect(routes[0]?.target).toEqual({
+            kind: 'weighted',
+            servers: [
+                { name: 'web-old', port: 3000, weight: 90 },
+                { name: 'web-new', port: 3000, weight: 10 },
+            ],
+        })
+        expect(routes[1]?.target).toEqual({
+            kind: 'container',
+            name: 'web-new',
+            port: 3000,
+        })
+        expect(routes[2]).toMatchObject({
+            label: `${WEB_ID}-qa`,
+            source: 'deployment',
+            target: { kind: 'container', name: 'bff', port: 3007 },
+        })
+    })
+
+    it('routes recent deployment access lanes privately to container, URL or wake gateway', async () => {
+        const { routes } = await listRoutes({
+            services: [service()],
+            accessRows: [
+                deployment({ id: D1 }),
+                deployment({
+                    id: D2,
+                    containerName: null,
+                    metadata: {
+                        routeTarget: {
+                            kind: 'url',
+                            url: 'https://nomad-apps.example.com',
+                        },
+                    },
+                }),
+                deployment({
+                    id: D3,
+                    containerName: 'removed',
+                    metadata: { previewSleep: { at: '2026-01-01' } },
+                }),
+            ],
+        })
+
+        expect(routes).toHaveLength(3)
         expect(routes[0]).toMatchObject({
+            name: routeNameFromHost(`d-${D1}`),
+            label: `d-${D1}`,
+            hosts: [],
+            visibility: 'private',
+            source: 'deployment',
+            target: { kind: 'container', name: 'web-abc', port: 3000 },
+        })
+        expect(routes[1]?.target).toEqual({
+            kind: 'url',
+            url: 'https://nomad-apps.example.com',
+        })
+        expect(routes[2]?.target).toEqual({
+            kind: 'container',
+            name: 'bff',
+            port: 3007,
+        })
+    })
+
+    it('routes verified custom domains from the newest successful deployment with host, basePath, visibility and port', async () => {
+        const { routes } = await listRoutes({
+            services: [service()],
+            deploymentRows: [
+                deployment({
+                    serviceId: WEB_ID,
+                    status: 'failed',
+                    containerName: 'failed-row',
+                    createdAt: new Date('2026-01-03T00:00:00Z'),
+                }),
+                deployment({
+                    serviceId: WEB_ID,
+                    containerName: 'web-new',
+                    createdAt: new Date('2026-01-02T00:00:00Z'),
+                }),
+                deployment({
+                    serviceId: WEB_ID,
+                    containerName: 'web-old',
+                    createdAt: new Date('2026-01-01T00:00:00Z'),
+                }),
+                deployment({
+                    serviceId: API_ID,
+                    containerName: null,
+                    metadata: {
+                        routeTarget: {
+                            kind: 'url',
+                            url: 'https://nomad-apps.example.com',
+                        },
+                    },
+                    createdAt: new Date('2026-01-01T00:00:00Z'),
+                }),
+                deployment({
+                    serviceId: EMPTY_ID,
+                    containerName: null,
+                    createdAt: new Date('2026-01-02T00:00:00Z'),
+                }),
+                deployment({
+                    serviceId: EMPTY_ID,
+                    containerName: 'old-container',
+                    createdAt: new Date('2026-01-01T00:00:00Z'),
+                }),
+            ],
+            mappings: [
+                mapping({
+                    id: 'm1',
+                    serviceId: WEB_ID,
+                    host: 'app.example.com',
+                    normalizedBasePath: '/api',
+                    servicePort: 8080,
+                    serviceVisibility: 'private',
+                    createdAt: new Date('2026-02-01T00:00:00Z'),
+                }),
+                mapping({
+                    id: 'm2',
+                    serviceId: API_ID,
+                    host: 'example.org',
+                    normalizedBasePath: null,
+                    servicePort: 3000,
+                    serviceVisibility: 'public',
+                    createdAt: new Date('2026-02-01T00:00:00Z'),
+                }),
+                mapping({
+                    id: 'm3',
+                    serviceId: EMPTY_ID,
+                    host: 'old.example.com',
+                    servicePort: 3000,
+                    serviceVisibility: 'public',
+                }),
+            ],
+        })
+
+        const customDomain = routes.filter(
+            (route) => route.source === 'custom-domain'
+        )
+        expect(customDomain).toHaveLength(2)
+        expect(customDomain[0]).toMatchObject({
+            name: 'deploy-app-example-com-api',
             hosts: ['app.example.com'],
+            basePath: '/api',
+            visibility: 'private',
+            source: 'custom-domain',
+            target: { kind: 'container', name: 'web-new', port: 8080 },
+        })
+        expect(customDomain[1]).toMatchObject({
+            hosts: ['example.org'],
+            basePath: null,
+            visibility: 'public',
             source: 'custom-domain',
             target: {
                 kind: 'url',
@@ -260,362 +479,173 @@ describe('PlatformRoutesSource', () => {
         })
     })
 
-    it('routes a sleeping service lane to the wake page, never to removed containers', async () => {
-        const db = fakeDb([
-            [],
-            [
-                {
-                    deployment: {
-                        containerName: 'myapp-web-abc',
-                        status: 'success',
-                        environment: 'production',
-                        createdAt: new Date(),
-                        metadata: {
-                            previewSleep: {
-                                at: new Date().toISOString(),
-                                image: 'app:latest',
-                                containerName: 'myapp-web-abc',
-                                port: null,
-                            },
-                        },
-                    },
-                    service: {
-                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'private' },
-                    },
-                },
+    it('routes active previews using deployment facts and service refs, skipping failed or serviceless previews', async () => {
+        const { routes } = await listRoutes({
+            services: [
+                service({ port: 3001, network: null }),
+                service({ id: API_ID, port: 3002, network: null }),
             ],
-            [],
-            [],
-            [],
-        ])
-        const source = new PlatformRoutesSource.live({ db })
-
-        const routes = await Effect.runPromise(source.listSupervisedRoutes())
-
-        expect(routes).toHaveLength(1)
-        expect(routes[0]).toMatchObject({
-            label: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d-production',
-            source: 'deployment',
-            target: {
-                kind: 'container',
-                name: 'bff',
-                port: 3007,
-            },
-        })
-    })
-
-    it('splits traffic while a canary window is live', async () => {
-        const until = new Date(Date.now() + 60_000).toISOString()
-        const db = fakeDb([
-            [],
-            [
-                {
-                    deployment: {
-                        containerName: null,
-                        status: 'deploying',
-                        environment: 'production',
-                        createdAt: new Date(),
-                        metadata: {
-                            canary: {
-                                oldContainerName: 'myapp-web-old',
-                                newContainerName: 'myapp-web-new',
-                                oldWeight: 90,
-                                newWeight: 10,
-                                until,
-                            },
-                        },
-                    },
-                    service: {
-                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'private' },
-                    },
-                },
-                {
-                    deployment: {
-                        containerName: 'myapp-web-old',
-                        status: 'success',
-                        environment: 'production',
-                        createdAt: new Date(Date.now() - 60_000),
-                        metadata: null,
-                    },
-                    service: {
-                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'private' },
-                    },
-                },
+            deploymentRows: [
+                deployment({
+                    id: D1,
+                    containerName: 'myapp-pr-123',
+                }),
+                deployment({
+                    id: D2,
+                    status: 'failed',
+                    containerName: 'failed-preview',
+                }),
+                deployment({
+                    id: D3,
+                    containerName: 'removed-preview',
+                    metadata: { previewSleep: { at: '2026-01-01' } },
+                }),
+                deployment({
+                    id: D4,
+                    serviceId: MISSING_ID,
+                    containerName: 'orphan-preview',
+                }),
             ],
-            [],
-            [],
-        ])
-        const routes = await Effect.runPromise(
-            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
-        )
-        expect(routes).toHaveLength(1)
-        expect(routes[0]?.target).toEqual({
-            kind: 'weighted',
-            servers: [
-                { name: 'myapp-web-old', port: 3000, weight: 90 },
-                { name: 'myapp-web-new', port: 3000, weight: 10 },
+            previews: [
+                {
+                    id: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                    deploymentId: D1,
+                    subdomain: 'myapp-pr-123',
+                    fullDomain: 'myapp-pr-123.preview.example.com',
+                },
+                {
+                    id: 'b1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                    deploymentId: D2,
+                    subdomain: 'myapp-pr-failed',
+                    fullDomain: 'myapp-pr-failed.preview.example.com',
+                },
+                {
+                    id: 'c1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                    deploymentId: D3,
+                    subdomain: 'myapp-pr-sleeping',
+                    fullDomain:
+                        'https://myapp-pr-sleeping.preview.example.com/path',
+                },
+                {
+                    id: 'd1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                    deploymentId: D4,
+                    subdomain: 'myapp-pr-orphan',
+                    fullDomain: 'myapp-pr-orphan.preview.example.com',
+                },
             ],
         })
-    })
 
-    it('routes the 100% canary step straight at the new container', async () => {
-        const until = new Date(Date.now() + 60_000).toISOString()
-        const db = fakeDb([
-            [],
-            [
-                {
-                    deployment: {
-                        containerName: null,
-                        status: 'deploying',
-                        environment: 'production',
-                        createdAt: new Date(),
-                        metadata: {
-                            canary: {
-                                oldContainerName: 'myapp-web-old',
-                                newContainerName: 'myapp-web-new',
-                                oldWeight: 0,
-                                newWeight: 100,
-                                step: 3,
-                                totalSteps: 4,
-                                until,
-                            },
-                        },
-                    },
-                    service: {
-                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'private' },
-                    },
-                },
-            ],
-            [],
-            [],
-        ])
-        const routes = await Effect.runPromise(
-            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
-        )
-        expect(routes).toHaveLength(1)
-        expect(routes[0]?.target).toEqual({
-            kind: 'container',
-            name: 'myapp-web-new',
-            port: 3000,
-        })
-    })
-
-    it('ignores an expired canary window', async () => {
-        const db = fakeDb([
-            [],
-            [
-                {
-                    deployment: {
-                        containerName: null,
-                        status: 'deploying',
-                        environment: 'production',
-                        createdAt: new Date(),
-                        metadata: {
-                            canary: {
-                                oldContainerName: 'old',
-                                newContainerName: 'new',
-                                oldWeight: 90,
-                                newWeight: 10,
-                                until: new Date(
-                                    Date.now() - 60_000
-                                ).toISOString(),
-                            },
-                        },
-                    },
-                    service: {
-                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
-                        name: 'web',
-                        port: 3000,
-                        network: null,
-                    },
-                },
-            ],
-            [],
-            [],
-        ])
-        const routes = await Effect.runPromise(
-            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
-        )
-        expect(routes).toHaveLength(0)
-    })
-
-    it('routes a deployment with NO domain on the generated lanes (label only, public by default)', async () => {
-        const db = fakeDb([
-            [],
-            [
-                {
-                    deployment: {
-                        containerName: 'api-1',
-                        domainUrl: null,
-                        environment: 'production',
-                    },
-                    service: {
-                        id: '0b6a1e9c-7d34-4f52-8c11-2e9d4a6b8c01',
-                        name: 'api',
-                        port: 8080,
-                        customDomains: [],
-                        network: null,
-                    },
-                },
-            ],
-            [],
-            [],
-        ])
-        const routes = await Effect.runPromise(
-            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
-        )
-        expect(routes[0]).toMatchObject({
-            label: '0b6a1e9c-7d34-4f52-8c11-2e9d4a6b8c01-production',
-            hosts: [],
-            visibility: 'public',
-        })
-    })
-
-    it('derives hosts from verified service-domain mappings, with basePath and no redeploy', async () => {
-        const db = fakeDb([
-            [],
-            [],
-            [],
-            [
-                {
-                    mapping: {
-                        id: 'm1',
-                        subdomain: 'app',
-                        basePath: '/api/',
-                        isPrimary: true,
-                    },
-                    domain: { domain: 'example.com' },
-                    service: {
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'public' },
-                    },
-                    deployment: {
-                        containerName: 'web-abc',
-                        createdAt: new Date(),
-                    },
-                },
-                {
-                    mapping: {
-                        id: 'm2',
-                        subdomain: null,
-                        basePath: null,
-                        isPrimary: false,
-                    },
-                    domain: { domain: 'example.org' },
-                    service: {
-                        name: 'web',
-                        port: 3000,
-                        network: { visibility: 'public' },
-                    },
-                    deployment: {
-                        containerName: 'web-abc',
-                        createdAt: new Date(),
-                    },
-                },
-                // A rollback row with no container is skipped, never routed to a name that does not exist.
-                {
-                    mapping: {
-                        id: 'm3',
-                        subdomain: 'old',
-                        basePath: null,
-                        isPrimary: false,
-                    },
-                    domain: { domain: 'example.com' },
-                    service: { name: 'web', port: 3000, network: null },
-                    deployment: { containerName: null, createdAt: new Date() },
-                },
-            ],
-            [],
-        ])
-        const routes = await Effect.runPromise(
-            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
-        )
-        expect(routes).toHaveLength(2)
-        expect(routes[0]).toMatchObject({
-            hosts: ['app.example.com'],
-            basePath: '/api',
-            source: 'custom-domain',
-            target: { kind: 'container', name: 'web-abc', port: 3000 },
-        })
-        expect(routes[1]).toMatchObject({
-            hosts: ['example.org'],
-            basePath: null,
-            source: 'custom-domain',
-        })
-    })
-
-    it('routes active previews to their preview deployment container', async () => {
-        const db = fakeDb([
-            [],
-            [],
-            [],
-            [],
-            [
-                {
-                    preview: {
-                        id: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
-                        subdomain: 'myapp-pr-123',
-                        fullDomain: 'myapp-pr-123.preview.example.com',
-                    },
-                    deployment: { containerName: 'myapp-pr-123' },
-                    service: { port: 3001, network: null },
-                },
-            ],
-        ])
-        const source = new PlatformRoutesSource.live({ db })
-
-        const routes = await Effect.runPromise(source.listSupervisedRoutes())
-
-        expect(routes).toHaveLength(1)
-        expect(routes[0]).toMatchObject({
+        const previews = routes.filter((route) => route.source === 'preview')
+        expect(previews).toHaveLength(2)
+        expect(previews[0]).toMatchObject({
             label: 'myapp-pr-123',
             hosts: ['myapp-pr-123.preview.example.com'],
+            visibility: 'public',
             source: 'preview',
             target: { kind: 'container', name: 'myapp-pr-123', port: 3001 },
         })
+        expect(previews[1]).toMatchObject({
+            label: 'myapp-pr-sleeping',
+            hosts: ['myapp-pr-sleeping.preview.example.com'],
+            source: 'preview',
+            target: { kind: 'container', name: 'bff', port: 3007 },
+        })
     })
 
-    it('skips deployments without a container or port (no phantom routes)', async () => {
-        const db = fakeDb([
-            [],
-            [
+    it('orders global, deployment, access, custom-domain and preview routes and dedupes hosts and labels by precedence', async () => {
+        const { routes } = await listRoutes({
+            publicAddress: 'shared.example.com',
+            services: [service({ network: null })],
+            deploymentRows: [
+                deployment({
+                    id: D1,
+                    containerName: 'web-new',
+                    createdAt: new Date('2026-01-02T00:00:00Z'),
+                }),
+                deployment({
+                    id: D2,
+                    containerName: 'web-old',
+                    createdAt: new Date('2026-01-01T00:00:00Z'),
+                }),
+            ],
+            accessRows: [deployment({ id: D1, containerName: 'web-new' })],
+            mappings: [
+                mapping({
+                    id: 'duplicate-host',
+                    host: 'shared.example.com',
+                }),
+                mapping({
+                    id: 'unique-host',
+                    host: 'app.example.com',
+                }),
+            ],
+            previews: [
                 {
-                    deployment: {
-                        containerName: null,
-                        domainUrl: 'https://x.com',
-                    },
-                    service: { name: 'a', port: 3000, customDomains: [] },
-                    project: { name: 'p' },
-                },
-                {
-                    deployment: {
-                        containerName: 'has-container',
-                        domainUrl: 'https://y.com',
-                    },
-                    service: { name: 'b', port: null, customDomains: [] },
-                    project: { name: 'p' },
+                    id: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                    deploymentId: D1,
+                    subdomain: 'preview-x',
+                    fullDomain: 'preview-x.example.com',
                 },
             ],
-            [],
-            [],
-        ])
-        const source = new PlatformRoutesSource.live({ db })
+        })
 
-        const routes = await Effect.runPromise(source.listSupervisedRoutes())
-        expect(routes).toEqual([])
+        expect(routes.map((route) => route.source)).toEqual([
+            'global-hostname',
+            'deployment',
+            'deployment',
+            'custom-domain',
+            'preview',
+        ])
+        expect(routes[1]?.label).toBe(`${WEB_ID}-production`)
+        expect(routes[1]?.target).toEqual({
+            kind: 'container',
+            name: 'web-new',
+            port: 3000,
+        })
+        expect(routes[3]?.hosts).toEqual(['app.example.com'])
+        expect(routes.some((route) => route.hosts.includes('shared.example.com'))).toBe(
+            true
+        )
+        expect(routes.filter((route) => route.hosts.includes('shared.example.com'))).toHaveLength(1)
+    })
+
+    it('rejects derived routes that fail supervised-route validation', async () => {
+        const { peer } = fakePeer({
+            services: [service()],
+            deploymentRows: [deployment()],
+            mappings: [
+                mapping({
+                    normalizedBasePath: `/${'a'.repeat(300)}`,
+                }),
+            ],
+        })
+        const source = new PlatformRoutesSource.live(peer)
+
+        await expect(
+            Effect.runPromise(source.listSupervisedRoutes())
+        ).rejects.toBeInstanceOf(PlatformRoutesInvalid)
+    })
+
+    it('returns no routes for empty peer results or missing service refs', async () => {
+        const empty = await listRoutes()
+        expect(empty.routes).toEqual([])
+
+        const missing = await listRoutes({
+            publicAddress: null,
+            deploymentRows: [deployment({ serviceId: MISSING_ID })],
+            accessRows: [deployment({ serviceId: MISSING_ID })],
+            mappings: [mapping({ serviceId: EMPTY_ID })],
+            previews: [
+                {
+                    id: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                    deploymentId: D1,
+                    subdomain: 'myapp-pr-123',
+                    fullDomain: 'myapp-pr-123.preview.example.com',
+                },
+            ],
+        })
+        expect(missing.routes).toEqual([])
+        expect(missing.calls).toContain('project.serviceRefs')
     })
 })
 

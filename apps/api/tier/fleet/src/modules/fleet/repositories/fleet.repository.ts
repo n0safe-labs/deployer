@@ -9,9 +9,10 @@ import {
     clusterNodeMetrics,
     type ClusterNodeResourceSample,
 } from '@deployer/schema/global/fleet/cluster'
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-
-import { attempt } from '@deployer/shared/core/utils/effects'
+import {
+    storage,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 /**
  * FleetRepository — the data-access layer for the cluster fleet model
@@ -32,7 +33,7 @@ import { attempt } from '@deployer/shared/core/utils/effects'
 /** The database the fleet module reads and writes: the shared global one (a Nest provider). */
 export class FleetDatabasePort extends Context.Service<
     FleetDatabasePort,
-    GlobalDatabaseServiceShape
+    DatabaseShape
 >()('fleet/FleetDatabasePort') {}
 
 /** Tag and implementation together: the tag is the contract, `live` the Drizzle implementation. */
@@ -46,67 +47,69 @@ export class FleetRepository extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    const servers = await database.db
-                        .select({
-                            nodeId: clusterNodes.nodeId,
-                            serverUrl: clusterNodes.serverUrl,
-                            displayName: clusterNodes.displayName,
-                            status: clusterNodes.status,
-                            healthy: clusterNodes.healthy,
-                            lastSeenAt: clusterNodes.lastSeenAt,
-                            swarmNodeId: clusterNodes.swarmNodeId,
-                            maxCpuMillicores: clusterNodes.maxCpuMillicores,
-                            maxMemoryMb: clusterNodes.maxMemoryMb,
-                        })
-                        .from(clusterNodes)
-                        .orderBy(asc(clusterNodes.displayName))
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const servers = yield* db
+                            .select({
+                                nodeId: clusterNodes.nodeId,
+                                serverUrl: clusterNodes.serverUrl,
+                                displayName: clusterNodes.displayName,
+                                status: clusterNodes.status,
+                                healthy: clusterNodes.healthy,
+                                lastSeenAt: clusterNodes.lastSeenAt,
+                                swarmNodeId: clusterNodes.swarmNodeId,
+                                maxCpuMillicores: clusterNodes.maxCpuMillicores,
+                                maxMemoryMb: clusterNodes.maxMemoryMb,
+                            })
+                            .from(clusterNodes)
+                            .orderBy(asc(clusterNodes.displayName))
 
-                    // One row per node: the NEWEST resource sample, not every
-                    // sample ever written (the table is append-only). A node with
-                    // no version-2 sample stays absent and the console prints
-                    // "no samples" instead of a legacy mesh number labelled CPU.
-                    const latest = await database.db
-                        .selectDistinctOn([clusterNodeMetrics.nodeId], {
-                            nodeId: clusterNodeMetrics.nodeId,
-                            metrics: clusterNodeMetrics.metrics,
-                            reportedAt: clusterNodeMetrics.reportedAt,
-                        })
-                        .from(clusterNodeMetrics)
-                        .where(
-                            gte(
-                                clusterNodeMetrics.metricVersion,
-                                CLUSTER_NODE_RESOURCE_METRIC_VERSION
+                        // One row per node: the NEWEST resource sample, not every
+                        // sample ever written (the table is append-only). A node with
+                        // no version-2 sample stays absent and the console prints
+                        // "no samples" instead of a legacy mesh number labelled CPU.
+                        const latest = yield* db
+                            .selectDistinctOn([clusterNodeMetrics.nodeId], {
+                                nodeId: clusterNodeMetrics.nodeId,
+                                metrics: clusterNodeMetrics.metrics,
+                                reportedAt: clusterNodeMetrics.reportedAt,
+                            })
+                            .from(clusterNodeMetrics)
+                            .where(
+                                gte(
+                                    clusterNodeMetrics.metricVersion,
+                                    CLUSTER_NODE_RESOURCE_METRIC_VERSION
+                                )
                             )
-                        )
-                        .orderBy(
-                            clusterNodeMetrics.nodeId,
-                            desc(clusterNodeMetrics.reportedAt)
-                        )
+                            .orderBy(
+                                clusterNodeMetrics.nodeId,
+                                desc(clusterNodeMetrics.reportedAt)
+                            )
 
-                    const byNode = new Map<
-                        string,
-                        {
-                            metrics: ClusterNodeResourceSample
-                            reportedAt: Date
+                        const byNode = new Map<
+                            string,
+                            {
+                                metrics: ClusterNodeResourceSample
+                                reportedAt: Date
+                            }
+                        >()
+                        for (const row of latest) {
+                            byNode.set(row.nodeId, {
+                                metrics: row.metrics,
+                                reportedAt: row.reportedAt,
+                            })
                         }
-                    >()
-                    for (const row of latest) {
-                        byNode.set(row.nodeId, {
-                            metrics: row.metrics,
-                            reportedAt: row.reportedAt,
+
+                        return servers.map((server) => {
+                            const sample = byNode.get(server.nodeId)
+                            return {
+                                ...server,
+                                cpuUsage: sample?.metrics ?? null,
+                                reportedAt: sample?.reportedAt ?? null,
+                            }
                         })
-                    }
-
-                    return servers.map((server) => {
-                        const sample = byNode.get(server.nodeId)
-                        return {
-                            ...server,
-                            cpuUsage: sample?.metrics ?? null,
-                            reportedAt: sample?.reportedAt ?? null,
-                        }
                     })
-                })
+                )
             })
         }
 
@@ -116,30 +119,28 @@ export class FleetRepository extends Context.Service<
         ): ReturnType<FleetRepositoryShape['listNodeMetricSamples']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    return (
-                        database.db
-                            .select({
-                                reportedAt: clusterNodeMetrics.reportedAt,
-                                metrics: clusterNodeMetrics.metrics,
-                            })
-                            .from(clusterNodeMetrics)
-                            .where(
-                                and(
-                                    eq(clusterNodeMetrics.nodeId, nodeId),
-                                    gte(clusterNodeMetrics.reportedAt, since),
-                                    gte(
-                                        clusterNodeMetrics.metricVersion,
-                                        CLUSTER_NODE_RESOURCE_METRIC_VERSION
-                                    )
+                return yield* storage(database, (db) =>
+                    db
+                        .select({
+                            reportedAt: clusterNodeMetrics.reportedAt,
+                            metrics: clusterNodeMetrics.metrics,
+                        })
+                        .from(clusterNodeMetrics)
+                        .where(
+                            and(
+                                eq(clusterNodeMetrics.nodeId, nodeId),
+                                gte(clusterNodeMetrics.reportedAt, since),
+                                gte(
+                                    clusterNodeMetrics.metricVersion,
+                                    CLUSTER_NODE_RESOURCE_METRIC_VERSION
                                 )
                             )
-                            .orderBy(asc(clusterNodeMetrics.reportedAt))
-                            // ponytail: a day of 30 s samples is 2 880 rows; cap the
-                            // read until the sampler cadence or window grows.
-                            .limit(2_000)
-                    )
-                })
+                        )
+                        .orderBy(asc(clusterNodeMetrics.reportedAt))
+                        // ponytail: a day of 30 s samples is 2 880 rows; cap the
+                        // read until the sampler cadence or window grows.
+                        .limit(2_000)
+                )
             })
         }
 
@@ -148,8 +149,8 @@ export class FleetRepository extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    return database.db
+                return yield* storage(database, (db) =>
+                    db
                         .select({
                             serverNodeId: clusterServerAllocations.serverNodeId,
                             cpuMillicores:
@@ -158,7 +159,7 @@ export class FleetRepository extends Context.Service<
                         })
                         .from(clusterServerAllocations)
                         .where(eq(clusterServerAllocations.isEnabled, true))
-                })
+                )
             })
         }
 
@@ -169,18 +170,20 @@ export class FleetRepository extends Context.Service<
         ): ReturnType<FleetRepositoryShape['updateServerCapacity']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    const [row] = await database.db
-                        .update(clusterNodes)
-                        .set({
-                            maxCpuMillicores,
-                            maxMemoryMb,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(clusterNodes.nodeId, nodeId))
-                        .returning()
-                    return row ?? null
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .update(clusterNodes)
+                            .set({
+                                maxCpuMillicores,
+                                maxMemoryMb,
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(clusterNodes.nodeId, nodeId))
+                            .returning()
+                        return row ?? null
+                    })
+                )
             })
         }
 
@@ -189,44 +192,46 @@ export class FleetRepository extends Context.Service<
         }): ReturnType<FleetRepositoryShape['listAllocationsWithNames']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    const conditions = [
-                        filters.serverNodeId
-                            ? eq(
-                                  clusterServerAllocations.serverNodeId,
-                                  filters.serverNodeId
-                              )
-                            : undefined,
-                    ].filter(Boolean)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const conditions = [
+                            filters.serverNodeId
+                                ? eq(
+                                      clusterServerAllocations.serverNodeId,
+                                      filters.serverNodeId
+                                  )
+                                : undefined,
+                        ].filter(Boolean)
 
-                    return database.db
-                        .select({
-                            allocation: clusterServerAllocations,
-                            serverUrl: clusterNodes.serverUrl,
-                        })
-                        .from(clusterServerAllocations)
-                        .leftJoin(
-                            clusterNodes,
-                            eq(
-                                clusterNodes.nodeId,
-                                clusterServerAllocations.serverNodeId
+                        return yield* db
+                            .select({
+                                allocation: clusterServerAllocations,
+                                serverUrl: clusterNodes.serverUrl,
+                            })
+                            .from(clusterServerAllocations)
+                            .leftJoin(
+                                clusterNodes,
+                                eq(
+                                    clusterNodes.nodeId,
+                                    clusterServerAllocations.serverNodeId
+                                )
                             )
-                        )
-                        .where(
-                            conditions.length > 0
-                                ? and(...conditions)
-                                : undefined
-                        )
-                        .orderBy(desc(clusterServerAllocations.updatedAt))
-                })
+                            .where(
+                                conditions.length > 0
+                                    ? and(...conditions)
+                                    : undefined
+                            )
+                            .orderBy(desc(clusterServerAllocations.updatedAt))
+                    })
+                )
             })
         }
 
         listAllocations(): ReturnType<FleetRepositoryShape['listAllocations']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    return database.db
+                return yield* storage(database, (db) =>
+                    db
                         .select({
                             allocation: clusterServerAllocations,
                             serverUrl: clusterNodes.serverUrl,
@@ -240,7 +245,7 @@ export class FleetRepository extends Context.Service<
                             )
                         )
                         .orderBy(desc(clusterServerAllocations.updatedAt))
-                })
+                )
             })
         }
 
@@ -254,46 +259,48 @@ export class FleetRepository extends Context.Service<
         ): ReturnType<FleetRepositoryShape['listAllocationsForRequester']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    const approved = await database.db
-                        .select({
-                            nodeId: clusterAdmissionRequests.decisionServerNodeId,
-                        })
-                        .from(clusterAdmissionRequests)
-                        .where(
-                            and(
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const approved = yield* db
+                            .select({
+                                nodeId: clusterAdmissionRequests.decisionServerNodeId,
+                            })
+                            .from(clusterAdmissionRequests)
+                            .where(
+                                and(
+                                    eq(
+                                        clusterAdmissionRequests.requesterUserId,
+                                        requesterUserId
+                                    ),
+                                    eq(clusterAdmissionRequests.status, 'approved')
+                                )
+                            )
+                        const nodeIds = approved
+                            .map((row) => row.nodeId)
+                            .filter((nodeId): nodeId is string => nodeId !== null)
+                        if (nodeIds.length === 0) return []
+                        return yield* db
+                            .select({
+                                allocation: clusterServerAllocations,
+                                serverUrl: clusterNodes.serverUrl,
+                            })
+                            .from(clusterServerAllocations)
+                            .leftJoin(
+                                clusterNodes,
                                 eq(
-                                    clusterAdmissionRequests.requesterUserId,
-                                    requesterUserId
-                                ),
-                                eq(clusterAdmissionRequests.status, 'approved')
+                                    clusterNodes.nodeId,
+                                    clusterServerAllocations.serverNodeId
+                                )
                             )
-                        )
-                    const nodeIds = approved
-                        .map((row) => row.nodeId)
-                        .filter((nodeId): nodeId is string => nodeId !== null)
-                    if (nodeIds.length === 0) return []
-                    return database.db
-                        .select({
-                            allocation: clusterServerAllocations,
-                            serverUrl: clusterNodes.serverUrl,
-                        })
-                        .from(clusterServerAllocations)
-                        .leftJoin(
-                            clusterNodes,
-                            eq(
-                                clusterNodes.nodeId,
-                                clusterServerAllocations.serverNodeId
+                            .where(
+                                inArray(
+                                    clusterServerAllocations.serverNodeId,
+                                    nodeIds
+                                )
                             )
-                        )
-                        .where(
-                            inArray(
-                                clusterServerAllocations.serverNodeId,
-                                nodeIds
-                            )
-                        )
-                        .orderBy(desc(clusterServerAllocations.updatedAt))
-                })
+                            .orderBy(desc(clusterServerAllocations.updatedAt))
+                    })
+                )
             })
         }
 
@@ -302,38 +309,40 @@ export class FleetRepository extends Context.Service<
         ): ReturnType<FleetRepositoryShape['findEnabledAllocations']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    const conditions = [
-                        eq(clusterServerAllocations.isEnabled, true),
-                        serverNodeId
-                            ? eq(
-                                  clusterServerAllocations.serverNodeId,
-                                  serverNodeId
-                              )
-                            : undefined,
-                    ].filter(Boolean)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const conditions = [
+                            eq(clusterServerAllocations.isEnabled, true),
+                            serverNodeId
+                                ? eq(
+                                      clusterServerAllocations.serverNodeId,
+                                      serverNodeId
+                                  )
+                                : undefined,
+                        ].filter(Boolean)
 
-                    return database.db
-                        .select({
-                            allocation: clusterServerAllocations,
-                            serverUrl: clusterNodes.serverUrl,
-                            maxCpuMillicores: clusterNodes.maxCpuMillicores,
-                            maxMemoryMb: clusterNodes.maxMemoryMb,
-                        })
-                        .from(clusterServerAllocations)
-                        .leftJoin(
-                            clusterNodes,
-                            eq(
-                                clusterNodes.nodeId,
-                                clusterServerAllocations.serverNodeId
+                        return yield* db
+                            .select({
+                                allocation: clusterServerAllocations,
+                                serverUrl: clusterNodes.serverUrl,
+                                maxCpuMillicores: clusterNodes.maxCpuMillicores,
+                                maxMemoryMb: clusterNodes.maxMemoryMb,
+                            })
+                            .from(clusterServerAllocations)
+                            .leftJoin(
+                                clusterNodes,
+                                eq(
+                                    clusterNodes.nodeId,
+                                    clusterServerAllocations.serverNodeId
+                                )
                             )
-                        )
-                        .where(
-                            conditions.length > 0
-                                ? and(...conditions)
-                                : undefined
-                        )
-                })
+                            .where(
+                                conditions.length > 0
+                                    ? and(...conditions)
+                                    : undefined
+                            )
+                    })
+                )
             })
         }
 
@@ -355,8 +364,8 @@ export class FleetRepository extends Context.Service<
         }): ReturnType<FleetRepositoryShape['upsertAllocation']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    return database.db
+                return yield* storage(database, (db) =>
+                    db
                         .insert(clusterServerAllocations)
                         .values({
                             serverNodeId: values.serverNodeId,
@@ -378,7 +387,7 @@ export class FleetRepository extends Context.Service<
                             },
                         })
                         .returning()
-                })
+                )
             })
         }
 
@@ -387,8 +396,8 @@ export class FleetRepository extends Context.Service<
         ): ReturnType<FleetRepositoryShape['deleteAllocation']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    return database.db
+                return yield* storage(database, (db) =>
+                    db
                         .delete(clusterServerAllocations)
                         .where(
                             eq(
@@ -396,7 +405,7 @@ export class FleetRepository extends Context.Service<
                                 serverNodeId
                             )
                         )
-                })
+                )
             })
         }
 
@@ -410,8 +419,8 @@ export class FleetRepository extends Context.Service<
         }): ReturnType<FleetRepositoryShape['insertAdmissionRequest']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    return database.db
+                return yield* storage(database, (db) =>
+                    db
                         .insert(clusterAdmissionRequests)
                         .values({
                             status: 'pending',
@@ -424,7 +433,7 @@ export class FleetRepository extends Context.Service<
                             requesterNote: values.requesterNote,
                         })
                         .returning()
-                })
+                )
             })
         }
 
@@ -434,34 +443,36 @@ export class FleetRepository extends Context.Service<
         ): ReturnType<FleetRepositoryShape['listAdmissionRequests']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    const conditions = [
-                        status
-                            ? eq(
-                                  clusterAdmissionRequests.status,
-                                  status as never
-                              )
-                            : undefined,
-                        requesterUserId
-                            ? eq(
-                                  clusterAdmissionRequests.requesterUserId,
-                                  requesterUserId
-                              )
-                            : undefined,
-                    ].filter(Boolean)
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const conditions = [
+                            status
+                                ? eq(
+                                      clusterAdmissionRequests.status,
+                                      status as never
+                                  )
+                                : undefined,
+                            requesterUserId
+                                ? eq(
+                                      clusterAdmissionRequests.requesterUserId,
+                                      requesterUserId
+                                  )
+                                : undefined,
+                        ].filter(Boolean)
 
-                    return database.db
-                        .select({
-                            request: clusterAdmissionRequests,
-                        })
-                        .from(clusterAdmissionRequests)
-                        .where(
-                            conditions.length > 0
-                                ? and(...conditions)
-                                : undefined
-                        )
-                        .orderBy(desc(clusterAdmissionRequests.createdAt))
-                })
+                        return yield* db
+                            .select({
+                                request: clusterAdmissionRequests,
+                            })
+                            .from(clusterAdmissionRequests)
+                            .where(
+                                conditions.length > 0
+                                    ? and(...conditions)
+                                    : undefined
+                            )
+                            .orderBy(desc(clusterAdmissionRequests.createdAt))
+                    })
+                )
             })
         }
 
@@ -470,14 +481,18 @@ export class FleetRepository extends Context.Service<
         ): ReturnType<FleetRepositoryShape['findAdmissionRequest']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    const [row] = await database.db
-                        .select()
-                        .from(clusterAdmissionRequests)
-                        .where(eq(clusterAdmissionRequests.id, requestId))
-                        .limit(1)
-                    return row ?? null
-                })
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(clusterAdmissionRequests)
+                            .where(
+                                eq(clusterAdmissionRequests.id, requestId)
+                            )
+                            .limit(1)
+                        return row ?? null
+                    })
+                )
             })
         }
 
@@ -497,26 +512,28 @@ export class FleetRepository extends Context.Service<
         ): ReturnType<FleetRepositoryShape['decideAdmissionRequestIfPending']> {
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
-                return yield* attempt(async () => {
-                    const [row] = await database.db
-                        .update(clusterAdmissionRequests)
-                        .set({
-                            status: decision as never,
-                            reviewerNote,
-                            decisionServerNodeId,
-                            reviewedByUserId,
-                            reviewedAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        .where(
-                            and(
-                                eq(clusterAdmissionRequests.id, requestId),
-                                eq(clusterAdmissionRequests.status, 'pending')
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .update(clusterAdmissionRequests)
+                            .set({
+                                status: decision as never,
+                                reviewerNote,
+                                decisionServerNodeId,
+                                reviewedByUserId,
+                                reviewedAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                            .where(
+                                and(
+                                    eq(clusterAdmissionRequests.id, requestId),
+                                    eq(clusterAdmissionRequests.status, 'pending')
+                                )
                             )
-                        )
-                        .returning()
-                    return row ?? null
-                })
+                            .returning()
+                        return row ?? null
+                    })
+                )
             })
         }
     }

@@ -9,8 +9,8 @@ import {
     type SecretsProviderConfig,
     type SecretsProviderKind,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
+import { PlatformDatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeInvalid } from '../../core/runtime.errors'
 
 import { registerExternalSecretProviders } from './external-secret-reference'
@@ -158,8 +158,7 @@ function world(
                 index as never
             ),
             Effect.provideService(SecretsProviderProbe, probe as never),
-            Effect.provideService(RuntimeDb, {} as never),
-            Effect.provideService(RuntimeDatabasePort, {} as never)
+            Effect.provideService(PlatformDatabasePort, { db: {} } as never)
         ) as Effect.Effect<A, E>
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(provide(effect))

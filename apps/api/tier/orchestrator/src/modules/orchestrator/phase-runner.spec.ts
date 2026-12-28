@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -58,8 +59,10 @@ function fetchAnswering(down: readonly string[] = []): FetchLike {
 describe('PhaseRunner', () => {
     beforeEach(() => {
         vi.useFakeTimers()
+        vi.setSystemTime(0)
     })
     afterEach(() => {
+        vi.restoreAllMocks()
         vi.useRealTimers()
     })
 
@@ -185,4 +188,111 @@ describe('PhaseRunner', () => {
         await vi.advanceTimersByTimeAsync(10_000)
         expect(fetchImpl).toHaveBeenCalledTimes(5)
     })
+
+    it('warns once per failed service and throttles repeat diagnostics', async () => {
+        const { service } = booted('compose')
+        const logs = spyLogger()
+        const down = ['runtime']
+        new PhaseRunner(service, provisions(), {
+            fetchImpl: fetchAnswering(down),
+        }).start()
+
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(logs.warn()).toEqual([
+            'Readiness probe failed for runtime: HTTP 503',
+        ])
+        expect(logs.summaries()).toEqual([
+            'Readiness probe summary: 1 service(s) unhealthy (runtime); probe 1; phase ready',
+        ])
+
+        // 14 more ticks (28s) stay inside the 30s window: no repeat warning or summary.
+        await vi.advanceTimersByTimeAsync(28_000)
+        expect(logs.warn()).toHaveLength(1)
+        expect(logs.repeatFailures()).toEqual([])
+        expect(logs.summaries()).toHaveLength(1)
+
+        // At 30s after the first failure, one debug line and one summary are allowed.
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(logs.warn()).toHaveLength(1)
+        expect(logs.repeatFailures()).toEqual([
+            'Readiness probe still failing for runtime after 30000 ms: HTTP 503',
+        ])
+        expect(logs.summaries()).toHaveLength(2)
+    })
+
+    it('logs recovery at INFO and the release summary when all services answer', async () => {
+        const { service } = booted('compose')
+        const logs = spyLogger()
+        const down = ['runtime']
+        new PhaseRunner(service, provisions(), {
+            fetchImpl: fetchAnswering(down),
+        }).start()
+
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(logs.warn()).toHaveLength(1)
+        expect(run(service.status()).phase).toBe('ready')
+
+        down.pop()
+        await vi.advanceTimersByTimeAsync(2_000)
+
+        expect(run(service.status()).phase).toBe('running')
+        expect(logs.log()).toContain(
+            'Readiness probe recovered for runtime after 2000 ms'
+        )
+        expect(logs.log()).toContain(
+            'Tier released: phase ready -> running after 2 probe(s)'
+        )
+        expect(logs.warn()).toHaveLength(1)
+        expect(logs.debug()).toContain('Phase runner stopped')
+    })
+
+    it('logs a new probe summary when the unhealthy set changes', async () => {
+        const { service } = booted('compose')
+        const logs = spyLogger()
+        const down = ['runtime']
+        new PhaseRunner(service, provisions(), {
+            fetchImpl: fetchAnswering(down),
+        }).start()
+
+        await vi.advanceTimersByTimeAsync(2_000)
+        down.push('fleet')
+        await vi.advanceTimersByTimeAsync(2_000)
+        await vi.advanceTimersByTimeAsync(2_000)
+
+        expect(logs.summaries()).toEqual([
+            'Readiness probe summary: 1 service(s) unhealthy (runtime); probe 1; phase ready',
+            'Readiness probe summary: 2 service(s) unhealthy (fleet,runtime); probe 2; phase ready',
+        ])
+        expect(logs.warn().sort()).toEqual([
+            'Readiness probe failed for fleet: HTTP 503',
+            'Readiness probe failed for runtime: HTTP 503',
+        ])
+    })
 })
+
+function spyLogger() {
+    const log = vi
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined)
+    const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined)
+    const debug = vi
+        .spyOn(Logger.prototype, 'debug')
+        .mockImplementation(() => undefined)
+    const lines = (spy: typeof log): string[] =>
+        spy.mock.calls.map((call) => String(call[0]))
+    return {
+        log: () => lines(log),
+        warn: () => lines(warn),
+        debug: () => lines(debug),
+        summaries: () =>
+            lines(log).filter((line) =>
+                line.startsWith('Readiness probe summary')
+            ),
+        repeatFailures: () =>
+            lines(debug).filter((line) =>
+                line.startsWith('Readiness probe still failing')
+            ),
+    }
+}

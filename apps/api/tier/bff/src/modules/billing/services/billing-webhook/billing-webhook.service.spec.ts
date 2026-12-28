@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { StripeProvider } from '../../providers/stripe.provider'
 import { BillingAccountRepository } from '../../repositories/billing-account.repository'
@@ -65,23 +66,25 @@ function makeService(
     const service = new BillingWebhookService.live()
     const run = (rawBody: Buffer | undefined) =>
         Effect.runPromise(
-            service
-                .handle(rawBody, 't=1,v1=abc')
-                .pipe(
-                    Effect.provideService(BillingAccountRepository, accounts),
-                    Effect.provideService(
-                        BillingAccountService,
-                        accountService as never
-                    ),
-                    Effect.provideService(StripeProvider, stripe),
-                    Effect.provideService(InvoiceService, {} as never),
-                    Effect.provideService(InvoiceRepository, fakeInvoices()),
-                    Effect.provideService(
-                        CostAllocationRepository,
-                        fakeCostAllocation()
-                    ),
-                    Effect.provideService(DatabasePort, {} as never)
-                )
+            service.handle(rawBody, 't=1,v1=abc').pipe(
+                Effect.provideService(BillingAccountRepository, accounts),
+                Effect.provideService(
+                    BillingAccountService,
+                    accountService as never
+                ),
+                Effect.provideService(StripeProvider, stripe),
+                Effect.provideService(InvoiceService, {} as never),
+                Effect.provideService(InvoiceRepository, fakeInvoices()),
+                Effect.provideService(
+                    CostAllocationRepository,
+                    fakeCostAllocation()
+                ),
+                Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never)
+            )
         )
     return { service, run, mark, insert }
 }

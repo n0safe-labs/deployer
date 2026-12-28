@@ -57,6 +57,14 @@ describe('HandoverOrchestratorService', () => {
              * handover, since the wait would otherwise poll a real ingress.
              */
             managedWeb?: boolean
+            /** Test seam: the local install job stub. */
+            installJob?: unknown
+            /** Test seam: split database provisioner stub. */
+            provisioner?: unknown
+            /** Test seam: identity admin seed. */
+            seedAdmin?: unknown
+            /** Test seam: records/observes adopted provisioned database URL. */
+            adoptDatabase?: (url: string) => void
         } = {}
     ): HandoverOrchestratorService['Service'] {
         const isReady = options.ready ?? true
@@ -104,6 +112,11 @@ describe('HandoverOrchestratorService', () => {
                     ? { strategy: 'local' }
                     : options.trigger,
             managedWebEnabled: () => options.managedWeb ?? null,
+            managedDatabaseUrl: () => null,
+            databasePassword: () => 'db-pw',
+            adoptProvisionedDatabase: (url: string) => {
+                options.adoptDatabase?.(url)
+            },
         } as unknown as SetupGateService['Service']
 
         // The bootstrap ingress is stubbed because it drives the docker engine. What
@@ -178,7 +191,10 @@ describe('HandoverOrchestratorService', () => {
             stream,
             envService,
             bootAuthority,
-            completion
+            completion,
+            options.installJob as never,
+            options.provisioner as never,
+            options.seedAdmin as never
         )
 
         // Never touch the network: the trigger transport is the one outbound call
@@ -609,6 +625,84 @@ describe('HandoverOrchestratorService', () => {
                       )
                     : undefined
             expect(promote?.status).toBe('pending')
+        })
+    })
+
+    describe('in-process local install', () => {
+        it('provisions split DBs, migrates global ops, seeds identity admin, and never runs a container job', async () => {
+            const calls: string[] = []
+            const installJob = {
+                ensureDatabase: async () => {
+                    calls.push('ensureDatabase')
+                    return 'postgresql://deployer:pw@pg:5432/deployer'
+                },
+                runLocalProvisioning: async (
+                    input: { databaseUrl: string; adminEmail: string },
+                    work: {
+                        migrate: () => Promise<void>
+                        seed: () => Promise<void>
+                    }
+                ) => {
+                    calls.push(`local:${input.databaseUrl}`)
+                    await work.migrate()
+                    await work.seed()
+                    return { nodeId: 'node-install', databaseUrl: input.databaseUrl }
+                },
+                complete: (result: { nodeId: string }) => {
+                    calls.push(`complete:${result.nodeId}`)
+                },
+            }
+            const provisioner = {
+                bootstrap: () => {
+                    calls.push('bootstrap')
+                    return Effect.succeed({ skipped: false, services: [] })
+                },
+                migrateGlobalOpsBaseline: (url: string) => {
+                    calls.push(`global:${url}`)
+                    return Effect.void
+                },
+                serviceDatabaseUrl: (service: string) => {
+                    calls.push(`url:${service}`)
+                    return Effect.succeed('postgresql://identity:pw@pg:5432/identity_db')
+                },
+            }
+            const seedAdmin = async (
+                url: string,
+                options: { email?: string }
+            ) => {
+                calls.push(`seed:${url}:${String(options.email)}`)
+                return { outcome: 'created' as const, userId: 'admin-1' }
+            }
+            const orchestrator = makeOrchestrator({
+                trigger: {
+                    strategy: 'local',
+                    name: 'Ada',
+                    email: 'ada@example.com',
+                    password: 'sup3r-secret!',
+                    serverUrl: 'http://setup.test',
+                },
+                installJob,
+                provisioner,
+                seedAdmin,
+                adoptDatabase: (url) => calls.push(`adopt:${url}`),
+            })
+
+            const result = await run(orchestrator)
+
+            expect(result.ok).toBe(true)
+            expect(calls).toEqual([
+                'ensureDatabase',
+                'adopt:postgresql://deployer:pw@pg:5432/deployer',
+                'local:postgresql://deployer:pw@pg:5432/deployer',
+                'bootstrap',
+                'global:postgresql://deployer:pw@pg:5432/deployer',
+                'url:identity',
+                'seed:postgresql://identity:pw@pg:5432/identity_db:ada@example.com',
+                'complete:node-install',
+            ])
+            expect(effects).toEqual(
+                expect.arrayContaining(['handover:markDone', 'handover:advance'])
+            )
         })
     })
 })

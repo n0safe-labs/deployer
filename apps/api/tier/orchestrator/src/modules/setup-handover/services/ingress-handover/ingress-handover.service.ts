@@ -1,10 +1,11 @@
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { Logger } from '@nestjs/common'
 import { Context } from 'effect'
 
 import { EnvService } from '@deployer/shared/config/env/env.module'
+import { writeDynamicIngressConfig } from '@deployer/shared/core/modules/traefik/services/dynamic-ingress-writer/dynamic-ingress-writer'
 
 /**
  * The compose network alias Traefik uses to reach this app.
@@ -160,14 +161,15 @@ class IngressHandoverServiceImpl {
                 {
                     router: 'platform-web',
                     rule: `Host(\`${this.webHostname()}\`)`,
-                    service: 'platform-web-svc',
+                    service: 'setup-handover-web-svc',
                     backend,
                     // Below setup's 3000 so a mid-handover deployment still resolves
                     // `setup.<host>` first if the rules ever overlap.
                     priority: null,
                 },
             ]),
-            `web → ${backend}`
+            `web → ${backend}`,
+            'platform-web'
         )
     }
 
@@ -192,12 +194,13 @@ class IngressHandoverServiceImpl {
                 {
                     router: 'platform-api',
                     rule: `Host(\`${this.apiHostname()}\`)`,
-                    service: 'platform-api-svc',
+                    service: 'setup-handover-api-svc',
                     backend: backendUrl,
                     priority: null,
                 },
             ]),
-            `api → ${backendUrl}`
+            `api → ${backendUrl}`,
+            'platform-api'
         )
     }
 
@@ -281,12 +284,13 @@ class IngressHandoverServiceImpl {
                 {
                     router: 'platform-setup',
                     rule: `Host(\`${this.setupHostname()}\`)`,
-                    service: 'platform-setup-svc',
+                    service: 'setup-handover-setup-svc',
                     backend: this.selfBackendUrl(),
                     priority: IngressHandoverServiceImpl.SETUP_ROUTER_PRIORITY,
                 },
             ]),
-            `setup → this app (${this.selfBackendUrl()})`
+            `setup → this app (${this.selfBackendUrl()})`,
+            'platform-setup'
         )
     }
 
@@ -327,7 +331,7 @@ class IngressHandoverServiceImpl {
             '  routers:\n' +
             '    platform-setup:\n' +
             `      rule: ${JSON.stringify(rule)}\n` +
-            '      service: platform-setup-svc\n' +
+            '      service: setup-handover-setup-svc\n' +
             '      middlewares:\n' +
             '        - platform-setup-done\n' +
             '      entryPoints:\n' +
@@ -338,7 +342,7 @@ class IngressHandoverServiceImpl {
             '      replacePath:\n' +
             '        path: /setup/done\n' +
             '  services:\n' +
-            '    platform-setup-svc:\n' +
+            '    setup-handover-setup-svc:\n' +
             '      loadBalancer:\n' +
             '        servers:\n' +
             `          - url: ${JSON.stringify(apiBackendUrl)}\n`
@@ -346,7 +350,8 @@ class IngressHandoverServiceImpl {
         await this.write(
             file,
             contents,
-            `setup → ${apiBackendUrl}/setup/done (replacePath)`
+            `setup → ${apiBackendUrl}/setup/done (replacePath)`,
+            'platform-setup'
         )
     }
 
@@ -406,26 +411,203 @@ class IngressHandoverServiceImpl {
     }
 
     /**
-     * Write atomically: temp file + rename.
+     * Read the router's previous backend from a file before overwriting it.
      *
-     * Traefik's file provider watches this directory with `watch: true`. A plain
-     * `writeFile` can be observed HALF-WRITTEN, and a partially-read YAML makes
-     * Traefik discard the whole configuration — dropping every route in the file,
-     * not just the truncated one. `rename` within the same directory is atomic on
-     * POSIX, so the provider only ever sees a complete document.
+     * Any read failure (ENOENT included) means there was no prior router, so the
+     * write is a creation. Only the flat documents this service emits are needed.
+     */
+    private async readPriorRouter(
+        file: string,
+        router: string
+    ): Promise<{ backendUrl: string | null } | null> {
+        let contents: string
+        try {
+            contents = await readFile(file, 'utf8')
+        } catch {
+            return null
+        }
+
+        let section: 'routers' | 'services' | null = null
+        let currentRouter: string | null = null
+        let currentService: string | null = null
+        let found = false
+        let routerService: string | null = null
+        const serviceBackends = new Map<string, string>()
+
+        for (const line of contents.split(/\r?\n/)) {
+            const sectionMatch = /^ {2}([A-Za-z0-9._-]+):$/.exec(line)
+            if (sectionMatch) {
+                const name = sectionMatch[1]
+                section =
+                    name === 'routers'
+                        ? 'routers'
+                        : name === 'services'
+                          ? 'services'
+                          : null
+                currentRouter = null
+                currentService = null
+                continue
+            }
+
+            if (section === 'routers') {
+                const entry = /^ {4}([A-Za-z0-9._-]+):$/.exec(line)
+                if (entry) {
+                    currentRouter = entry[1] ?? null
+                    if (currentRouter === router) found = true
+                    continue
+                }
+                if (currentRouter === router) {
+                    const service =
+                        /^ {6}service:\s*([A-Za-z0-9._-]+)\s*$/.exec(line)
+                    if (service) routerService = service[1] ?? null
+                }
+            } else if (section === 'services') {
+                const entry = /^ {4}([A-Za-z0-9._-]+):$/.exec(line)
+                if (entry) {
+                    currentService = entry[1] ?? null
+                    continue
+                }
+                if (currentService !== null) {
+                    const url =
+                        /^\s+- url:\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*$/.exec(
+                            line
+                        )
+                    const backend = url?.[1] ?? url?.[2] ?? url?.[3]
+                    if (
+                        backend !== undefined &&
+                        !serviceBackends.has(currentService)
+                    ) {
+                        serviceBackends.set(currentService, backend)
+                    }
+                }
+            }
+        }
+
+        if (!found) return null
+        return {
+            backendUrl:
+                routerService === null
+                    ? null
+                    : (serviceBackends.get(routerService) ?? null),
+        }
+    }
+
+    /**
+     * Write through the shared coordinated atomic writer.
+     *
+     * Traefik's file provider watches this directory with `watch: true`; a plain
+     * `writeFile` can be observed HALF-WRITTEN. The shared writer serialises
+     * writers, writes atomically and skips rewriting unchanged content.
      */
     private async write(
         file: string,
         contents: string,
-        describe: string
+        describe: string,
+        router: string
     ): Promise<void> {
-        await mkdir(this.configDir(), { recursive: true })
+        const prior = await this.readPriorRouter(file, router)
+        const result = await writeDynamicIngressConfig({
+            directory: this.configDir(),
+            file: path.basename(file),
+            contents,
+            owner: 'setup-handover',
+        })
 
-        const temporary = `${file}.tmp`
-        await writeFile(temporary, contents, 'utf8')
-        await rename(temporary, file)
+        if (result.changed) {
+            if (prior !== null) {
+                const was =
+                    prior.backendUrl === null
+                        ? ''
+                        : ` (was ${prior.backendUrl})`
+                this.logger.log(
+                    `Ingress retargeted by setup-handover: ${describe}${was} (${result.file})`
+                )
+            } else {
+                this.logger.log(
+                    `Ingress created by setup-handover: ${describe} (${result.file})`
+                )
+            }
+        } else {
+            this.logger.debug(
+                `Ingress config unchanged: ${describe} (${result.file})`
+            )
+        }
 
-        this.logger.log(`Ingress retargeted: ${describe} (${file})`)
+        await this.migrateLegacyServiceNames()
+    }
+
+    /**
+     * Rename legacy handover service names in already-persisted files.
+     *
+     * An existing config volume can still hold files written before the service
+     * names became setup-scoped. Those old names collide with the managed
+     * `dynamic-lanes.yml` services, so sibling handover files are migrated on
+     * every successful write — including unchanged writes such as a configured
+     * node's withdraw path, which only calls `pointSetupAtDonePage()`.
+     */
+    private async migrateLegacyServiceNames(): Promise<void> {
+        const migrations = [
+            {
+                file: 'dynamic-api.yml',
+                legacy: 'platform-api-svc',
+                current: 'setup-handover-api-svc',
+            },
+            {
+                file: 'dynamic-web.yml',
+                legacy: 'platform-web-svc',
+                current: 'setup-handover-web-svc',
+            },
+            {
+                file: 'dynamic-setup.yml',
+                legacy: 'platform-setup-svc',
+                current: 'setup-handover-setup-svc',
+            },
+        ] as const
+
+        for (const migration of migrations) {
+            try {
+                let contents: string
+                try {
+                    contents = await readFile(
+                        path.join(this.configDir(), migration.file),
+                        'utf8'
+                    )
+                } catch (error: unknown) {
+                    if (
+                        error instanceof Error &&
+                        'code' in error &&
+                        error.code === 'ENOENT'
+                    ) {
+                        continue
+                    }
+                    throw error
+                }
+
+                if (!contents.includes(migration.legacy)) continue
+
+                const result = await writeDynamicIngressConfig({
+                    directory: this.configDir(),
+                    file: migration.file,
+                    contents: contents.replaceAll(
+                        migration.legacy,
+                        migration.current
+                    ),
+                    owner: 'setup-handover',
+                })
+
+                if (result.changed) {
+                    this.logger.log(
+                        `Ingress config migrated by setup-handover: ${migration.file}`
+                    )
+                }
+            } catch (error: unknown) {
+                const detail =
+                    error instanceof Error ? error.message : String(error)
+                this.logger.warn(
+                    `Could not migrate legacy ingress service name in ${migration.file}: ${detail}`
+                )
+            }
+        }
     }
 }
 

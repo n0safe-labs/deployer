@@ -44,6 +44,11 @@ export type NodeInventoryServiceShape = ServiceLifecycleShape<DockerEngine> & {
      * active swarm). Public for tests.
      */
     readonly syncOnce: () => Effect.Effect<number, SyncFailure, DockerEngine>
+    /**
+     * One-shot worker task: run a sync pass (failure logged, never raised) and then sample this
+     * node's resources. Resolves the number of nodes persisted (0 when the sync failed).
+     */
+    readonly tick: () => Effect.Effect<number, never, DockerEngine>
 }
 
 export class NodeInventoryService extends Context.Service<
@@ -210,6 +215,21 @@ export class NodeInventoryService extends Context.Service<
         // not be up yet.
         onModuleInit(): Effect.Effect<void> {
             return Effect.forkDetach(this.enroll()).pipe(Effect.asVoid)
+        }
+
+        /** One-shot worker tick: sync (best effort) then sample, never failing its caller. */
+        tick(): Effect.Effect<number, never, DockerEngine> {
+            return Effect.gen({ self: this }, function* () {
+                const count = yield* this.syncOnce().pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Fleet inventory sync failed: ${error instanceof Error ? error.message : String(error)}`
+                        ).pipe(Effect.as(0))
+                    )
+                )
+                yield* this.sampleOnce()
+                return count
+            })
         }
 
         run(): Effect.Effect<never, never, DockerEngine> {

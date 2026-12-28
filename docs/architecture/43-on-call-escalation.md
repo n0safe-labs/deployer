@@ -125,10 +125,10 @@ and escalation state are the durable facts.
 
 `NotificationsModule` provides the worker beside the outbox consumer. Today identity
 is the process that imports that module: it hosts the notification consumer and owns
-the `push` adapter, so a user-directed page works there. The BFF builds its own
-`OnCallRepository` over the global database for the screen and writes the
-acknowledgement/resolution state, but it deliberately does **not** import
-`NotificationsModule` (that would register the consumer and the worker a second time).
+the `push` adapter, so a user-directed page works there. The BFF's `OnCallRepository`
+reads and writes identity-owned on-call data through identity's internal contract,
+but the BFF deliberately does **not** import `NotificationsModule` (that would
+register the consumer and the worker a second time).
 
 The worker is idempotent across replicas through the unique claim index. It is not
 leader-elected; two replicas can both run the poll, and exactly one wins each step.

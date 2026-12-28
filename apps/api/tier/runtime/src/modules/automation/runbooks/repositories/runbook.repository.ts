@@ -11,8 +11,6 @@ import {
 } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
-import { projects, services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     runbookActionRuns,
@@ -37,14 +35,22 @@ import {
     type RunbookTriggerKind,
 } from '@deployer/schema/global/runtime/runbook'
 
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-
+import type {
+    GlobalDatabase,
+    GlobalTransaction,
+} from '@deployer/shared/core/modules/database/services/global-database.service'
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
-
-export type RunbookRepositoryRequirements = RuntimeDb | RuntimeDatabasePort
+    DatabasePort,
+    databaseTransaction,
+    storage,
+    type DatabaseTransactionError,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 export type RunbookActionInput = {
     readonly kind: RunbookActionKind
@@ -145,41 +151,41 @@ export type RunbookRepositoryShape = {
         readonly serviceId?: string
         readonly triggerKind?: RunbookTriggerKind
         readonly limit: number
-    }) => Effect.Effect<RunbookRow[], DbError, RunbookRepositoryRequirements>
+    }) => Effect.Effect<RunbookRow[], StorageFailure, DatabasePort>
     readonly find: (
         id: string,
         organizationId: string
     ) => Effect.Effect<
         RunbookRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     /** Tenant-free read used by the system-actor trigger; the id is the capability. */
     readonly findAny: (
         id: string
     ) => Effect.Effect<
         RunbookRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly findServiceScope: (
         serviceId: string
     ) => Effect.Effect<
         { readonly projectId: string; readonly organizationId: string } | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly findProjectScope: (
         projectId: string
     ) => Effect.Effect<
         { readonly organizationId: string } | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly create: (
         input: RunbookCreateInput,
         actions: readonly RunbookActionInput[]
-    ) => Effect.Effect<RunbookRow, DbError, RunbookRepositoryRequirements>
+    ) => Effect.Effect<RunbookRow, StorageFailure, DatabasePort>
     /** Null when the row is gone or its `rowVersion` is not the expected one. */
     readonly update: (
         id: string,
@@ -188,73 +194,73 @@ export type RunbookRepositoryShape = {
         actions: readonly RunbookActionInput[] | undefined
     ) => Effect.Effect<
         RunbookRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly remove: (
         id: string,
         organizationId: string
-    ) => Effect.Effect<boolean, DbError, RunbookRepositoryRequirements>
+    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
     readonly listActions: (
         runbookId: string
     ) => Effect.Effect<
         RunbookActionRow[],
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly replaceActions: (
         runbookId: string,
         actions: readonly RunbookActionInput[]
     ) => Effect.Effect<
         RunbookActionRow[],
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly listRuns: (
         runbookId: string,
         limit: number
-    ) => Effect.Effect<RunbookRunRow[], DbError, RunbookRepositoryRequirements>
+    ) => Effect.Effect<RunbookRunRow[], StorageFailure, DatabasePort>
     readonly listRunningRuns: (
         runbookId: string
-    ) => Effect.Effect<RunbookRunRow[], DbError, RunbookRepositoryRequirements>
+    ) => Effect.Effect<RunbookRunRow[], StorageFailure, DatabasePort>
     readonly findRun: (
         runId: string
     ) => Effect.Effect<
         RunbookRunRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly listActionRuns: (
         runId: string
     ) => Effect.Effect<
         RunbookActionRunRow[],
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly listEvents: (
         runbookId: string,
         limit: number
     ) => Effect.Effect<
         RunbookEventRow[],
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly listRunEvents: (
         runId: string
     ) => Effect.Effect<
         RunbookEventRow[],
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly createRun: (
         input: RunbookRunCreateInput
-    ) => Effect.Effect<RunbookRunRow, DbError, RunbookRepositoryRequirements>
+    ) => Effect.Effect<RunbookRunRow, StorageFailure, DatabasePort>
     readonly createActionRun: (
         input: RunbookActionRunCreateInput
     ) => Effect.Effect<
         RunbookActionRunRow,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly updateActionRun: (
         id: string,
@@ -268,32 +274,32 @@ export type RunbookRepositoryShape = {
         }
     ) => Effect.Effect<
         RunbookActionRunRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly startRun: (
         id: string,
         startedAt: Date
     ) => Effect.Effect<
         RunbookRunRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     /** pending_approval → queued, after an approval was granted. */
     readonly queueRun: (
         id: string
     ) => Effect.Effect<
         RunbookRunRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly attachApproval: (
         id: string,
         approvalId: string
     ) => Effect.Effect<
         RunbookRunRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly finishRun: (
         id: string,
@@ -305,16 +311,16 @@ export type RunbookRepositoryShape = {
         }
     ) => Effect.Effect<
         RunbookRunRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly cancelRun: (
         id: string,
         finishedAt: Date
     ) => Effect.Effect<
         RunbookRunRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     /** An active run already carrying this dedupe key, for the alert/incident path. */
     readonly findActiveRunByDedupe: (
@@ -322,27 +328,27 @@ export type RunbookRepositoryShape = {
         dedupeKey: string
     ) => Effect.Effect<
         RunbookRunRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     /** True when ANY run already consumed this schedule slot. */
     readonly hasRunForSlot: (
         runbookId: string,
         scheduledFor: string
-    ) => Effect.Effect<boolean, DbError, RunbookRepositoryRequirements>
+    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
     readonly createApproval: (
         input: RunbookApprovalCreateInput
     ) => Effect.Effect<
         RunbookApprovalRow,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly findApprovalForRun: (
         runId: string
     ) => Effect.Effect<
         RunbookApprovalRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly decideApproval: (
         id: string,
@@ -354,39 +360,39 @@ export type RunbookRepositoryShape = {
         }
     ) => Effect.Effect<
         RunbookApprovalRow | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     /** Pending approvals whose deadline already passed, for the clock's reaper. */
     readonly listExpiredApprovals: (
         now: Date
     ) => Effect.Effect<
         RunbookApprovalRow[],
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly appendEvent: (
         input: RunbookEventInput
-    ) => Effect.Effect<RunbookEventRow, DbError, RunbookRepositoryRequirements>
+    ) => Effect.Effect<RunbookEventRow, StorageFailure, DatabasePort>
     readonly findLatestSuccessfulDeployment: (
         serviceId: string
     ) => Effect.Effect<
         RunbookDeploymentSummary | null,
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly listRecentSuccessfulDeployments: (
         serviceId: string,
         limit: number
     ) => Effect.Effect<
         RunbookDeploymentSummary[],
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
     readonly listScheduleInputs: () => Effect.Effect<
         RunbookScheduleInputRow[],
-        DbError,
-        RunbookRepositoryRequirements
+        StorageFailure,
+        DatabasePort
     >
 }
 
@@ -405,12 +411,23 @@ const toDeploymentSummary = (row: {
 })
 
 export class RunbookRepositoryImpl implements RunbookRepositoryShape {
-    private use<A>(
-        run: (db: GlobalDatabase) => Promise<A>
-    ): Effect.Effect<A, DbError, RunbookRepositoryRequirements> {
+    constructor(private readonly peer?: PeerReads) {}
+
+    private use<A, E>(
+        run: (db: GlobalDatabase) => Effect.Effect<A, E>
+    ): Effect.Effect<A, StorageFailure, DatabasePort> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(run)
+            const database = yield* DatabasePort
+            return yield* storage(database, run)
+        })
+    }
+
+    private transaction<A, E>(
+        run: (tx: GlobalTransaction) => Effect.Effect<A, E>
+    ): Effect.Effect<A, DatabaseTransactionError<E>, DatabasePort> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* databaseTransaction(database, run)
         })
     }
 
@@ -432,7 +449,7 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
     list(
         filter: Parameters<RunbookRepositoryShape['list']>[0]
     ): ReturnType<RunbookRepositoryShape['list']> {
-        return this.use(async (db) => {
+        return this.use((db) => Effect.gen({ self: this }, function* () {
             const conditions = [
                 eq(runbooks.organizationId, filter.organizationId),
                 ...(filter.projectId === undefined
@@ -445,21 +462,21 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                     ? []
                     : [eq(runbooks.triggerKind, filter.triggerKind)]),
             ]
-            return db
+            return yield* db
                 .select()
                 .from(runbooks)
                 .where(and(...conditions))
                 .orderBy(desc(runbooks.createdAt))
                 .limit(filter.limit)
-        })
+        }))
     }
 
     find(
         id: string,
         organizationId: string
     ): ReturnType<RunbookRepositoryShape['find']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .select()
                 .from(runbooks)
                 .where(
@@ -470,46 +487,56 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .limit(1)
             return row ?? null
-        })
+        }))
     }
 
     findAny(id: string): ReturnType<RunbookRepositoryShape['findAny']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .select()
                 .from(runbooks)
                 .where(eq(runbooks.id, id))
                 .limit(1)
             return row ?? null
-        })
+        }))
     }
 
     findServiceScope(
         serviceId: string
     ): ReturnType<RunbookRepositoryShape['findServiceScope']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select({
-                    projectId: services.projectId,
-                    organizationId: services.organizationId,
-                })
-                .from(services)
-                .where(eq(services.id, serviceId))
-                .limit(1)
-            return row ?? null
+        const peerReads = this.peer
+        return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.serviceRefs({ ids: [serviceId] })
+            )
+            const service = services[0]
+            return service === undefined
+                ? null
+                : {
+                      projectId: service.projectId,
+                      organizationId: service.organizationId,
+                  }
         })
     }
 
     findProjectScope(
         projectId: string
     ): ReturnType<RunbookRepositoryShape['findProjectScope']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select({ organizationId: projects.organizationId })
-                .from(projects)
-                .where(eq(projects.id, projectId))
-                .limit(1)
-            return row ?? null
+        const peerReads = this.peer
+        return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
+            const { projects } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectRefs({ ids: [projectId] })
+            )
+            const project = projects[0]
+            return project === undefined
+                ? null
+                : { organizationId: project.organizationId }
         })
     }
 
@@ -517,9 +544,8 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
         input: RunbookCreateInput,
         actions: readonly RunbookActionInput[]
     ): ReturnType<RunbookRepositoryShape['create']> {
-        return this.use((db) =>
-            db.transaction(async (tx) => {
-                const [row] = await tx
+        return this.transaction((tx) => Effect.gen({ self: this }, function* () {
+                const [row] = yield* tx
                     .insert(runbooks)
                     .values({
                         organizationId: input.organizationId,
@@ -539,16 +565,15 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                     })
                     .returning()
                 if (row === undefined) {
-                    throw new Error('runbook write returned no row')
+                    return yield* new StorageFailure({ cause: new Error('runbook write returned no row') })
                 }
                 if (actions.length > 0) {
-                    await tx
+                    yield* tx
                         .insert(runbookActions)
                         .values(this.actionsOf(row.id, actions))
                 }
                 return row
-            })
-        )
+            }))
     }
 
     update(
@@ -557,9 +582,8 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
         patch: RunbookUpdateInput,
         actions: readonly RunbookActionInput[] | undefined
     ): ReturnType<RunbookRepositoryShape['update']> {
-        return this.use((db) =>
-            db.transaction(async (tx) => {
-                const [row] = await tx
+        return this.transaction((tx) => Effect.gen({ self: this }, function* () {
+                const [row] = yield* tx
                     .update(runbooks)
                     .set({
                         ...(patch.name === undefined
@@ -606,26 +630,25 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                     .returning()
                 if (row === undefined) return null
                 if (actions !== undefined) {
-                    await tx
+                    yield* tx
                         .delete(runbookActions)
                         .where(eq(runbookActions.runbookId, id))
                     if (actions.length > 0) {
-                        await tx
+                        yield* tx
                             .insert(runbookActions)
                             .values(this.actionsOf(id, actions))
                     }
                 }
                 return row
-            })
-        )
+            }))
     }
 
     remove(
         id: string,
         organizationId: string
     ): ReturnType<RunbookRepositoryShape['remove']> {
-        return this.use(async (db) => {
-            const rows = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const rows = yield* db
                 .delete(runbooks)
                 .where(
                     and(
@@ -635,13 +658,13 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .returning({ id: runbooks.id })
             return rows.length > 0
-        })
+        }))
     }
 
     listActions(
         runbookId: string
     ): ReturnType<RunbookRepositoryShape['listActions']> {
-        return this.use(async (db) =>
+        return this.use((db) =>
             db
                 .select()
                 .from(runbookActions)
@@ -654,28 +677,26 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
         runbookId: string,
         actions: readonly RunbookActionInput[]
     ): ReturnType<RunbookRepositoryShape['replaceActions']> {
-        return this.use((db) =>
-            db.transaction(async (tx) => {
-                await tx
+        return this.transaction((tx) => Effect.gen({ self: this }, function* () {
+                yield* tx
                     .delete(runbookActions)
                     .where(eq(runbookActions.runbookId, runbookId))
                 if (actions.length === 0) return []
-                const rows = await tx
+                const rows = yield* tx
                     .insert(runbookActions)
                     .values(this.actionsOf(runbookId, actions))
                     .returning()
                 return [...rows].sort(
                     (left, right) => left.position - right.position
                 )
-            })
-        )
+            }))
     }
 
     listRuns(
         runbookId: string,
         limit: number
     ): ReturnType<RunbookRepositoryShape['listRuns']> {
-        return this.use(async (db) =>
+        return this.use((db) =>
             db
                 .select()
                 .from(runbookRuns)
@@ -688,7 +709,7 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
     listRunningRuns(
         runbookId: string
     ): ReturnType<RunbookRepositoryShape['listRunningRuns']> {
-        return this.use(async (db) =>
+        return this.use((db) =>
             db
                 .select()
                 .from(runbookRuns)
@@ -707,20 +728,20 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
     }
 
     findRun(runId: string): ReturnType<RunbookRepositoryShape['findRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .select()
                 .from(runbookRuns)
                 .where(eq(runbookRuns.id, runId))
                 .limit(1)
             return row ?? null
-        })
+        }))
     }
 
     listActionRuns(
         runId: string
     ): ReturnType<RunbookRepositoryShape['listActionRuns']> {
-        return this.use(async (db) =>
+        return this.use((db) =>
             db
                 .select()
                 .from(runbookActionRuns)
@@ -733,7 +754,7 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
         runbookId: string,
         limit: number
     ): ReturnType<RunbookRepositoryShape['listEvents']> {
-        return this.use(async (db) =>
+        return this.use((db) =>
             db
                 .select()
                 .from(runbookEvents)
@@ -746,7 +767,7 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
     listRunEvents(
         runId: string
     ): ReturnType<RunbookRepositoryShape['listRunEvents']> {
-        return this.use(async (db) =>
+        return this.use((db) =>
             db
                 .select()
                 .from(runbookEvents)
@@ -758,8 +779,8 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
     createRun(
         input: RunbookRunCreateInput
     ): ReturnType<RunbookRepositoryShape['createRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .insert(runbookRuns)
                 .values({
                     runbookId: input.runbookId,
@@ -778,17 +799,17 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 })
                 .returning()
             if (row === undefined) {
-                throw new Error('runbook run write returned no row')
+                return yield* new StorageFailure({ cause: new Error('runbook run write returned no row') })
             }
             return row
-        })
+        }))
     }
 
     createActionRun(
         input: RunbookActionRunCreateInput
     ): ReturnType<RunbookRepositoryShape['createActionRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .insert(runbookActionRuns)
                 .values({
                     runId: input.runId,
@@ -803,18 +824,18 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 })
                 .returning()
             if (row === undefined) {
-                throw new Error('runbook action run write returned no row')
+                return yield* new StorageFailure({ cause: new Error('runbook action run write returned no row') })
             }
             return row
-        })
+        }))
     }
 
     updateActionRun(
         id: string,
         patch: Parameters<RunbookRepositoryShape['updateActionRun']>[1]
     ): ReturnType<RunbookRepositoryShape['updateActionRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .update(runbookActionRuns)
                 .set({
                     ...(patch.status === undefined
@@ -839,15 +860,15 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 .where(eq(runbookActionRuns.id, id))
                 .returning()
             return row ?? null
-        })
+        }))
     }
 
     startRun(
         id: string,
         startedAt: Date
     ): ReturnType<RunbookRepositoryShape['startRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .update(runbookRuns)
                 .set({ status: 'running', startedAt })
                 .where(
@@ -858,12 +879,12 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .returning()
             return row ?? null
-        })
+        }))
     }
 
     queueRun(id: string): ReturnType<RunbookRepositoryShape['queueRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .update(runbookRuns)
                 .set({ status: 'queued' })
                 .where(
@@ -874,29 +895,29 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .returning()
             return row ?? null
-        })
+        }))
     }
 
     attachApproval(
         id: string,
         approvalId: string
     ): ReturnType<RunbookRepositoryShape['attachApproval']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .update(runbookRuns)
                 .set({ approvalId })
                 .where(eq(runbookRuns.id, id))
                 .returning()
             return row ?? null
-        })
+        }))
     }
 
     finishRun(
         id: string,
         patch: Parameters<RunbookRepositoryShape['finishRun']>[1]
     ): ReturnType<RunbookRepositoryShape['finishRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .update(runbookRuns)
                 .set({
                     status: patch.status,
@@ -924,15 +945,15 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .returning()
             return row ?? null
-        })
+        }))
     }
 
     cancelRun(
         id: string,
         finishedAt: Date
     ): ReturnType<RunbookRepositoryShape['cancelRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .update(runbookRuns)
                 .set({ status: 'cancelled', finishedAt })
                 .where(
@@ -947,15 +968,15 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .returning()
             return row ?? null
-        })
+        }))
     }
 
     findActiveRunByDedupe(
         runbookId: string,
         dedupeKey: string
     ): ReturnType<RunbookRepositoryShape['findActiveRunByDedupe']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .select()
                 .from(runbookRuns)
                 .where(
@@ -972,15 +993,15 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 .orderBy(desc(runbookRuns.createdAt))
                 .limit(1)
             return row ?? null
-        })
+        }))
     }
 
     hasRunForSlot(
         runbookId: string,
         scheduledFor: string
     ): ReturnType<RunbookRepositoryShape['hasRunForSlot']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .select({ id: runbookRuns.id })
                 .from(runbookRuns)
                 .where(
@@ -991,14 +1012,14 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .limit(1)
             return row !== undefined
-        })
+        }))
     }
 
     createApproval(
         input: RunbookApprovalCreateInput
     ): ReturnType<RunbookRepositoryShape['createApproval']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .insert(runbookApprovals)
                 .values({
                     runbookId: input.runbookId,
@@ -1009,31 +1030,31 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 })
                 .returning()
             if (row === undefined) {
-                throw new Error('runbook approval write returned no row')
+                return yield* new StorageFailure({ cause: new Error('runbook approval write returned no row') })
             }
             return row
-        })
+        }))
     }
 
     findApprovalForRun(
         runId: string
     ): ReturnType<RunbookRepositoryShape['findApprovalForRun']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .select()
                 .from(runbookApprovals)
                 .where(eq(runbookApprovals.runId, runId))
                 .limit(1)
             return row ?? null
-        })
+        }))
     }
 
     decideApproval(
         id: string,
         patch: Parameters<RunbookRepositoryShape['decideApproval']>[1]
     ): ReturnType<RunbookRepositoryShape['decideApproval']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .update(runbookApprovals)
                 .set({
                     status: patch.status,
@@ -1051,13 +1072,13 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .returning()
             return row ?? null
-        })
+        }))
     }
 
     listExpiredApprovals(
         now: Date
     ): ReturnType<RunbookRepositoryShape['listExpiredApprovals']> {
-        return this.use(async (db) =>
+        return this.use((db) =>
             db
                 .select()
                 .from(runbookApprovals)
@@ -1074,8 +1095,8 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
     appendEvent(
         input: RunbookEventInput
     ): ReturnType<RunbookRepositoryShape['appendEvent']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .insert(runbookEvents)
                 .values({
                     runId: input.runId,
@@ -1086,17 +1107,17 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 })
                 .returning()
             if (row === undefined) {
-                throw new Error('runbook event write returned no row')
+                return yield* new StorageFailure({ cause: new Error('runbook event write returned no row') })
             }
             return row
-        })
+        }))
     }
 
     findLatestSuccessfulDeployment(
         serviceId: string
     ): ReturnType<RunbookRepositoryShape['findLatestSuccessfulDeployment']> {
-        return this.use(async (db) => {
-            const [row] = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [row] = yield* db
                 .select({
                     id: deployments.id,
                     environment: deployments.environment,
@@ -1117,15 +1138,15 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .limit(1)
             return row === undefined ? null : toDeploymentSummary(row)
-        })
+        }))
     }
 
     listRecentSuccessfulDeployments(
         serviceId: string,
         limit: number
     ): ReturnType<RunbookRepositoryShape['listRecentSuccessfulDeployments']> {
-        return this.use(async (db) => {
-            const rows = await db
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const rows = yield* db
                 .select({
                     id: deployments.id,
                     environment: deployments.environment,
@@ -1146,14 +1167,14 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 )
                 .limit(limit)
             return rows.map(toDeploymentSummary)
-        })
+        }))
     }
 
     listScheduleInputs(): ReturnType<
         RunbookRepositoryShape['listScheduleInputs']
     > {
-        return this.use(async (db) => {
-            const [books, lastStarts] = await Promise.all([
+        return this.use((db) => Effect.gen({ self: this }, function* () {
+            const [books, lastStarts] = yield* Effect.all([
                 db
                     .select()
                     .from(runbooks)
@@ -1171,7 +1192,7 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                     .from(runbookRuns)
                     .where(eq(runbookRuns.trigger, 'schedule'))
                     .groupBy(runbookRuns.runbookId),
-            ])
+            ], { concurrency: 1 })
             const lastByRunbook = new Map(
                 lastStarts.map((row) => [row.runbookId, row.lastRunAt])
             )
@@ -1179,7 +1200,7 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 runbook,
                 lastRunAt: lastByRunbook.get(runbook.id) ?? null,
             }))
-        })
+        }))
     }
 }
 

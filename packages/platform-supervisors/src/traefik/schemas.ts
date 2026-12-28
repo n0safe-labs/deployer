@@ -13,44 +13,75 @@ export const PLATFORM_INGRESS_ROLE = 'ingress'
  * The headers the ingress access log captures.
  *
  * `defaultmode=drop` keeps every header that is not named here out of the log,
- * so this list IS the capture policy. It is deliberately bounded to what the
- * Requests screen can show and redact: correlation ids, proxy hops, content
- * negotiation and credential headers (which the runtime replaces with
- * `[redacted]` before it stores them).
+ * so this list IS the capture policy. DL-102: credentials and URL-bearing
+ * headers never reach the log — `Authorization`, `Cookie`, `Set-Cookie`
+ * (auth/session tokens), `Referer` and `Location` (query strings and tokens)
+ * are dropped at the source. Only a minimal safe set remains: correlation ids,
+ * proxy hops, content negotiation and `User-Agent`.
+ *
+ * Runtime request capture is defense-in-depth (redacts credentials and strips
+ * query strings), not a licence to log them at the ingress.
  */
 export const TRAEFIK_ACCESS_LOG_CAPTURED_HEADERS = [
     'User-Agent',
-    'Referer',
     'X-Request-Id',
     'X-Forwarded-For',
     'X-Real-Ip',
     'Content-Type',
     'Accept',
-    'Authorization',
-    'Cookie',
-    'Set-Cookie',
-    'Location',
     'Content-Length',
 ] as const
 
 /**
- * The access-log flags BOTH ingress incarnations run with.
+ * The access-log flags BOTH ingress incarnations and the dev compose ingress
+ * run with.
  *
  * The Requests screen reads Traefik's JSON access log from the container's
  * stdout; an ingress started without these flags has no source at all. Setup's
  * bootstrap container and the platform supervisor's GLOBAL swarm service import
  * this ONE list, so the two incarnations cannot drift into different capture
- * policies. Header capture is opt-in per header: `defaultmode=drop` plus the
- * explicit `names.<Header>=keep` entries above.
+ * policies. Header and query-string capture are opt-in: `defaultmode=drop`
+ * plus the explicit `names.<Header>=keep` entries above. Query parameters are
+ * dropped wholesale so tokens in URLs never reach the log.
  */
 export const TRAEFIK_ACCESS_LOG_ARGS: readonly string[] = [
     '--accesslog=true',
     '--accesslog.format=json',
     '--accesslog.fields.headers.defaultmode=drop',
+    '--accesslog.fields.queryparameters.defaultmode=drop',
     ...TRAEFIK_ACCESS_LOG_CAPTURED_HEADERS.map(
         (header) => `--accesslog.fields.headers.names.${header}=keep`
     ),
 ]
+
+/**
+ * Encoded-path hardening (DL-099): reject every encoded separator/control
+ * character on every entrypoint, so Traefik returns HTTP 400 instead of
+ * decoding a path into a different route (`%2f`, `%5c`, `%00`, `%3b`, `%25`,
+ * `%3f`, `%23`). No entrypoint gets an exception; split-view routing depends
+ * on all seven flags staying `false`.
+ */
+export const TRAEFIK_ENCODED_CHARACTER_OPTIONS = [
+    'allowencodedslash',
+    'allowencodedbackslash',
+    'allowencodednullcharacter',
+    'allowencodedsemicolon',
+    'allowencodedpercent',
+    'allowencodedquestionmark',
+    'allowencodedhash',
+] as const
+
+/** The seven `encodedcharacters` flags per entrypoint, all `false`. */
+export function traefikEncodedCharacterArgs(
+    entrypointNames: readonly string[]
+): string[] {
+    return entrypointNames.flatMap((name) =>
+        TRAEFIK_ENCODED_CHARACTER_OPTIONS.map(
+            (option) =>
+                `--entrypoints.${name}.http.encodedcharacters.${option}=false`
+        )
+    )
+}
 
 /** Where the ACME account and issued certificates are persisted (ACME edges only). */
 export const TRAEFIK_ACME_STORAGE_MOUNT = '/acme'

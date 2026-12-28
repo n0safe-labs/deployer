@@ -218,9 +218,7 @@ export class DeploymentAutoscaler extends Context.Service<
             return Effect.gen(function* () {
                 const repository = yield* DeploymentRepositoryPort
                 const docker = yield* DockerEngine
-                const candidates = yield* Effect.promise(() =>
-                    repository.listAutoscalingCandidates()
-                )
+                const candidates = yield* repository.listAutoscalingCandidates()
                 const now = new Date()
                 let scaled = 0
 
@@ -320,22 +318,20 @@ export class DeploymentAutoscaler extends Context.Service<
                         continue
                     }
                     scaled += 1
-                    yield* Effect.promise(() =>
-                        repository.mergeMetadata(deployment.id, {
-                            autoscaling: {
-                                lastScaleAt: now.toISOString(),
-                                lastDesiredReplicas: decision.desiredReplicas,
-                                lastAction: decision.direction,
-                                lastReason: decision.reason,
-                            },
-                        })
-                    )
+                    yield* repository.mergeMetadata(deployment.id, {
+                        autoscaling: {
+                            lastScaleAt: now.toISOString(),
+                            lastDesiredReplicas: decision.desiredReplicas,
+                            lastAction: decision.direction,
+                            lastReason: decision.reason,
+                        },
+                    })
                     yield* Effect.logInfo(
                         `Autoscaling ${label}: ${decision.direction} to ${String(decision.desiredReplicas)} replica(s) (${decision.reason})`
                     )
                 }
                 return scaled
-            })
+            }).pipe(Effect.orDie)
         }
     }
 }

@@ -1,8 +1,9 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { bffServiceClientOptions } from '@/clients/service-client-options'
 
 import { UpgradeController } from './controllers/upgrade.controller'
 import { UpgradeRunRepository } from './repositories/upgrade-run.repository'
@@ -37,7 +38,10 @@ export class UpgradeModule extends createModuleContext(
             {
                 provide: UpgradeBackupClientsPort,
                 useFactory: () =>
-                    new ServiceClientRegistry({ timeoutMs: 900_000 }),
+                    new ServiceClientRegistry({
+                        ...bffServiceClientOptions,
+                        timeoutMs: 900_000,
+                    }),
             },
             {
                 provide: UpgradeEnvPort,
@@ -66,5 +70,6 @@ export class UpgradeModule extends createModuleContext(
         ],
     },
     UpgradeService,
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

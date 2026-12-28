@@ -62,7 +62,9 @@ export const attentionItemSourceTypes = [
 export type AttentionItemSourceType = (typeof attentionItemSourceTypes)[number]
 
 /**
- * The persisted operations inbox.
+ * The persisted operations inbox, owned by identity; the BFF composes the
+ * Inbox/Board screens and reaches these rows through identity's peer-only
+ * internal contract.
  *
  * ── WHY A TABLE AND NOT A DERIVED LIST ─────────────────────────────────────
  * The inbox used to derive every row on each read and keep the user's seen /

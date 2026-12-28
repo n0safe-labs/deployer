@@ -34,8 +34,9 @@ import {
     meteringContract as runtimeMeteringContract,
     type MeteringBucket,
 } from '@deployer/runtime-contracts'
-import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { attempt, newOutcomes } from '../../../settings/read-outcome'
 import {
@@ -206,7 +207,8 @@ class CostAllocationServiceImpl {
         StorageFailure,
         | CostAllocationRepository
         | BillingAccountRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
         | StripeProvider
     > {
         return Effect.gen(function* () {
@@ -248,7 +250,7 @@ class CostAllocationServiceImpl {
     }): Effect.Effect<
         BillingPriceSheetList,
         StorageFailure,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -267,7 +269,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         BillingPriceSheet,
         StorageFailure | BillingValidationError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -323,7 +325,7 @@ class CostAllocationServiceImpl {
         | BillingNotFoundError
         | BillingConflictError
         | BillingValidationError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -388,7 +390,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         BillingPriceSheet,
         StorageFailure | BillingNotFoundError | BillingConflictError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -426,7 +428,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         BillingPriceSheet,
         StorageFailure | BillingNotFoundError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -458,7 +460,7 @@ class CostAllocationServiceImpl {
     costCentres(): Effect.Effect<
         BillingCostCentreList,
         StorageFailure,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -489,7 +491,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         BillingCostCentre,
         StorageFailure | BillingConflictError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -513,7 +515,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         BillingCostCentre,
         StorageFailure | BillingNotFoundError | BillingConflictError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -559,7 +561,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         { readonly deleted: boolean },
         StorageFailure | BillingNotFoundError | BillingConflictError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -586,7 +588,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         BillingCostCentre['assignments'][number],
         StorageFailure | BillingNotFoundError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -626,7 +628,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         { readonly deleted: boolean },
         StorageFailure | BillingNotFoundError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -645,7 +647,7 @@ class CostAllocationServiceImpl {
     budgets(): Effect.Effect<
         { budgets: BillingBudget[]; total: number },
         StorageFailure,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -665,7 +667,7 @@ class CostAllocationServiceImpl {
         | BillingConflictError
         | BillingValidationError
         | BillingNotFoundError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -735,7 +737,7 @@ class CostAllocationServiceImpl {
         | BillingNotFoundError
         | BillingConflictError
         | BillingValidationError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -795,7 +797,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         { readonly deleted: boolean },
         StorageFailure | BillingNotFoundError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -818,8 +820,9 @@ class CostAllocationServiceImpl {
         StorageFailure,
         | CostAllocationRepository
         | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             const evaluated = yield* this.evaluateAll(false)
@@ -837,8 +840,9 @@ class CostAllocationServiceImpl {
         StorageFailure,
         | CostAllocationRepository
         | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             const evaluated = yield* this.evaluateAll(true)
@@ -854,7 +858,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         { alerts: BillingBudgetAlert[]; total: number },
         StorageFailure,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             const repository = yield* CostAllocationRepository
@@ -875,8 +879,9 @@ class CostAllocationServiceImpl {
         StorageFailure,
         | CostAllocationRepository
         | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             return yield* this.report(query)
@@ -890,8 +895,9 @@ class CostAllocationServiceImpl {
         StorageFailure,
         | CostAllocationRepository
         | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             const report = yield* this.report(query)
@@ -955,7 +961,7 @@ class CostAllocationServiceImpl {
     ): Effect.Effect<
         BillingPlanPrice,
         StorageFailure | BillingValidationError,
-        CostAllocationRepository | DatabasePort
+        CostAllocationRepository | ServiceClients | PlatformSecret
     > {
         return Effect.gen(function* () {
             if (!isPlanId(input.planId)) {
@@ -989,11 +995,11 @@ class CostAllocationServiceImpl {
     > {
         return Effect.gen(function* () {
             const clients = yield* BillingClientsPort
-            const runtime = clients.effectFor(
+            const runtime = clients.bindEffect(
                 'runtime',
                 runtimeMeteringContract
             )
-            const projects = clients.effectFor('project', projectContract)
+            const projects = clients.bindEffect('project', projectContract)
             const outcomes = newOutcomes<'metering' | 'projects'>()
             const [read, page] = yield* Effect.all(
                 [
@@ -1037,8 +1043,9 @@ class CostAllocationServiceImpl {
         StorageFailure,
         | CostAllocationRepository
         | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* CostAllocationRepository
@@ -1128,8 +1135,9 @@ class CostAllocationServiceImpl {
         StorageFailure,
         | CostAllocationRepository
         | BillingAccountRepository
+        | ServiceClients
+        | PlatformSecret
         | BillingClientsPort
-        | DatabasePort
     > {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* CostAllocationRepository

@@ -1,8 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { fromAbortable } from '@n0safe-labs/effect-core'
-
 import {
     projectCollaborators,
     projects,
@@ -12,14 +10,11 @@ import {
     groups,
     type GroupGrantRow,
 } from '@deployer/schema/global/project/group'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { projectStorage } from '@project/core/database/project-db'
 
 import { ProjectConflict } from '../../project/domain/project/project.errors'
-import {
-    attempt,
-    conflictFromUniqueViolation,
-} from '../../project/project-effects'
 import { ProjectInfraFailure } from '../../project/project.failures'
 
 /** The same cap the group store enforces on the tree. */
@@ -98,18 +93,6 @@ function projectRoleOfGroupRole(
     }
 }
 
-/** The driver error under Drizzle's query wrapper; unique-violation fields live there. */
-function driverCause(cause: unknown): unknown {
-    let current = cause
-    for (let depth = 0; depth < 4; depth += 1) {
-        if (current === null || typeof current !== 'object') return current
-        const next = (current as { cause?: unknown }).cause
-        if (next === undefined || next === current) return current
-        current = next
-    }
-    return current
-}
-
 /**
  * Grants held on groups, and the stored ancestor chain that decides which of them apply.
  *
@@ -124,27 +107,20 @@ export class GroupAccessRepository extends Context.Service<
 >()('project/GroupAccessRepository') {
     static readonly live = class GroupAccessRepositoryImpl implements GroupAccessRepositoryShape {
         list(groupId: string): ReturnType<GroupAccessRepositoryShape['list']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* Effect.promise(() =>
-                    db
-                        .select()
-                        .from(groupGrants)
-                        .where(eq(groupGrants.groupId, groupId))
-                        .orderBy(
-                            asc(groupGrants.createdAt),
-                            asc(groupGrants.id)
-                        )
-                )
-            })
+            return projectStorage((db) =>
+                db
+                    .select()
+                    .from(groupGrants)
+                    .where(eq(groupGrants.groupId, groupId))
+                    .orderBy(asc(groupGrants.createdAt), asc(groupGrants.id))
+            )
         }
 
         findById(
             grantId: string
         ): ReturnType<GroupAccessRepositoryShape['findById']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const [row] = yield* Effect.promise(() =>
+                const [row] = yield* projectStorage((db) =>
                     db
                         .select()
                         .from(groupGrants)
@@ -160,31 +136,35 @@ export class GroupAccessRepository extends Context.Service<
             input: GroupGrantCreate
         ): ReturnType<GroupAccessRepositoryShape['create']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* fromAbortable(
-                    async () => {
-                        const [row] = await db
-                            .insert(groupGrants)
-                            .values({
-                                groupId: input.groupId,
-                                subjectType: input.subjectType,
-                                subjectId: input.subjectId,
-                                role: input.role,
-                                createdBy: actorId,
-                            })
-                            .returning()
-                        if (row === undefined) {
-                            throw new Error('The grant could not be saved.')
-                        }
-                        return row
-                    },
-                    (cause) =>
-                        conflictFromUniqueViolation(driverCause(cause)) === null
-                            ? new ProjectInfraFailure({ cause })
-                            : new ProjectConflict({
+                const rows = yield* projectStorage((db) =>
+                    db
+                        .insert(groupGrants)
+                        .values({
+                            groupId: input.groupId,
+                            subjectType: input.subjectType,
+                            subjectId: input.subjectId,
+                            role: input.role,
+                            createdBy: actorId,
+                        })
+                        .returning()
+                ).pipe(
+                    Effect.mapError((error) =>
+                        error instanceof ProjectConflict
+                            ? new ProjectConflict({
                                   reason: 'This subject already has a grant on that group.',
                               })
+                            : error
+                    )
                 )
+                const [row] = rows
+                if (row === undefined) {
+                    return yield* Effect.fail(
+                        new ProjectInfraFailure({
+                            cause: new Error('The grant could not be saved.'),
+                        })
+                    )
+                }
+                return row
             })
         }
 
@@ -193,8 +173,7 @@ export class GroupAccessRepository extends Context.Service<
             role: GroupGrantRow['role']
         ): ReturnType<GroupAccessRepositoryShape['update']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const [row] = yield* Effect.promise(() =>
+                const [row] = yield* projectStorage((db) =>
                     db
                         .update(groupGrants)
                         .set({ role, updatedAt: new Date() })
@@ -209,8 +188,7 @@ export class GroupAccessRepository extends Context.Service<
             grantId: string
         ): ReturnType<GroupAccessRepositoryShape['remove']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const [row] = yield* Effect.promise(() =>
+                const [row] = yield* projectStorage((db) =>
                     db
                         .delete(groupGrants)
                         .where(eq(groupGrants.id, grantId))
@@ -229,8 +207,7 @@ export class GroupAccessRepository extends Context.Service<
             return Effect.gen(function* () {
                 const projectRole = projectRoleOfGroupRole(role)
                 if (projectRole === null) return
-                const { db } = yield* DatabasePort
-                const [group] = yield* Effect.promise(() =>
+                const [group] = yield* projectStorage((db) =>
                     db
                         .select({ projectId: groups.projectId })
                         .from(groups)
@@ -242,7 +219,7 @@ export class GroupAccessRepository extends Context.Service<
                     // A grant on a sub-group is not project-wide membership.
                     return
                 }
-                const [project] = yield* Effect.promise(() =>
+                const [project] = yield* projectStorage((db) =>
                     db
                         .select({ ownerId: projects.ownerId })
                         .from(projects)
@@ -254,7 +231,7 @@ export class GroupAccessRepository extends Context.Service<
                     // collaborator membership for the owner.
                     return
                 }
-                yield* Effect.promise(() =>
+                yield* projectStorage((db) =>
                     db
                         .insert(projectCollaborators)
                         .values({
@@ -281,8 +258,7 @@ export class GroupAccessRepository extends Context.Service<
             GroupAccessRepositoryShape['removeMirroredCollaborator']
         > {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                const [group] = yield* Effect.promise(() =>
+                const [group] = yield* projectStorage((db) =>
                     db
                         .select({ projectId: groups.projectId })
                         .from(groups)
@@ -293,7 +269,7 @@ export class GroupAccessRepository extends Context.Service<
                 if (projectId === null || projectId === undefined) {
                     return
                 }
-                yield* Effect.promise(() =>
+                yield* projectStorage((db) =>
                     db
                         .delete(projectCollaborators)
                         .where(
@@ -310,7 +286,6 @@ export class GroupAccessRepository extends Context.Service<
             groupId: string
         ): ReturnType<GroupAccessRepositoryShape['chain']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
                 const rows: GroupChainEntry[] = []
                 const seen = new Set<string>()
                 let cursor: string | null = groupId
@@ -325,8 +300,8 @@ export class GroupAccessRepository extends Context.Service<
                        The schema package's declaration build widens this Drizzle table to
                        `any` under the type-aware rule; the row is annotated as
                        GroupChainEntry and validated by the group service. */
-                    const row = yield* attempt(async () => {
-                        const [found] = await db
+                    const found = (yield* projectStorage((db) =>
+                        db
                             .select({
                                 id: groups.id,
                                 parentId: groups.parentId,
@@ -338,8 +313,8 @@ export class GroupAccessRepository extends Context.Service<
                             .from(groups)
                             .where(eq(groups.id, id))
                             .limit(1)
-                        return found
-                    })
+                    )) as GroupChainEntry[]
+                    const [row] = found
                     if (row === undefined) break
                     rows.push(row)
                     if (row.parentId === null || row.projectId !== null) break

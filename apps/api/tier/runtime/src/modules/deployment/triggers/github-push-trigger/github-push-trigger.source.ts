@@ -5,7 +5,6 @@ import { isRecord } from '@n0safe-labs/type-guards'
 import { changedFilesFromPush } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { evaluateDeploymentTriggerPolicy } from '../../services/deployment-trigger/deployment-trigger.policy'
 import {
     resolveTriggeredEnvironment,
@@ -113,7 +112,7 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
 
         const findLinkedServices = this.findLinkedServices
         const triggeredEnvironmentFor = this.triggeredEnvironmentFor
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const links = yield* TriggerServiceLinkPort
             const linked = yield* findLinkedServices(repositoryUrl)
             if (linked.length === 0) {
@@ -152,11 +151,9 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                         )
                         continue
                     }
-                    const enforcement = yield* attempt(() =>
-                        links.getDeploymentEnforcementSeed(
-                            service.serviceId,
-                            environment
-                        )
+                    const enforcement = yield* links.getDeploymentEnforcementSeed(
+                        service.serviceId,
+                        environment
                     )
                     const triggerDecision = evaluateDeploymentTriggerPolicy({
                         origin: 'event',
@@ -243,11 +240,9 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                     )
                     continue
                 }
-                const enforcement = yield* attempt(() =>
-                    links.getDeploymentEnforcementSeed(
-                        service.serviceId,
-                        environment
-                    )
+                const enforcement = yield* links.getDeploymentEnforcementSeed(
+                    service.serviceId,
+                    environment
                 )
                 const decision = evaluateDeploymentTriggerPolicy({
                     origin: 'event',
@@ -295,11 +290,13 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
     ) =>
         Effect.gen(function* () {
             const links = yield* TriggerServiceLinkPort
-            const environments = yield* attempt(() =>
-                links.findEnvironmentTriggers(serviceId)
-            ).pipe(
-                Effect.catch(() => Effect.succeed([] as TriggeredEnvironment[]))
-            )
+            const environments = yield* links
+                .findEnvironmentTriggers(serviceId)
+                .pipe(
+                    Effect.catch(() =>
+                        Effect.succeed([] as TriggeredEnvironment[])
+                    )
+                )
             return resolveTriggeredEnvironment(environments, selector)
         })
 
@@ -307,9 +304,7 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
     private readonly findLinkedServices = (repositoryUrl: string) => {
         return Effect.gen(function* () {
             const links = yield* TriggerServiceLinkPort
-            const found = yield* attempt(() =>
-                links.findServicesBySourceUrl(repositoryUrl)
-            )
+            const found = yield* links.findServicesBySourceUrl(repositoryUrl)
             // `services` has no `environment` column — environments are separate rows. The
             // target environment for a push is therefore the default, unless the service's
             // provider config pins one. `branch` is the branch the service tracks.

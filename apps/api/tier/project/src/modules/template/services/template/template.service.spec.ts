@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeploymentTemplate } from '@deployer/contracts-entities'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../../repositories/template.repository'
 import {
@@ -82,7 +81,7 @@ describe('TemplateService version migrations', () => {
     let target: DeploymentTemplate
 
     const run = <A, E>(
-        effect: Effect.Effect<A, E, TemplateStore | ProjectDb | DatabasePort>
+        effect: Effect.Effect<A, E, TemplateStore | DatabasePort>
     ) =>
         Effect.runPromise(
             effect.pipe(
@@ -90,8 +89,6 @@ describe('TemplateService version migrations', () => {
                     TemplateStore,
                     store as unknown as TemplateStoreShape
                 ),
-                // The store is faked; the transaction is its own spec's concern.
-                Effect.provideService(ProjectDb, {} as never),
                 Effect.provideService(DatabasePort, { db: {} as never })
             )
         )

@@ -13,7 +13,6 @@ import type { DockerodeServiceSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
@@ -100,13 +99,9 @@ export class OrphanReconciliationService extends Context.Service<
                 )
 
                 const candidates = [...containers, ...services]
-                const known = yield* attempt(() =>
-                    repository.findExistingDeploymentIds(
-                        candidates.flatMap((candidate) =>
-                            candidate.deploymentId
-                                ? [candidate.deploymentId]
-                                : []
-                        )
+                const known = yield* repository.findExistingDeploymentIds(
+                    candidates.flatMap((candidate) =>
+                        candidate.deploymentId ? [candidate.deploymentId] : []
                     )
                 )
                 const orphans = selectOrphans(candidates, known)

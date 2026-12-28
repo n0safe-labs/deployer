@@ -2,7 +2,8 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { InboxIncident, InboxIncidentList } from '@deployer/bff-contracts'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { AttentionClientsPort } from '../../attention/attention.clients.port'
 import { IncidentRepository } from '../../inbox/repositories/incident.repository'
@@ -83,7 +84,11 @@ function get(checkReads: StatusPageChecksReads): Promise<PublicView> {
             Effect.provideService(IncidentRepository, {} as never),
             Effect.provideService(AttentionClientsPort, {} as never),
             Effect.provideService(StatusPageClientsPort, {} as never),
-            Effect.provideService(DatabasePort, { db: {} as never })
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         ) as unknown as Effect.Effect<PublicView>
     )
 }
@@ -167,7 +172,11 @@ describe('the public status page composes checks', () => {
             Effect.provideService(IncidentRepository, {} as never),
             Effect.provideService(AttentionClientsPort, {} as never),
             Effect.provideService(StatusPageClientsPort, {} as never),
-            Effect.provideService(DatabasePort, { db: {} as never })
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         )
 
         await Effect.runPromise(view as unknown as Effect.Effect<PublicView>)
@@ -268,7 +277,11 @@ function pageFor(
             Effect.provideService(IncidentRepository, {} as never),
             Effect.provideService(AttentionClientsPort, {} as never),
             Effect.provideService(StatusPageClientsPort, {} as never),
-            Effect.provideService(DatabasePort, { db: {} as never })
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         ) as unknown as Effect.Effect<PublicIncidentsView>
     )
 }

@@ -8,9 +8,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 
 import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { BuildServerSelector } from '../../build-servers/build-server.selector'
 import { BuildServerConfigStore } from '../../build-servers/build-server.store'
@@ -35,6 +35,19 @@ const PROJECT_ID = '33333333-3333-4333-8333-333333333333'
 const ATTEMPT_ID = '44444444-4444-4444-8444-444444444444'
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'unavailable'])
 
+const peer = {
+    call: () =>
+        Effect.succeed({
+            services: [
+                {
+                    id: SERVICE_ID,
+                    projectId: PROJECT_ID,
+                    builderConfig: null,
+                },
+            ],
+        }),
+} as never
+
 type Recorded = {
     inserted: { table: unknown; values: unknown }[]
     sets: Record<string, unknown>[]
@@ -52,7 +65,7 @@ function recordingDb(record: Recorded) {
         from: () => chain,
         where: () => chain,
         limit: () =>
-            Promise.resolve([{ projectId: PROJECT_ID, builderConfig: null }]),
+            Effect.succeed([{ projectId: PROJECT_ID, builderConfig: null }]),
         insert: () => {
             mode = 'insert'
             return chain
@@ -73,23 +86,20 @@ function recordingDb(record: Recorded) {
         returning: () => {
             const last = record.sets.at(-1)
             if (mode === 'update' && last?.state === 'running') {
-                return Promise.resolve([
+                return Effect.succeed([
                     { id: ATTEMPT_ID, state: 'running', startedAt },
                 ])
             }
-            if (mode === 'update') return Promise.resolve([{ id: ATTEMPT_ID }])
+            if (mode === 'update') return Effect.succeed([{ id: ATTEMPT_ID }])
             if (mode === 'insert') {
-                return Promise.resolve([
+                return Effect.succeed([
                     { id: ATTEMPT_ID, state: 'queued', startedAt: null },
                 ])
             }
-            return Promise.resolve([])
+            return Effect.succeed([])
         },
     }
-    return {
-        use: (fn: (db: never) => Promise<unknown>) =>
-            Effect.promise(() => fn(chain as never)),
-    }
+    return chain
 }
 
 function provideAll<A, E>(
@@ -117,8 +127,8 @@ function provideAll<A, E>(
             inUse: () => 0,
         } as never),
         Effect.provideService(BuildServerConfigStore, {} as never),
-        Effect.provideService(RuntimeDb, db as never),
-        Effect.provideService(RuntimeDatabasePort, {} as never),
+        Effect.provideService(DatabasePort, { db: db as never }),
+        Effect.provideService(PlatformDatabasePort, {} as never),
         Effect.provideService(GitlabCredentials, {
             forRepository: () => Effect.succeed(null),
         } as never),
@@ -177,7 +187,7 @@ describe('DeploymentArtifactBuilder — attempt ledger (C05)', () => {
         const error = await Effect.runPromise(
             Effect.flip(
                 provideAll(
-                    new DeploymentArtifactBuilder.live().buildContainerizedArtifact(
+                    new DeploymentArtifactBuilder.live(peer).buildContainerizedArtifact(
                         input('nixpacks', directory)
                     ),
                     strategy,
@@ -235,7 +245,7 @@ describe('DeploymentArtifactBuilder — attempt ledger (C05)', () => {
             Effect.runPromise(
                 Effect.flip(
                     provideAll(
-                        new DeploymentArtifactBuilder.live().buildContainerizedArtifact(
+                        new DeploymentArtifactBuilder.live(peer).buildContainerizedArtifact(
                             input('dockerfile', directory, {
                                 buildSecrets: {
                                     DEPLOY_TOKEN: 'super-secret-value',
@@ -307,7 +317,7 @@ describe('DeploymentArtifactBuilder — attempt ledger (C05)', () => {
 
             const result = await Effect.runPromise(
                 provideAll(
-                    new DeploymentArtifactBuilder.live().buildContainerizedArtifact(
+                    new DeploymentArtifactBuilder.live(peer).buildContainerizedArtifact(
                         input('dockerfile', directory)
                     ),
                     strategy,

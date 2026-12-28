@@ -6,10 +6,9 @@ import type {
     ObservabilityDashboardPanelInput,
     ObservabilityDashboardUpdate,
 } from '@deployer/bff-contracts/modules/platform-metrics'
-import {
-    DatabasePort,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { ObservabilityDashboardInvalidError } from '../errors/observability-dashboard-invalid.error'
 import { ObservabilityDashboardNotFoundError } from '../errors/observability-dashboard-not-found.error'
@@ -252,7 +251,7 @@ export type MetricDashboardServiceShape = {
     readonly list: () => Effect.Effect<
         readonly ObservabilityDashboard[],
         StorageFailure,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
     readonly create: (
         input: ObservabilityDashboardCreate,
@@ -260,7 +259,7 @@ export type MetricDashboardServiceShape = {
     ) => Effect.Effect<
         ObservabilityDashboard,
         StorageFailure | ObservabilityDashboardInvalidError,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
     readonly update: (
         id: string,
@@ -270,14 +269,14 @@ export type MetricDashboardServiceShape = {
         | StorageFailure
         | ObservabilityDashboardInvalidError
         | ObservabilityDashboardNotFoundError,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
     readonly delete: (
         id: string
     ) => Effect.Effect<
         { readonly deleted: true },
         StorageFailure | ObservabilityDashboardNotFoundError,
-        MetricStoreRepository | DatabasePort
+        MetricStoreRepository | ServiceClients | PlatformSecret
     >
 }
 

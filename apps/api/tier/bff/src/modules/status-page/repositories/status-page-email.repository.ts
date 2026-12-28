@@ -1,9 +1,6 @@
 import { Effect } from 'effect'
 
-import {
-    resolveSmtpConfig,
-    sendSmtpMail,
-} from '@deployer/shared/core/modules/notifications/index'
+import { resolveSmtpConfig, sendSmtpMail } from '@deployer/shared/core/modules/notifications/channels/smtp/smtp'
 
 import type { StatusPageEmailSender } from '../status-page.port'
 

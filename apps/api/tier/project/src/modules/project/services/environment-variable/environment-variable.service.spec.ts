@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
-import { ProjectConflict, ProjectInvalid } from '../../domain/project/project.errors'
+import {
+    ProjectConflict,
+    ProjectInvalid,
+} from '../../domain/project/project.errors'
 import { EnvironmentVariableStore } from '../../repositories/environment-variable.repository'
 import { ProjectStore } from '../../repositories/project.repository'
 import { VariableGroupStore } from '../../repositories/variable-group.repository'
@@ -93,7 +95,6 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
             | ProjectStore
             | VariableGroupStore
             | DatabasePort
-            | ProjectDb
         >
     ) =>
         Effect.runPromise<A, E>(
@@ -111,8 +112,7 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
                     groups as unknown as typeof VariableGroupStore.live
                 ),
                 // Named only by the shapes' types; the stores are faked here.
-                Effect.provideService(DatabasePort, { db: {} as never }),
-                Effect.provideService(ProjectDb, {} as never)
+                Effect.provideService(DatabasePort, { db: {} as never })
             )
         )
 

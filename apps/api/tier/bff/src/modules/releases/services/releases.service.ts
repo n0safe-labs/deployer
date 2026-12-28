@@ -515,7 +515,7 @@ class ReleasesServiceImpl {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
 
             const run = yield* deployments.findById({ params: { id } })
             if (run === null) {
@@ -702,7 +702,7 @@ class ReleasesServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const page = yield* deployments.getLogs({
                 params: { id },
                 query: {
@@ -756,7 +756,7 @@ class ReleasesServiceImpl {
     diagnose(id: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
 
             const run = yield* deployments.findById({ params: { id } })
             if (run === null) {
@@ -831,7 +831,7 @@ class ReleasesServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const events = yield* deployments.stream({
                 params: { id },
                 query: {
@@ -906,7 +906,7 @@ class ReleasesServiceImpl {
     downloadLogs(id: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const file = yield* deployments.downloadLogs({
                 params: { id },
                 query: {},
@@ -934,7 +934,7 @@ class ReleasesServiceImpl {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
 
             const service = yield* reads.findService(input.serviceId)
             if (service === null) {
@@ -978,7 +978,7 @@ class ReleasesServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const resolved = yield* deployments.dryRun({
                 serviceId: input.serviceId,
                 ...(input.environmentId === undefined
@@ -1001,7 +1001,7 @@ class ReleasesServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const done =
                 action === 'promote'
                     ? yield* deployments.canaryPromote({
@@ -1037,7 +1037,7 @@ class ReleasesServiceImpl {
     cancel(id: string, reason: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const done = yield* deployments.cancel({
                 params: { id },
                 body: reason === undefined ? {} : { reason },
@@ -1050,7 +1050,7 @@ class ReleasesServiceImpl {
     retry(id: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const done = yield* deployments.retry({ params: { id } })
             const result: ReleaseStarted = {
                 id: done.retryDeploymentId,
@@ -1063,7 +1063,7 @@ class ReleasesServiceImpl {
     rollback(id: string, targetId: string, reason: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const done = yield* deployments.rollback({
                 params: { id },
                 body: {
@@ -1088,7 +1088,7 @@ class ReleasesServiceImpl {
     replay(id: string, reason: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const actions = clients.effectFor(
+            const actions = clients.bindEffect(
                 'runtime',
                 deploymentReleaseActionsRouter
             )
@@ -1112,7 +1112,7 @@ class ReleasesServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const actions = clients.effectFor(
+            const actions = clients.bindEffect(
                 'runtime',
                 deploymentReleaseActionsRouter
             )
@@ -1144,7 +1144,7 @@ class ReleasesServiceImpl {
         return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
-            const actions = clients.effectFor(
+            const actions = clients.bindEffect(
                 'runtime',
                 deploymentReleaseActionsRouter
             )
@@ -1244,7 +1244,7 @@ class ReleasesServiceImpl {
     promote(id: string, environmentId: string, note: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const done = yield* deployments.promote({
                 params: { id },
                 body: {
@@ -1263,7 +1263,7 @@ class ReleasesServiceImpl {
     approve(id: string, comment: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const decided = yield* deployments.approve({
                 params: { id },
                 body: comment === undefined ? {} : { comment },
@@ -1280,7 +1280,7 @@ class ReleasesServiceImpl {
     reject(id: string, reason: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const decided = yield* deployments.reject({
                 params: { id },
                 body: { reason },
@@ -1304,7 +1304,7 @@ class ReleasesServiceImpl {
     breakGlass(id: string, reason: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const decided = yield* deployments.breakGlass({
                 params: { id },
                 body: { reason },
@@ -1321,7 +1321,7 @@ class ReleasesServiceImpl {
     probe(id: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const probe = yield* deployments.probeHealth({
                 params: { id },
             })
@@ -1343,7 +1343,7 @@ class ReleasesServiceImpl {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const sections: Section[] = []
 
             // The runtime tier refuses an UNSCOPED approvals query ("scoped to a project or a service"),
@@ -1430,7 +1430,7 @@ class ReleasesServiceImpl {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const notChecked: ReleaseQueueSource[] = []
             const denied: ReleaseQueueSource[] = []
 
@@ -1625,7 +1625,7 @@ class ReleasesServiceImpl {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const notChecked: ReleaseQueueDeadLetterSource[] = []
             const denied: ReleaseQueueDeadLetterSource[] = []
 
@@ -1741,7 +1741,7 @@ class ReleasesServiceImpl {
     queueReplayDeadLetter(deadLetterJobId: string, reason: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const done = yield* deployments.queueReplayDeadLetterJob({
                 deadLetterJobId,
                 ...(reason === undefined ? {} : { reason }),
@@ -1761,7 +1761,7 @@ class ReleasesServiceImpl {
     readReleasePolicy(projectId: string, serviceId: string) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const projects = clients.effectFor(
+            const projects = clients.bindEffect(
                 'project',
                 projectServiceContract
             )
@@ -1779,7 +1779,7 @@ class ReleasesServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
-            const projects = clients.effectFor(
+            const projects = clients.bindEffect(
                 'project',
                 projectServiceContract
             )

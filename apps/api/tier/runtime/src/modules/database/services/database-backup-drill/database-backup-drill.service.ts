@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { Context, Effect, Result } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import type {
@@ -11,14 +13,14 @@ import type {
     DatabaseBackupDrillResult,
     DatabaseBackupExecutionDetail,
 } from '@deployer/runtime-contracts'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import { backupChecksum, openBackup } from '../../backup/backup.rules'
+import { loadBackupKeys } from '../../backup/backup-keys'
+import { backupChecksum, openBackupWithKeys } from '../../backup/backup.rules'
 import {
     managedDatabaseDrillDatabase,
     parseManagedDatabaseDrillProbe,
@@ -28,10 +30,8 @@ import {
     type ManagedDatabaseDrillEngine,
 } from '../../managed-database-drill/managed-database-drill.rules'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
-
 import { databaseBackupRoot } from '../database-backup.service'
 import { ManagedDatabaseService } from '../managed-database/managed-database.service'
-import { fromAbortable } from '@n0safe-labs/effect-core'
 
 export type DatabaseBackupDrillServiceShape = DatabaseBackupDrillServiceImpl
 
@@ -302,24 +302,16 @@ export class DatabaseBackupDrillServiceImpl {
                 )
             }
 
-            const secretService = yield* PlatformSecret
-            const secret = yield* secretService.get().pipe(
-                Effect.mapError(
-                    (cause) =>
-                        new RuntimeConflict({
-                            reason: `The platform secret is unavailable: ${reasonOf(cause)}`,
-                        })
-                )
-            )
-            if (secret === null || secret.length === 0) {
+            const keys = yield* loadBackupKeys()
+            if (keys.accepted.length === 0) {
                 return yield* Effect.fail(
                     new RuntimeConflict({
-                        reason: 'The platform secret is unavailable; the artifact cannot be decrypted for a drill',
+                        reason: 'The backup purpose secret is unavailable; the artifact cannot be decrypted for a drill',
                     })
                 )
             }
             const plaintext = yield* Effect.try({
-                try: () => openBackup(sealed, secret),
+                try: () => openBackupWithKeys(sealed, keys.accepted),
                 catch: (cause) =>
                     new RuntimeConflict({
                         reason: `The artifact could not be decrypted: ${reasonOf(cause)}`,

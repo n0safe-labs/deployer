@@ -1,7 +1,5 @@
 import { isIP } from 'node:net'
 
-import type { SupervisedRoute } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
-
 /**
  * Turning published routes into probe targets.
  *
@@ -22,12 +20,6 @@ export type StatusCheckTarget = {
     readonly host: string
     readonly path: string | null
     readonly url: string
-}
-
-/** The deployment fact the resolver needs: a container name and the service that owns it. */
-export type StatusCheckDeployment = {
-    readonly containerName: string
-    readonly serviceId: string
 }
 
 export const NO_PUBLISHED_ROUTE_REASON =
@@ -100,58 +92,4 @@ export function buildProbeTarget(
         path,
         url: `https://${normalizedHost}${path ?? '/'}`,
     }
-}
-
-function targetContainerNames(route: SupervisedRoute): string[] {
-    switch (route.target.kind) {
-        case 'container':
-            return [route.target.name]
-        case 'weighted':
-            return route.target.servers.map((server) => server.name)
-        case 'api':
-        case 'url':
-            return []
-    }
-}
-
-/**
- * One route per service, from routes and the deployment rows that bind a container to
- * its service.
- *
- * `deployments` is newest-first; the first row naming a container wins, which is the
- * same "newest successful deployment" rule the route source used to choose the target.
- * A service whose only routes are internal or URL-backed simply does not appear.
- */
-export function resolveStatusCheckTargets(
-    routes: readonly SupervisedRoute[],
-    deployments: readonly StatusCheckDeployment[]
-): Map<string, StatusCheckTarget> {
-    const serviceByContainer = new Map<string, string>()
-    for (const deployment of deployments) {
-        const container = deployment.containerName.trim()
-        if (container === '' || serviceByContainer.has(container)) continue
-        serviceByContainer.set(container, deployment.serviceId)
-    }
-
-    const targets = new Map<string, StatusCheckTarget>()
-    for (const route of routes) {
-        if (route.source !== 'custom-domain') continue
-        if (route.visibility !== 'public') continue
-        if (route.hosts.length === 0) continue
-        const serviceIds = new Set<string>()
-        for (const container of targetContainerNames(route)) {
-            const serviceId = serviceByContainer.get(container)
-            if (serviceId !== undefined) serviceIds.add(serviceId)
-        }
-        if (serviceIds.size === 0) continue
-        const host = route.hosts[0]
-        if (host === undefined) continue
-        const target = buildProbeTarget(host, route.basePath ?? null)
-        if (target === null) continue
-        for (const serviceId of serviceIds) {
-            if (targets.has(serviceId)) continue
-            targets.set(serviceId, { serviceId, ...target })
-        }
-    }
-    return targets
 }

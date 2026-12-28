@@ -9,7 +9,7 @@ import {
     notificationPreferences,
 } from '@deployer/schema/global/platform/notifications'
 
-import { DatabasePort, storage, type StorageFailure } from '../database/storage'
+import { DatabasePort, storage, StorageFailure } from '../database/storage'
 
 import { USER_EMAIL_CHANNEL_PREFIX } from './channel-config'
 import { evaluateMaintenance } from './maintenance-rules/maintenance-rules'
@@ -225,12 +225,14 @@ export class NotificationControlRepository extends Context.Service<
         getPreferences(
             userId: string
         ): ReturnType<NotificationControlRepositoryShape['getPreferences']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(notificationPreferences)
-                    .where(eq(notificationPreferences.userId, userId))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationPreferences)
+                        .where(eq(notificationPreferences.userId, userId))
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -238,12 +240,14 @@ export class NotificationControlRepository extends Context.Service<
         findUserEmail(
             userId: string
         ): ReturnType<NotificationControlRepositoryShape['findUserEmail']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select({ email: user.email })
-                    .from(user)
-                    .where(eq(user.id, userId))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select({ email: user.email })
+                        .from(user)
+                        .where(eq(user.id, userId))
+                        .limit(1)
+                )
                 return row?.email ?? null
             })
         }
@@ -253,7 +257,7 @@ export class NotificationControlRepository extends Context.Service<
             patch: NotificationPreferencePatch,
             at: Date = new Date()
         ): ReturnType<NotificationControlRepositoryShape['upsertPreferences']> {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 const values: Partial<
                     typeof notificationPreferences.$inferInsert
                 > = {
@@ -283,20 +287,24 @@ export class NotificationControlRepository extends Context.Service<
                 if (patch.digestHour !== undefined)
                     values.digestHour = patch.digestHour
 
-                const [row] = await this.database.db
-                    .insert(notificationPreferences)
-                    .values(
-                        values as unknown as typeof notificationPreferences.$inferInsert
-                    )
-                    .onConflictDoUpdate({
-                        target: notificationPreferences.userId,
-                        set: values,
-                    })
-                    .returning()
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(notificationPreferences)
+                        .values(
+                            values as unknown as typeof notificationPreferences.$inferInsert
+                        )
+                        .onConflictDoUpdate({
+                            target: notificationPreferences.userId,
+                            set: values,
+                        })
+                        .returning()
+                )
                 if (row === undefined)
-                    throw new Error(
-                        'notification preference upsert returned no row'
-                    )
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'notification preference upsert returned no row'
+                        ),
+                    })
                 return row
             })
         }
@@ -320,12 +328,14 @@ export class NotificationControlRepository extends Context.Service<
         ): ReturnType<
             NotificationControlRepositoryShape['findMaintenanceWindow']
         > {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(maintenanceWindows)
-                    .where(eq(maintenanceWindows.id, id))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(maintenanceWindows)
+                        .where(eq(maintenanceWindows.id, id))
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -335,31 +345,37 @@ export class NotificationControlRepository extends Context.Service<
         ): ReturnType<
             NotificationControlRepositoryShape['createMaintenanceWindow']
         > {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .insert(maintenanceWindows)
-                    .values({
-                        name: input.name,
-                        scope: input.scope,
-                        projectId: input.projectId,
-                        serviceId: input.serviceId,
-                        nodeId: input.nodeId,
-                        scheduleKind: input.scheduleKind,
-                        startsAt: input.startsAt,
-                        endsAt: input.endsAt,
-                        days: [...input.days],
-                        fromTime: input.from,
-                        toTime: input.to,
-                        timezone: input.timezone,
-                        suppressNotifications: input.suppressNotifications,
-                        deploymentAction: input.deploymentAction,
-                        enabled: input.enabled,
-                        reason: input.reason,
-                        createdBy: input.createdBy,
-                    })
-                    .returning()
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(maintenanceWindows)
+                        .values({
+                            name: input.name,
+                            scope: input.scope,
+                            projectId: input.projectId,
+                            serviceId: input.serviceId,
+                            nodeId: input.nodeId,
+                            scheduleKind: input.scheduleKind,
+                            startsAt: input.startsAt,
+                            endsAt: input.endsAt,
+                            days: [...input.days],
+                            fromTime: input.from,
+                            toTime: input.to,
+                            timezone: input.timezone,
+                            suppressNotifications: input.suppressNotifications,
+                            deploymentAction: input.deploymentAction,
+                            enabled: input.enabled,
+                            reason: input.reason,
+                            createdBy: input.createdBy,
+                        })
+                        .returning()
+                )
                 if (row === undefined)
-                    throw new Error('maintenance window insert returned no row')
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'maintenance window insert returned no row'
+                        ),
+                    })
                 return row
             })
         }
@@ -371,7 +387,7 @@ export class NotificationControlRepository extends Context.Service<
         ): ReturnType<
             NotificationControlRepositoryShape['updateMaintenanceWindow']
         > {
-            return storage(this.database, async () => {
+            return Effect.gen({ self: this }, function* () {
                 const values: Record<string, unknown> = { updatedAt: at }
                 if (patch.name !== undefined) values.name = patch.name
                 if (patch.scope !== undefined) values.scope = patch.scope
@@ -397,11 +413,13 @@ export class NotificationControlRepository extends Context.Service<
                 if (patch.enabled !== undefined) values.enabled = patch.enabled
                 if (patch.reason !== undefined) values.reason = patch.reason
 
-                const [row] = await this.database.db
-                    .update(maintenanceWindows)
-                    .set(values)
-                    .where(eq(maintenanceWindows.id, id))
-                    .returning()
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .update(maintenanceWindows)
+                        .set(values)
+                        .where(eq(maintenanceWindows.id, id))
+                        .returning()
+                )
                 return row ?? null
             })
         }
@@ -411,11 +429,13 @@ export class NotificationControlRepository extends Context.Service<
         ): ReturnType<
             NotificationControlRepositoryShape['deleteMaintenanceWindow']
         > {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .delete(maintenanceWindows)
-                    .where(eq(maintenanceWindows.id, id))
-                    .returning({ id: maintenanceWindows.id })
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .delete(maintenanceWindows)
+                        .where(eq(maintenanceWindows.id, id))
+                        .returning({ id: maintenanceWindows.id })
+                )
                 return rows.length > 0
             })
         }
@@ -446,41 +466,45 @@ export class NotificationControlRepository extends Context.Service<
         }): ReturnType<
             NotificationControlRepositoryShape['resolvePreferenceTargets']
         > {
-            return storage(this.database, async () => {
-                const rows = await this.database.db
-                    .select({
-                        id: notificationPreferences.id,
-                        userId: notificationPreferences.userId,
-                        enabled: notificationPreferences.enabled,
-                        emailEnabled: notificationPreferences.emailEnabled,
-                        eventTypes: notificationPreferences.eventTypes,
-                        minSeverity: notificationPreferences.minSeverity,
-                        quietHoursEnabled:
-                            notificationPreferences.quietHoursEnabled,
-                        quietHoursStart:
-                            notificationPreferences.quietHoursStart,
-                        quietHoursEnd: notificationPreferences.quietHoursEnd,
-                        quietHoursTimezone:
-                            notificationPreferences.quietHoursTimezone,
-                        quietHoursAllowCritical:
-                            notificationPreferences.quietHoursAllowCritical,
-                        digestCadence: notificationPreferences.digestCadence,
-                        digestHour: notificationPreferences.digestHour,
-                        createdAt: notificationPreferences.createdAt,
-                        updatedAt: notificationPreferences.updatedAt,
-                        email: user.email,
-                    })
-                    .from(notificationPreferences)
-                    .innerJoin(
-                        user,
-                        eq(user.id, notificationPreferences.userId)
-                    )
-                    .where(
-                        and(
-                            eq(notificationPreferences.enabled, true),
-                            eq(notificationPreferences.emailEnabled, true)
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            id: notificationPreferences.id,
+                            userId: notificationPreferences.userId,
+                            enabled: notificationPreferences.enabled,
+                            emailEnabled: notificationPreferences.emailEnabled,
+                            eventTypes: notificationPreferences.eventTypes,
+                            minSeverity: notificationPreferences.minSeverity,
+                            quietHoursEnabled:
+                                notificationPreferences.quietHoursEnabled,
+                            quietHoursStart:
+                                notificationPreferences.quietHoursStart,
+                            quietHoursEnd:
+                                notificationPreferences.quietHoursEnd,
+                            quietHoursTimezone:
+                                notificationPreferences.quietHoursTimezone,
+                            quietHoursAllowCritical:
+                                notificationPreferences.quietHoursAllowCritical,
+                            digestCadence:
+                                notificationPreferences.digestCadence,
+                            digestHour: notificationPreferences.digestHour,
+                            createdAt: notificationPreferences.createdAt,
+                            updatedAt: notificationPreferences.updatedAt,
+                            email: user.email,
+                        })
+                        .from(notificationPreferences)
+                        .innerJoin(
+                            user,
+                            eq(user.id, notificationPreferences.userId)
                         )
-                    )
+                        .where(
+                            and(
+                                eq(notificationPreferences.enabled, true),
+                                eq(notificationPreferences.emailEnabled, true)
+                            )
+                        )
+                )
 
                 const targets: PreferenceTarget[] = []
                 for (const row of rows) {
@@ -496,7 +520,7 @@ export class NotificationControlRepository extends Context.Service<
                         input.at
                     )
                     if (plan === null) continue
-                    const channel = await this.ensureUserChannel(
+                    const channel = yield* this.ensureUserChannel(
                         row.userId,
                         email,
                         input.at
@@ -520,86 +544,98 @@ export class NotificationControlRepository extends Context.Service<
          * it. Updating the recipient here means changing an account's email address
          * changes where the next alert goes without an operator editing a channel.
          */
-        private async ensureUserChannel(
+        private ensureUserChannel(
             userId: string,
             email: string,
             at: Date
-        ): Promise<NotificationChannelRow> {
-            const name = userEmailChannelName(userId)
-            const [existing] = await this.database.db
-                .select()
-                .from(notificationChannels)
-                .where(eq(notificationChannels.name, name))
-                .limit(1)
-            if (existing !== undefined) {
-                const recipients = existing.config.recipients ?? []
-                if (
-                    existing.kind === 'email' &&
-                    existing.target === null &&
-                    existing.enabled &&
-                    recipients.length === 1 &&
-                    recipients[0]?.toLowerCase() === email.toLowerCase()
+        ): Effect.Effect<NotificationChannelRow, StorageFailure> {
+            return Effect.gen({ self: this }, function* () {
+                const name = userEmailChannelName(userId)
+                const [existing] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationChannels)
+                        .where(eq(notificationChannels.name, name))
+                        .limit(1)
                 )
-                    return existing
-                const [updated] = await this.database.db
-                    .update(notificationChannels)
-                    .set({
-                        kind: 'email',
-                        target: null,
-                        config: { recipients: [email] },
-                        eventTypes: [],
-                        enabled: true,
-                        updatedAt: at,
-                    })
-                    .where(eq(notificationChannels.id, existing.id))
-                    .returning()
-                if (updated !== undefined) return updated
-                return { ...existing, config: { recipients: [email] } }
-            }
+                if (existing !== undefined) {
+                    const recipients = existing.config.recipients ?? []
+                    if (
+                        existing.kind === 'email' &&
+                        existing.target === null &&
+                        existing.enabled &&
+                        recipients.length === 1 &&
+                        recipients[0]?.toLowerCase() === email.toLowerCase()
+                    )
+                        return existing
+                    const [updated] = yield* storage(this.database, (db) =>
+                        db
+                            .update(notificationChannels)
+                            .set({
+                                kind: 'email',
+                                target: null,
+                                config: { recipients: [email] },
+                                eventTypes: [],
+                                enabled: true,
+                                updatedAt: at,
+                            })
+                            .where(eq(notificationChannels.id, existing.id))
+                            .returning()
+                    )
+                    if (updated !== undefined) return updated
+                    return { ...existing, config: { recipients: [email] } }
+                }
 
-            const [created] = await this.database.db
-                .insert(notificationChannels)
-                .values({
-                    scope: 'platform',
-                    projectId: null,
-                    kind: 'email',
-                    name,
-                    target: null,
-                    signingSecret: null,
-                    secrets: null,
-                    config: { recipients: [email] },
-                    eventTypes: [],
-                    enabled: true,
-                })
-                .returning()
-            if (created === undefined)
-                throw new Error(
-                    'personal notification channel insert returned no row'
+                const [created] = yield* storage(this.database, (db) =>
+                    db
+                        .insert(notificationChannels)
+                        .values({
+                            scope: 'platform',
+                            projectId: null,
+                            kind: 'email',
+                            name,
+                            target: null,
+                            signingSecret: null,
+                            secrets: null,
+                            config: { recipients: [email] },
+                            eventTypes: [],
+                            enabled: true,
+                        })
+                        .returning()
                 )
-            return created
+                if (created === undefined)
+                    return yield* new StorageFailure({
+                        cause: new Error(
+                            'personal notification channel insert returned no row'
+                        ),
+                    })
+                return created
+            })
         }
 
         enqueueDigest(
             input: DigestEnqueueInput
         ): ReturnType<NotificationControlRepositoryShape['enqueueDigest']> {
-            return storage(this.database, async () => {
-                await this.database.db
-                    .insert(notificationDigestQueue)
-                    .values({
-                        userId: input.userId,
-                        channelId: input.channelId,
-                        eventId: input.message.eventId,
-                        eventType: input.message.eventType,
-                        severity: input.message.severity,
-                        title: input.message.title,
-                        body: input.message.body,
-                        resourceKey: input.message.resourceKey,
-                        projectId: input.message.projectId,
-                        link: input.message.link,
-                        occurredAt: new Date(input.message.occurredAt),
-                        dueAt: input.dueAt,
-                    })
-                    .onConflictDoNothing()
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .insert(notificationDigestQueue)
+                        .values({
+                            userId: input.userId,
+                            channelId: input.channelId,
+                            eventId: input.message.eventId,
+                            eventType: input.message.eventType,
+                            severity: input.message.severity,
+                            title: input.message.title,
+                            body: input.message.body,
+                            resourceKey: input.message.resourceKey,
+                            projectId: input.message.projectId,
+                            link: input.message.link,
+                            occurredAt: new Date(input.message.occurredAt),
+                            dueAt: input.dueAt,
+                        })
+                        .onConflictDoNothing()
+                )
             })
         }
 
@@ -625,12 +661,14 @@ export class NotificationControlRepository extends Context.Service<
         findChannel(
             id: string
         ): ReturnType<NotificationControlRepositoryShape['findChannel']> {
-            return storage(this.database, async () => {
-                const [row] = await this.database.db
-                    .select()
-                    .from(notificationChannels)
-                    .where(eq(notificationChannels.id, id))
-                    .limit(1)
+            return Effect.gen({ self: this }, function* () {
+                const [row] = yield* storage(this.database, (db) =>
+                    db
+                        .select()
+                        .from(notificationChannels)
+                        .where(eq(notificationChannels.id, id))
+                        .limit(1)
+                )
                 return row ?? null
             })
         }
@@ -642,16 +680,18 @@ export class NotificationControlRepository extends Context.Service<
             NotificationControlRepositoryShape['markDigestDelivered']
         > {
             if (ids.length === 0) return Effect.void
-            return storage(this.database, async () => {
-                await this.database.db
-                    .update(notificationDigestQueue)
-                    .set({
-                        status: 'delivered',
-                        deliveredAt: at,
-                        lastError: null,
-                        attempts: sql`${notificationDigestQueue.attempts} + 1`,
-                    })
-                    .where(inArray(notificationDigestQueue.id, [...ids]))
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationDigestQueue)
+                        .set({
+                            status: 'delivered',
+                            deliveredAt: at,
+                            lastError: null,
+                            attempts: sql`${notificationDigestQueue.attempts} + 1`,
+                        })
+                        .where(inArray(notificationDigestQueue.id, [...ids]))
+                )
             })
         }
 
@@ -661,15 +701,17 @@ export class NotificationControlRepository extends Context.Service<
             dueAt: Date
         ): ReturnType<NotificationControlRepositoryShape['bumpDigestAttempt']> {
             if (ids.length === 0) return Effect.void
-            return storage(this.database, async () => {
-                await this.database.db
-                    .update(notificationDigestQueue)
-                    .set({
-                        attempts: sql`${notificationDigestQueue.attempts} + 1`,
-                        lastError: error.slice(0, 1000),
-                        dueAt,
-                    })
-                    .where(inArray(notificationDigestQueue.id, [...ids]))
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationDigestQueue)
+                        .set({
+                            attempts: sql`${notificationDigestQueue.attempts} + 1`,
+                            lastError: error.slice(0, 1000),
+                            dueAt,
+                        })
+                        .where(inArray(notificationDigestQueue.id, [...ids]))
+                )
             })
         }
 
@@ -678,15 +720,17 @@ export class NotificationControlRepository extends Context.Service<
             error: string
         ): ReturnType<NotificationControlRepositoryShape['markDigestFailed']> {
             if (ids.length === 0) return Effect.void
-            return storage(this.database, async () => {
-                await this.database.db
-                    .update(notificationDigestQueue)
-                    .set({
-                        status: 'failed',
-                        lastError: error.slice(0, 1000),
-                        attempts: sql`${notificationDigestQueue.attempts} + 1`,
-                    })
-                    .where(inArray(notificationDigestQueue.id, [...ids]))
+            return Effect.gen({ self: this }, function* () {
+                yield* storage(this.database, (db) =>
+                    db
+                        .update(notificationDigestQueue)
+                        .set({
+                            status: 'failed',
+                            lastError: error.slice(0, 1000),
+                            attempts: sql`${notificationDigestQueue.attempts} + 1`,
+                        })
+                        .where(inArray(notificationDigestQueue.id, [...ids]))
+                )
             })
         }
     }

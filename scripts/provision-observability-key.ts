@@ -31,24 +31,32 @@
  * permission set, and an empty map would deny every capability.
  *
  * Dry run by default. `--apply` writes the row and prints the raw key ONCE, plus the exact
- * `.env.local` line. It refuses to run with `NODE_ENV=production`.
+ * `.env.local` line. When an enabled `observability-background` row already exists, the script refuses
+ * by default; pass `--replace` (alias `--rotate`) with `--apply` to disable/revoke the existing rows
+ * and insert the new key in one transaction (rows are never deleted). It refuses to run with
+ * `NODE_ENV=production` and never edits `.env.local` itself.
  *
  *   bun run scripts/provision-observability-key.ts
  *   bun run scripts/provision-observability-key.ts --apply
- *   DATABASE_URL=postgres://… bun run scripts/provision-observability-key.ts --apply
+ *   bun run scripts/provision-observability-key.ts --apply --replace
+ *   bun run scripts/provision-observability-key.ts --database-url postgres://… --apply
+ *   SERVICE_DB_IDENTITY_URL=postgres://… bun run scripts/provision-observability-key.ts --apply
  *   bun run scripts/provision-observability-key.ts --owner-email owner@example.com --apply
  *
- * When run inside a tier container, the `MANAGED_GLOBAL_DB_*` variables the compose stack already sets
- * supply the connection URL; no password is written to a command line or a tracked file.
+ * The key lives in `identity_db`. An explicit `--database-url` wins; otherwise
+ * `SERVICE_DB_IDENTITY_URL` is used, else the URL is resolved for the identity role from
+ * `SERVICE_DB_IDENTITY_PASSWORD` and the `MANAGED_GLOBAL_DB_*` server parts. It never falls back to the
+ * global ops database. No password is written to a command line or a tracked file.
  */
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 
+import { layer as pgClientLayer } from '@effect/sql-pg/PgClient'
+import * as PgDrizzle from 'drizzle-orm/effect-postgres'
 import { eq } from 'drizzle-orm'
-import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { Pool } from 'pg'
+import { Effect, Redacted } from 'effect'
 
 import { SYSTEM_ROLES_TABLE, platformRoleRank } from '@deployer/auth/authz'
-import { resolveManagedGlobalDbUrl, type ManagedGlobalDbEnv } from '@deployer/env'
+import { resolveServiceDbUrl, type ManagedGlobalDbEnv } from '@deployer/env'
 import { apikey, user } from '@deployer/schema/global/identity/index'
 
 /** The one row this script owns; a second run refuses instead of minting a duplicate secret. */
@@ -65,6 +73,7 @@ type Options = {
     readonly apply: boolean
     readonly databaseUrl?: string
     readonly ownerEmail?: string
+    readonly replace: boolean
 }
 
 type Owner = {
@@ -78,12 +87,17 @@ function parseArgs(argv: readonly string[]): Options {
     let apply = false
     let databaseUrl: string | undefined
     let ownerEmail: string | undefined
+    let replace = false
 
     for (let index = 0; index < argv.length; index += 1) {
         const argument = argv[index]
         switch (argument) {
             case '--apply':
                 apply = true
+                break
+            case '--replace':
+            case '--rotate':
+                replace = true
                 break
             case '--database-url': {
                 const value = argv[index + 1]
@@ -105,11 +119,11 @@ function parseArgs(argv: readonly string[]): Options {
             }
             default:
                 throw new Error(
-                    `unknown argument "${argument ?? ''}"; use --apply, --database-url <url> or --owner-email <email>`
+                    `unknown argument "${argument ?? ''}"; use --apply, --replace (or --rotate), --database-url <url> or --owner-email <email>`
                 )
         }
     }
-    return { apply, databaseUrl, ownerEmail }
+    return { apply, databaseUrl, ownerEmail, replace }
 }
 
 /**
@@ -160,13 +174,10 @@ function statementOfPermissions(
     return statement
 }
 
-/** The connection URL the API tier itself would use, from the same resolver. */
+/** The identity_db connection URL, from the same resolver the identity service uses. */
 function databaseUrlOf(options: Options): string {
-    const explicit =
-        options.databaseUrl ??
-        process.env.DATABASE_URL ??
-        process.env.GLOBAL_DATABASE_URL
-    if (explicit !== undefined && explicit.trim() !== '') return explicit.trim()
+    const explicit = options.databaseUrl?.trim()
+    if (explicit !== undefined && explicit !== '') return explicit
 
     const managed: ManagedGlobalDbEnv = {
         enabled: process.env.MANAGED_GLOBAL_DB_ENABLED === 'true',
@@ -178,54 +189,66 @@ function databaseUrlOf(options: Options): string {
         name: process.env.MANAGED_GLOBAL_DB_NAME ?? 'deployer',
         image: process.env.MANAGED_GLOBAL_DB_IMAGE ?? 'postgres:16-alpine',
     }
-    if (managed.password !== undefined && managed.password !== '') {
-        return resolveManagedGlobalDbUrl(managed)
+    try {
+        return resolveServiceDbUrl('identity', process.env, managed)
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        throw new Error(
+            `no identity_db URL: pass --database-url, set SERVICE_DB_IDENTITY_URL, or set SERVICE_DB_IDENTITY_PASSWORD with MANAGED_GLOBAL_DB_* (${detail}); the global ops database is not a fallback`
+        )
     }
-    throw new Error(
-        'no database URL: pass --database-url, set DATABASE_URL/GLOBAL_DATABASE_URL, or set MANAGED_GLOBAL_DB_PASSWORD (the compose stack already does)'
-    )
 }
 
 /** The administrator who owns the key; never a newly invented account. */
-async function resolveOwner(
-    database: NodePgDatabase,
+function resolveOwner(
+    database: PgDrizzle.EffectPgDatabase,
     requestedEmail: string | undefined
-): Promise<Owner> {
-    const email = requestedEmail ?? process.env.DEFAULT_ADMIN_EMAIL?.trim()
-    if (email !== undefined && email !== '') {
-        const [account] = await database
+): Effect.Effect<Owner, Error> {
+    return Effect.gen(function* () {
+        const email = requestedEmail ?? process.env.DEFAULT_ADMIN_EMAIL?.trim()
+        if (email !== undefined && email !== '') {
+            const [account] = yield* database
+                .select({ id: user.id, email: user.email, role: user.role })
+                .from(user)
+                .where(eq(user.email, email.toLowerCase()))
+                .limit(1)
+            if (account === undefined) {
+                return yield* Effect.fail(
+                    new Error(
+                        `no account with email ${email}; create it through setup or pass --owner-email`
+                    )
+                )
+            }
+            return account
+        }
+
+        const admins = yield* database
             .select({ id: user.id, email: user.email, role: user.role })
             .from(user)
-            .where(eq(user.email, email.toLowerCase()))
-            .limit(1)
-        if (account === undefined) {
-            throw new Error(
-                `no account with email ${email}; create it through setup or pass --owner-email`
+            .where(eq(user.role, 'superAdmin'))
+            .limit(2)
+        if (admins.length === 0) {
+            return yield* Effect.fail(
+                new Error(
+                    'no superAdmin account to own the key; set DEFAULT_ADMIN_EMAIL or pass --owner-email'
+                )
             )
         }
-        return account
-    }
-
-    const admins = await database
-        .select({ id: user.id, email: user.email, role: user.role })
-        .from(user)
-        .where(eq(user.role, 'superAdmin'))
-        .limit(2)
-    if (admins.length === 0) {
-        throw new Error(
-            'no superAdmin account to own the key; set DEFAULT_ADMIN_EMAIL or pass --owner-email'
-        )
-    }
-    if (admins.length > 1) {
-        throw new Error(
-            'several superAdmin accounts; pass --owner-email (or set DEFAULT_ADMIN_EMAIL) to choose the owner'
-        )
-    }
-    const [admin] = admins
-    if (admin === undefined) {
-        throw new Error('no superAdmin account to own the key')
-    }
-    return admin
+        if (admins.length > 1) {
+            return yield* Effect.fail(
+                new Error(
+                    'several superAdmin accounts; pass --owner-email (or set DEFAULT_ADMIN_EMAIL) to choose the owner'
+                )
+            )
+        }
+        const [admin] = admins
+        if (admin === undefined) {
+            return yield* Effect.fail(
+                new Error('no superAdmin account to own the key')
+            )
+        }
+        return admin
+    })
 }
 
 async function main(): Promise<void> {
@@ -238,20 +261,23 @@ async function main(): Promise<void> {
     const options = parseArgs(process.argv.slice(2))
     const role = SYSTEM_ROLES_TABLE[KEY_ROLE]
     if (role === undefined) {
-        throw new Error(`the authz catalogue does not declare the "${KEY_ROLE}" role`)
+        throw new Error(
+            `the authz catalogue does not declare the "${KEY_ROLE}" role`
+        )
     }
 
-    const pool = new Pool({ connectionString: databaseUrlOf(options) })
-    const database = drizzle({ client: pool })
-    try {
-        const owner = await resolveOwner(database, options.ownerEmail)
+    const program = Effect.gen(function* () {
+        const database = yield* PgDrizzle.makeWithDefaults()
+        const owner = yield* resolveOwner(database, options.ownerEmail)
         if (platformRoleRank(owner.role) < platformRoleRank(KEY_ROLE)) {
-            throw new Error(
-                `the owner ${owner.email} holds "${owner.role ?? 'none'}", which cannot lend a "${KEY_ROLE}" key; use an operator, admin or superAdmin account`
+            return yield* Effect.fail(
+                new Error(
+                    `the owner ${owner.email} holds "${owner.role ?? 'none'}", which cannot lend a "${KEY_ROLE}" key; use an operator, admin or superAdmin account`
+                )
             )
         }
 
-        const named = await database
+        const named = yield* database
             .select({
                 id: apikey.id,
                 start: apikey.start,
@@ -261,9 +287,11 @@ async function main(): Promise<void> {
             .where(eq(apikey.name, KEY_NAME))
             .limit(10)
         const existing = named.find((row) => row.enabled !== false)
-        if (existing !== undefined) {
-            throw new Error(
-                `an enabled "${KEY_NAME}" key already exists (${existing.id}, starts ${existing.start ?? '?'}); revoke it before provisioning another so the evaluator has one identity`
+        if (existing !== undefined && !options.replace) {
+            return yield* Effect.fail(
+                new Error(
+                    `an enabled "${KEY_NAME}" key already exists (${existing.id}, starts ${existing.start ?? '?'}); re-run with --replace (or --rotate) to disable/revoke it and mint a replacement in one transaction`
+                )
             )
         }
 
@@ -283,6 +311,15 @@ async function main(): Promise<void> {
         console.log(
             `  permissions: ${Object.keys(permissions).sort().join(', ')}`
         )
+        if (named.length > 0) {
+            console.log(
+                `  replace:     ${String(named.length)} existing "${KEY_NAME}" row(s)${
+                    options.replace
+                        ? ' will be disabled/revoked (never deleted)'
+                        : ' already exist (pass --replace to rotate)'
+                }`
+            )
+        }
 
         if (!options.apply) {
             console.log(
@@ -291,34 +328,58 @@ async function main(): Promise<void> {
             return
         }
 
-        await database.insert(apikey).values({
-            id: randomUUID(),
-            configId: 'default',
-            name: KEY_NAME,
-            start: raw.slice(0, 6),
-            prefix: 'dk',
-            key: digest,
-            referenceId: owner.id,
-            enabled: true,
-            rateLimitEnabled: true,
-            rateLimitTimeWindow: 60 * 60 * 1000,
-            rateLimitMax: 1_000,
-            requestCount: 0,
-            permissions: JSON.stringify(permissions),
-            metadata: JSON.stringify({ credentialRole: KEY_ROLE }),
-            createdAt: now,
-            updatedAt: now,
-        })
+        yield* database.transaction((tx) =>
+            Effect.gen(function* () {
+                if (options.replace) {
+                    yield* tx
+                        .update(apikey)
+                        .set({
+                            enabled: false,
+                            revokedAt: now,
+                            expiresAt: now,
+                            updatedAt: now,
+                        })
+                        .where(eq(apikey.name, KEY_NAME))
+                }
+                yield* tx.insert(apikey).values({
+                    id: randomUUID(),
+                    configId: 'default',
+                    name: KEY_NAME,
+                    start: raw.slice(0, 6),
+                    prefix: 'dk',
+                    key: digest,
+                    referenceId: owner.id,
+                    enabled: true,
+                    rateLimitEnabled: true,
+                    rateLimitTimeWindow: 60 * 60 * 1000,
+                    rateLimitMax: 1_000,
+                    requestCount: 0,
+                    permissions: JSON.stringify(permissions),
+                    metadata: JSON.stringify({ credentialRole: KEY_ROLE }),
+                    createdAt: now,
+                    updatedAt: now,
+                })
+            })
+        )
 
-        console.log(`\nProvisioned "${KEY_NAME}" for ${owner.email}.`)
+        console.log(
+            options.replace && named.length > 0
+                ? `\nReplaced "${KEY_NAME}" for ${owner.email} (previous row(s) disabled/revoked, never deleted).`
+                : `\nProvisioned "${KEY_NAME}" for ${owner.email}.`
+        )
         console.log('Raw key (shown once):')
         console.log(`OBSERVABILITY_BACKGROUND_API_KEY=${raw}`)
         console.log(
-            '\nAppend that line to .env.local, then recreate the BFF: the running container keeps its old environment until compose recreates it.'
+            '\nAdd or replace the OBSERVABILITY_BACKGROUND_API_KEY line in .env.local (the script never edits it), then recreate the BFF: the running container keeps its old environment until compose recreates it.'
         )
-    } finally {
-        await pool.end()
-    }
+    })
+
+    await Effect.scoped(program).pipe(
+        Effect.provide(
+            pgClientLayer({ url: Redacted.make(databaseUrlOf(options)) })
+        ),
+        Effect.runPromise
+    )
 }
 
 main().catch((error: unknown) => {

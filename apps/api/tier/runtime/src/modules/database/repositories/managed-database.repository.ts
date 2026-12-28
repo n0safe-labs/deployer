@@ -9,7 +9,6 @@ import type {
     ManagedDatabase,
     ManagedDatabaseCreateInput,
 } from '@deployer/contracts-entities'
-import { services } from '@deployer/schema/global/project/deployment'
 import {
     databaseBackupExecutions,
     databaseBackupSchedules,
@@ -22,8 +21,16 @@ import {
     type DatabaseListInput,
 } from '@deployer/runtime-contracts'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 
 type DatabaseRow = typeof managedDatabases.$inferSelect
@@ -111,25 +118,28 @@ function wrap<A, E, R>(
 }
 
 export class ManagedDatabaseStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     /** The service the database belongs to; proves project and type before provisioning. */
     findService(serviceId: string) {
+        const peerReads = this.peer
         return wrap(
             'Failed to read the service',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select({
-                            id: services.id,
-                            projectId: services.projectId,
-                            name: services.name,
-                            type: services.type,
-                        })
-                        .from(services)
-                        .where(eq(services.id, serviceId))
-                        .limit(1)
-                    return row ?? null
-                })
+                const peer = yield* requirePeerReads(peerReads)
+                const { services } = yield* peer.call(
+                    'project',
+                    projectInternalReadsContract,
+                    (client) => client.serviceRefs({ ids: [serviceId] })
+                )
+                const service = services.find((row) => row.id === serviceId)
+                if (service === undefined) return null
+                return {
+                    id: service.id,
+                    projectId: service.projectId,
+                    name: service.name,
+                    type: service.type,
+                }
             })
         )
     }
@@ -149,31 +159,33 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to create the managed database',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(managedDatabases)
-                        .values({
-                            id: randomUUID(),
-                            projectId: input.projectId,
-                            serviceId: input.serviceId,
-                            name: input.name,
-                            engine: input.engine,
-                            image: input.image,
-                            port: input.port,
-                            databaseName: input.databaseName,
-                            username: input.username,
-                            password: input.password,
-                            volumeName: input.volumeName,
-                            status: input.status,
-                            publicPort: null,
-                            publicPortExpiresAt: null,
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        .returning()
-                    return created ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(managedDatabases)
+                            .values({
+                                id: randomUUID(),
+                                projectId: input.projectId,
+                                serviceId: input.serviceId,
+                                name: input.name,
+                                engine: input.engine,
+                                image: input.image,
+                                port: input.port,
+                                databaseName: input.databaseName,
+                                username: input.username,
+                                password: input.password,
+                                volumeName: input.volumeName,
+                                status: input.status,
+                                publicPort: null,
+                                publicPortExpiresAt: null,
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                            .returning()
+                        return created ?? null
+                    })
+                )
                 if (row === null)
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -190,36 +202,38 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read the managed database',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select({
-                            id: managedDatabases.id,
-                            projectId: managedDatabases.projectId,
-                            serviceId: managedDatabases.serviceId,
-                            name: managedDatabases.name,
-                            engine: managedDatabases.engine,
-                            image: managedDatabases.image,
-                            port: managedDatabases.port,
-                            databaseName: managedDatabases.databaseName,
-                            username: managedDatabases.username,
-                            volumeName: managedDatabases.volumeName,
-                            status: managedDatabases.status,
-                            publicPort: managedDatabases.publicPort,
-                            publicPortExpiresAt:
-                                managedDatabases.publicPortExpiresAt,
-                            cpuLimitMillicores:
-                                managedDatabases.cpuLimitMillicores,
-                            memoryLimitMb: managedDatabases.memoryLimitMb,
-                            metadata: managedDatabases.metadata,
-                            createdAt: managedDatabases.createdAt,
-                            updatedAt: managedDatabases.updatedAt,
-                        })
-                        .from(managedDatabases)
-                        .where(eq(managedDatabases.id, id))
-                        .limit(1)
-                    return row ?? null
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({
+                                id: managedDatabases.id,
+                                projectId: managedDatabases.projectId,
+                                serviceId: managedDatabases.serviceId,
+                                name: managedDatabases.name,
+                                engine: managedDatabases.engine,
+                                image: managedDatabases.image,
+                                port: managedDatabases.port,
+                                databaseName: managedDatabases.databaseName,
+                                username: managedDatabases.username,
+                                volumeName: managedDatabases.volumeName,
+                                status: managedDatabases.status,
+                                publicPort: managedDatabases.publicPort,
+                                publicPortExpiresAt:
+                                    managedDatabases.publicPortExpiresAt,
+                                cpuLimitMillicores:
+                                    managedDatabases.cpuLimitMillicores,
+                                memoryLimitMb: managedDatabases.memoryLimitMb,
+                                metadata: managedDatabases.metadata,
+                                createdAt: managedDatabases.createdAt,
+                                updatedAt: managedDatabases.updatedAt,
+                            })
+                            .from(managedDatabases)
+                            .where(eq(managedDatabases.id, id))
+                            .limit(1)
+                        return row ?? null
+                    })
+                )
             })
         )
     }
@@ -233,36 +247,38 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read the managed database of the service',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select({
-                            id: managedDatabases.id,
-                            projectId: managedDatabases.projectId,
-                            serviceId: managedDatabases.serviceId,
-                            name: managedDatabases.name,
-                            engine: managedDatabases.engine,
-                            image: managedDatabases.image,
-                            port: managedDatabases.port,
-                            databaseName: managedDatabases.databaseName,
-                            username: managedDatabases.username,
-                            volumeName: managedDatabases.volumeName,
-                            status: managedDatabases.status,
-                            publicPort: managedDatabases.publicPort,
-                            publicPortExpiresAt:
-                                managedDatabases.publicPortExpiresAt,
-                            cpuLimitMillicores:
-                                managedDatabases.cpuLimitMillicores,
-                            memoryLimitMb: managedDatabases.memoryLimitMb,
-                            metadata: managedDatabases.metadata,
-                            createdAt: managedDatabases.createdAt,
-                            updatedAt: managedDatabases.updatedAt,
-                        })
-                        .from(managedDatabases)
-                        .where(eq(managedDatabases.serviceId, serviceId))
-                        .limit(1)
-                    return row ?? null
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select({
+                                id: managedDatabases.id,
+                                projectId: managedDatabases.projectId,
+                                serviceId: managedDatabases.serviceId,
+                                name: managedDatabases.name,
+                                engine: managedDatabases.engine,
+                                image: managedDatabases.image,
+                                port: managedDatabases.port,
+                                databaseName: managedDatabases.databaseName,
+                                username: managedDatabases.username,
+                                volumeName: managedDatabases.volumeName,
+                                status: managedDatabases.status,
+                                publicPort: managedDatabases.publicPort,
+                                publicPortExpiresAt:
+                                    managedDatabases.publicPortExpiresAt,
+                                cpuLimitMillicores:
+                                    managedDatabases.cpuLimitMillicores,
+                                memoryLimitMb: managedDatabases.memoryLimitMb,
+                                metadata: managedDatabases.metadata,
+                                createdAt: managedDatabases.createdAt,
+                                updatedAt: managedDatabases.updatedAt,
+                            })
+                            .from(managedDatabases)
+                            .where(eq(managedDatabases.serviceId, serviceId))
+                            .limit(1)
+                        return row ?? null
+                    })
+                )
             })
         )
     }
@@ -272,19 +288,21 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read the database credentials',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(managedDatabases)
-                        .where(eq(managedDatabases.id, id))
-                        .limit(1)
-                    if (row === undefined) return null
-                    return {
-                        ...toManagedDatabase(row),
-                        password: row.password,
-                    }
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(managedDatabases)
+                            .where(eq(managedDatabases.id, id))
+                            .limit(1)
+                        if (row === undefined) return null
+                        return {
+                            ...toManagedDatabase(row),
+                            password: row.password,
+                        }
+                    })
+                )
             })
         )
     }
@@ -293,37 +311,39 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to list managed databases',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const result = await listBuilder(input.filter)
-                        .filter({
-                            projectId: managedDatabases.projectId,
-                            engine: managedDatabases.engine,
-                            status: managedDatabases.status,
-                            name: managedDatabases.name,
-                        })
-                        .order(
-                            input.sortBy,
-                            input.sortDirection,
-                            {
-                                createdAt: managedDatabases.createdAt,
-                                updatedAt: managedDatabases.updatedAt,
-                                name: managedDatabases.name,
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const result = yield* listBuilder(input.filter)
+                            .filter({
+                                projectId: managedDatabases.projectId,
                                 engine: managedDatabases.engine,
-                            },
-                            managedDatabases.updatedAt
-                        )
-                        .pagination({
-                            limit: input.limit,
-                            offset: input.offset,
-                        })
-                        .execute(db, managedDatabases)
+                                status: managedDatabases.status,
+                                name: managedDatabases.name,
+                            })
+                            .order(
+                                input.sortBy,
+                                input.sortDirection,
+                                {
+                                    createdAt: managedDatabases.createdAt,
+                                    updatedAt: managedDatabases.updatedAt,
+                                    name: managedDatabases.name,
+                                    engine: managedDatabases.engine,
+                                },
+                                managedDatabases.updatedAt
+                            )
+                            .pagination({
+                                limit: input.limit,
+                                offset: input.offset,
+                            })
+                            .execute(db, managedDatabases)
 
-                    return {
-                        data: result.data.map(toManagedDatabase),
-                        meta: result.meta,
-                    }
-                })
+                        return {
+                            data: result.data.map(toManagedDatabase),
+                            meta: result.meta,
+                        }
+                    })
+                )
             })
         )
     }
@@ -336,24 +356,26 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to update the managed database',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(managedDatabases)
-                        .set({
-                            status,
-                            updatedAt: new Date(),
-                            ...(publicPort === undefined
-                                ? {}
-                                : {
-                                      publicPort: publicPort.port,
-                                      publicPortExpiresAt: publicPort.expiresAt,
-                                  }),
-                        })
-                        .where(eq(managedDatabases.id, id))
-                        .returning()
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(managedDatabases)
+                            .set({
+                                status,
+                                updatedAt: new Date(),
+                                ...(publicPort === undefined
+                                    ? {}
+                                    : {
+                                          publicPort: publicPort.port,
+                                          publicPortExpiresAt: publicPort.expiresAt,
+                                      }),
+                            })
+                            .where(eq(managedDatabases.id, id))
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 if (row === null)
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -373,15 +395,17 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to update the database credentials',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(managedDatabases)
-                        .set({ password, updatedAt: new Date() })
-                        .where(eq(managedDatabases.id, id))
-                        .returning({ id: managedDatabases.id })
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(managedDatabases)
+                            .set({ password, updatedAt: new Date() })
+                            .where(eq(managedDatabases.id, id))
+                            .returning({ id: managedDatabases.id })
+                        return updated ?? null
+                    })
+                )
                 if (row === null)
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -409,29 +433,31 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to update the managed database application',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(managedDatabases)
-                        .set({
-                            ...(patch.image === undefined
-                                ? {}
-                                : { image: patch.image }),
-                            ...(patch.cpuLimitMillicores === undefined
-                                ? {}
-                                : {
-                                      cpuLimitMillicores:
-                                          patch.cpuLimitMillicores,
-                                  }),
-                            ...(patch.memoryLimitMb === undefined
-                                ? {}
-                                : { memoryLimitMb: patch.memoryLimitMb }),
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(managedDatabases.id, id))
-                        .returning()
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(managedDatabases)
+                            .set({
+                                ...(patch.image === undefined
+                                    ? {}
+                                    : { image: patch.image }),
+                                ...(patch.cpuLimitMillicores === undefined
+                                    ? {}
+                                    : {
+                                          cpuLimitMillicores:
+                                              patch.cpuLimitMillicores,
+                                      }),
+                                ...(patch.memoryLimitMb === undefined
+                                    ? {}
+                                    : { memoryLimitMb: patch.memoryLimitMb }),
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(managedDatabases.id, id))
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 if (row === null)
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -447,14 +473,16 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to remove the managed database',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .delete(managedDatabases)
-                        .where(eq(managedDatabases.id, id))
-                        .returning()
-                    return row !== undefined
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .delete(managedDatabases)
+                            .where(eq(managedDatabases.id, id))
+                            .returning()
+                        return row !== undefined
+                    })
+                )
             })
         )
     }
@@ -470,27 +498,29 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to create the backup schedule',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(databaseBackupSchedules)
-                        .values({
-                            id: randomUUID(),
-                            databaseId: input.databaseId,
-                            cron: input.cron,
-                            enabled: input.enabled,
-                            retentionCount: input.retentionCount,
-                            retentionDays: input.retentionDays,
-                            maxStorageBytes: input.maxStorageBytes,
-                            destination: 'local',
-                            nextRunAt: input.nextRunAt,
-                            createdBy: input.createdBy,
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-                        .returning()
-                    return created ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(databaseBackupSchedules)
+                            .values({
+                                id: randomUUID(),
+                                databaseId: input.databaseId,
+                                cron: input.cron,
+                                enabled: input.enabled,
+                                retentionCount: input.retentionCount,
+                                retentionDays: input.retentionDays,
+                                maxStorageBytes: input.maxStorageBytes,
+                                destination: 'local',
+                                nextRunAt: input.nextRunAt,
+                                createdBy: input.createdBy,
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                            .returning()
+                        return created ?? null
+                    })
+                )
                 if (row === null)
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -506,22 +536,24 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to list backup schedules',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseBackupSchedules)
-                        .where(
-                            databaseId === undefined
-                                ? sql`true`
-                                : eq(
-                                      databaseBackupSchedules.databaseId,
-                                      databaseId
-                                  )
-                        )
-                        .orderBy(desc(databaseBackupSchedules.createdAt))
-                    return rows.map(toBackupSchedule)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseBackupSchedules)
+                            .where(
+                                databaseId === undefined
+                                    ? sql`true`
+                                    : eq(
+                                          databaseBackupSchedules.databaseId,
+                                          databaseId
+                                      )
+                            )
+                            .orderBy(desc(databaseBackupSchedules.createdAt))
+                        return rows.map(toBackupSchedule)
+                    })
+                )
             })
         )
     }
@@ -530,15 +562,17 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read the backup schedule',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(databaseBackupSchedules)
-                        .where(eq(databaseBackupSchedules.id, id))
-                        .limit(1)
-                    return row === undefined ? null : toBackupSchedule(row)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(databaseBackupSchedules)
+                            .where(eq(databaseBackupSchedules.id, id))
+                            .limit(1)
+                        return row === undefined ? null : toBackupSchedule(row)
+                    })
+                )
             })
         )
     }
@@ -547,14 +581,16 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to delete the backup schedule',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const removed = yield* database.use(async (db) => {
-                    const [row] = await db
-                        .delete(databaseBackupSchedules)
-                        .where(eq(databaseBackupSchedules.id, id))
-                        .returning()
-                    return row !== undefined
-                })
+                const database = yield* DatabasePort
+                const removed = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .delete(databaseBackupSchedules)
+                            .where(eq(databaseBackupSchedules.id, id))
+                            .returning()
+                        return row !== undefined
+                    })
+                )
                 if (!removed)
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -570,21 +606,23 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read due backup schedules',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseBackupSchedules)
-                        .where(
-                            and(
-                                eq(databaseBackupSchedules.enabled, true),
-                                lte(databaseBackupSchedules.nextRunAt, now)
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseBackupSchedules)
+                            .where(
+                                and(
+                                    eq(databaseBackupSchedules.enabled, true),
+                                    lte(databaseBackupSchedules.nextRunAt, now)
+                                )
                             )
-                        )
-                        .orderBy(asc(databaseBackupSchedules.nextRunAt))
-                        .limit(50)
-                    return rows.map(toBackupSchedule)
-                })
+                            .orderBy(asc(databaseBackupSchedules.nextRunAt))
+                            .limit(50)
+                        return rows.map(toBackupSchedule)
+                    })
+                )
             })
         )
     }
@@ -593,13 +631,15 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to record the schedule run',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    await db
-                        .update(databaseBackupSchedules)
-                        .set({ lastRunAt, nextRunAt, updatedAt: new Date() })
-                        .where(eq(databaseBackupSchedules.id, id))
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        yield* db
+                            .update(databaseBackupSchedules)
+                            .set({ lastRunAt, nextRunAt, updatedAt: new Date() })
+                            .where(eq(databaseBackupSchedules.id, id))
+                    })
+                )
             })
         )
     }
@@ -610,21 +650,23 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to record the backup execution',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [created] = await db
-                        .insert(databaseBackupExecutions)
-                        .values({
-                            id: randomUUID(),
-                            databaseId: input.databaseId,
-                            scheduleId: input.scheduleId ?? null,
-                            status: 'running',
-                            startedAt: new Date(),
-                            encryption: 'aes-256-gcm',
-                        })
-                        .returning()
-                    return created ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [created] = yield* db
+                            .insert(databaseBackupExecutions)
+                            .values({
+                                id: randomUUID(),
+                                databaseId: input.databaseId,
+                                scheduleId: input.scheduleId ?? null,
+                                status: 'running',
+                                startedAt: new Date(),
+                                encryption: 'aes-256-gcm',
+                            })
+                            .returning()
+                        return created ?? null
+                    })
+                )
                 if (row === null)
                     return yield* Effect.fail(
                         new RuntimeConflict({
@@ -650,23 +692,25 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to finish the backup execution',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseBackupExecutions)
-                        .set({
-                            status: result.status,
-                            finishedAt: new Date(),
-                            sizeBytes: result.sizeBytes ?? 0,
-                            storageKey: result.storageKey ?? null,
-                            checksum: result.checksum ?? null,
-                            error: result.error ?? null,
-                            prunedCount: result.prunedCount ?? 0,
-                        })
-                        .where(eq(databaseBackupExecutions.id, id))
-                        .returning()
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseBackupExecutions)
+                            .set({
+                                status: result.status,
+                                finishedAt: new Date(),
+                                sizeBytes: result.sizeBytes ?? 0,
+                                storageKey: result.storageKey ?? null,
+                                checksum: result.checksum ?? null,
+                                error: result.error ?? null,
+                                prunedCount: result.prunedCount ?? 0,
+                            })
+                            .where(eq(databaseBackupExecutions.id, id))
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 if (row === null)
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -682,23 +726,25 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to list backup executions',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseBackupExecutions)
-                        .where(
-                            input.databaseId === undefined
-                                ? sql`true`
-                                : eq(
-                                      databaseBackupExecutions.databaseId,
-                                      input.databaseId
-                                  )
-                        )
-                        .orderBy(desc(databaseBackupExecutions.startedAt))
-                        .limit(input.limit ?? 50)
-                    return rows.map(toBackupExecution)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseBackupExecutions)
+                            .where(
+                                input.databaseId === undefined
+                                    ? sql`true`
+                                    : eq(
+                                          databaseBackupExecutions.databaseId,
+                                          input.databaseId
+                                      )
+                            )
+                            .orderBy(desc(databaseBackupExecutions.startedAt))
+                            .limit(input.limit ?? 50)
+                        return rows.map(toBackupExecution)
+                    })
+                )
             })
         )
     }
@@ -708,23 +754,25 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read backup artifacts',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseBackupExecutions)
-                        .where(
-                            and(
-                                eq(
-                                    databaseBackupExecutions.databaseId,
-                                    databaseId
-                                ),
-                                eq(databaseBackupExecutions.status, 'succeeded')
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseBackupExecutions)
+                            .where(
+                                and(
+                                    eq(
+                                        databaseBackupExecutions.databaseId,
+                                        databaseId
+                                    ),
+                                    eq(databaseBackupExecutions.status, 'succeeded')
+                                )
                             )
-                        )
-                        .orderBy(desc(databaseBackupExecutions.startedAt))
-                    return rows.map(toBackupExecution)
-                })
+                            .orderBy(desc(databaseBackupExecutions.startedAt))
+                        return rows.map(toBackupExecution)
+                    })
+                )
             })
         )
     }
@@ -734,15 +782,17 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read the backup execution',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(databaseBackupExecutions)
-                        .where(eq(databaseBackupExecutions.id, id))
-                        .limit(1)
-                    return row === undefined ? null : toBackupExecution(row)
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(databaseBackupExecutions)
+                            .where(eq(databaseBackupExecutions.id, id))
+                            .limit(1)
+                        return row === undefined ? null : toBackupExecution(row)
+                    })
+                )
             })
         )
     }
@@ -752,24 +802,26 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read the latest backup artifact',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const [row] = await db
-                        .select()
-                        .from(databaseBackupExecutions)
-                        .where(
-                            and(
-                                eq(
-                                    databaseBackupExecutions.databaseId,
-                                    databaseId
-                                ),
-                                eq(databaseBackupExecutions.status, 'succeeded')
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [row] = yield* db
+                            .select()
+                            .from(databaseBackupExecutions)
+                            .where(
+                                and(
+                                    eq(
+                                        databaseBackupExecutions.databaseId,
+                                        databaseId
+                                    ),
+                                    eq(databaseBackupExecutions.status, 'succeeded')
+                                )
                             )
-                        )
-                        .orderBy(desc(databaseBackupExecutions.startedAt))
-                        .limit(1)
-                    return row === undefined ? null : toBackupExecution(row)
-                })
+                            .orderBy(desc(databaseBackupExecutions.startedAt))
+                            .limit(1)
+                        return row === undefined ? null : toBackupExecution(row)
+                    })
+                )
             })
         )
     }
@@ -783,28 +835,30 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to read backup drill candidates',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .select()
-                        .from(databaseBackupExecutions)
-                        .where(eq(databaseBackupExecutions.status, 'succeeded'))
-                        .orderBy(
-                            desc(databaseBackupExecutions.startedAt),
-                            desc(databaseBackupExecutions.createdAt)
-                        )
-                        .limit(limit)
-                    const newest = new Map<
-                        string,
-                        DatabaseBackupExecutionDetail
-                    >()
-                    for (const row of rows) {
-                        if (!newest.has(row.databaseId)) {
-                            newest.set(row.databaseId, toBackupExecution(row))
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .select()
+                            .from(databaseBackupExecutions)
+                            .where(eq(databaseBackupExecutions.status, 'succeeded'))
+                            .orderBy(
+                                desc(databaseBackupExecutions.startedAt),
+                                desc(databaseBackupExecutions.createdAt)
+                            )
+                            .limit(limit)
+                        const newest = new Map<
+                            string,
+                            DatabaseBackupExecutionDetail
+                        >()
+                        for (const row of rows) {
+                            if (!newest.has(row.databaseId)) {
+                                newest.set(row.databaseId, toBackupExecution(row))
+                            }
                         }
-                    }
-                    return [...newest.values()]
-                })
+                        return [...newest.values()]
+                    })
+                )
             })
         )
     }
@@ -814,15 +868,17 @@ export class ManagedDatabaseStoreImpl {
         return wrap(
             'Failed to record the backup drill',
             Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use(async (db) => {
-                    const [updated] = await db
-                        .update(databaseBackupExecutions)
-                        .set({ drill })
-                        .where(eq(databaseBackupExecutions.id, id))
-                        .returning()
-                    return updated ?? null
-                })
+                const database = yield* DatabasePort
+                const row = yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const [updated] = yield* db
+                            .update(databaseBackupExecutions)
+                            .set({ drill })
+                            .where(eq(databaseBackupExecutions.id, id))
+                            .returning()
+                        return updated ?? null
+                    })
+                )
                 if (row === null) {
                     return yield* Effect.fail(
                         new RuntimeNotFound({
@@ -840,14 +896,16 @@ export class ManagedDatabaseStoreImpl {
             'Failed to prune backup executions',
             Effect.gen(function* () {
                 if (ids.length === 0) return 0
-                const database = yield* RuntimeDb
-                return yield* database.use(async (db) => {
-                    const rows = await db
-                        .delete(databaseBackupExecutions)
-                        .where(inArray(databaseBackupExecutions.id, [...ids]))
-                        .returning({ id: databaseBackupExecutions.id })
-                    return rows.length
-                })
+                const database = yield* DatabasePort
+                return yield* storage(database, (db) =>
+                    Effect.gen(function* () {
+                        const rows = yield* db
+                            .delete(databaseBackupExecutions)
+                            .where(inArray(databaseBackupExecutions.id, [...ids]))
+                            .returning({ id: databaseBackupExecutions.id })
+                        return rows.length
+                    })
+                )
             })
         )
     }

@@ -8,12 +8,9 @@
  */
 import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
 import type { SourceGitPort } from '../../providers.ports'
 import type { BitbucketCredentials } from '../bitbucket/services/bitbucket-credentials.service'
@@ -31,8 +28,7 @@ export type CodeProviderRequirements =
     | GitlabCredentials
     | GiteaCredentials
     | GitHubService
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
     | UploadBundleRegistry
 
 export type CodeProviderShape = {

@@ -1,8 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
-import { projects } from '@deployer/schema/global/project/deployment'
 import {
     cdnConfigurations,
     cdnPurges,
@@ -14,16 +12,21 @@ import {
     type CdnPurgeReasonCode,
     type CdnPurgeRow,
 } from '@deployer/schema/global/runtime/cdn'
-import { ingressLanePublications } from '@deployer/schema/global/traefik/index'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    StorageFailure,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    fleetInternalReadsContract,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import type { PublishedLaneDocument } from '@deployer/shared/core/modules/traefik/services/published-ingress/published-ingress'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../core/database/runtime-db'
-
-export type CdnRepositoryRequirements = RuntimeDb | RuntimeDatabasePort
+export type CdnRepositoryRequirements = DatabasePort
 
 export type CdnConfigurationCreateInput = {
     readonly organizationId: string
@@ -61,7 +64,7 @@ export type CdnRepositoryShape = {
         readonly limit: number
     }) => Effect.Effect<
         CdnConfigurationRow[],
-        DbError,
+        StorageFailure,
         CdnRepositoryRequirements
     >
     readonly find: (
@@ -69,7 +72,7 @@ export type CdnRepositoryShape = {
         organizationId: string
     ) => Effect.Effect<
         CdnConfigurationRow | null,
-        DbError,
+        StorageFailure,
         CdnRepositoryRequirements
     >
     readonly findByHost: (
@@ -77,19 +80,19 @@ export type CdnRepositoryShape = {
         host: string
     ) => Effect.Effect<
         CdnConfigurationRow | null,
-        DbError,
+        StorageFailure,
         CdnRepositoryRequirements
     >
     readonly findProjectScope: (
         projectId: string
     ) => Effect.Effect<
         { readonly organizationId: string } | null,
-        DbError,
+        StorageFailure,
         CdnRepositoryRequirements
     >
     readonly create: (
         input: CdnConfigurationCreateInput
-    ) => Effect.Effect<CdnConfigurationRow, DbError, CdnRepositoryRequirements>
+    ) => Effect.Effect<CdnConfigurationRow, StorageFailure, CdnRepositoryRequirements>
     /** Null when the row is gone or its `rowVersion` is not the expected one. */
     readonly update: (
         id: string,
@@ -97,134 +100,155 @@ export type CdnRepositoryShape = {
         patch: CdnConfigurationUpdateInput
     ) => Effect.Effect<
         CdnConfigurationRow | null,
-        DbError,
+        StorageFailure,
         CdnRepositoryRequirements
     >
     readonly remove: (
         id: string,
         organizationId: string
-    ) => Effect.Effect<boolean, DbError, CdnRepositoryRequirements>
+    ) => Effect.Effect<boolean, StorageFailure, CdnRepositoryRequirements>
     readonly createPurge: (
         input: CdnPurgeCreateInput
-    ) => Effect.Effect<CdnPurgeRow, DbError, CdnRepositoryRequirements>
+    ) => Effect.Effect<CdnPurgeRow, StorageFailure, CdnRepositoryRequirements>
     readonly listPurges: (
         configId: string,
         limit: number
-    ) => Effect.Effect<CdnPurgeRow[], DbError, CdnRepositoryRequirements>
+    ) => Effect.Effect<CdnPurgeRow[], StorageFailure, CdnRepositoryRequirements>
     /**
      * READ-ONLY view of the one ingress's active dataplane. The CDN never
      * publishes here; it only answers which hosts already exist.
      */
     readonly activeIngressDocuments: () => Effect.Effect<
         readonly PublishedLaneDocument[],
-        DbError,
+        StorageFailure,
         CdnRepositoryRequirements
     >
 }
 
 export class CdnRepositoryImpl implements CdnRepositoryShape {
-    private use<A>(
-        run: (db: GlobalDatabase) => Promise<A>
-    ): Effect.Effect<A, DbError, CdnRepositoryRequirements> {
+    constructor(private readonly peer?: PeerReads) {}
+
+    private use<A, E>(
+        run: (db: GlobalDatabase) => Effect.Effect<A, E>
+    ): Effect.Effect<A, StorageFailure, DatabasePort> {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(run)
+            const database = yield* DatabasePort
+            return yield* storage(database, run)
         })
     }
 
     list(
         filter: Parameters<CdnRepositoryShape['list']>[0]
     ): ReturnType<CdnRepositoryShape['list']> {
-        return this.use(async (db) => {
-            const conditions = [
-                eq(cdnConfigurations.organizationId, filter.organizationId),
-                ...(filter.projectId === undefined
-                    ? []
-                    : [eq(cdnConfigurations.projectId, filter.projectId)]),
-            ]
-            return db
-                .select()
-                .from(cdnConfigurations)
-                .where(and(...conditions))
-                .orderBy(desc(cdnConfigurations.createdAt))
-                .limit(filter.limit)
-        })
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const conditions = [
+                    eq(cdnConfigurations.organizationId, filter.organizationId),
+                    ...(filter.projectId === undefined
+                        ? []
+                        : [eq(cdnConfigurations.projectId, filter.projectId)]),
+                ]
+                return yield* db
+                    .select()
+                    .from(cdnConfigurations)
+                    .where(and(...conditions))
+                    .orderBy(desc(cdnConfigurations.createdAt))
+                    .limit(filter.limit)
+            })
+        )
     }
 
     find(
         id: string,
         organizationId: string
     ): ReturnType<CdnRepositoryShape['find']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select()
-                .from(cdnConfigurations)
-                .where(
-                    and(
-                        eq(cdnConfigurations.id, id),
-                        eq(cdnConfigurations.organizationId, organizationId)
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(cdnConfigurations)
+                    .where(
+                        and(
+                            eq(cdnConfigurations.id, id),
+                            eq(cdnConfigurations.organizationId, organizationId)
+                        )
                     )
-                )
-                .limit(1)
-            return row ?? null
-        })
+                    .limit(1)
+                return row ?? null
+            })
+        )
     }
 
     findByHost(
         organizationId: string,
         host: string
     ): ReturnType<CdnRepositoryShape['findByHost']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select()
-                .from(cdnConfigurations)
-                .where(
-                    and(
-                        eq(cdnConfigurations.organizationId, organizationId),
-                        eq(cdnConfigurations.host, host)
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .select()
+                    .from(cdnConfigurations)
+                    .where(
+                        and(
+                            eq(cdnConfigurations.organizationId, organizationId),
+                            eq(cdnConfigurations.host, host)
+                        )
                     )
-                )
-                .limit(1)
-            return row ?? null
-        })
+                    .limit(1)
+                return row ?? null
+            })
+        )
     }
 
     findProjectScope(
         projectId: string
     ): ReturnType<CdnRepositoryShape['findProjectScope']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .select({ organizationId: projects.organizationId })
-                .from(projects)
-                .where(eq(projects.id, projectId))
-                .limit(1)
-            return row ?? null
+        const peerReads = this.peer
+        return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
+            const { projects } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) => client.projectRefs({ ids: [projectId] })
+            )
+            const project = projects[0]
+            return project === undefined
+                ? null
+                : { organizationId: project.organizationId }
         })
     }
 
     create(
         input: CdnConfigurationCreateInput
     ): ReturnType<CdnRepositoryShape['create']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .insert(cdnConfigurations)
-                .values({
-                    organizationId: input.organizationId,
-                    projectId: input.projectId,
-                    host: input.host,
-                    provider: input.provider,
-                    defaultTtlSeconds: input.defaultTtlSeconds,
-                    cacheRules: [...input.cacheRules],
-                    enabled: input.enabled,
-                    createdBy: input.createdBy,
-                    updatedBy: input.createdBy,
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error('cdn configuration write returned no row')
-            }
-            return row
-        })
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .insert(cdnConfigurations)
+                    .values({
+                        organizationId: input.organizationId,
+                        projectId: input.projectId,
+                        host: input.host,
+                        provider: input.provider,
+                        defaultTtlSeconds: input.defaultTtlSeconds,
+                        cacheRules: [...input.cacheRules],
+                        enabled: input.enabled,
+                        createdBy: input.createdBy,
+                        updatedBy: input.createdBy,
+                    })
+                    .returning()
+                if (row === undefined) {
+                    return yield* Effect.fail(
+                        new StorageFailure({
+                            cause: new Error(
+                                'cdn configuration write returned no row'
+                            ),
+                        })
+                    )
+                }
+                return row
+            })
+        )
     }
 
     update(
@@ -232,78 +256,91 @@ export class CdnRepositoryImpl implements CdnRepositoryShape {
         expectedRowVersion: number,
         patch: CdnConfigurationUpdateInput
     ): ReturnType<CdnRepositoryShape['update']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .update(cdnConfigurations)
-                .set({
-                    ...(patch.provider === undefined
-                        ? {}
-                        : { provider: patch.provider }),
-                    ...(patch.defaultTtlSeconds === undefined
-                        ? {}
-                        : { defaultTtlSeconds: patch.defaultTtlSeconds }),
-                    ...(patch.cacheRules === undefined
-                        ? {}
-                        : { cacheRules: [...patch.cacheRules] }),
-                    ...(patch.enabled === undefined
-                        ? {}
-                        : { enabled: patch.enabled }),
-                    ...(patch.updatedBy === undefined
-                        ? {}
-                        : { updatedBy: patch.updatedBy }),
-                    rowVersion: expectedRowVersion + 1,
-                    updatedAt: new Date(),
-                })
-                .where(
-                    and(
-                        eq(cdnConfigurations.id, id),
-                        eq(cdnConfigurations.rowVersion, expectedRowVersion)
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .update(cdnConfigurations)
+                    .set({
+                        ...(patch.provider === undefined
+                            ? {}
+                            : { provider: patch.provider }),
+                        ...(patch.defaultTtlSeconds === undefined
+                            ? {}
+                            : { defaultTtlSeconds: patch.defaultTtlSeconds }),
+                        ...(patch.cacheRules === undefined
+                            ? {}
+                            : { cacheRules: [...patch.cacheRules] }),
+                        ...(patch.enabled === undefined
+                            ? {}
+                            : { enabled: patch.enabled }),
+                        ...(patch.updatedBy === undefined
+                            ? {}
+                            : { updatedBy: patch.updatedBy }),
+                        rowVersion: expectedRowVersion + 1,
+                        updatedAt: new Date(),
+                    })
+                    .where(
+                        and(
+                            eq(cdnConfigurations.id, id),
+                            eq(
+                                cdnConfigurations.rowVersion,
+                                expectedRowVersion
+                            )
+                        )
                     )
-                )
-                .returning()
-            return row ?? null
-        })
+                    .returning()
+                return row ?? null
+            })
+        )
     }
 
     remove(
         id: string,
         organizationId: string
     ): ReturnType<CdnRepositoryShape['remove']> {
-        return this.use(async (db) => {
-            const rows = await db
-                .delete(cdnConfigurations)
-                .where(
-                    and(
-                        eq(cdnConfigurations.id, id),
-                        eq(cdnConfigurations.organizationId, organizationId)
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
+                    .delete(cdnConfigurations)
+                    .where(
+                        and(
+                            eq(cdnConfigurations.id, id),
+                            eq(cdnConfigurations.organizationId, organizationId)
+                        )
                     )
-                )
-                .returning({ id: cdnConfigurations.id })
-            return rows.length > 0
-        })
+                    .returning({ id: cdnConfigurations.id })
+                return rows.length > 0
+            })
+        )
     }
 
     createPurge(
         input: CdnPurgeCreateInput
     ): ReturnType<CdnRepositoryShape['createPurge']> {
-        return this.use(async (db) => {
-            const [row] = await db
-                .insert(cdnPurges)
-                .values({
-                    configId: input.configId,
-                    kind: input.kind,
-                    targets: [...input.targets],
-                    outcome: input.outcome,
-                    reasonCode: input.reasonCode,
-                    detail: input.detail,
-                    actor: input.actor,
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error('cdn purge write returned no row')
-            }
-            return row
-        })
+        return this.use((db) =>
+            Effect.gen(function* () {
+                const [row] = yield* db
+                    .insert(cdnPurges)
+                    .values({
+                        configId: input.configId,
+                        kind: input.kind,
+                        targets: [...input.targets],
+                        outcome: input.outcome,
+                        reasonCode: input.reasonCode,
+                        detail: input.detail,
+                        actor: input.actor,
+                    })
+                    .returning()
+                if (row === undefined) {
+                    return yield* Effect.fail(
+                        new StorageFailure({
+                            cause: new Error('cdn purge write returned no row'),
+                        })
+                    )
+                }
+                return row
+            })
+        )
     }
 
     listPurges(
@@ -323,18 +360,23 @@ export class CdnRepositoryImpl implements CdnRepositoryShape {
     activeIngressDocuments(): ReturnType<
         CdnRepositoryShape['activeIngressDocuments']
     > {
-        return this.use(async (db) => {
-            return db
-                .select({
-                    envKind: ingressLanePublications.envKind,
-                    lane: ingressLanePublications.lane,
-                    hash: ingressLanePublications.hash,
-                    document: ingressLanePublications.document,
-                    publishedAt: ingressLanePublications.publishedAt,
-                })
-                .from(ingressLanePublications)
-                .where(eq(ingressLanePublications.active, true))
-                .orderBy(desc(ingressLanePublications.publishedAt))
+        const peerReads = this.peer
+        return Effect.gen(function* () {
+            const peer = yield* requirePeerReads(peerReads)
+            const { publications } = yield* peer.call(
+                'fleet',
+                fleetInternalReadsContract,
+                (client) => client.activeLanePublications({})
+            )
+            return publications
+                .filter((publication) => publication.active !== false)
+                .map((publication) => ({
+                    envKind: publication.envKind,
+                    lane: publication.lane,
+                    hash: publication.hash,
+                    document: publication.document,
+                    publishedAt: publication.publishedAt,
+                }))
         })
     }
 }

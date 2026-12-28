@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { postForm, postJson } from '../http/http'
+
 import {
     appriseAdapter,
     gotifyAdapter,

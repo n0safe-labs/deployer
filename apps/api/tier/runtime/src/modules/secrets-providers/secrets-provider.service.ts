@@ -1,6 +1,5 @@
 import { Context, Duration, Effect } from 'effect'
 
-import type { DbError } from '@deployer/effect-infra'
 import {
     secretsProviderKindLabel,
     type ExternalSecretReference,
@@ -12,9 +11,12 @@ import {
     type SecretsProviderUpdate,
     type SecretsProviderView,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    PlatformDatabasePort,
+    type DatabaseShape,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeInvalid } from '../../core/runtime.errors'
 
 import {
@@ -43,8 +45,7 @@ type Requirements =
     | SecretsProviderStore
     | SecretsProviderProbe
     | SecretsProviderReferenceIndex
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | PlatformDatabasePort
 
 export type SecretsProvidersShape = {
     readonly list: () => Effect.Effect<SecretsProviderList, never, Requirements>
@@ -57,7 +58,7 @@ export type SecretsProvidersShape = {
         actorId: string | null
     ) => Effect.Effect<
         SecretsProviderView,
-        RuntimeInvalid | DbError,
+        RuntimeInvalid | StorageFailure,
         Requirements
     >
     readonly rotate: (
@@ -66,14 +67,14 @@ export type SecretsProvidersShape = {
         actorId: string | null
     ) => Effect.Effect<
         SecretsProviderView,
-        RuntimeInvalid | DbError,
+        RuntimeInvalid | StorageFailure,
         Requirements
     >
     readonly remove: (
         kind: SecretsProviderKind
     ) => Effect.Effect<
         { readonly provider: SecretsProviderKind; readonly deleted: true },
-        RuntimeConflict | DbError,
+        RuntimeConflict | StorageFailure,
         Requirements
     >
     readonly test: (
@@ -132,7 +133,7 @@ export class SecretsProviders extends Context.Service<
         private readonly store = new SecretsProviderStore.live()
 
         constructor(
-            private readonly database: GlobalDatabaseServiceShape,
+            private readonly database: DatabaseShape,
             private readonly probe: SecretsProviderProbeShape = new SecretsProviderProbe.live()
         ) {
             // The deployment resolver runs outside an Effect, so the configured
@@ -153,12 +154,11 @@ export class SecretsProviders extends Context.Service<
         }
 
         private run<A, E>(
-            effect: Effect.Effect<A, E, RuntimeDb | RuntimeDatabasePort>
+            effect: Effect.Effect<A, E, PlatformDatabasePort>
         ): Promise<A> {
             return Effect.runPromise(
                 effect.pipe(
-                    Effect.provideService(RuntimeDb, RuntimeDb.live),
-                    Effect.provideService(RuntimeDatabasePort, this.database)
+                    Effect.provideService(PlatformDatabasePort, this.database)
                 )
             )
         }

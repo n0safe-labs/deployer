@@ -10,10 +10,13 @@ import type {
 } from '@deployer/fleet-contracts/modules/status-checks/contracts'
 import { EffectHost } from '@deployer/nest-effect'
 import type {
+    StatusCheckConfigRow,
+    StatusCheckSampleRow,
+} from '@deployer/schema/global/fleet/status-checks'
+import type {
     DatabasePort,
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-import type { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
 
 import {
     EMPTY_UPTIME_COUNTS,
@@ -48,11 +51,6 @@ import {
 } from '../status-check-probe/status-check-probe.service'
 import { StatusCheckTargets } from '../status-check-targets.service'
 
-import type {
-    StatusCheckConfigRow,
-    StatusCheckSampleRow,
-} from '../../status-checks.tables'
-
 export type StatusChecksServiceShape = {
     /** The operator view: one row per known service, with host and reasons. */
     readonly list: (
@@ -62,7 +60,6 @@ export type StatusChecksServiceShape = {
         StorageFailure,
         | StatusCheckRepository
         | StatusCheckTargets
-        | PlatformRoutesSource
         | DatabasePort
     >
     /**
@@ -79,7 +76,6 @@ export type StatusChecksServiceShape = {
         StorageFailure,
         | StatusCheckRepository
         | StatusCheckTargets
-        | PlatformRoutesSource
         | DatabasePort
     >
     /**
@@ -105,7 +101,6 @@ export type StatusChecksServiceShape = {
         | StatusCheckTargetsUnavailableError,
         | StatusCheckRepository
         | StatusCheckTargets
-        | PlatformRoutesSource
         | DatabasePort
     >
     /** One sweep: probe every enabled service once, store a sample, prune old rows. */
@@ -117,7 +112,6 @@ export type StatusChecksServiceShape = {
         | StatusCheckRepository
         | StatusCheckTargets
         | StatusCheckProbe
-        | PlatformRoutesSource
         | DatabasePort
     >
 }
@@ -378,7 +372,6 @@ export class StatusChecksService extends Context.Service<
             | StatusCheckRepository
             | StatusCheckTargets
             | StatusCheckProbe
-            | PlatformRoutesSource
             | DatabasePort
         > {
             return Effect.gen({ self: this }, function* () {

@@ -166,4 +166,49 @@ describe('agentNodeRecords', () => {
         expect(patch).not.toHaveProperty('configuredAt')
         expect(patch).not.toHaveProperty('updatedAt')
     })
+
+    it('omits the raw platform secret on read when omitPlatformSecret is set', async () => {
+        const link = answering(RECORD)
+
+        const row = await run(
+            agentNodeRecords({ link, omitPlatformSecret: true }).read()
+        )
+
+        expect(row).toMatchObject({
+            nodeId: CONFIG.nodeId,
+            platformSecret: null,
+            platformSecretUpdatedAt: null,
+            platformSecretGeneration: 2,
+            platformSecretPrevious: [],
+        })
+        expect(JSON.stringify(row)).not.toContain('"platform"')
+        expect(JSON.stringify(row)).not.toContain('"old"')
+    })
+
+    it('refuses to write or echo raw platform secret fields when omitPlatformSecret is set', async () => {
+        const call = vi.fn((_path: unknown, _patch: unknown) =>
+            Promise.resolve(RECORD)
+        )
+        const link = { call } as unknown as ClientLink<ClientContext>
+        const row = nodeConfigRowFromRecord(CONFIG)
+        if (row === null)
+            throw new Error('the fixture record must map to a row')
+
+        const written = await run(
+            agentNodeRecords({ link, omitPlatformSecret: true }).write(row)
+        )
+
+        const patch = call.mock.calls[0]?.[1] as Record<string, unknown>
+        expect(patch).not.toHaveProperty('platformSecret')
+        expect(patch).not.toHaveProperty('platformSecretUpdatedAt')
+        expect(patch).not.toHaveProperty('platformSecretGeneration')
+        expect(patch).not.toHaveProperty('platformSecretPrevious')
+        expect(written).toMatchObject({
+            nodeId: CONFIG.nodeId,
+            platformSecret: null,
+            platformSecretUpdatedAt: null,
+            platformSecretGeneration: 2,
+            platformSecretPrevious: [],
+        })
+    })
 })

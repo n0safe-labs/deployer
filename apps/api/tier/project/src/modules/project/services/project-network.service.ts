@@ -24,7 +24,7 @@ import {
     ProjectInvalid,
     ResourceNotFound,
 } from '../domain/project/project.errors'
-import { attempt, refuse } from '../project-effects'
+import { refuse } from '../project-effects'
 import { ProjectStore } from '../repositories/project.repository'
 
 import { assertProjectAccess } from './project-access'
@@ -108,7 +108,7 @@ function loadNetworkView(projectId: string) {
               null)
             : null
 
-        const providers = yield* attempt(() => dns.listProviders(auth))
+        const providers = yield* refuse(dns.listProviders(auth))
 
         let zones: ProjectNetworkView['zones'] = []
         let records: ProjectNetworkView['records'] = []
@@ -117,26 +117,33 @@ function loadNetworkView(projectId: string) {
             // Narrowed once into locals: the contract takes ids as path params, so the
             // call site needs non-null strings and the guard above is the only check.
             const { dnsProviderId, zoneId } = network
-            const fetched = yield* attempt(async () => {
-                const providerZones = await dns.listZones(dnsProviderId, auth)
-                const mappedZones = providerZones.map((z) => ({
-                    id: z.id,
-                    name: z.name,
-                    status: z.status,
-                    // The contract makes `nameServers` optional (Cloudflare omits it on
-                    // some responses); the view always carries an array.
-                    nameServers: z.nameServers ?? [],
-                }))
-                const providerRecords = await dns.listRecords(
-                    dnsProviderId,
-                    zoneId,
-                    auth
-                )
-                return {
-                    zones: mappedZones,
-                    records: providerRecords.map((r) => mapRecord(zoneId, r)),
-                }
-            }).pipe(
+            const fetched = yield* refuse(
+                Effect.gen(function* () {
+                    const providerZones = yield* dns.listZones(
+                        dnsProviderId,
+                        auth
+                    )
+                    const mappedZones = providerZones.map((z) => ({
+                        id: z.id,
+                        name: z.name,
+                        status: z.status,
+                        // The contract makes `nameServers` optional (Cloudflare omits it on
+                        // some responses); the view always carries an array.
+                        nameServers: z.nameServers ?? [],
+                    }))
+                    const providerRecords = yield* dns.listRecords(
+                        dnsProviderId,
+                        zoneId,
+                        auth
+                    )
+                    return {
+                        zones: mappedZones,
+                        records: providerRecords.map((r) =>
+                            mapRecord(zoneId, r)
+                        ),
+                    }
+                })
+            ).pipe(
                 Effect.catch((err) => {
                     logger.warn(
                         `Failed to fetch zones/records for project ${projectId}: ${err.message}`
@@ -293,7 +300,7 @@ export class ProjectNetworkServiceImpl {
             // Resolve the zone name from the provider when a zone id is selected.
             const { dnsProviderId, zoneId } = next
             if (zoneId && dnsProviderId) {
-                const zoneName = yield* attempt(() =>
+                const zoneName = yield* refuse(
                     dns.findZoneName(dnsProviderId, zoneId, auth)
                 ).pipe(
                     Effect.catch((err) => {

@@ -1,5 +1,5 @@
 import { Controller, Inject, Module, Sse } from '@nestjs/common'
-import { Duration, Effect, Schedule, Stream } from 'effect'
+import { Duration, Effect, Schedule, Stream, type Context } from 'effect'
 import { from } from 'rxjs'
 
 import { declareModule, serviceLifecycle } from '@deployer/nest-effect'
@@ -23,8 +23,12 @@ import { MigrationsHealthIndicator } from './indicators/migrations.indicator'
 import { RedisHealthIndicator } from './indicators/redis.indicator'
 
 import type { HealthSnapshot, IndicatorResult } from './types'
-import type { Pool } from 'pg'
 import type { Observable } from 'rxjs'
+
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
 
 /** The indicator sets a service can ask for by name. */
 export const INDICATORS = {
@@ -117,13 +121,16 @@ export class HealthModule {
      * Each indicator is an Effect service; the registry is built in a factory, after them, because it reads their
      * entries once at construction.
      *
-     * The database-backed checks take the raw pool rather than a connection, and the injection is OPTIONAL: a service
-     * that does not import `DatabaseModule` still gets a registry, and the check reports "no pool bound" instead of
-     * failing at boot.
+     * The database-backed checks take the Effect `PgClient` rather than a Drizzle handle, and the injection is
+     * OPTIONAL: a service that does not import `DatabaseModule` still gets a registry, and the check reports
+     * "no client bound" instead of failing at boot.
      */
     static forRoot(options: { indicators: IndicatorSet }) {
         const names = INDICATORS[options.indicators]
-        const pool = { token: GLOBAL_DATABASE_POOL, optional: true as const }
+        const client = {
+            token: GLOBAL_DATABASE_POOL,
+            optional: true as const,
+        }
 
         return declareModule(
             {
@@ -143,28 +150,28 @@ export class HealthModule {
                     },
                     {
                         provide: DatabaseHealthIndicator,
-                        useFactory: (databasePool: Pool | null | undefined) =>
-                            new DatabaseHealthIndicator.live(databasePool),
-                        inject: [pool],
+                        useFactory: (
+                            databaseClient: PgClientShape | null | undefined
+                        ) => new DatabaseHealthIndicator.live(databaseClient),
+                        inject: [client],
                     },
                     {
                         provide: MigrationsHealthIndicator,
                         // A service on its OWN database is ready only when ALL of its migrations are applied, not just one.
                         // The env is an optional injection: a process without it keeps the original rule.
                         useFactory: (
-                            databasePool: Pool | null | undefined,
+                            databaseClient: PgClientShape | null | undefined,
                             env: EnvService | undefined
                         ) =>
                             new MigrationsHealthIndicator.live(
-                                databasePool,
+                                databaseClient,
                                 env === undefined
                                     ? undefined
                                     : expectedServiceMigrations({
-                                          mode: env.get('SERVICE_DB_MODE'),
                                           service: env.get('DB_SERVICE'),
                                       })
                             ),
-                        inject: [pool, { token: EnvService, optional: true }],
+                        inject: [client, { token: EnvService, optional: true }],
                     },
                     {
                         provide: HealthRegistry,

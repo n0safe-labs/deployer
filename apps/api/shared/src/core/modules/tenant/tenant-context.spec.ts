@@ -5,8 +5,10 @@ import {
     ACTIVE_ORGANIZATION_HEADER,
     DEFAULT_ORGANIZATION_ID,
     currentOrganizationId,
+    explicitOrganizationIdOf,
     organizationIdOf,
     runWithTenant,
+    setCurrentOrganizationId,
     tenantEdge,
 } from './tenant-context'
 
@@ -95,6 +97,38 @@ describe('organizationIdOf', () => {
     })
 })
 
+describe('explicitOrganizationIdOf', () => {
+    it('returns a valid trimmed header and nothing else', () => {
+        expect(
+            explicitOrganizationIdOf(
+                headersOf({
+                    [ACTIVE_ORGANIZATION_HEADER]: '  org-header  ',
+                    cookie: `${ACTIVE_ORGANIZATION_COOKIE}=org-cookie`,
+                })
+            )
+        ).toBe('org-header')
+    })
+
+    it('returns null for junk headers instead of the cookie or default', () => {
+        expect(
+            explicitOrganizationIdOf(
+                headersOf({
+                    [ACTIVE_ORGANIZATION_HEADER]: '../../etc/passwd',
+                    cookie: `${ACTIVE_ORGANIZATION_COOKIE}=org-cookie`,
+                })
+            )
+        ).toBeNull()
+        expect(
+            explicitOrganizationIdOf(
+                headersOf({
+                    cookie: `${ACTIVE_ORGANIZATION_COOKIE}=org-cookie`,
+                })
+            )
+        ).toBeNull()
+        expect(explicitOrganizationIdOf(headersOf({}))).toBeNull()
+    })
+})
+
 describe('runWithTenant', () => {
     it('isolates nested runs and restores the outer tenant', () => {
         expect(currentOrganizationId()).toBe(DEFAULT_ORGANIZATION_ID)
@@ -116,6 +150,49 @@ describe('runWithTenant', () => {
         runWithTenant('not a valid id', () => {
             expect(currentOrganizationId()).toBe(DEFAULT_ORGANIZATION_ID)
         })
+    })
+
+    it('mutates only the current request store and restores the outer run after nesting', () => {
+        expect(setCurrentOrganizationId('org-outside')).toBe(false)
+        expect(currentOrganizationId()).toBe(DEFAULT_ORGANIZATION_ID)
+
+        runWithTenant('org-outer', () => {
+            expect(setCurrentOrganizationId('org-mutated-outer')).toBe(true)
+            expect(currentOrganizationId()).toBe('org-mutated-outer')
+
+            runWithTenant('org-inner', () => {
+                expect(setCurrentOrganizationId('org-mutated-inner')).toBe(true)
+                expect(currentOrganizationId()).toBe('org-mutated-inner')
+            })
+
+            expect(currentOrganizationId()).toBe('org-mutated-outer')
+        })
+        expect(currentOrganizationId()).toBe(DEFAULT_ORGANIZATION_ID)
+    })
+
+    it('normalizes an invalid override to the default organization', () => {
+        runWithTenant('org-outer', () => {
+            expect(setCurrentOrganizationId('not valid')).toBe(true)
+            expect(currentOrganizationId()).toBe(DEFAULT_ORGANIZATION_ID)
+        })
+    })
+
+    it('keeps concurrent requests isolated when each overrides its own tenant', async () => {
+        const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+        const request = (initial: string, override: string) =>
+            runWithTenant(initial, async () => {
+                await tick()
+                expect(setCurrentOrganizationId(override)).toBe(true)
+                await tick()
+                return currentOrganizationId()
+            })
+
+        await expect(
+            Promise.all([
+                request('org-a', 'org-a-2'),
+                request('org-b', 'org-b-2'),
+            ])
+        ).resolves.toEqual(['org-a-2', 'org-b-2'])
     })
 })
 

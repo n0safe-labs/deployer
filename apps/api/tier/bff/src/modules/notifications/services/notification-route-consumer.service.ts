@@ -1,16 +1,18 @@
 import { Context, Effect } from 'effect'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
-import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
+import { buildNotificationMessage } from '@deployer/shared/core/modules/notifications/event-message/event-message'
 import {
-    buildNotificationMessage,
     enrichNotificationEvent,
-    isRecoveryEvent,
     normalizeNotificationEvent,
-} from '@deployer/shared/core/modules/notifications/index'
-import type { NotificationRepositoryShape } from '@deployer/shared/core/modules/notifications/index'
+} from '@deployer/shared/core/modules/notifications/event-normalization/event-normalization'
+import { isRecoveryEvent } from '@deployer/shared/core/modules/notifications/types'
 
 import { NotificationRouteDispatchFailed } from '../notifications.errors'
+import type { NotificationRepositoryShape } from '../remote/notification.repository'
 import {
     digestDeliveryEventId,
     routeMatchesEvent,
@@ -42,7 +44,11 @@ export type NotificationRouteConsumerShape = {
      */
     readonly handle: (
         event: CoreDomainEventEnvelope
-    ) => Effect.Effect<void, StorageFailure | NotificationRouteDispatchFailed>
+    ) => Effect.Effect<
+        void,
+        StorageFailure | NotificationRouteDispatchFailed,
+        ServiceClients | PlatformSecret
+    >
 }
 
 /**
@@ -60,9 +66,10 @@ export type NotificationRouteConsumerShape = {
  * outbox keeps the row and retries instead of silently dropping the route.
  *
  * ── COLLABORATORS ARE CONSTRUCTOR ARGUMENTS ─────────────────────────────────
- * The outbox hands `handle` an effect with no service requirement; yielding the
- * stores inside it would make the registered consumer impossible to deliver.
- * The module passes the two stores when Nest builds the provider.
+ * The outbox hands `handle` an effect with no request service context; the
+ * module passes the two stores when Nest builds the provider and supplies the
+ * signing context (`ServiceClients`, `PlatformSecret`) to the registered
+ * handler so the remote route and channel stores can sign their calls.
  */
 export class NotificationRouteConsumer extends Context.Service<
     NotificationRouteConsumer,

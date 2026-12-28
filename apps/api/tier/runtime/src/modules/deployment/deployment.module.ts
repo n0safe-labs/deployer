@@ -10,22 +10,24 @@ import {
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
+import {
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
-    GlobalDatabaseService,
-    type GlobalDatabaseServiceShape,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+    DatabasePort,
+    PlatformDatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { DeploymentCoreModule } from '@deployer/shared/core/modules/deployment/deployment-core.module'
 import {
     DeploymentProviderBuilderRunnerStateMachineService,
     type DeploymentStateMachineShape,
 } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import { PreviewEnvOverlayService } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
-import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import { CoreEgressModule } from '@deployer/shared/core/modules/egress/egress.module'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
 import {
@@ -42,27 +44,35 @@ import {
 } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
 import { GitModule } from '@deployer/shared/core/modules/git/git.module'
 import { GitService } from '@deployer/shared/core/modules/git/services/git.service'
-// The release guard reads the SAME maintenance rows the notifications module owns.
-// Importing the repository (not the notifications module) keeps the outbox consumer
-// and digest worker from being registered a second time in this process.
-import { NotificationControlRepository } from '@deployer/shared/core/modules/notifications/index'
 import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import type { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    PlatformControlStore,
+    type PlatformControlStoreShape,
+} from '@deployer/shared/core/modules/platform-control/platform-control.store'
+import { RuntimeProjectAccessModule } from '../../core/project-access/runtime-project-access.module'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
-import { TraefikRepository } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
-import type { TraefikRepositoryShape } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
 import {
     TraefikConfigRefresher,
     type TraefikConfigRefresherShape,
 } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
-import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+import {
+    SupervisorOrchestrator,
+    SupervisorsModule,
+    type SupervisorOrchestratorShape,
+} from '@deployer/shared/core/modules/supervision/index'
+import {
+    isWorkerProcess,
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
 import { BackupEncryptionModule } from '../../core/backup/backup-encryption.module'
-import { RuntimeDb, runtimeDbOver } from '../../core/database/runtime-db'
 import { BuildServersModule } from '../build-servers/build-servers.module'
+import { DatabaseDomainModule } from '../database/database.module'
 import { DockerRepositoriesModule } from '../docker/repositories/docker-repositories.module'
 import { DockerRepository } from '../docker/repositories/facade/docker.repository'
 import { CodeProviderRegistry } from '../providers/code/shared/code-provider-registry.service'
@@ -91,6 +101,7 @@ import { DockerfileBuilderStrategy } from './builders/strategies/dockerfile-buil
 import { PublishedBuilderStrategy } from './builders/strategies/published-builder.strategy'
 import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder/static-site-builder.strategy'
 import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain/toolchain'
+import { DeploymentInternalController } from './controllers/deployment-internal.controller'
 import { DeploymentReleaseSetController } from './controllers/deployment-release-set.controller'
 import { DeploymentController } from './controllers/deployment.controller'
 import { LogDrainController } from './controllers/log-drain.controller'
@@ -126,6 +137,7 @@ import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle/dep
 import { DeploymentQueueReconciliation } from './queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service'
 import { DeploymentQueueWorker } from './queue/deployment-queue/deployment-queue.worker.service'
 import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
+import { DeploymentInternalRepository } from './repositories/deployment-internal.repository'
 import { DeploymentRunRepository } from './repositories/deployment-run.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
 import { DeploymentAutoscaler } from './services/deployment-autoscaler.service'
@@ -144,6 +156,8 @@ import {
 import { DeploymentScaleService } from './services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
 import { DeploymentService } from './services/deployment/deployment.service'
+import { DEPLOYMENT_PEER_READS } from './peer-reads/deployment-peer-reads'
+import { maintenanceWindowsReader } from './services/deployment/maintenance-windows.reader'
 import {
     IMAGE_GARBAGE_COLLECTION,
     ImageGarbageCollectionService,
@@ -191,22 +205,13 @@ const SERVICE_DELETION_CONSUMER = Symbol('runtime/ServiceDeletionConsumer')
 export class DeploymentDomainModule extends createModuleContext({
     imports: [
         DatabaseModule,
+        DatabaseDomainModule,
         ConfigurationCoreModule,
-        // ── WHY A @Global MODULE STILL HAS TO BE IMPORTED ───────────────────
-        // `DeploymentService` injects `DomainRoutingService`, provided by
-        // `CoreDomainModule`. Global only means "visible everywhere once
-        // registered" — the module must still be imported ONCE. The monolith got
-        // it transitively through `ProjectModule`, which this service does not
-        // serve.
-        //
-        // Without it the boot fails naming `DomainRoutingService` and
-        // `DeploymentDomainModule`, neither of which is the actual problem.
-        CoreDomainModule,
         // Post-deploy external probe goes through the egress policy; this service does not
         // get CoreReachabilityModule, so it imports the egress module itself.
         CoreEgressModule,
         DeploymentCoreModule,
-        ProjectCoreModule,
+        RuntimeProjectAccessModule,
         ProviderDomainsModule,
         RunnersDomainModule,
         EnvModule,
@@ -223,7 +228,7 @@ export class DeploymentDomainModule extends createModuleContext({
         // Effect services are provided by the modules that own them; the runtime discovers them.
         GitModule,
         EventsModule,
-        TraefikCoreModule,
+        SupervisorsModule.forRoot(),
         // FEAT-067: the deployment workflow calls the Docker image scanner through a port; the
         // repositories module owns the engine/scanner/cache wiring.
         DockerRepositoriesModule,
@@ -239,36 +244,80 @@ export class DeploymentDomainModule extends createModuleContext({
         // or the param route captures the static one.
         DeploymentReleaseSetController,
         DeploymentController,
+        DeploymentInternalController,
         LogDrainController,
         PreviewGatewayController,
         VolumeBackupController,
     ],
     providers: [
+        // `DeploymentService` injects `ApprovalGuard` directly.
+        {
+            provide: ApprovalGuard,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) => new ApprovalGuard.live(services, secrets),
+            inject: [ServiceClients, PlatformSecret],
+        },
         {
             provide: DeploymentSettingsImpact,
             useClass: DeploymentSettingsImpact.live,
         },
         {
+            provide: TraefikConfigRefresher,
+            useFactory: (orchestrator: SupervisorOrchestratorShape) =>
+                new TraefikConfigRefresher.live(orchestrator),
+            inject: [SupervisorOrchestrator],
+        },
+        {
+            provide: DeploymentInternalRepository,
+            useFactory: (peer: PeerReads) =>
+                new DeploymentInternalRepository.live(peer),
+            inject: [DEPLOYMENT_PEER_READS],
+        },
+        {
             provide: DeploymentRepository,
             useFactory: (
-                database: GlobalDatabaseServiceShape,
-                logDrains: LogDrainDispatcher
-            ) => new DeploymentRepository(database, logDrains),
-            inject: [GlobalDatabaseService, LogDrainDispatcher],
+                database: DatabaseShape,
+                logDrains: LogDrainDispatcher,
+                platformDatabase: DatabaseShape,
+                platform: PlatformControlStoreShape | undefined,
+                peer: PeerReads
+            ) =>
+                new DeploymentRepository(
+                    database,
+                    logDrains,
+                    platform,
+                    platformDatabase,
+                    peer
+                ),
+            inject: [
+                DatabasePort,
+                LogDrainDispatcher,
+                PlatformDatabasePort,
+                { token: PlatformControlStore, optional: true },
+                DEPLOYMENT_PEER_READS,
+            ],
         },
         // Outbound log drains: the store, the bounded dispatcher and the admin surface.
         // The dispatcher is a plain Nest provider with start/stop hooks; the repository
         // above calls `record` only after a log row commits.
         {
             provide: LogDrainRepository,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
+            useFactory: (database: DatabaseShape) =>
                 new LogDrainRepository(database),
-            inject: [GlobalDatabaseService],
+            inject: [DatabasePort],
         },
         {
             provide: LogDrainDispatcher,
             useFactory: (store: LogDrainRepository) =>
-                new LogDrainDispatcher(store),
+                new LogDrainDispatcher(store, {
+                    // Request-path log rows recorded by the API process live in that
+                    // process's in-memory batcher; its own flush loop drains them so
+                    // they are not dropped. The standalone runtime worker dispatcher
+                    // covers deployment logs.
+                    runTick: true,
+                }),
             inject: [LogDrainRepository],
         },
         {
@@ -312,7 +361,9 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentImageAutoUpdate,
             useClass: DeploymentImageAutoUpdate.live,
         },
-        serviceLifecycle(DeploymentImageAutoUpdate),
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(DeploymentImageAutoUpdate)]
+            : []),
         // FEAT-067: the workflow's image-scan port. It is bound to the Docker facade (which owns the
         // scanner, engine and persisted scan cache) instead of the Effect workflow importing Nest.
         {
@@ -350,9 +401,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 >,
                 host: EffectHostShape,
                 deploymentEventService: DeploymentEventService,
-                domainRoutingService: Context.Service.Shape<
-                    typeof DomainRoutingService
-                >,
+                peer: PeerReads,
                 egress: Context.Service.Shape<typeof EgressService>,
                 deploymentCommand: Context.Service.Shape<
                     typeof DeploymentCommand
@@ -367,7 +416,7 @@ export class DeploymentDomainModule extends createModuleContext({
                     runtimeRunnerRegistry,
                     host,
                     deploymentEventService,
-                    domainRoutingService,
+                    peer,
                     egress,
                     deploymentCommand,
                     imageScan,
@@ -378,7 +427,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 RuntimeRunnerRegistry,
                 EffectHost,
                 DeploymentEventService,
-                DomainRoutingService,
+                DEPLOYMENT_PEER_READS,
                 EgressService,
                 DeploymentCommand,
                 DeploymentImageScanPort,
@@ -403,15 +452,6 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentRunRepository,
             useClass: DeploymentRunRepository.live,
-        },
-        // The release guard's maintenance half. The repository is the notifications
-        // module's own store definition, built here over the platform database: the
-        // deployment module owns no maintenance rows and edits none.
-        {
-            provide: NotificationControlRepository,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
-                new NotificationControlRepository.live(database),
-            inject: [GlobalDatabaseService],
         },
         {
             provide: DeploymentService,
@@ -446,9 +486,6 @@ export class DeploymentDomainModule extends createModuleContext({
                 projectAccessService: Context.Service.Shape<
                     typeof ProjectAccessService
                 >,
-                domainRoutingService: Context.Service.Shape<
-                    typeof DomainRoutingService
-                >,
                 runtimeConfigurationAccessor: Context.Service.Shape<
                     typeof RuntimeConfigurationAccessorService
                 >,
@@ -459,9 +496,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 host: EffectHostShape,
                 approvalGuard: Context.Service.Shape<typeof ApprovalGuard>,
                 approvalOutbox: LocalEventOutboxRepositoryShape,
-                maintenanceWindows: Context.Service.Shape<
-                    typeof NotificationControlRepository
-                >
+                peer: PeerReads
             ) =>
                 new DeploymentService.live(
                     deploymentRepository,
@@ -476,14 +511,14 @@ export class DeploymentDomainModule extends createModuleContext({
                     deploymentStateMachineService,
                     uploadBundles,
                     projectAccessService,
-                    domainRoutingService,
+                    peer,
                     runtimeConfigurationAccessor,
                     previewEnvOverlay,
                     ingressRefresher,
                     host,
                     approvalGuard,
                     approvalOutbox,
-                    maintenanceWindows
+                    maintenanceWindowsReader(peer)
                 ),
             inject: [
                 DeploymentRepositoryPort,
@@ -498,14 +533,13 @@ export class DeploymentDomainModule extends createModuleContext({
                 DeploymentProviderBuilderRunnerStateMachineService,
                 UploadBundleRegistry,
                 ProjectAccessService,
-                DomainRoutingService,
                 RuntimeConfigurationAccessorService,
                 PreviewEnvOverlayService,
                 TraefikConfigRefresher,
                 EffectHost,
                 ApprovalGuard,
                 LocalEventOutboxRepository,
-                NotificationControlRepository,
+                DEPLOYMENT_PEER_READS,
             ],
         },
         serviceLifecycle(DeploymentService),
@@ -557,20 +591,18 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentQueueLifecycle,
             useFactory: (
-                database: GlobalDatabaseServiceShape,
+                database: DatabaseShape,
                 events: DeploymentQueueEventService,
                 deployments: DeploymentRepository
             ) =>
                 new DeploymentQueueLifecycle.live(
-                    new DeploymentQueueRepository.live(runtimeDbOver(database)),
+                    new DeploymentQueueRepository.live(database),
                     events,
                     {
                         // C02: the per-claim attempt ledger, beside the claim queue
                         // and over the same runtime handle. The lifecycle records
                         // every claim here before it announces the job.
-                        jobLedger: new DeploymentJobLedger.live(
-                            runtimeDbOver(database)
-                        ),
+                        jobLedger: new DeploymentJobLedger.live(database),
                         // The saved project setting wins over the env default. A project
                         // without a service id (or an unreadable seed) falls back to the
                         // same env/default the gate would otherwise use.
@@ -580,38 +612,38 @@ export class DeploymentDomainModule extends createModuleContext({
                             if (serviceId === undefined) {
                                 return Effect.succeed(fallback)
                             }
-                            return Effect.tryPromise(() =>
-                                deployments.getRuntimeConfigurationSeed(
-                                    serviceId
+                            return deployments
+                                .getRuntimeConfigurationSeed(serviceId)
+                                .pipe(
+                                    Effect.map((seed) => {
+                                        const planLimit =
+                                            seed?.plan?.entitlements.concurrency
+                                        const resolved =
+                                            resolveProjectConcurrencyLimit(
+                                                seed?.projectSettings,
+                                                process.env,
+                                                planLimit
+                                            )
+                                        return planLimit === undefined
+                                            ? resolved
+                                            : Math.min(resolved, planLimit)
+                                    }),
+                                    Effect.catchCause(() =>
+                                        Effect.succeed(fallback)
+                                    )
                                 )
-                            ).pipe(
-                                Effect.map((seed) => {
-                                    const planLimit =
-                                        seed?.plan?.entitlements.concurrency
-                                    const resolved =
-                                        resolveProjectConcurrencyLimit(
-                                            seed?.projectSettings,
-                                            process.env,
-                                            planLimit
-                                        )
-                                    return planLimit === undefined
-                                        ? resolved
-                                        : Math.min(resolved, planLimit)
-                                }),
-                                Effect.catchCause(() =>
-                                    Effect.succeed(fallback)
-                                )
-                            )
                         },
                     }
                 ),
             inject: [
-                GlobalDatabaseService,
+                DatabasePort,
                 DeploymentQueueEventService,
                 DeploymentRepository,
             ],
         },
-        serviceLifecycle(DeploymentQueueLifecycle),
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(DeploymentQueueLifecycle)]
+            : []),
         {
             provide: DeploymentQueueWorker,
             useFactory: (
@@ -620,22 +652,28 @@ export class DeploymentDomainModule extends createModuleContext({
                     typeof DeploymentQueueLifecycle
                 >,
                 host: EffectHostShape,
-                events: DeploymentEventService
+                events: DeploymentEventService,
+                peer: PeerReads
             ) =>
                 new DeploymentQueueWorker.live(
                     deployments,
                     lifecycle,
                     host,
-                    events
+                    events,
+                    {},
+                    peer
                 ),
             inject: [
                 QueueDeploymentsPort,
                 DeploymentQueueLifecycle,
                 EffectHost,
                 DeploymentEventService,
+                DEPLOYMENT_PEER_READS,
             ],
         },
-        serviceLifecycle(DeploymentQueueWorker),
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(DeploymentQueueWorker)]
+            : []),
         {
             provide: DeploymentQueueReconciliation,
             useFactory: (
@@ -659,7 +697,9 @@ export class DeploymentDomainModule extends createModuleContext({
                 GitService,
             ],
         },
-        serviceLifecycle(DeploymentQueueReconciliation),
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(DeploymentQueueReconciliation)]
+            : []),
         {
             provide: DeploymentStreamOrchestratorService,
             useClass: DeploymentStreamOrchestratorService.live,
@@ -681,7 +721,9 @@ export class DeploymentDomainModule extends createModuleContext({
         },
         {
             provide: DeploymentArtifactBuilder,
-            useClass: DeploymentArtifactBuilder.live,
+            useFactory: (peer: PeerReads) =>
+                new DeploymentArtifactBuilder.live(peer),
+            inject: [DEPLOYMENT_PEER_READS],
         },
         // Builder strategies: one array under one token. A new builder is one class plus one entry in this
         // array; the registry and its callers stay untouched. Every strategy is wrapped by the publisher,
@@ -772,7 +814,6 @@ export class DeploymentDomainModule extends createModuleContext({
         { provide: TriggerServiceLinkPort, useExisting: DeploymentRepository },
         { provide: DeployHookLookupPort, useExisting: DeploymentRepository },
         { provide: DeployHookService, useClass: DeployHookService.live },
-        { provide: RuntimeDb, useValue: RuntimeDb.live },
         // One read of the `registries` rows serves the build (base images), the push, and every runner
         // (pull/apply). Fleet owns the table and the CRUD surface; the runtime consumes the same rows.
         { provide: SystemDeploymentsPort, useExisting: DeploymentService },
@@ -799,7 +840,9 @@ export class DeploymentDomainModule extends createModuleContext({
         // retried, so a failure here does not lose the deletion.
         {
             provide: ServiceTeardownService,
-            useClass: ServiceTeardownService.live,
+            useFactory: (peer: PeerReads) =>
+                new ServiceTeardownService.live(peer),
+            inject: [DEPLOYMENT_PEER_READS],
         },
         // Local named-volume backups. The access port is bound to the deployment
         // service so the backup service can prove project membership without
@@ -822,17 +865,13 @@ export class DeploymentDomainModule extends createModuleContext({
             useFactory: (
                 consumers: EventConsumerRegistryShape,
                 teardown: Context.Service.Shape<typeof ServiceTeardownService>,
-                docker: DockerEngineShape,
-                traefik: TraefikRepositoryShape,
-                database: Context.Service.Shape<typeof DatabasePort>
+                docker: DockerEngineShape
             ) => {
                 Effect.runSync(
                     registerServiceDeletionConsumer(
                         consumers,
                         teardown,
-                        docker,
-                        traefik,
-                        database
+                        docker
                     )
                 )
                 return { name: SERVICE_DELETION_CONSUMER_NAME }
@@ -841,8 +880,6 @@ export class DeploymentDomainModule extends createModuleContext({
                 EventConsumerRegistry,
                 ServiceTeardownService,
                 DockerEngine,
-                TraefikRepository,
-                DatabasePort,
             ],
         },
         // FEAT-034: manual replica scaling over the swarm service.
@@ -862,7 +899,9 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: PreviewIdleSweeper,
             useClass: PreviewIdleSweeper.live,
         },
-        serviceLifecycle(PreviewIdleSweeper),
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(PreviewIdleSweeper)]
+            : []),
         // Horizontal autoscaling: samples running swarm tasks and moves the
         // desired count within the saved service policy. It reports every
         // non-swarm runner as unsupported instead of pretending to act.
@@ -870,7 +909,9 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentAutoscaler,
             useClass: DeploymentAutoscaler.live,
         },
-        serviceLifecycle(DeploymentAutoscaler),
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(DeploymentAutoscaler)]
+            : []),
         // `36 §4.5`: the server-side health re-probe. Yields its port and the egress
         // policy per call, so it needs no constructor wiring.
         {
@@ -892,30 +933,42 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentRetentionService,
             useClass: DeploymentRetentionService.live,
         },
-        {
-            provide: DEPLOYMENT_RETENTION,
-            useFactory: startDeploymentRetention,
-            inject: [EffectHost],
-        },
+        ...(isWorkerProcess('execution')
+            ? [
+                  {
+                      provide: DEPLOYMENT_RETENTION,
+                      useFactory: startDeploymentRetention,
+                      inject: [EffectHost],
+                  },
+              ]
+            : []),
         // DEPLOY-052: image GC (keep N images per service, pinned by manifests).
         {
             provide: ImageGarbageCollectionService,
             useClass: ImageGarbageCollectionService.live,
         },
-        {
-            provide: IMAGE_GARBAGE_COLLECTION,
-            useFactory: startImageGarbageCollection,
-            inject: [EffectHost],
-        },
+        ...(isWorkerProcess('execution')
+            ? [
+                  {
+                      provide: IMAGE_GARBAGE_COLLECTION,
+                      useFactory: startImageGarbageCollection,
+                      inject: [EffectHost],
+                  },
+              ]
+            : []),
         {
             provide: OrphanReconciliationService,
             useClass: OrphanReconciliationService.live,
         },
-        {
-            provide: ORPHAN_RECONCILIATION,
-            useFactory: startOrphanReconciliation,
-            inject: [EffectHost],
-        },
+        ...(isWorkerProcess('execution')
+            ? [
+                  {
+                      provide: ORPHAN_RECONCILIATION,
+                      useFactory: startOrphanReconciliation,
+                      inject: [EffectHost],
+                  },
+              ]
+            : []),
     ],
     exports: [
         DeploymentService,
@@ -923,5 +976,6 @@ export class DeploymentDomainModule extends createModuleContext({
         DeploymentEventService,
         DeploymentReadModelProjectorService,
         PreviewEnvOverlayService,
+        ProviderDomainsModule,
     ],
-}) {}
+}, DatabasePort, PlatformDatabasePort) {}

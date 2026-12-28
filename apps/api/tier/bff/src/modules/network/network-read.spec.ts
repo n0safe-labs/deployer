@@ -9,13 +9,13 @@ import { NetworkClientsPort } from './network.clients.port'
 import { NetworkReadService } from './services/network-read.service'
 
 function readService(cloudflare: object) {
-    const effectFor = vi.fn((_service: string, contract: object): unknown => {
+    const bindEffect = vi.fn((_service: string, contract: object): unknown => {
         if (contract === cloudflareProviderContract) return cloudflare
         throw new Error('Unexpected contract in the network read spec')
     })
     return provideTo(new NetworkReadService.live(), (effect) =>
         effect.pipe(
-            Effect.provideService(NetworkClientsPort, { effectFor } as never)
+            Effect.provideService(NetworkClientsPort, { bindEffect } as never)
         )
     )
 }

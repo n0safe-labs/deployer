@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, lt, or, type SQL } from 'drizzle-orm'
+import { Effect } from 'effect'
 
 import {
     buildArtifacts,
@@ -13,8 +14,16 @@ import {
     type BuildLogChunkRow,
 } from '@deployer/schema/global/runtime/build-log-chunk'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
-import { services } from '@deployer/schema/global/project/deployment'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    storage,
+    type StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 import type {
     BuildArtifact,
     BuildArtifactListQuery,
@@ -32,9 +41,10 @@ import {
 /**
  * C05 — read side of the build ledger.
  *
- * Plain functions over the Drizzle handle (the controller's service yields
- * `RuntimeDb` around them), so the list/read shapes are unit-testable without
- * a Nest container. Newest first, cursor-paged by `(created_at, id)`.
+ * Plain functions over the Drizzle handle (the service yields `DatabasePort`
+ * and calls them with `database.db`), so the list/read shapes are
+ * unit-testable without a Nest container. Newest first, cursor-paged by
+ * `(created_at, id)`.
  */
 
 const iso = (value: Date | string | null): string | null => {
@@ -195,123 +205,156 @@ function attemptFilters(
     return filters
 }
 
-export async function listBuildAttempts(
+export function listBuildAttempts(
     db: GlobalDatabase,
     query: BuildAttemptListQuery
-): Promise<{
-    attempts: BuildAttempt[]
-    nextCursor: string | null
-    hasMore: boolean
-}> {
-    const cursor = decodeBuildCursor(query.cursor)
-    const filters = attemptFilters(query, cursor)
-    const rows = await db
-        .select()
-        .from(buildAttempts)
-        .where(filters.length === 0 ? undefined : and(...filters))
-        .orderBy(desc(buildAttempts.createdAt), desc(buildAttempts.id))
-        .limit(query.limit + 1)
-    const page = rows.slice(0, query.limit)
-    const hasMore = rows.length > query.limit
-    const last = page[page.length - 1]
-    return {
-        attempts: page.map(buildAttemptRecord),
-        nextCursor:
-            hasMore && last !== undefined
-                ? encodeBuildCursor(
-                      iso(last.createdAt) ?? new Date(0).toISOString(),
-                      last.id
-                  )
-                : null,
-        hasMore,
-    }
+): Effect.Effect<
+    {
+        attempts: BuildAttempt[]
+        nextCursor: string | null
+        hasMore: boolean
+    },
+    StorageFailure
+> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const cursor = decodeBuildCursor(query.cursor)
+            const filters = attemptFilters(query, cursor)
+            const rows = yield* db
+                .select()
+                .from(buildAttempts)
+                .where(filters.length === 0 ? undefined : and(...filters))
+                .orderBy(desc(buildAttempts.createdAt), desc(buildAttempts.id))
+                .limit(query.limit + 1)
+            const page = rows.slice(0, query.limit)
+            const hasMore = rows.length > query.limit
+            const last = page[page.length - 1]
+            return {
+                attempts: page.map(buildAttemptRecord),
+                nextCursor:
+                    hasMore && last !== undefined
+                        ? encodeBuildCursor(
+                              iso(last.createdAt) ??
+                                  new Date(0).toISOString(),
+                              last.id
+                          )
+                        : null,
+                hasMore,
+            }
+        })
+    )
 }
 
-export async function findBuildAttempt(
+export function findBuildAttempt(
     db: GlobalDatabase,
     id: string
-): Promise<BuildAttemptRow | null> {
-    const [row] = await db
-        .select()
-        .from(buildAttempts)
-        .where(eq(buildAttempts.id, id))
-        .limit(1)
-    return row ?? null
+): Effect.Effect<BuildAttemptRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .select()
+                .from(buildAttempts)
+                .where(eq(buildAttempts.id, id))
+                .limit(1)
+            return row ?? null
+        })
+    )
 }
 
-export async function listBuildArtifacts(
+export function listBuildArtifacts(
     db: GlobalDatabase,
     query: BuildArtifactListQuery
-): Promise<{
-    artifacts: BuildArtifact[]
-    nextCursor: string | null
-    hasMore: boolean
-}> {
-    const cursor = decodeBuildCursor(query.cursor)
-    const filters: SQL[] = []
-    if (query.projectId !== undefined) {
-        filters.push(eq(buildArtifacts.projectId, query.projectId))
-    }
-    if (query.serviceId !== undefined) {
-        filters.push(eq(buildArtifacts.serviceId, query.serviceId))
-    }
-    if (query.deploymentId !== undefined) {
-        filters.push(eq(buildArtifacts.deploymentId, query.deploymentId))
-    }
-    if (cursor !== null) {
-        const cursorFilter = or(
-            lt(buildArtifacts.createdAt, cursor.createdAt),
-            and(
-                eq(buildArtifacts.createdAt, cursor.createdAt),
-                lt(buildArtifacts.id, cursor.id)
-            )
-        )
-        if (cursorFilter !== undefined) filters.push(cursorFilter)
-    }
-    const rows = await db
-        .select()
-        .from(buildArtifacts)
-        .where(filters.length === 0 ? undefined : and(...filters))
-        .orderBy(desc(buildArtifacts.createdAt), desc(buildArtifacts.id))
-        .limit(query.limit + 1)
-    const page = rows.slice(0, query.limit)
-    const hasMore = rows.length > query.limit
-    const last = page[page.length - 1]
-    return {
-        artifacts: page.map(buildArtifactRecord),
-        nextCursor:
-            hasMore && last !== undefined
-                ? encodeBuildCursor(
-                      iso(last.createdAt) ?? new Date(0).toISOString(),
-                      last.id
-                  )
-                : null,
-        hasMore,
-    }
+): Effect.Effect<
+    {
+        artifacts: BuildArtifact[]
+        nextCursor: string | null
+        hasMore: boolean
+    },
+    StorageFailure
+> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const cursor = decodeBuildCursor(query.cursor)
+            const filters: SQL[] = []
+            if (query.projectId !== undefined) {
+                filters.push(eq(buildArtifacts.projectId, query.projectId))
+            }
+            if (query.serviceId !== undefined) {
+                filters.push(eq(buildArtifacts.serviceId, query.serviceId))
+            }
+            if (query.deploymentId !== undefined) {
+                filters.push(
+                    eq(buildArtifacts.deploymentId, query.deploymentId)
+                )
+            }
+            if (cursor !== null) {
+                const cursorFilter = or(
+                    lt(buildArtifacts.createdAt, cursor.createdAt),
+                    and(
+                        eq(buildArtifacts.createdAt, cursor.createdAt),
+                        lt(buildArtifacts.id, cursor.id)
+                    )
+                )
+                if (cursorFilter !== undefined) filters.push(cursorFilter)
+            }
+            const rows = yield* db
+                .select()
+                .from(buildArtifacts)
+                .where(filters.length === 0 ? undefined : and(...filters))
+                .orderBy(
+                    desc(buildArtifacts.createdAt),
+                    desc(buildArtifacts.id)
+                )
+                .limit(query.limit + 1)
+            const page = rows.slice(0, query.limit)
+            const hasMore = rows.length > query.limit
+            const last = page[page.length - 1]
+            return {
+                artifacts: page.map(buildArtifactRecord),
+                nextCursor:
+                    hasMore && last !== undefined
+                        ? encodeBuildCursor(
+                              iso(last.createdAt) ??
+                                  new Date(0).toISOString(),
+                              last.id
+                          )
+                        : null,
+                hasMore,
+            }
+        })
+    )
 }
 
-export async function findBuildArtifact(
+export function findBuildArtifact(
     db: GlobalDatabase,
     id: string
-): Promise<BuildArtifactRow | null> {
-    const [row] = await db
-        .select()
-        .from(buildArtifacts)
-        .where(eq(buildArtifacts.id, id))
-        .limit(1)
-    return row ?? null
+): Effect.Effect<BuildArtifactRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .select()
+                .from(buildArtifacts)
+                .where(eq(buildArtifacts.id, id))
+                .limit(1)
+            return row ?? null
+        })
+    )
 }
 
-export async function findBuildArtifactByAttempt(
+export function findBuildArtifactByAttempt(
     db: GlobalDatabase,
     attemptId: string
-): Promise<BuildArtifactRow | null> {
-    const [row] = await db
-        .select()
-        .from(buildArtifacts)
-        .where(eq(buildArtifacts.attemptId, attemptId))
-        .limit(1)
-    return row ?? null
+): Effect.Effect<BuildArtifactRow | null, StorageFailure> {
+    return storage({ db }, (db) =>
+        Effect.gen(function* () {
+            const [row] = yield* db
+                .select()
+                .from(buildArtifacts)
+                .where(eq(buildArtifacts.attemptId, attemptId))
+                .limit(1)
+            return row ?? null
+        })
+    )
 }
 
 /**
@@ -320,40 +363,58 @@ export async function findBuildArtifactByAttempt(
  * because a chunk's sequence is its first line and the cursor can land inside
  * a chunk.
  */
-export async function listBuildLogChunks(
+export function listBuildLogChunks(
     db: GlobalDatabase,
     attemptId: string
-): Promise<BuildLogChunkRow[]> {
-    return db
-        .select()
-        .from(buildLogChunks)
-        .where(eq(buildLogChunks.attemptId, attemptId))
-        .orderBy(asc(buildLogChunks.seq))
+): Effect.Effect<BuildLogChunkRow[], StorageFailure> {
+    return storage({ db }, (db) =>
+        db
+            .select()
+            .from(buildLogChunks)
+            .where(eq(buildLogChunks.attemptId, attemptId))
+            .orderBy(asc(buildLogChunks.seq))
+    )
 }
 
 /** The project a service belongs to (for a `serviceId`-only list filter). */
-export async function projectIdForService(
-    db: GlobalDatabase,
-    serviceId: string
-): Promise<string | null> {
-    const [row] = await db
-        .select({ projectId: services.projectId })
-        .from(services)
-        .where(eq(services.id, serviceId))
-        .limit(1)
-    return row?.projectId ?? null
+export function projectIdForService(
+    _db: GlobalDatabase,
+    serviceId: string,
+    peerReads?: PeerReads
+): Effect.Effect<string | null, StorageFailure> {
+    return Effect.gen(function* () {
+        const peer = yield* requirePeerReads(peerReads)
+        const { services } = yield* peer.call(
+            'project',
+            projectInternalReadsContract,
+            (client) => client.serviceRefs({ ids: [serviceId] })
+        )
+        return services[0]?.projectId ?? null
+    })
 }
 
 /** The project a deployment belongs to (for a `deploymentId`-only list filter). */
-export async function projectIdForDeployment(
+export function projectIdForDeployment(
     db: GlobalDatabase,
-    deploymentId: string
-): Promise<string | null> {
-    const [row] = await db
-        .select({ projectId: services.projectId })
-        .from(deployments)
-        .innerJoin(services, eq(services.id, deployments.serviceId))
-        .where(eq(deployments.id, deploymentId))
-        .limit(1)
-    return row?.projectId ?? null
+    deploymentId: string,
+    peerReads?: PeerReads
+): Effect.Effect<string | null, StorageFailure> {
+    return Effect.gen(function* () {
+        const peer = yield* requirePeerReads(peerReads)
+        const [row] = yield* storage({ db }, (db) =>
+            db
+                .select({ serviceId: deployments.serviceId })
+                .from(deployments)
+                .where(eq(deployments.id, deploymentId))
+                .limit(1)
+        )
+        if (row === undefined) return null
+        const { services } = yield* peer.call(
+            'project',
+            projectInternalReadsContract,
+            (client) =>
+                client.serviceRefs({ ids: [row.serviceId] })
+        )
+        return services[0]?.projectId ?? null
+    })
 }

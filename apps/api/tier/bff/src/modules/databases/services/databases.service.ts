@@ -18,7 +18,7 @@ type DatabaseInput<K extends keyof DatabaseClient> = Parameters<
 function databaseClient() {
     return Effect.gen(function* () {
         const clients = yield* DatabasesClientsPort
-        return clients.effectFor('runtime', databaseContract)
+        return clients.bindEffect('runtime', databaseContract)
     })
 }
 
@@ -30,7 +30,7 @@ type DatabaseBranchInput<K extends keyof DatabaseBranchClient> = Parameters<
 function databaseBranchClient() {
     return Effect.gen(function* () {
         const clients = yield* DatabasesClientsPort
-        return clients.effectFor('runtime', databaseBranchContract)
+        return clients.bindEffect('runtime', databaseBranchContract)
     })
 }
 
@@ -107,7 +107,7 @@ class DatabasesServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* DatabasesClientsPort
             const stepUp = yield* clients
-                .effectFor('identity', stepUpContract)
+                .bindEffect('identity', stepUpContract)
                 .status({})
             if (!stepUp.critical) {
                 return yield* new DatabaseRevealStepUpRequired({})

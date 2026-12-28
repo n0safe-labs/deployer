@@ -15,7 +15,6 @@ import {
     type NodeDoorClient,
 } from '@deployer/mesh-client'
 import type { EffectHostShape } from '@deployer/nest-effect'
-import { NodeConfigRepository } from '@deployer/node-state'
 import {
     SwarmBootstrap,
     SwarmCluster,
@@ -28,6 +27,7 @@ import {
     semverCompare,
 } from '../../../../utils/deployer-version/deployer-version'
 import { SetupInitializationFailed } from '../../setup.errors'
+import { SetupNodeConfigRepository } from '../../setup-node-config.repository'
 import {
     runStepEffect,
     type EmitEvent,
@@ -79,7 +79,7 @@ export class RemoteJoinRejected extends Data.TaggedError('RemoteJoinRejected')<{
  * from the module that registered it — the same way a handler reaches its services.
  */
 export type RemoteInitializationPorts =
-    | NodeConfigRepository
+    | SetupNodeConfigRepository
     | SwarmBootstrap
     | SwarmBootstrapPorts
     | SwarmCluster
@@ -122,21 +122,33 @@ export type RemoteInitializationOptions = {
 
 // ─── Phases ──────────────────────────────────────────────────────────────────
 
+/**
+ * Promise boundary for `NodeDoorClient`: `@deployer/mesh-client` is still a Promise client.
+ * Each rejection is mapped into the stage-tagged refusal the flow reports.
+ */
+const doorPromise = <A>(
+    stage: string,
+    call: () => Promise<A>
+): Effect.Effect<A, RemoteJoinRejected> =>
+    Effect.tryPromise({
+        try: call,
+        catch: (cause) =>
+            new RemoteJoinRejected({
+                stage,
+                message: messageOf(cause),
+                cause,
+            }),
+    })
+
 /** Redeem the join token with this node's agent and read back which node this is. */
 const redeemJoinToken = (
     door: NodeDoorClient,
     joinToken: string
 ): Effect.Effect<string, RemoteJoinRejected> =>
     Effect.gen(function* () {
-        const redeemed = yield* Effect.tryPromise({
-            try: () => door.joinWithToken(joinToken),
-            catch: (cause) =>
-                new RemoteJoinRejected({
-                    stage: 'agent_join',
-                    message: messageOf(cause),
-                    cause,
-                }),
-        })
+        const redeemed = yield* doorPromise('agent_join', () =>
+            door.joinWithToken(joinToken)
+        )
 
         // Null means there is no agent on this node to join with.
         if (redeemed === null) {
@@ -152,15 +164,7 @@ const redeemJoinToken = (
         // The view arrives over the wire, so it is PARSED rather than trusted: a missing identity is
         // the one answer a join cannot continue from.
         const view = nodeViewSchema.safeParse(
-            yield* Effect.tryPromise({
-                try: () => door.view(),
-                catch: (cause) =>
-                    new RemoteJoinRejected({
-                        stage: 'agent_join',
-                        message: messageOf(cause),
-                        cause,
-                    }),
-            })
+            yield* doorPromise('agent_join', () => door.view())
         )
         if (!view.success) {
             return yield* Effect.fail(
@@ -210,6 +214,8 @@ const askFleet = (
         )
     }
 
+    // Promise boundary: the fleet-enrollment link is the oRPC `ClientLink` Promise face passed in
+    // by the composition root; the retry/timeout/error mapping below stays Effect-native.
     return Effect.tryPromise({
         try: () => link.call(path, body, { context: {} }),
         catch: (cause) =>
@@ -250,15 +256,9 @@ const waitForLink = (
     door: NodeDoorClient
 ): Effect.Effect<boolean, RemoteJoinRejected> =>
     Effect.gen(function* () {
-        const linked = yield* Effect.tryPromise({
-            try: () => door.status(),
-            catch: (cause) =>
-                new RemoteJoinRejected({
-                    stage: 'finalize',
-                    message: messageOf(cause),
-                    cause,
-                }),
-        }).pipe(
+        const linked = yield* doorPromise('finalize', () =>
+            door.status()
+        ).pipe(
             Effect.map(
                 (status) =>
                     status?.interfaceUp === true &&
@@ -317,7 +317,7 @@ function runFlow(
     RemoteInitializationPorts
 > {
     return Effect.fn('RemoteInitialization.initialize')(function* () {
-        const nodeConfigRepository = yield* NodeConfigRepository
+        const nodeConfigRepository = yield* SetupNodeConfigRepository
         const swarmBootstrap = yield* SwarmBootstrap
         const swarmCluster = yield* SwarmCluster
         const env = yield* ApiEnvironment
@@ -485,7 +485,7 @@ function runFlow(
                     deployerVersion: DEPLOYER_VERSION,
                     meshUrlsSnapshot: [],
                     databaseUrl,
-                    // Remote-join shares the mesh owner's database — externally managed, never
+                    // Remote-join uses the mesh/fleet owner's database URL — externally managed, never
                     // supervised by this node's GlobalDbSupervisorService.
                     databaseProvisioning: 'external' as const,
                     configuredAt: now,
@@ -553,8 +553,8 @@ function runFlow(
                         : '⚠️  No mesh link yet — attempting the join anyway'
                 )
 
-                // `SwarmBootstrap.converge` yields `SwarmParticipation`, so it needs the app
-                // runtime's context — the host is exactly that.
+                // Promise boundary: `SwarmBootstrap.converge` yields `SwarmParticipation`, so it needs
+                // the app runtime's context; `host.runUnwrapped` is the host's Promise face for that runtime.
                 yield* Effect.promise(() =>
                     seams.host.runUnwrapped(swarmBootstrap.converge('setup'))
                 )

@@ -1,11 +1,9 @@
 import { Effect, PubSub, Stream } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import {
-    HealthStreamController,
-    type HealthRegistry,
-    type HealthSnapshot,
-} from '@deployer/shared/server'
+import { HealthStreamController } from '@deployer/shared/server/health/health.module'
+import type { HealthRegistry } from '@deployer/shared/server/health/health-registry.service'
+import type { HealthSnapshot } from '@deployer/shared/server/health/types'
 
 import { healthSnapshot } from '../testing/health.fixtures'
 

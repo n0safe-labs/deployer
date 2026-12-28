@@ -22,12 +22,31 @@ export class SafeHttp extends Context.Service<SafeHttp, SafeHttpShape>()(
 ) {
     static readonly layerWith = (
         options: SafeHttpOptions
-    ): Layer.Layer<SafeHttp> =>
-        Layer.succeed(
+    ): Layer.Layer<SafeHttp> => {
+        // Layer.succeed, not Layer.scoped: SafeHttpClient provides its layer per
+        // request, so a scoped session would close every keep-alive connection
+        // after each call. Idle sockets expire via the session's idleTimeout.
+        const session = new Bun.FetchSession({
+            proxy: false,
+            ...(options.ca === undefined
+                ? {}
+                : {
+                      tls: {
+                          ca:
+                              typeof options.ca === 'string'
+                                  ? [options.ca]
+                                  : [...options.ca],
+                      },
+                  }),
+            ...(options.keepAlive === undefined
+                ? {}
+                : { keepAlive: options.keepAlive }),
+        })
+        return Layer.succeed(
             SafeHttp,
             SafeHttp.of({
                 request: (req, policy) =>
-                    request(req, policy, options).pipe(
+                    request(req, policy, options, session).pipe(
                         Effect.timeoutOrElse({
                             duration: policy.timeout,
                             orElse: () =>
@@ -43,6 +62,7 @@ export class SafeHttp extends Context.Service<SafeHttp, SafeHttpShape>()(
                     ),
             })
         )
+    }
 
     static readonly layer: Layer.Layer<SafeHttp> = SafeHttp.layerWith({})
 

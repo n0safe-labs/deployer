@@ -119,12 +119,13 @@ export class SwarmActivityEnricherService {
         const serviceId = this.resolveServiceId(event)
 
         try {
-            const [tasks, service] = await Promise.all([
-                this.readTasks(serviceId),
-                serviceId === null
-                    ? Promise.resolve(null)
-                    : this.readService(serviceId),
-            ])
+            const { tasks, service } = await Promise.allKeyed({
+                tasks: this.readTasks(serviceId),
+                service:
+                    serviceId === null
+                        ? Promise.resolve(null)
+                        : this.readService(serviceId),
+            })
             return { event, tasks, service }
         } catch (error: unknown) {
             // Enrichment is best-effort by design: a swarm read can legitimately fail

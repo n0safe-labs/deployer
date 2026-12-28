@@ -2,6 +2,13 @@
 #
 # Traces only. Metrics and logs stay on the logger/Prometheus paths; a second
 # OTLP pipeline here would duplicate them and double the collector's memory.
+#
+# BIND WARNING (DL-095): 0.0.0.0 is the CONTAINER-internal listen address so
+# every tier reaches the collector across both Docker bridge networks
+# (deployer_platform + app_network_dev). Never publish these ports on the host
+# beyond loopback (compose publishes 127.0.0.1:4318 and 127.0.0.1:4317 only).
+# Dev-only single-host isolation; production must isolate/firewall the tier
+# networks so only platform containers can dial the collector.
 receivers:
   otlp:
     protocols:
@@ -22,7 +29,13 @@ exporters:
     tls:
       insecure: true
 
+# Loopback-only health probe for the collector container healthcheck (R3.2).
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+
 service:
+  extensions: [health_check]
   pipelines:
     traces:
       receivers: [otlp]

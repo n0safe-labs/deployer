@@ -7,8 +7,8 @@
  * or an operator's remove uses. One row failing is logged and the next still
  * runs; the sweep itself never fails its scheduler.
  *
- * The cadence is a registration beside the module (`startPreviewTtlSweep`) so a
- * spec calls `sweepExpired` directly and never waits on a timer.
+ * The one-shot `preview-ttl-sweep` worker task calls `sweepExpired`; a spec calls
+ * it directly and never waits on a timer.
  */
 import { Context, Effect } from 'effect'
 

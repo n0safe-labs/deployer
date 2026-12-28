@@ -6,6 +6,7 @@ import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.mo
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { SwarmClusterPort } from '@/modules/cluster/cluster.ports'
 import { RegionLabelService } from '@/modules/cluster/services/region-label/region-label.service'
 
@@ -33,7 +34,7 @@ export class CloudModule extends createModuleContext({
     controllers: [CloudController],
     providers: [
         // The fleet service's database, under the Effect key its repositories yield.
-        { provide: FleetDb, useValue: FleetDb.live },
+        { provide: FleetDb, useExisting: DatabasePort },
         // `RegionLabelService` lives in the cluster module's service folder but reads
         // `CloudServersStore`; this module provides the store, so it owns the alias and the
         // service. The port is a plain alias for the swarm cluster the service yields.

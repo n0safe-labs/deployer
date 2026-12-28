@@ -1,7 +1,11 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DockerNotFound, type DockerEngineShape } from '@deployer/docker'
+import {
+    DockerNotFound,
+    DockerUnavailable,
+    type DockerEngineShape,
+} from '@deployer/docker'
 
 import { parsePostgresUrl } from './connection'
 import { probeExternalDatabase } from './external-probe'
@@ -21,6 +25,11 @@ type Fakes = {
     extraServices?: string[]
     /** False makes every `-replica-` service report no task: HA requested but not converged. */
     replicaRunning?: boolean
+    /** Engine failure instead of a DockerNotFound for the managed service probe. */
+    serviceError?: unknown
+    volumeError?: unknown
+    replicaError?: unknown
+    listTasksError?: unknown
 }
 
 function setup(config: Partial<GlobalDbConfig> = {}, fakes: Fakes = {}) {
@@ -68,9 +77,11 @@ function setup(config: Partial<GlobalDbConfig> = {}, fakes: Fakes = {}) {
         networks: { ensureOverlay: () => Effect.void },
         volumes: {
             inspect: () =>
-                fakes.volume === null || fakes.volume === undefined
-                    ? Effect.fail(new DockerNotFound({ resource: 'volume' }))
-                    : Effect.succeed(fakes.volume),
+                fakes.volumeError !== undefined
+                    ? Effect.fail(fakes.volumeError)
+                    : fakes.volume === null || fakes.volume === undefined
+                      ? Effect.fail(new DockerNotFound({ resource: 'volume' }))
+                      : Effect.succeed(fakes.volume),
         },
         swarmServices: {
             reconcile: (spec: {
@@ -88,18 +99,27 @@ function setup(config: Partial<GlobalDbConfig> = {}, fakes: Fakes = {}) {
                     })
                 }),
             inspect: (id: string) => {
+                if (fakes.serviceError !== undefined && id === name)
+                    return Effect.fail(fakes.serviceError)
+                if (
+                    fakes.replicaError !== undefined &&
+                    id.includes('-replica-')
+                )
+                    return Effect.fail(fakes.replicaError)
                 const found = services.get(id)
                 return found === undefined
                     ? Effect.fail(new DockerNotFound({ resource: id }))
                     : Effect.succeed(found)
             },
             listTasks: (idOrName: string) =>
-                Effect.succeed(
-                    (fakes.replicaRunning === false &&
-                    idOrName.includes('-replica-')
-                        ? []
-                        : (fakes.tasks ?? [])) as never
-                ),
+                fakes.listTasksError !== undefined && idOrName === name
+                    ? Effect.fail(fakes.listTasksError)
+                    : Effect.succeed(
+                          (fakes.replicaRunning === false &&
+                          idOrName.includes('-replica-')
+                              ? []
+                              : (fakes.tasks ?? [])) as never
+                      ),
             list: () =>
                 Effect.succeed(
                     [...services.values()].map((service) => ({
@@ -119,7 +139,7 @@ function setup(config: Partial<GlobalDbConfig> = {}, fakes: Fakes = {}) {
         },
     } as unknown as DockerEngineShape
 
-    const logger = { log: vi.fn() }
+    const logger = { log: vi.fn(), warn: vi.fn() }
     const fullConfig: GlobalDbConfig = {
         prefix: () => '',
         identity: () => ({
@@ -226,6 +246,50 @@ describe('global-db — managed probe', () => {
             detail: 'managed Postgres swarm service missing',
         })
         expect(missing.payload).toMatchObject({ service: null, volume: null })
+    })
+
+    it('reports an engine failure as a probe failure, not missing, and warns once', async () => {
+        const failure = new DockerUnavailable({
+            reason: 'Failed to inspect service: postgres://u:supersecret@db/deployer password=hunter2',
+        })
+        const { db, logger } = setup({}, { serviceError: failure })
+
+        const first = await run(db.spec.probe)
+        const second = await run(db.spec.probe)
+
+        expect(first.healthy).toBe(false)
+        expect(first.detail).toContain('managed Postgres probe failed:')
+        expect(first.detail).not.toContain('missing')
+        expect(first.detail).not.toContain('supersecret')
+        expect(first.detail).not.toContain('hunter2')
+        expect(first.payload).toMatchObject({ mode: 'managed', service: null })
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+        const warning = String(logger.warn.mock.calls[0]?.[0])
+        expect(warning).toContain('managed Postgres probe failed:')
+        expect(warning).not.toContain('supersecret')
+        expect(warning).not.toContain('hunter2')
+        expect(second.healthy).toBe(false)
+    })
+
+    it('reports a volume-inspect engine failure as a probe failure even when the service is healthy', async () => {
+        const failure = new DockerUnavailable({
+            reason: 'Failed to inspect volume: token=abc',
+        })
+        const { db, logger } = setup(
+            {},
+            {
+                existing: true,
+                tasks: [{ Status: { State: 'running' } }],
+                volumeError: failure,
+            }
+        )
+
+        const probe = await run(db.spec.probe)
+
+        expect(probe.healthy).toBe(false)
+        expect(probe.detail).toContain('managed Postgres probe failed:')
+        expect(probe.detail).not.toContain('abc')
+        expect(logger.warn).toHaveBeenCalledTimes(1)
     })
 })
 
@@ -401,6 +465,29 @@ describe('global-db — HA', () => {
             },
         })
     })
+
+    it('reports a replica health engine failure as a probe failure rather than HA not converged', async () => {
+        const failure = new DockerUnavailable({
+            reason: 'Failed to inspect replica: secret=s3',
+        })
+        const { db, logger } = setup(
+            { ha: ha() },
+            {
+                existing: true,
+                tasks: [{ Status: { State: 'running' } }],
+                nodes: 3,
+                extraServices: replicaNames,
+                replicaError: failure,
+            }
+        )
+
+        const probe = await run(db.spec.probe)
+
+        expect(probe.healthy).toBe(false)
+        expect(probe.detail).toContain('managed Postgres probe failed:')
+        expect(probe.detail).not.toContain('s3')
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+    })
 })
 
 describe('global-db — external probe', () => {
@@ -420,6 +507,38 @@ describe('global-db — external probe', () => {
             select1: { ok: false },
             database: 'deployer',
         })
+        expect(closed.failureReason).toEqual(expect.any(String))
+    })
+
+    it('keeps a sanitized failureReason outside the payload and logs a repeated failure once', async () => {
+        const { db, logger } = setup({
+            provisioning: () => 'external',
+            databaseUrl: () => '',
+        })
+
+        const first = await run(db.spec.probe)
+        const second = await run(db.spec.probe)
+
+        expect(first.healthy).toBe(false)
+        expect(first.detail).toContain('database unreachable')
+        expect(first.payload).not.toHaveProperty('failureReason')
+        expect(second.payload).not.toHaveProperty('failureReason')
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+        expect(String(logger.warn.mock.calls[0]?.[0])).toContain(
+            'External database DOWN'
+        )
+    })
+
+    it('sanitizes credentials out of a failed external probe reason', async () => {
+        const closed = await run(
+            probeExternalDatabase(
+                'postgres://u:supersecret@127.0.0.1:1/deployer?password=hunter2'
+            )
+        )
+        expect(closed.select1.ok).toBe(false)
+        expect(closed.failureReason).toEqual(expect.any(String))
+        expect(closed.failureReason).not.toContain('supersecret')
+        expect(closed.failureReason).not.toContain('hunter2')
     })
 })
 

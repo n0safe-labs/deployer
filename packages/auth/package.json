@@ -275,6 +275,7 @@
         "better-auth": "catalog:auth",
         "better-call": "catalog:auth",
         "cookie": "^2.0.2",
+        "effect": "catalog:effect",
         "react": "catalog:react",
         "sonner": "catalog:ui",
         "zod": "catalog:utils"

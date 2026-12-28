@@ -1,10 +1,7 @@
 import { Effect, Exit } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { DeploymentTriggerEventStore } from './trigger-event.store'
 
@@ -17,7 +14,7 @@ function harness(options: { rows?: unknown[] } = {}) {
         insert: (table: unknown) => ({
             values: (rows: Record<string, unknown>[]) => {
                 inserted.push({ table, rows })
-                return Promise.resolve(undefined)
+                return Effect.void
             },
         }),
         select: () => ({
@@ -26,26 +23,16 @@ function harness(options: { rows?: unknown[] } = {}) {
                     orderBy: () => ({
                         limit: (limit: number) => {
                             limits.push(limit)
-                            return Promise.resolve(options.rows ?? [])
+                            return Effect.succeed(options.rows ?? [])
                         },
                     }),
                 }),
             }),
         }),
     }
-    const runtimeDb = {
-        use: (run: (database: unknown) => Promise<unknown>) =>
-            Effect.tryPromise({
-                try: () => run(db),
-                catch: (cause) => cause,
-            }),
-    }
     const store = new DeploymentTriggerEventStore.live()
     const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        effect.pipe(
-            Effect.provideService(RuntimeDb, runtimeDb as never),
-            Effect.provideService(RuntimeDatabasePort, {} as never)
-        )
+        effect.pipe(Effect.provideService(DatabasePort, { db } as never))
     return { inserted, limits, provide, store }
 }
 
@@ -127,7 +114,9 @@ describe('DeploymentTriggerEventStore', () => {
     it('surfaces a write failure instead of pretending it recorded', async () => {
         const store = new DeploymentTriggerEventStore.live()
         const failingDb = {
-            use: () => Effect.fail(new Error('ledger unavailable')),
+            insert: () => ({
+                values: () => Effect.fail(new Error('ledger unavailable')),
+            }),
         }
 
         const exit = await Effect.runPromiseExit(
@@ -140,8 +129,10 @@ describe('DeploymentTriggerEventStore', () => {
                     },
                 ])
                 .pipe(
-                    Effect.provideService(RuntimeDb, failingDb as never),
-                    Effect.provideService(RuntimeDatabasePort, {} as never)
+                    Effect.provideService(
+                        DatabasePort,
+                        { db: failingDb } as never
+                    )
                 )
         )
 

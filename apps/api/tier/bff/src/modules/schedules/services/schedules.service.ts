@@ -19,7 +19,7 @@ import { SchedulesClientsPort } from '../schedules.clients.port'
 function runtimeSchedules() {
     return Effect.gen(function* () {
         const clients = yield* SchedulesClientsPort
-        return clients.effectFor('runtime', runtimeScheduleContract)
+        return clients.bindEffect('runtime', runtimeScheduleContract)
     })
 }
 

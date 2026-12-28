@@ -100,6 +100,28 @@ function fakeSink() {
     return { calls, sink }
 }
 
+async function withFreshLoggerModule<T>(
+    env: Record<string, string | undefined>,
+    run: (mod: typeof import('./logger')) => T
+): Promise<T> {
+    const previous = new Map<string, string | undefined>()
+    for (const [key, value] of Object.entries(env)) {
+        previous.set(key, process.env[key])
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+    }
+    vi.resetModules()
+    try {
+        const mod = await import('./logger')
+        return run(mod)
+    } finally {
+        for (const [key, value] of previous) {
+            if (value === undefined) delete process.env[key]
+            else process.env[key] = value
+        }
+    }
+}
+
 describe('createLogger', () => {
     it('suppresses debug at the info level and emits the rest', () => {
         const { calls, sink } = fakeSink()
@@ -176,6 +198,69 @@ describe('createLogger', () => {
     })
 })
 
+const levelCases: Array<[string, string[]]> = [
+    ['trace', ['debug', 'info', 'warn', 'error']],
+    ['debug', ['debug', 'info', 'warn', 'error']],
+    ['info', ['info', 'warn', 'error']],
+    ['warn', ['warn', 'error']],
+    ['error', ['error']],
+    ['fatal', ['error']],
+    ['silent', []],
+]
+
+describe('LOG_LEVEL default level', () => {
+    it.each(levelCases)('maps LOG_LEVEL=%s', async (value, expected) => {
+        vendor.calls.length = 0
+        const levels = await withFreshLoggerModule(
+            { LOG_LEVEL: value },
+            (mod) => {
+                mod.logger.debug('d')
+                mod.logger.info('i')
+                mod.logger.warn('w')
+                mod.logger.error('e')
+                return vendor.calls.map((call) => call.level)
+            }
+        )
+        expect(levels).toEqual(expected)
+    })
+
+    it('trims and lowercases LOG_LEVEL values', async () => {
+        vendor.calls.length = 0
+        const levels = await withFreshLoggerModule(
+            { LOG_LEVEL: '  WaRn  ' },
+            (mod) => {
+                mod.logger.info('hidden')
+                mod.logger.warn('shown')
+                return vendor.calls.map((call) => call.level)
+            }
+        )
+        expect(levels).toEqual(['warn'])
+    })
+
+    it('falls back to NODE_ENV when LOG_LEVEL is unset or invalid', async () => {
+        vendor.calls.length = 0
+        const testInfo = await withFreshLoggerModule(
+            { LOG_LEVEL: 'verbose', NODE_ENV: 'test' },
+            (mod) => {
+                mod.logger.debug('hidden')
+                mod.logger.info('shown')
+                return vendor.calls.map((call) => call.level)
+            }
+        )
+        expect(testInfo).toEqual(['info'])
+
+        vendor.calls.length = 0
+        const devDebug = await withFreshLoggerModule(
+            { LOG_LEVEL: undefined, NODE_ENV: 'development' },
+            (mod) => {
+                mod.logger.debug('shown')
+                return vendor.calls.map((call) => call.level)
+            }
+        )
+        expect(devDebug).toEqual(['debug'])
+    })
+})
+
 describe('logger singleton', () => {
     it('exposes every level plus child/scope derivation', () => {
         for (const method of ['debug', 'info', 'warn', 'error'] as const) {
@@ -189,54 +274,61 @@ describe('logger singleton', () => {
 
 describe('default vendor-backed sink', () => {
     it('builds the vendor logger at debug level and forwards records to it', async () => {
-        vendor.calls.length = 0
-        vendor.appLoggerTags.length = 0
-        vendor.createdWith.length = 0
+        const previousLogLevel = process.env.LOG_LEVEL
+        delete process.env.LOG_LEVEL
+        try {
+            vendor.calls.length = 0
+            vendor.appLoggerTags.length = 0
+            vendor.createdWith.length = 0
 
-        vi.resetModules()
-        const fresh = await import('./logger')
+            vi.resetModules()
+            const fresh = await import('./logger')
 
-        // The vendor logger is constructed once, tagged `dashboard`, at
-        // `debug` level so the facade's own gating stays authoritative
-        // even outside development.
-        expect(vendor.appLoggerTags).toEqual(['dashboard'])
-        expect(vendor.createdWith).toEqual([
-            { level: 'debug', scope: 'dashboard' },
-        ])
+            // The vendor logger is constructed once, tagged `dashboard`, at
+            // `debug` level so the facade's own gating stays authoritative
+            // even outside development.
+            expect(vendor.appLoggerTags).toEqual(['dashboard'])
+            expect(vendor.createdWith).toEqual([
+                { level: 'debug', scope: 'dashboard' },
+            ])
 
-        const failure = new Error('boom')
-        fresh.logger.info('hello', { status: 200 })
-        fresh.logger.child('api').error('failed', failure)
-        fresh.logger.warn('plain', 'extra')
-        fresh.logger.info('multi', 1, 'two')
-        // Facade gating runs before the vendor sink: debug is dropped at
-        // the default (non-development) level, and admitted by an explicit
-        // debug-level logger even though the process is not development.
-        fresh.logger.debug('hidden')
-        fresh.createLogger('feat', { level: 'debug' }).debug('visible')
+            const failure = new Error('boom')
+            fresh.logger.info('hello', { status: 200 })
+            fresh.logger.child('api').error('failed', failure)
+            fresh.logger.warn('plain', 'extra')
+            fresh.logger.info('multi', 1, 'two')
+            // Facade gating runs before the vendor sink: debug is dropped at
+            // the default (non-development) level, and admitted by an explicit
+            // debug-level logger even though the process is not development.
+            fresh.logger.debug('hidden')
+            fresh.createLogger('feat', { level: 'debug' }).debug('visible')
 
-        expect(vendor.calls).toHaveLength(5)
-        expect(vendor.calls[0]).toEqual({
-            level: 'info',
-            message: 'hello',
-            data: { status: 200 },
-        })
-        expect(vendor.calls[1]?.level).toBe('error')
-        expect(vendor.calls[1]?.message).toBe('[api] failed')
-        expect(vendor.calls[1]?.data).toBe(failure)
-        expect(vendor.calls[2]).toEqual({
-            level: 'warn',
-            message: 'plain',
-            data: { value: 'extra' },
-        })
-        expect(vendor.calls[3]).toEqual({
-            level: 'info',
-            message: 'multi',
-            data: { values: [1, 'two'] },
-        })
-        expect(vendor.calls[4]).toEqual({
-            level: 'debug',
-            message: '[feat] visible',
-        })
+            expect(vendor.calls).toHaveLength(5)
+            expect(vendor.calls[0]).toEqual({
+                level: 'info',
+                message: 'hello',
+                data: { status: 200 },
+            })
+            expect(vendor.calls[1]?.level).toBe('error')
+            expect(vendor.calls[1]?.message).toBe('[api] failed')
+            expect(vendor.calls[1]?.data).toBe(failure)
+            expect(vendor.calls[2]).toEqual({
+                level: 'warn',
+                message: 'plain',
+                data: { value: 'extra' },
+            })
+            expect(vendor.calls[3]).toEqual({
+                level: 'info',
+                message: 'multi',
+                data: { values: [1, 'two'] },
+            })
+            expect(vendor.calls[4]).toEqual({
+                level: 'debug',
+                message: '[feat] visible',
+            })
+        } finally {
+            if (previousLogLevel === undefined) delete process.env.LOG_LEVEL
+            else process.env.LOG_LEVEL = previousLogLevel
+        }
     })
 })

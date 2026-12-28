@@ -1,0 +1,33 @@
+{
+  "name": "error-jobs-enqueue-idempotency-key-too-long",
+  "description": "jobs.enqueue rejects an idempotencyKey over 200 characters with 400 BAD_REQUEST before persisting anything.",
+  "procedure": "jobs.enqueue",
+  "category": "error",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/jobs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    },
+    "body": {
+      "command": "echo hi",
+      "idempotencyKey": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "expect": {
+    "status": 400,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "BAD_REQUEST"
+    }
+  }
+}

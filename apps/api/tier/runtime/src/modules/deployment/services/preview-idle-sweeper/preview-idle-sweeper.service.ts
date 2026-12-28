@@ -167,9 +167,8 @@ export class PreviewIdleSweeper extends Context.Service<
             return Effect.gen(function* () {
                 const repository = yield* DeploymentRepositoryPort
                 const previews = yield* DeploymentPreviewService
-                const rows = yield* Effect.promise(() =>
-                    repository.listActivePreviewsWithDeployments()
-                )
+                const rows =
+                    yield* repository.listActivePreviewsWithDeployments()
                 const defaultIdleSeconds = defaultIdleTimeoutSeconds()
                 const now = new Date()
                 let slept = 0
@@ -237,9 +236,8 @@ export class PreviewIdleSweeper extends Context.Service<
                 // release per service/environment is a candidate, and only when
                 // its sealed policy says `applyTo: 'all'`. Previews keep the
                 // default behaviour above.
-                const stable = yield* Effect.promise(() =>
-                    repository.listLatestSuccessfulNonPreviewDeployments()
-                )
+                const stable =
+                    yield* repository.listLatestSuccessfulNonPreviewDeployments()
                 for (const deployment of stable) {
                     const metadata = isRecord(deployment.metadata)
                         ? deployment.metadata
@@ -266,7 +264,7 @@ export class PreviewIdleSweeper extends Context.Service<
                     )
                 }
                 return slept
-            })
+            }).pipe(Effect.orDie)
         }
     }
 }

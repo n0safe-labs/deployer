@@ -24,15 +24,15 @@ const VIEW = {
 }
 
 function makeService(runtime: Record<string, unknown>) {
-    const effectFor = vi.fn(() => runtime)
+    const bindEffect = vi.fn(() => runtime)
     const service = provideTo(new BuildServersService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(BuildServersClientsPort, {
-                effectFor,
+                bindEffect,
             } as never)
         )
     )
-    return { service, effectFor, runtime }
+    return { service, bindEffect, runtime }
 }
 
 describe('the build-server forwarding surface', () => {
@@ -41,7 +41,7 @@ describe('the build-server forwarding surface', () => {
             get: vi.fn(() => Effect.succeed(VIEW)),
             update: vi.fn(() => Effect.succeed(VIEW)),
         }
-        const { service, effectFor } = makeService(runtime)
+        const { service, bindEffect } = makeService(runtime)
 
         await expect(Effect.runPromise(service.get())).resolves.toBe(VIEW)
         await expect(
@@ -56,7 +56,7 @@ describe('the build-server forwarding surface', () => {
             )
         ).resolves.toBe(VIEW)
 
-        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(bindEffect).toHaveBeenCalledWith('runtime', expect.anything())
         expect(runtime.get).toHaveBeenCalledWith({})
         expect(runtime.update).toHaveBeenCalledWith({
             enabled: true,

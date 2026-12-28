@@ -3,8 +3,8 @@
  *
  * This module owns the preview vertical: the durable preview/status-check
  * stores, the lifecycle that turns a verified provider delivery into a preview
- * deployment (and a teardown), the status publisher, the `deployment.status`
- * outbox consumer, and the TTL sweep.
+ * deployment (and a teardown), the status publisher, and the `deployment.status`
+ * outbox consumer. The TTL sweep is the one-shot `preview-ttl-sweep` worker task.
  *
  * It imports the connection vertical (`GitProvidersModule`: store, client
  * registry, signature service) and the legacy preview provisioning the
@@ -16,16 +16,14 @@
  * Nothing here is production: a preview is deployed with the literal
  * `preview` environment, and a fork never gets a deployment at all.
  */
-import { Effect, Schedule } from 'effect'
+import { Effect } from 'effect'
 
+import { createModuleContext } from '@deployer/nest-effect'
 import {
-    createModuleContext,
-    EffectHost,
-    type EffectHostShape,
-} from '@deployer/nest-effect'
+    PlatformSecret,
+    type PlatformSecretShape,
+} from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
-import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
-import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import {
     EventConsumerRegistry,
     type EventConsumerRegistryShape,
@@ -34,10 +32,14 @@ import { EventsModule } from '@deployer/shared/core/modules/events/events.module
 import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
 import { PublicAccessPointService } from '@deployer/shared/core/modules/reachability/services/public-access-point.service'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
-import { ServiceClient } from '@deployer/shared/server'
+import {
+    ServiceClients,
+    type ServiceClientRegistry,
+} from '@deployer/shared/server'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { FleetDb } from '@/core/database/fleet-db'
@@ -51,8 +53,12 @@ import {
     GitProviderClientRegistry,
     type GitProviderClientRegistryShape,
 } from '@/modules/git-providers/services/git-provider-client/git-provider-client.registry'
-import { PreviewEnvironmentStore } from '@/modules/providers/code/github/repositories/preview-environment.repository'
+import {
+    PreviewEnvironmentStore,
+    PreviewEnvironmentStoreImpl,
+} from '@/modules/providers/code/github/repositories/preview-environment.repository'
 import { DeploymentTriggerGateway } from '@/modules/providers/code/github/services/deployment-trigger/deployment-trigger.gateway'
+import { FleetDomainRoutingService } from '@/modules/providers/code/domain-routing/fleet-domain-routing.service'
 import { ProvidersModule } from '@/modules/providers/providers.module'
 
 import { GitProviderWebhooksController } from './controllers/git-provider-webhooks.controller'
@@ -63,6 +69,7 @@ import {
 } from './repositories/preview-status-checks.repository'
 import {
     PullRequestPreviewsStore,
+    PullRequestPreviewsStoreImpl,
     type PullRequestPreviewsStoreShape,
 } from './repositories/pull-request-previews.repository'
 import { PreviewLifecycleService } from './services/preview-lifecycle/preview-lifecycle.service'
@@ -74,55 +81,12 @@ import {
     PreviewStatusService,
     type PreviewStatusServiceShape,
 } from './services/preview-status/preview-status.service'
-import {
-    PREVIEW_TTL_SWEEP_LIMIT,
-    PreviewTtlService,
-} from './services/preview-ttl/preview-ttl.service'
+import { PreviewTtlService } from './services/preview-ttl/preview-ttl.service'
 
 import type { Context } from 'effect'
 
 /** The outbox registration's DI token (one consumer, registered once). */
 export const PREVIEW_STATUS_CONSUMER = Symbol('fleet:preview-status-consumer')
-
-/** The TTL sweep's DI token: the provider owns the fiber and its shutdown. */
-export const PREVIEW_TTL_SCHEDULER = Symbol('fleet:preview-ttl-scheduler')
-
-/** Sweep every five minutes; the first tick is off the startup path. */
-export const PREVIEW_TTL_SWEEP_INTERVAL_MS = 5 * 60 * 1000
-const TTL_SWEEP_STARTUP_DELAY_MS = 10_000
-
-/**
- * Fork the TTL sweep on the app's `EffectHost`. `Effect.repeat` runs the
- * program sequentially, so two sweeps cannot overlap; the module builds one
- * provider, so the sweep cannot start twice. The handle's shutdown hook
- * interrupts and awaits the fiber, exactly like `startPreviewTtlCleanup`.
- */
-export function startPreviewTtlSweep(
-    host: EffectHostShape,
-    intervalMs: number = PREVIEW_TTL_SWEEP_INTERVAL_MS,
-    limit: number = PREVIEW_TTL_SWEEP_LIMIT,
-    initialDelayMs: number = TTL_SWEEP_STARTUP_DELAY_MS
-) {
-    const stop = host.fork(
-        'fleet/preview-ttl-sweep',
-        Effect.sleep(initialDelayMs).pipe(
-            Effect.andThen(
-                Effect.repeat(
-                    Effect.gen(function* () {
-                        const ttl = yield* PreviewTtlService
-                        yield* ttl.sweepExpired(limit)
-                    }),
-                    Schedule.spaced(intervalMs)
-                )
-            )
-        )
-    )
-    return {
-        async onModuleDestroy(): Promise<void> {
-            await stop()
-        },
-    }
-}
 
 export class PreviewsModule extends createModuleContext({
     imports: [
@@ -133,8 +97,7 @@ export class PreviewsModule extends createModuleContext({
         EventsModule,
         // Provisioning resolves the preview host from the domain mappings and
         // the DNS target from this node's public access point; both are ports
-        // here, provided below over their core services.
-        CoreDomainModule,
+        // here, provided below over fleet-local contract-backed routing and core services.
         CoreReachabilityModule,
         CorePlatformIngressModule,
         TraefikCoreModule,
@@ -144,25 +107,49 @@ export class PreviewsModule extends createModuleContext({
     ],
     controllers: [PreviewsController, GitProviderWebhooksController],
     providers: [
-        { provide: FleetDb, useValue: FleetDb.live },
+        { provide: FleetDb, useExisting: DatabasePort },
         { provide: GitHub, useExisting: GitHubService },
-        { provide: DomainRouting, useExisting: DomainRoutingService },
+        {
+            provide: DomainRouting,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new FleetDomainRoutingService.live(
+                    new PeerReads(services, secrets, 'svc-fleet')
+                ),
+            inject: [ServiceClients, PlatformSecret],
+        },
         {
             provide: PublicAccessPoint,
             useExisting: PublicAccessPointService,
         },
         {
             provide: PreviewEnvironmentStore,
-            useValue: PreviewEnvironmentStore.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new PreviewEnvironmentStoreImpl(
+                    new PeerReads(services, secrets, 'svc-fleet')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
-        { provide: SystemActorClients, useExisting: ServiceClient },
+        { provide: SystemActorClients, useExisting: ServiceClients },
         {
             provide: DeploymentTriggerGateway,
             useClass: DeploymentTriggerGateway.live,
         },
         {
             provide: PullRequestPreviewsStore,
-            useValue: PullRequestPreviewsStore.live,
+            useFactory: (
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new PullRequestPreviewsStoreImpl(
+                    new PeerReads(services, secrets, 'svc-fleet')
+                ),
+            inject: [ServiceClients, PlatformSecret],
         },
         {
             provide: PreviewStatusChecksStore,
@@ -219,13 +206,6 @@ export class PreviewsModule extends createModuleContext({
                 DatabasePort,
             ],
         },
-        // Expired previews are destroyed by the same remove path an operator
-        // and a PR close use; the sweep owns its own fiber.
-        {
-            provide: PREVIEW_TTL_SCHEDULER,
-            useFactory: startPreviewTtlSweep,
-            inject: [EffectHost],
-        },
     ],
     exports: [
         PreviewLifecycleService,
@@ -233,5 +213,13 @@ export class PreviewsModule extends createModuleContext({
         PreviewTtlService,
         PullRequestPreviewsStore,
         PreviewStatusChecksStore,
+        // Collaborators `PreviewTtlService.sweepExpired` and the lifecycle yield at runtime.
+        DeploymentTriggerGateway,
+        DomainRouting,
+        GitHub,
+        PreviewEnvironmentStore,
+        PublicAccessPoint,
+        SystemActorClients,
+        GitProvidersModule,
     ],
 }) {}

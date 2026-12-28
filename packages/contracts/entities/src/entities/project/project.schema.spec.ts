@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    projectEnvironmentSchema,
     projectEnvironmentSettingsSchema,
     projectSettingsSchema,
+    variableTemplateSchema,
 } from '@/entities/project/index'
 
 describe('project schema validation', () => {
@@ -155,5 +157,74 @@ describe('project schema validation', () => {
                 )
             ).toBe(true)
         }
+    })
+})
+
+describe('project entity createdBy nullability', () => {
+    const environment = {
+        id: '11111111-1111-4111-8111-111111111111',
+        projectId: '22222222-2222-4222-8222-222222222222',
+        name: 'production',
+        slug: 'production',
+        description: null,
+        status: 'pending',
+        domainConfig: null,
+        deploymentConfig: null,
+        metadata: null,
+        createdAt: '2026-12-16T00:00:00.000Z',
+        updatedAt: '2026-12-16T00:00:00.000Z',
+    }
+
+    const variableTemplate = {
+        id: '33333333-3333-4333-8333-333333333333',
+        projectId: null,
+        name: 'Platform template',
+        description: null,
+        variables: [],
+        isSystem: true,
+        createdAt: '2026-12-16T00:00:00.000Z',
+        updatedAt: '2026-12-16T00:00:00.000Z',
+    }
+
+    it('accepts null or string createdBy on environments', () => {
+        expect(
+            projectEnvironmentSchema.safeParse({
+                ...environment,
+                createdBy: null,
+            }).success
+        ).toBe(true)
+        expect(
+            projectEnvironmentSchema.safeParse({
+                ...environment,
+                createdBy: 'user-1',
+            }).success
+        ).toBe(true)
+        expect(
+            projectEnvironmentSchema.safeParse({
+                ...environment,
+                createdBy: 1,
+            }).success
+        ).toBe(false)
+    })
+
+    it('accepts null or string createdBy on variable templates', () => {
+        expect(
+            variableTemplateSchema.safeParse({
+                ...variableTemplate,
+                createdBy: null,
+            }).success
+        ).toBe(true)
+        expect(
+            variableTemplateSchema.safeParse({
+                ...variableTemplate,
+                createdBy: 'user-1',
+            }).success
+        ).toBe(true)
+        expect(
+            variableTemplateSchema.safeParse({
+                ...variableTemplate,
+                createdBy: 1,
+            }).success
+        ).toBe(false)
     })
 })

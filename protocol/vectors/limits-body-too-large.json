@@ -1,0 +1,31 @@
+{
+  "name": "limits-body-too-large",
+  "description": "A declared Content-Length above the 16 MiB body limit is rejected immediately with 413 RESOURCE_EXHAUSTED before any body is sent.",
+  "procedure": "meta.info",
+  "category": "limits",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/meta",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}",
+      "content-length": "16777217"
+    },
+    "headersOnly": true
+  },
+  "expect": {
+    "status": 413,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "code": "RESOURCE_EXHAUSTED"
+    }
+  }
+}

@@ -5,25 +5,26 @@ import {
     EffectRuntimeModule,
 } from '@deployer/nest-effect'
 import { installScopeCapabilitySource } from '@deployer/shared/core/authz/access-policy/access-policy'
-import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability/project-scope-capability.source'
-import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { RemoteProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability/project-scope-capability.remote'
+import { RoleCatalogueRemoteModule } from '@deployer/shared/core/authz/role-catalogue-remote.module'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
-import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+import { ProjectionNodeSecretsModule } from '@deployer/shared/core/modules/node-state/projection-node-secrets.module'
+import { PeerReads } from '@deployer/shared/core/modules/peer-reads/peer-reads'
 import {
     createOrpcModule,
     PreflightModule,
     DEPENDENCIES,
+    ServiceClientModule,
+    ServiceClients,
     ServiceHealthModule,
 } from '@deployer/shared/server'
 
-import { registerSchemaCodecs } from '@/config/drizzle/schema-codecs'
 import { EnvModule } from '@/config/env/env.module'
-import { AuthModule } from '@/core/modules/auth/auth.module'
-import { DatabaseModule } from '@/core/modules/database/database.module'
+import { RemoteAuthModule } from '@/core/modules/auth/remote-auth.module'
 
-import { ServiceClientModule } from './clients/service-client.module'
+import { bffServiceClientOptions } from './clients/service-client-options'
+import { ServiceClientsModule } from './clients/service-clients.module'
 import { AccessModule } from './modules/access/access.module'
 import { AccessReviewModule } from './modules/access-review/access-review.module'
 import { AiModule } from './modules/ai/ai.module'
@@ -92,13 +93,7 @@ import { UploadsModule } from './modules/uploads/uploads.module'
 import { UsageModule } from './modules/usage/usage.module'
 import { WebhooksModule } from './modules/webhooks/webhooks.module'
 import { WorkloadIdentityModule } from './modules/workload-identity/workload-identity.module'
-
-// The setup wizard's backend reads and writes sealed columns through this
-// process, and its `onModuleInit` queries run before any later hook could
-// register the codecs. Registering at MODULE LOAD is what makes the first read
-// work. (It used to live in `modules/bootstrap`, which moved to the
-// orchestrator.)
-registerSchemaCodecs()
+import { WorkerTasksModule } from './modules/worker-tasks/worker-tasks.module'
 
 /**
  * bff — the edge, and nothing else.
@@ -116,14 +111,13 @@ registerSchemaCodecs()
  * The old BFF also ran the platform's boot sequence (migrations, the Postgres/Redis/Traefik
  * supervisors), hosted the setup wizard's backend and 29 generated delegation controllers.
  * The boot pipeline and the supervisors now live in the orchestrator (phases 2–3 of
- * `docs/architecture/bff-v2-migration.md`); the delegation controllers are gone. Two
- * temporary tenants remain, each with its cutover phase: the wizard backend below (phase 5)
- * and the ingress route-table endpoint (phase 4, `TraefikCoreModule`).
+ * `docs/architecture/bff-v2-migration.md`); the delegation controllers are gone. The setup
+ * module is a thin forwarder to the orchestrator setup app; `/setup/done` stays local.
  *
- * ── WHY IT STILL DECLARES THE PLATFORM DEPENDENCY SET ───────────────────────
- * `PreflightModule.forRoot(DEPENDENCIES.platform)` is what turns "the graph assembled" into
- * "the edge can serve": Postgres reachable, the schema migrated, Redis up. Without it the edge
- * would bind its port and report healthy while every screen it composes was about to fail.
+ * ── WHY IT DECLARES NO DB DEPENDENCIES ──────────────────────────────────────
+ * The BFF opens no database: every read and write is composed through service contracts.
+ * `PreflightModule.forRoot({ dependencies: DEPENDENCIES.none })` therefore declares no
+ * Postgres/schema/Redis dependency; the orchestrator owns the platform boot and the database.
  */
 export class BffModule extends createModuleContext({
     imports: [
@@ -131,14 +125,15 @@ export class BffModule extends createModuleContext({
         // `forRoot()` IS REQUIRED: the class is `@Module({})`, so importing it bare registers no
         // providers and every consumer of the `AppLifecycle` tag fails to resolve at boot.
         AppLifecycleModule.forRoot(),
-        DatabaseModule,
+        // Global DB-free projection reader for node secrets (PlatformSecret + PurposeSecrets).
+        ProjectionNodeSecretsModule,
         // The authz gate decides from the `roles` table; without this it falls back to the code
         // table and would refuse every custom role.
-        RoleCatalogueModule,
-        AuthModule,
+        RoleCatalogueRemoteModule,
+        RemoteAuthModule,
         // The dependency gate. Binds `SERVICE_READINESS`, so `/health/ready` and the boot check
         // are the same answer by construction.
-        PreflightModule.forRoot({ dependencies: DEPENDENCIES.platform }),
+        PreflightModule.forRoot({ dependencies: DEPENDENCIES.none }),
         // The TRANSPORT for that verdict: `PreflightModule` binds the port but registers no route,
         // and compose probes `/health/ready`.
         ServiceHealthModule,
@@ -169,35 +164,16 @@ export class BffModule extends createModuleContext({
         // The typed clients to the five services. Imported (not declared as a provider below)
         // because the modules that CONSUME the registry are imported BY this one, and Nest resolves
         // providers UPWARD.
-        ServiceClientModule,
+        ServiceClientModule.forRoot(bffServiceClientOptions),
+        ServiceClientsModule,
 
         // The published API document: `/openapi.json` and `/reference`.
         DocsModule,
 
-        // ── THE WIZARD'S BACKEND ────────────────────────────────────────────
-        // Still here because the orchestrator forwards `/setup/*` and
-        // `/setup/done` to `SETUP_API_URL`, and provisioning needs the platform
-        // graph (Drizzle schema, migrations, auth). A temporary tenant: phase 5
-        // of `docs/architecture/bff-v2-migration.md` moves it to the
-        // orchestrator / setup app. The boot pipeline is NOT here any more —
-        // pending global migrations and the platform supervisors live in the
-        // orchestrator.
+        // ── THE WIZARD'S FORWARDING SURFACE ─────────────────────────────────
+        // Thin forwarder to the orchestrator setup app for `/setup/*`; only the
+        // plain `/setup/done` page remains local. No DB or setup-service imports.
         SetupModule,
-
-        // ── THE INGRESS ROUTE TABLE ─────────────────────────────────────────
-        // `TraefikIngressConfigController` (`GET /internal/ingress/traefik-config`)
-        // is what the ingress POLLS: its supervisor (this process) starts Traefik
-        // with `--providers.http.endpoint=http://svc-bff:<port>/internal/ingress/traefik-config`.
-        //
-        // The endpoint is the BFF, but the controller lives in the CORE Traefik
-        // module, which the split left out of this app. Measured in prod: every
-        // hostname answered 404 and the ingress logged, once per poll,
-        //
-        //   Provider error: cannot fetch configuration data: received non-ok response code: 404
-        //
-        // while all seven services reported 1/1. Dev never showed it because its
-        // ingress reads dynamic files from a volume instead of this endpoint.
-        TraefikCoreModule,
 
         // ── SCREENS ─────────────────────────────────────────────────────────
         BoardModule,
@@ -267,19 +243,25 @@ export class BffModule extends createModuleContext({
         SystemModule,
         PlatformHealthModule,
         PlatformMetricsModule,
+        WorkerTasksModule,
     ],
     providers: [
         // Services compose project-scoped reads, so the gate evaluates the SAME project-scoped
-        // declarations the project service does. Read from the same tables, installed into the
-        // same process policy.
+        // declarations the project service does. The project service answers through its signed
+        // internal-reads contract, installed into the same process policy.
         {
-            provide: ProjectScopeCapabilitySource,
-            useFactory: (database: { readonly db: GlobalDatabase }) => {
-                const source = new ProjectScopeCapabilitySource.live(database)
+            provide: RemoteProjectScopeCapabilitySource,
+            useFactory: (
+                services: ServiceClients['Service'],
+                secrets: PlatformSecret['Service']
+            ) => {
+                const source = new RemoteProjectScopeCapabilitySource.live(
+                    new PeerReads(services, secrets, 'svc-bff')
+                )
                 installScopeCapabilitySource(source)
                 return source
             },
-            inject: [DatabasePort],
+            inject: [ServiceClients, PlatformSecret],
         },
     ],
 }) {}

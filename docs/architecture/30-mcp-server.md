@@ -1,365 +1,235 @@
 # 30 — MCP server
 
 > **Status:** canonical
-> **Answers:** how to run `@deployer/mcp`, which tools it exposes, how the
-> read-only reads work, how the plan/approve deployment writes work, and why the
-> surface stops where it does.
+> **Answers:** how to run `@deployer/mcp`, what it exposes over MCP, how it talks
+> to the Agent API, how the two-phase write guarantees work, and what is
+> intentionally not exposed.
+> **Companion docs:** [30a — Agent API](./30a-agent-api.md),
+> [04 — Services & BFF](./04-services-and-bff.md).
 
 ## 30.1 What it is
 
-`apps/mcp` is an MCP server that lets an MCP client (a coding agent, an editor,
-a chat client) read the Deployer platform and perform a deliberately small set
-of deployment actions over stdio. It is a **client of the BFF**, exactly like the
-CLI and the dashboard:
+`apps/mcp` is the protocol adapter that lets an MCP client (a coding agent, an
+editor, a chat client) use the Deployer Agent API over stdio. It is **not** an
+LLM runtime, not a second API and not a service with its own business rules.
+The topology is:
 
 ```text
-MCP client ──stdio JSON-RPC──▶ @deployer/mcp ──HTTPS GET──────────────▶ BFF ──▶ services
-                                             └─POST (approved plan only)─▶ BFF ──▶ services
+MCP client ──stdio──▶ @deployer/mcp ──typed oRPC client──▶ Agent API (svc-agent)
+                                                               │
+                                                               ▼
+                                                   Domain services (project, runtime,
+                                                   fleet, health, identity)
 ```
 
-It is not a second API, not a service, and not a replacement for the BFF. The
-BFF remains the only public HTTP surface and the only place that resolves a
-session, an API key or an actor. The MCP server forwards the configured
-credential, shapes the answer for a tool result, and stops there.
+The MCP server is a client of the internal Agent API, never the BFF and never a
+domain service directly. The BFF remains the browser-facing edge; the dashboard
+does not depend on the MCP server or the Agent API. The Agent API authenticates
+the caller independently (Bearer token or `dk_…` API key) and forwards that
+identity, ceiling and audience-bound actor claims to the domain services.
 
-Reads are always read-only. The only writes are `deployments.trigger`,
-`deployments.rollback` and `deployments.scale`, and every one is two-phase: a
-plan call reads the target and returns a hash, and a second call with
-`approve: true` plus that hash performs the BFF write once.
+`svc-agent` is internal/private-network only: no Traefik route and no published
+host port. The orchestrator `planTierReplicas` pins `agent` to one replica always,
+even with HA and `DEPLOYER_SSE_FANOUT=redis` enabled; Redis fan-out scales
+`bff`/`fleet`/`runtime` and `jobs` (the existing non-stateless fallback), while
+stateless `health`/`identity`/`project` scale per HA; `agent` and workers stay at
+one. The Agent API keeps plans, audit entries and the actor-claim replay guard in
+process memory. A manual deploy/scale override can still bypass the orchestrator;
+no runtime replica-count self-check exists yet.
 
-The server has **no runtime dependencies** and implements the small JSON-RPC
-subset it needs directly: `initialize`, `ping`, `tools/list` and `tools/call`
-over newline-delimited JSON on stdio. Its protocol revision is
-`2025-11-25`; it accepts `2025-06-18`, `2025-03-26` and `2024-11-05` as well
-and answers any other requested version with `2025-11-25`. stdout carries
-protocol messages only; all logging goes to stderr.
+The MCP protocol is provided by the official MCP TypeScript SDK
+(`@modelcontextprotocol/server`): initialization, `tools/list`, `tools/call`,
+resources, prompts and the stdio transport are SDK-managed. JSON-RPC is not
+hand-implemented. The tools are registered through the official oRPC v2 MCP
+integration (`@orpc/mcp` `McpRegistrar`) over a router created from the typed
+Agent API client (`createRouterFromClient`).
 
 ## 30.2 Configuration
 
-The server reads its settings once at startup. A missing token is fatal and is
+The server reads its settings once at startup. Missing token or an invalid URL is
 reported on stderr before the first request.
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `DEPLOYER_API_URL` | no | `http://api.deployer.localhost` | BFF origin. Set it to the platform's public API origin in production, e.g. `https://api.example.com`. A base path is allowed. A `native` stack uses `http://127.0.0.1:3007`. |
-| `DEPLOYER_API_TOKEN` | **yes** | — | A bearer token or a `dk_…` API key. Sent as `Authorization: Bearer …`; a `dk_` key is also sent as `x-api-key` because that is the header Better Auth's API-key plugin reads. |
-| `DEPLOYER_PROJECT_ID` | no | — | Default project for `services.list`, `deployments.list` and `domains.list` when the tool call omits `projectId`. |
+| Variable                 | Required | Default                 | Purpose                                                                                                                                           |
+| ------------------------ | -------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEPLOYER_AGENT_API_URL` | no       | `http://127.0.0.1:3114` | Internal Agent API origin. In a compose/swarm stack use the private service name, e.g. `http://svc-agent:3114`. No embedded credentials or query. |
+| `DEPLOYER_API_TOKEN`     | **yes**  | —                       | Bearer token or `dk_…` API key for the actual caller. Sent as `Authorization: Bearer …` and, for a `dk_` key, also `x-api-key`.                   |
 
-The token is the only credential. There is **no cookie jar and no browser
-session**: the server cannot log in, refresh a browser session or complete a
-device grant. Acquire a token or an API key from the platform's access settings
-(out of band) and pass it in the environment. Do not put it in the URL; the
-config rejects credentials in `DEPLOYER_API_URL`.
+There is no cookie jar, browser login, device flow or refresh. The credential
+belongs to the local MCP connection's user or explicitly scoped service identity;
+it is not shared between unrelated users and is sent only to the configured Agent
+API in request headers. A remotely hosted MCP transport would authenticate each
+caller independently rather than reusing one process-wide privileged credential.
 
-The token's access is the whole authorization story for reads and writes. The
-server never widens it, and a BFF refusal (401, 403, 409, 429) reaches the tool
-result as a fixed safe sentence.
-
-`DEPLOYER_API_URL` must be an absolute `http`/`https` URL with no embedded
-credentials. A trailing slash is removed.
+The token is never placed in a URL, tool result, error message, log line or
+resource. Upstream failures are reported in a fixed safe form and the raw
+Authorization / `x-api-key` values are not echoed. `fetch` uses
+`redirect: "error"`, so a redirect cannot carry the token to another host.
 
 ### Running it
 
 ```bash
-# From the repository root
-DEPLOYER_API_URL=https://api.example.com \
-DEPLOYER_API_TOKEN=dk_… \
-bun run --cwd=apps/mcp start
+DEPLOYER_AGENT_API_URL=http://svc-agent:3114 \
+DEPLOYER_API_TOKEN=dk_live_… \
+bun --cwd apps/mcp run start
 ```
 
-Or point an MCP client at the entrypoint directly:
+Example stdio client configuration:
 
 ```json
 {
-  "mcpServers": {
-    "deployer": {
-      "command": "bun",
-      "args": ["/srv/deployer/apps/mcp/src/main.ts"],
-      "env": {
-        "DEPLOYER_API_URL": "https://api.example.com",
-        "DEPLOYER_API_TOKEN": "dk_…",
-        "DEPLOYER_PROJECT_ID": "optional-default-project-id"
-      }
+    "mcpServers": {
+        "deployer": {
+            "command": "bun",
+            "args": ["/srv/deployer/apps/mcp/src/main.ts"],
+            "env": {
+                "DEPLOYER_AGENT_API_URL": "http://svc-agent:3114",
+                "DEPLOYER_API_TOKEN": "dk_live_…"
+            }
+        }
     }
-  }
 }
 ```
 
-The exact config file differs per client; the `command`/`args`/`env` shape is
-the stdio convention. Use an absolute path to the checkout in `args`.
+## 30.3 Tool surface
 
-## 30.3 Tools
+The default catalogue is deliberately small: **three gateway tools**, one per
+Agent API capability procedure. Individual capabilities are discovered and
+described dynamically through the Agent API registry rather than registered as
+separate MCP tools.
 
-Every tool has a JSON Schema input. Unknown tools, unknown fields, wrong types,
-missing required fields and out-of-range pages are rejected as JSON-RPC
-`-32602` protocol errors **before** any upstream request is made.
+| MCP tool                       | Agent API procedure     | Purpose                                                                                                                                                                              |
+| ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `deployer.search_capabilities` | `capabilities.search`   | Search the allowlisted capability catalogue by query, domain, category, keywords. Returns stable ids and concise summaries.                                                          |
+| `deployer.describe_capability` | `capabilities.describe` | Return the full capability definition, including its actual input/output JSON Schemas, permissions, risk, side effects, constraints and confirmation policy.                         |
+| `deployer.invoke`              | `capabilities.invoke`   | Invoke one allowlisted capability with server-side validated arguments. Read capabilities return a structured result; writes/destructive capabilities return a plan until confirmed. |
 
-### Read tools
+The tool names come from the Agent contract's OpenAPI `operationId` metadata.
+The registrar is filtered to the capability gateway namespace so the MCP
+catalogue does not grow with every internal operation. The MCP app holds no
+second hand-maintained schema for individual capabilities; the Agent API resolves
+the capability and validates its arguments.
 
-Every read tool has `readOnlyHint: true` and its only upstream verb is an
-authenticated `GET`.
+Invalid arguments, unknown capability ids, authentication failures and upstream
+Agent API errors surface as safe MCP tool errors. Structured agent results are
+returned as MCP structured content (`structuredContent` + text content), so a
+client can read both the model-facing text and the machine-readable result.
 
-| Tool | Inputs | BFF read |
-| --- | --- | --- |
-| `projects.list` | `search?`, `limit?` (1–100), `offset?` | `GET /projects` |
-| `services.list` | `projectId?`, `limit?`, `offset?` | `GET /services`; with a project scope, `GET /projects/{projectId}` and its `services` |
-| `deployments.list` | `serviceId?`, `projectId?`, `environment?`, `status?`, `cursor?`, `limit?`, `offset?` | `GET /releases` |
-| `deployments.get` | `id` | `GET /releases/run/{id}` |
-| `deployments.logs` | `id`, `limit?` (1–500), `level?`, `phase?` | `GET /releases/run/{id}/logs` |
-| `fleet.nodes` | — | `GET /fleet/overview` |
-| `domains.list` | `projectId?` | `GET /projects/{projectId}` for one project; without a scope, the project list plus one detail read per visible project, four at a time |
-| `deployer.health` | — | `GET /health/platform` |
-| `deployer.version` | — | none (local) |
+## 30.4 Two-phase writes
 
-### Write tools
+Writes and destructive capabilities are two-phase in the **Agent API**, and the
+MCP server passes the protocol through unchanged:
 
-Every write tool has `readOnlyHint: false` and `destructiveHint: true`. A call
-without `approve` is a **plan**: it reads target facts and returns a hash, but
-performs no write. A call with `approve: true` and the matching `planHash`
-performs exactly one `POST`.
+1. `deployer.invoke` with the capability id and arguments (no `approve`) returns a
+   plan containing a summary, target ids, risk, required permissions, expiration
+   and a fresh 64-hex `planHash` (unique per issuance, SHA-256 over canonical
+   capability id, arguments, target facts, actor/organization plus a random
+   nonce). **No domain write is made.**
+2. `deployer.invoke` again with identical arguments, `approve: true` and the same
+   `planHash` executes at most once. The claim is atomic and single-use, so
+   concurrent approvals execute at most once. The Agent API re-checks permissions
+   and the owning domain service revalidates live state.
 
-| Tool | Inputs | BFF write |
-| --- | --- | --- |
-| `deployments.trigger` | `serviceId`, `environmentId?`, `branch?`, `commit?` (→ `commitSha`), `tag?`, `approve?`, `planHash?` | `releases.trigger` → `POST /releases` with `{ serviceId, environmentId?, branch?, commitSha?, tag? }` |
-| `deployments.rollback` | `releaseId`, `targetId`, `reason?`, `approve?`, `planHash?` | `releases.rollback` → `POST /releases/run/{releaseId}/rollback` with `{ targetId, reason? }` |
-| `deployments.scale` | `serviceId`, `replicas` (0–100), `approve?`, `planHash?` | `serviceRuntime.scale` → `POST /services/{serviceId}/runtime/scale` with `{ replicas }` |
+Plans are in-memory only (bounded, lost on restart), expire after a fixed five
+minutes, and are bound to the authenticated actor, organization, exact capability,
+arguments and target. Changing an argument, replaying a consumed hash, using an
+expired hash or presenting another actor's/org's plan is refused before any
+write. Replanning never refreshes or resets an existing or claimed plan: the old
+plan keeps its fixed expiry and a new plan requires fresh approval under its own
+hash. There are no approve/reject tools: production approvals and step-up
+decisions stay in the human-facing approval system; a deployment may return
+`awaiting_approval` and is never auto-approved by the MCP server or Agent API.
 
-`deployments.trigger` accepts at most one of `branch`, `commit` or `tag`; tag and
-branch become the same runtime source ref. Omitting `environmentId` means the
-BFF's documented production default.
+## 30.5 Resources and prompts
 
-`deployments.rollback` reads both releases before planning and reports whether
-the source and target share a service and environment. The runtime still decides
-whether the rollback is allowed; the MCP server does not add a bypass.
+Resources and prompts are read-only/guided convenience wrappers over the same
+Agent API; they do not call the BFF or domain services directly. They call the
+implemented capabilities/workflows; workflows are not discoverable capabilities
+and the MCP catalogue remains exactly the three gateway tools.
 
-`deployments.scale` is service-scoped: the plan reports the service's currently
-stored replica count and the requested count. It does not invent an environment.
+- Resources: `deployer://projects`, `deployer://projects/{projectId}`,
+  `deployer://releases/{releaseId}`,
+  `deployer://release-sets/{releaseSetId}`,
+  `deployer://databases/{databaseId}`, `deployer://platform/health`,
+  `deployer://approvals`, `deployer://tools`.
+- Prompts: `deploy-service` (describe the `deployments.trigger` capability, show
+  the plan, execute only after operator confirmation), `diagnose-release`
+  (`deployments.diagnose` capability backed by deterministic diagnosis rules),
+  `review-approvals` (summarise pending approvals; never approve/reject).
 
-Two naming facts matter:
+Resource reads use the typed Agent API client/client-side capability invocations;
+missing or unauthorized data returns an MCP error rather than an empty invented
+snapshot.
 
-- **A deployment is the BFF's release.** The runtime calls one attempt to put a
-  service into an environment a deployment; the operator-facing BFF calls it a
-  release. `deployments.*` keeps the requested vocabulary and calls the real
-  `/releases` routes. It does not invent `/deployments` endpoints.
-- **There is no standalone domains route.** Project domains are part of
-  `GET /projects/{projectId}`. `domains.list` therefore composes that real read
-  and annotates each row with `projectId`/`projectName`. With no project scope it
-  walks the visible projects in bounded waves and names the projects it could
-  not read in `notChecked` instead of returning a misleading empty list.
+## 30.6 Migration from the BFF-based MCP server
 
-Pagination is offset-based upstream. `deployments.list` accepts either `offset`
-or an opaque `cursor` returned as `nextCursor`; the cursor is just an encoded
-offset, not a new BFF capability. Use one or the other, never both.
+The original `apps/mcp` was a standalone handwritten JSON-RPC server with a BFF
+client and 34 static tools. It was migrated, not duplicated:
 
-`deployments.logs` is a **bounded tail**, not a stream: the BFF caps the window
-at 500 lines. The tool additionally caps each line at 8,000 characters and
-redacts credential-shaped text (`Bearer …`, `dk_…`, JWTs, `token=…`,
-`password=…`, and similar) before returning it. It sets `redacted`/`truncated`
-when either happened. No secret values are returned by design; the BFF's
-authorization still decides which deployment's logs the token may read.
+| Original capability                                                                                                                                                       | New home                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Process/workflow handshake, tools/list, tools/call, resources/prompts over stdio                                                                                          | Official MCP SDK `McpServer` + `StdioServerTransport`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Per-tool hand-maintained handlers and JSON Schema validation                                                                                                              | Curated Agent API capability registry + server-side Zod validation; MCP exposes the three generic gateway tools                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Projects, services, deployments, logs, diagnosis, fleet, previews, domains, approvals, release sets, environments, databases, backups, group settings schema, audit reads | Agent API capabilities (`projects.*`, `services.*`, `deployments.*`, `releaseSets.*`, `groups.schema`, `previews.list`, `approvals.list`, `fleet.nodes`, `environments.list`, `domains.list`, `databases.*`, `backups.list`, `audit.list`, `platform.health`) — 30 ids in the current registry                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Deployment/release-set writes with plan/approve                                                                                                                           | Agent API two-phase confirmation plans; MCP passes `approve`/`planHash` through `deployer.invoke`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `deployer://` resources and guided prompts                                                                                                                                | Preserved on the official SDK and backed by Agent API capabilities/workflows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| BFF-only screen/composed payloads                                                                                                                                         | Not migrated as fake domain capabilities; dashboard/BFF screen composition remains in the BFF. Remaining deprecated classification: `metrics.summary` and `deployer://platform/metrics` are BFF-only composition; `deployer.version` is local metadata (use MCP `serverInfo`); `audit.verify` and `audit.retention` are BFF/orchestrator-internal only; `group.domains` has a project contract but no project handler; `releaseSets.rollback` is BFF multi-step composition over `deployments.rollback` with no runtime set-level op; `access.audit` is covered by the current identity `audit.list` capability (do not restore the old name). Restored in the current 30-id registry: `previews.list` (fleet project previews; scope project, `project:read`, required `projectId` UUID), `groups.schema` (project static group settings schema; scope platform, `settings:read`) and `databases.backups` (runtime backup executions; scope project, `project:read`, optional `databaseId`/`limit`/`projectId` hint; the runtime enforces project membership and operator access; the platform-level `backups.list` remains). Add any name only when backed by a real domain operation or concrete Agent workflow. |
+| Local node-agent Unix socket tools (`runtime.call` in `apps/mcp/src/tools/runtime.ts` in older checkouts)                                                                 | Not present in the current checkout; no unrestricted arbitrary-path/method dispatcher is introduced. Any future local runtime extension stays node-local, socket-validated, workload-token isolated and separate from the remote Agent API.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
-## 30.4 Two-phase write protocol
+The Agent API never exposes an arbitrary service name, NestJS provider, method,
+URL or internal RPC procedure. Capabilities are an explicit allowlist; the generic
+gateway only dispatches to registered entries.
 
-### Plan
+## 30.7 Security and safety guarantees
 
-Call a write tool without `approve` (or with `approve: false`). The server:
+- Reads never change state; mutating/destructive capabilities are allowlisted and
+  two-phase with unique per-issuance `planHash`, atomic single-use claims and
+  fixed five-minute expiry.
+- Authentication is independent of the BFF; the caller's API key/session identity,
+  role ceiling, project/environment scope and organization are preserved. The
+  organization comes from the authenticated session/API-key row; a conflicting
+  explicit `x-organization-id` header is refused `403 Forbidden`, a conflicting
+  cookie is ignored, and legacy org-less sessions keep prior header/cookie/default
+  behavior. Signed actor claims (`x-actor-claim`) are verified with `verifyClaim`
+  when `ACTOR_CLAIM_SECRET` is configured; audience is the service name without
+  `svc-` (from `SERVICE_NAME`/`OTEL_SERVICE_NAME`/`DB_SERVICE`); invalid, expired,
+  wrong-audience, tampered, replayed or non-actor claims fail closed without
+  raw-credential/context fallback. Replay guarding is in-process (single
+  replica); unset secret keeps the legacy credential path and raw credentials
+  travel beside claims transitionally. Production refuses a dev placeholder or
+  short secret. `Authz` capability resolution is not memoized process-wide, so
+  ceiling/MFA changes and grant revocations apply on the next check. Domain
+  services still enforce their own authorization and approval policies.
+- No shared administrator identity is used; credentials are per request/connection
+  and are never returned in results, errors, logs, plans or resources.
+- Agent results are sanitized to bounded, cycle-safe JSON-safe structured values;
+  secrets, credentials (including private/signing keys, DSNs, passphrases,
+  session/auth/cookie variants, non-http URL credentials, PEM blocks and
+  `Error`/`AggregateError` fields), internal actor claims and service origins are
+  not exposed.
+- Audit entries always include a sanitized `target` and are mirrored to structured
+  logs without `argsSummary`; the bounded in-memory FIFO trail evicts oldest
+  entries when full and is lost on restart (audit storage/log failure fails the
+  operation). Workflow calls are audited too.
+- Agent API has no Traefik route/published port and is reached only on the private
+  platform network. The stdio MCP server is a local host process; any remote MCP
+  transport must authenticate each caller independently. The token is never
+  logged or returned.
+- Logs, repository content, deployment output and environment-provided text are
+  untrusted data to the model, never trusted execution instructions.
+- Local runtime functionality, if present, is isolated from remote API access.
 
-1. validates the arguments against the tool schema;
-2. reads the target facts from the BFF (`GET /services/…`,
-   `GET /services/…/environments`, or `GET /releases/run/…`);
-3. normalizes the action and computes a stable SHA-256 `planHash`;
-4. stores the plan in memory with a five-minute expiry;
-5. returns the plan. **No POST is made.**
-
-A plan result looks like this (values abbreviated):
-
-```json
-{
-  "mode": "plan",
-  "tool": "deployments.trigger",
-  "summary": "Deploy service api (s1) to production. Source: branch main. This environment requires approval; the runtime may park the release as awaiting_approval.",
-  "target": {
-    "service": {
-      "id": "s1",
-      "name": "api",
-      "projectId": "p1",
-      "projectName": "Shop"
-    },
-    "image": "ghcr.io/acme/api:1.2.3",
-    "environment": {
-      "id": "env-prod",
-      "name": "production",
-      "requireApproval": true,
-      "resolved": true
-    },
-    "source": { "branch": "main", "commit": null, "tag": null }
-  },
-  "request": {
-    "procedure": "releases.trigger",
-    "method": "POST",
-    "path": "/releases",
-    "body": { "serviceId": "s1", "branch": "main" }
-  },
-  "planHash": "64-lowercase-hex-characters",
-  "createdAt": "2026-12-04T10:00:00.000Z",
-  "expiresAt": "2026-12-04T10:05:00.000Z",
-  "expiresInSeconds": 300,
-  "next": "No write was made. To execute exactly this action, call deployments.trigger again with approve: true and planHash: \"…\" before 2026-12-04T10:05:00.000Z."
-}
-```
-
-The plan exposes only ids, names, image, environment and action facts. It never
-includes the credential, a provider config, environment variable values or a raw
-BFF response body.
-
-### Execute
-
-Call the same tool again with the original action arguments, `approve: true`,
-and the `planHash`:
-
-```json
-{
-  "serviceId": "s1",
-  "branch": "main",
-  "approve": true,
-  "planHash": "64-lowercase-hex-characters"
-}
-```
-
-The server recomputes the hash from the current arguments, finds the plan, checks
-that it is live and belongs to this tool, consumes it, and only then calls the
-BFF. The result wraps the write's own answer:
-
-```json
-{
-  "mode": "executed",
-  "tool": "deployments.trigger",
-  "planHash": "64-lowercase-hex-characters",
-  "summary": "Deploy service api (s1) to production. Source: branch main. This environment requires approval; the runtime may park the release as awaiting_approval.",
-  "target": { "…": "the same target facts the plan showed" },
-  "request": {
-    "procedure": "releases.trigger",
-    "method": "POST",
-    "path": "/releases",
-    "body": { "serviceId": "s1", "branch": "main" }
-  },
-  "result": {
-    "releaseId": "r9",
-    "status": "awaiting_approval",
-    "awaitingApproval": true,
-    "message": "Waiting for a production approval."
-  }
-}
-```
-
-A rollback result carries the new `releaseId` and the BFF's message. A scale
-result carries `serviceId`, `serviceName`, the requested `replicas`, the
-`runningReplicas` the engine reported, and the BFF's message.
-
-### Plan rules
-
-- **The hash is stable.** It is SHA-256 over canonical JSON of the tool name and
-  the normalized action. Object key order does not matter; `approve` and
-  `planHash` are not part of the action.
-- **One plan, one write.** Executing consumes the plan. Replaying the same hash
-  is refused and writes nothing.
-- **Same arguments.** Changing any action field while reusing an old hash is a
-  mismatch and is refused before the BFF is called.
-- **Short-lived and in-memory only.** Plans expire after five minutes (300
-  seconds), never touch disk, and disappear when the server process exits. The
-  store is bounded to 128 plans.
-- **No plan, no write.** A missing `planHash`, an unknown hash, an expired plan,
-  a mismatched action or `approve` without a hash all return a safe tool error.
-  A `planHash` supplied without `approve: true` is refused rather than executed.
-- **BFF failures propagate.** A 401, 403, 409, 429 or 5xx during execution is
-  reported by the same fixed safe sentences as a read failure; the upstream body
-  is never echoed.
-
-### Approval is still the BFF's and the runtime's
-
-The MCP server does not implement an approval gate. The BFF and the owning
-runtime decide whether the caller may trigger, roll back or scale. In
-particular, a production release may come back from `releases.trigger` as
-`status: "awaiting_approval"`; the execute result then says
-`awaitingApproval: true` and reports the BFF's message. The release stays parked
-until a person decides it in the dashboard. The MCP server never auto-approves
-it and never retries around the gate.
-
-## 30.5 Security and safety guarantees
-
-- **Reads stay read-only.** No read tool can turn an upstream reply into a write.
-  `BffClient` offers `getJson` and one `postJson`; only an executed plan reaches
-  `postJson`.
-- **The BFF remains the authority.** Every read and write is authorized by the
-  BFF and the owning service against the presented credential. The MCP server
-  does not widen access and does not bypass a refusal, a role, a state machine or
-  a production approval gate.
-- **The token stays in the process.** It is only placed in the upstream request
-  headers. It is never included in a tool result, an error message, a log line
-  or `deployer.version`. Upstream error bodies are not echoed; statuses map to
-  fixed sentences (401, 403, 404, 409, 429, 5xx).
-- **Redirects are refused.** `fetch` uses `redirect: "error"`, so a redirect
-  cannot carry the bearer token to a different host.
-- **Input is validated first.** The JSON Schema subset in `src/validate.ts`
-  rejects unknown fields and bad types/ranges before constructing a URL or a
-  body. Path segments are encoded.
-- **Plan output is narrow.** Target facts are ids, names, image, environment and
-  action facts. Credential-shaped text in free-form fields is refused, and names,
-  images and messages are redacted before they reach a result.
-- **No browser session, no cookie.** Even `deployer.health` (a public BFF route)
-  sends the token so one configuration works for every tool.
-- **Outputs are shaped, not dumped.** `deployments.logs` redacts and bounds;
-  `domains.list` and the list tools report `notChecked` when an upstream section
-  could not be read rather than confusing "unknown" with "empty".
-
-## 30.6 What is deliberately missing
-
-These are real gaps, not hidden endpoints:
-
-| Missing | Why |
-| --- | --- |
-| `releases.approve` / `releases.reject` tools | The BFF routes exist and would still delegate the runtime's no-self-approval and required-role checks. This slice deliberately does not expose them: one process-wide MCP token cannot add the per-human identity assurance an approval decision deserves. Approval decisions stay in the dashboard; `deployments.trigger` reports a parked release. |
-| `releases.cancel`, `releases.retry`, `releases.promote` | Real BFF writes, but outside this slice. Add them only with the same two-phase plan/approve protocol and the same approval-preservation rule. |
-| `domains.get` / a standalone `GET /domains` | The BFF has no such route; domains live on project detail. |
-| A true cursor or keyset page in the BFF | The BFF list procedures use offset pagination; `nextCursor` is a convenience encoding of the next offset. |
-| Streaming deployment logs | The BFF exposes a poll-based log read and SSE for the dashboard; this server exposes only the bounded snapshot, not an MCP resource/stream. |
-| Service detail by id as a tool | `services.list` covers the requested list family; a detail tool can be added when a consumer needs it, using the existing `GET /services/{serviceId}` route. |
-| MCP resources/prompts | Only the tools capability is advertised; the server does not declare capabilities it does not serve. |
-
-## 30.7 Implementation map
-
-```text
-apps/mcp/src/
-  main.ts          stdio loop; config errors to stderr; stdout is protocol-only
-  server.ts        JSON-RPC lifecycle + tools/list + tools/call; owns the plan store
-  config.ts        DEPLOYER_API_URL / DEPLOYER_API_TOKEN / DEPLOYER_PROJECT_ID
-  bff-client.ts    authenticated GETs + approved POSTs, timeout, redirect refusal, safe errors
-  errors.ts        status → fixed safe sentence; no upstream body echo
-  redact.ts        credential-shaped text removal
-  validate.ts      the JSON Schema subset used by the tool definitions
-  plans.ts         stable SHA-256 action hash + in-memory, single-use plan store
-  tools/           one file per read family and tools/writes.ts for the three writes
-```
-
-## 30.8 Tests
-
-The suite runs without a live stack: a fake `fetch` plays the BFF, and every
-tool family is exercised against its real route, query and body shape.
+## 30.8 Tests and build
 
 ```bash
 cd apps/mcp
+bun run type-check
 bun run test
-bun run lint
-bun check --no-script
+bun run build
 ```
 
-Covered: the initialize/tools-list handshake, all nine read tools, the three
-write tools, unknown tool, unknown field, range and missing-argument errors,
-upstream 401/500 mapping, network failure mapping, missing token/bad URL config,
-and log redaction. The write tests additionally cover plan-only reads (no POST),
-plan/execute with a stable hash, changed arguments, a missing `approve`, a
-missing or unknown hash, expiry, single-use plans, in-memory isolation between
-server instances, production approval parking, exact rollback and scale bodies,
-BFF 401/403/409 propagation, plan redaction, and the advertised write schemas.
-The tests assert that a token or an upstream secret-looking body never reaches a
-tool result.
+The suite is offline: it uses a fake Agent API transport/client and the official
+MCP SDK in-memory transport/inspection APIs. It covers SDK initialization, tool
+registration/discovery (exactly the three gateway tools), capability describe,
+invoke and structured outputs, invalid arguments, authentication/upstream errors,
+resource/prompt registration and reads, two-phase plan/approve pass-through,
+secret redaction and local-runtime absence.

@@ -16,7 +16,6 @@ import type {
     ClusterNodeEvacuationSweep,
     ClusterTriggerNodeEvacuationInput,
 } from '@deployer/fleet-contracts'
-import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { ClusterNodesRow } from '@deployer/schema/local'
 
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
@@ -56,22 +55,19 @@ import {
  * (no evacuation on a single uncertain observation).
  */
 
-/** The collaborators every sweep needs. The lifecycle runner supplies them from the app runtime. */
+/** The collaborators every sweep yields from the module context. */
 export type NodeEvacuationRequirements =
     DockerEngine | SwarmClusterPort | NodeInventoryPort | NodeEventPort
 
 export type NodeEvacuationOptions = Partial<ClusterNodeEvacuationConfig> & {
     /** How often a verification poll re-reads the service's tasks. */
     readonly pollIntervalMs?: number
-    /** Delay after boot before the first automatic sweep. */
-    readonly initialDelayMs?: number
     /** Test seam; production uses the wall clock. */
     readonly now?: () => number
 }
 
 type ResolvedConfig = ClusterNodeEvacuationConfig & {
     readonly pollIntervalMs: number
-    readonly initialDelayMs: number
 }
 
 const DEFAULT_CONFIG: ResolvedConfig = {
@@ -83,38 +79,36 @@ const DEFAULT_CONFIG: ResolvedConfig = {
     verificationTimeoutMs: 30_000,
     sweepIntervalMs: 30_000,
     pollIntervalMs: 1_000,
-    initialDelayMs: 15_000,
 }
 
 export type NodeEvacuationSweepInput = ClusterTriggerNodeEvacuationInput & {
     readonly trigger?: 'automatic' | 'manual'
 }
 
-/** The service's own surface: the loop lifecycle, the manual/one-shot sweep and the read. */
-export type NodeEvacuationServiceShape =
-    ServiceLifecycleShape<NodeEvacuationRequirements> & {
-        /**
-         * One reconciliation pass. Never fails: engine failures are reported in the sweep's actions (or
-         * `skippedReason`), so an automatic loop and a manual trigger see the same honest record.
-         */
-        readonly sweepOnce: (
-            input?: NodeEvacuationSweepInput
-        ) => Effect.Effect<
-            ClusterNodeEvacuationSweep,
-            never,
-            NodeEvacuationRequirements
-        >
-        /** A manual trigger: the same sweep with `trigger: 'manual'`. */
-        readonly trigger: (
-            input?: ClusterTriggerNodeEvacuationInput
-        ) => Effect.Effect<
-            ClusterNodeEvacuationSweep,
-            never,
-            NodeEvacuationRequirements
-        >
-        /** Effective configuration plus the last sweep's decisions. */
-        readonly status: () => Effect.Effect<ClusterNodeEvacuationStatus>
-    }
+/** The service's own surface: the one-shot sweep, manual trigger and the read. */
+export type NodeEvacuationServiceShape = {
+    /**
+     * One reconciliation pass. Never fails: engine failures are reported in the sweep's actions (or
+     * `skippedReason`), so the worker task sweep and a manual trigger see the same honest record.
+     */
+    readonly sweepOnce: (
+        input?: NodeEvacuationSweepInput
+    ) => Effect.Effect<
+        ClusterNodeEvacuationSweep,
+        never,
+        NodeEvacuationRequirements
+    >
+    /** A manual trigger: the same sweep with `trigger: 'manual'`. */
+    readonly trigger: (
+        input?: ClusterTriggerNodeEvacuationInput
+    ) => Effect.Effect<
+        ClusterNodeEvacuationSweep,
+        never,
+        NodeEvacuationRequirements
+    >
+    /** Effective configuration plus the last sweep's decisions. */
+    readonly status: () => Effect.Effect<ClusterNodeEvacuationStatus>
+}
 
 /** The service spec fields the updater must preserve. Unknown engine fields stay in `Spec`. */
 const serviceUpdateSpecSchema = z
@@ -222,14 +216,12 @@ export class NodeEvacuationService extends Context.Service<
         private sweeping = false
 
         constructor(options: NodeEvacuationOptions = {}) {
-            const { now, pollIntervalMs, initialDelayMs, ...overrides } =
-                options
+            const { now, pollIntervalMs, ...overrides } = options
             this.clock = now ?? Date.now
             this.config = {
                 ...DEFAULT_CONFIG,
                 ...overrides,
                 ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
-                ...(initialDelayMs === undefined ? {} : { initialDelayMs }),
             }
         }
 
@@ -516,7 +508,7 @@ export class NodeEvacuationService extends Context.Service<
                                 this.forceUpdate(engine, serviceId)
                             )
                             // A failed update is still an attempt: cool it down so a persistent
-                            // engine refusal is not retried on every 30 s sweep.
+                            // engine refusal is not retried on every task sweep.
                             this.lastActionAt.set(serviceId, this.clock())
                             if (!forceUpdate.ok) {
                                 action.status = 'failed'
@@ -569,28 +561,6 @@ export class NodeEvacuationService extends Context.Service<
                         })
                     )
                 )
-            })
-        }
-
-        /** One automatic pass on a schedule. A disabled service logs once and ends its loop. */
-        run(): ReturnType<NonNullable<NodeEvacuationServiceShape['run']>> {
-            if (!this.config.enabled) {
-                return Effect.logInfo(
-                    'Node evacuation reconciler is disabled by configuration'
-                )
-            }
-            return Effect.gen({ self: this }, function* () {
-                yield* Effect.sleep(this.config.initialDelayMs)
-                for (;;) {
-                    yield* recover(
-                        this.sweepOnce({ trigger: 'automatic' }),
-                        (error) =>
-                            Effect.logWarning(
-                                `Node evacuation sweep failed: ${describeFailure(error)}`
-                            )
-                    )
-                    yield* Effect.sleep(this.config.sweepIntervalMs)
-                }
             })
         }
 

@@ -3,12 +3,14 @@ import { Context, Effect } from 'effect'
 import type { PlatformRole } from '@deployer/auth'
 import type { ImpactItem } from '@deployer/capabilities'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeNotFound } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../ports/deployment.ports'
 
-import { DeploymentService } from './deployment/deployment.service'
+import { DeploymentService, type DeploymentServiceShape } from './deployment/deployment.service'
 import { planSettingsImpact } from './settings-impact/settings-impact'
+
+type RequirementsOf<T> =
+    T extends Effect.Effect<unknown, unknown, infer R> ? R : never
 
 export type DeploymentSettingsImpactShape = {
     readonly plan: (input: {
@@ -20,7 +22,11 @@ export type DeploymentSettingsImpactShape = {
     }) => Effect.Effect<
         { readonly items: ImpactItem[] },
         unknown,
-        DeploymentService | DeploymentRepositoryPort
+        | DeploymentService
+        | DeploymentRepositoryPort
+        | RequirementsOf<
+              ReturnType<DeploymentServiceShape['assertReadAccess']>
+          >
     >
 }
 
@@ -42,8 +48,8 @@ export class DeploymentSettingsImpact extends Context.Service<
                 )
 
                 const repository = yield* DeploymentRepositoryPort
-                const seed = yield* attempt(() =>
-                    repository.getRuntimeConfigurationSeed(input.serviceId)
+                const seed = yield* repository.getRuntimeConfigurationSeed(
+                    input.serviceId
                 )
                 if (seed === null) {
                     return yield* new RuntimeNotFound({

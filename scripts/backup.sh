@@ -5,14 +5,20 @@
 # Produces one directory per run:
 #
 #   backups/<UTC timestamp>[-label]/
-#     postgres-<db>.dump     logical pg_dump (custom format)
+#     postgres-<db>.dump     logical pg_dump (custom format) for every
+#                            database on the server: global ops DB plus
+#                            identity_db, project_db, runtime_db, fleet_db,
+#                            health_db, platform_db and any other
+#                            non-template/non-postgres database
+#     postgres-roles.sql     cluster roles/globals (pg_dumpall --roles-only),
+#                            needed to recreate service roles on a fresh node
 #     <volume>.tgz          node_config SQLite, uploads, Redis, ingress config,
 #                           mesh identity/roster
 #     manifest.env           what was taken, and with which database image
-#     SHA256SUMS             integrity of everything above
+#     SHA256SUMS             integrity of every artifact above
 #
 # The Postgres DATA DIRECTORY is deliberately not copied: a live cluster's
-# files cannot be captured consistently. The logical dump is the restore unit.
+# files cannot be captured consistently. The logical dumps are the restore unit.
 #
 # LIMITS (phase 1, see the roadmap):
 #   - manual only: no scheduler, no off-node destination, no encryption, no
@@ -46,9 +52,16 @@ usage() {
     cat <<'EOF'
 Usage: scripts/backup.sh [--project NAME] [--out DIR] [--label NAME] [--quiet] [--allow-partial]
 
-Writes a restorable snapshot of this node's platform state: the global Postgres
-dump, the mesh roster, and the secrets store (`node_config`). Requires Docker and
-a running platform. Restore with scripts/restore.sh <snapshot-dir>.
+Writes a restorable snapshot of this node's platform state: logical dumps of
+every database on the Postgres server (the global ops DB, the five service
+databases, platform_db and any other non-template/non-postgres DB), the
+cluster roles dump, the mesh roster, and the secrets store (`node_config`).
+Requires Docker and a running platform. Restore with
+scripts/restore.sh <snapshot-dir>.
+
+Required databases and the roles dump must be present. --allow-partial allows
+a knowingly incomplete snapshot when a required database/roles dump or the
+secrets volume is absent, and logs what is missing.
 
 The self-check runs `restore.sh --verify-only` before reporting success, so a
 snapshot whose checksums do not verify is a FAILED backup, not an artifact.
@@ -91,9 +104,74 @@ PG=$(find_pg_container)
 
 PG_DB=$(pg_env "$PG" POSTGRES_DB)
 PG_USER=$(pg_env "$PG" POSTGRES_USER)
+PG_PASSWORD=$(pg_env "$PG" POSTGRES_PASSWORD)
 PG_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$PG")
 [ -n "$PG_DB" ] || die "cannot read POSTGRES_DB from container ${PG}"
 [ -n "$PG_USER" ] || die "cannot read POSTGRES_USER from container ${PG}"
+
+# `-u postgres` with local trust is the normal path; an image/volume whose
+# pg_hba rejects it falls back to the container's own POSTGRES_USER/PASSWORD.
+PG_LOCAL=0
+if docker exec -u postgres "$PG" psql -X -U "$PG_USER" -d postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then
+    PG_LOCAL=1
+elif [ -n "$PG_PASSWORD" ] &&
+    docker exec -e PGPASSWORD="$PG_PASSWORD" "$PG" psql -X -U "$PG_USER" -d postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then
+    PG_LOCAL=0
+else
+    die "cannot connect to Postgres in container ${PG} as ${PG_USER}"
+fi
+
+pg_psql() {
+    if [ "$PG_LOCAL" -eq 1 ]; then
+        docker exec -u postgres "$PG" psql -X -v ON_ERROR_STOP=1 -U "$PG_USER" "$@"
+    else
+        docker exec -e PGPASSWORD="$PG_PASSWORD" "$PG" psql -X -v ON_ERROR_STOP=1 -U "$PG_USER" "$@"
+    fi
+}
+pg_dump_db() {
+    if [ "$PG_LOCAL" -eq 1 ]; then
+        docker exec -u postgres "$PG" pg_dump -U "$PG_USER" -Fc -d "$1"
+    else
+        docker exec -e PGPASSWORD="$PG_PASSWORD" "$PG" pg_dump -U "$PG_USER" -Fc -d "$1"
+    fi
+}
+pg_dump_roles() {
+    if [ "$PG_LOCAL" -eq 1 ]; then
+        docker exec -u postgres "$PG" pg_dumpall -U "$PG_USER" --roles-only
+    else
+        docker exec -e PGPASSWORD="$PG_PASSWORD" "$PG" pg_dumpall -U "$PG_USER" --roles-only
+    fi
+}
+
+DB_LIST=$(pg_psql -d postgres -At -c \
+    "SELECT datname FROM pg_database WHERE datistemplate = false AND datallowconn AND datname <> 'postgres' ORDER BY datname") ||
+    die "could not enumerate databases in container ${PG}"
+DBS=()
+if [ -n "$DB_LIST" ]; then
+    while IFS= read -r db; do
+        if [ -n "$db" ]; then
+            DBS+=("$db")
+        fi
+    done <<<"$DB_LIST"
+fi
+
+REQUIRED_DBS=("$PG_DB" identity_db project_db runtime_db fleet_db health_db platform_db)
+for required in "${REQUIRED_DBS[@]}"; do
+    found=0
+    for db in "${DBS[@]}"; do
+        if [ "$db" = "$required" ]; then
+            found=1
+            break
+        fi
+    done
+    if [ "$found" -eq 0 ]; then
+        if [ "$ALLOW_PARTIAL" -eq 1 ]; then
+            log "WARNING: required database ${required} is absent (--allow-partial): it will not be in this snapshot"
+        else
+            die "required database ${required} is absent — refusing to write a snapshot that cannot restore it; use --allow-partial to omit it deliberately"
+        fi
+    fi
+done
 
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 # A label is a filename component; never let it escape the backup root.
@@ -108,21 +186,37 @@ esac
 
 log "Snapshot ${DEST}"
 
-# ── Postgres: logical dump ─────────────────────────────────────────────────
-# `-u postgres` uses the image's local trust auth, so no credential is read or
-# written. The fallback covers an image without that user.
-DUMP="${DEST}/postgres-${PG_DB}.dump"
-if docker exec -u postgres "$PG" pg_dump -Fc -d "$PG_DB" >"${DUMP}.tmp" 2>/dev/null; then
-    mv "${DUMP}.tmp" "$DUMP"
+# ── Postgres: roles + per-database logical dumps ───────────────────────────
+# The roles dump comes first so a fresh restore can recreate the service roles
+# (and their password hashes) before restoring objects owned by those roles.
+ROLES_DUMP=postgres-roles.sql
+if pg_dump_roles >"${DEST}/${ROLES_DUMP}.tmp" && [ -s "${DEST}/${ROLES_DUMP}.tmp" ]; then
+    mv "${DEST}/${ROLES_DUMP}.tmp" "${DEST}/${ROLES_DUMP}"
 else
-    rm -f "${DUMP}.tmp"
-    log "pg_dump as postgres failed; retrying with the container's own user"
-    docker exec -e PGPASSWORD="$(pg_env "$PG" POSTGRES_PASSWORD)" \
-        "$PG" pg_dump -U "$PG_USER" -Fc -d "$PG_DB" >"${DUMP}.tmp" ||
-        die "pg_dump failed"
-    mv "${DUMP}.tmp" "$DUMP"
+    rm -f "${DEST}/${ROLES_DUMP}.tmp"
+    if [ "$ALLOW_PARTIAL" -eq 1 ]; then
+        log "WARNING: pg_dumpall --roles-only failed (--allow-partial): roles/password hashes will NOT be restorable from this snapshot"
+        ROLES_DUMP=""
+    else
+        die "pg_dumpall --roles-only failed — refusing to write a snapshot without roles; use --allow-partial to omit them deliberately"
+    fi
 fi
-[ -s "$DUMP" ] || die "pg_dump produced an empty dump"
+
+DUMPED=()
+for db in "${DBS[@]}"; do
+    DUMP="${DEST}/postgres-${db}.dump"
+    log "Dumping database ${db}"
+    if ! pg_dump_db "$db" >"${DUMP}.tmp"; then
+        rm -f "${DUMP}.tmp"
+        die "pg_dump failed for database ${db}"
+    fi
+    if [ ! -s "${DUMP}.tmp" ]; then
+        rm -f "${DUMP}.tmp"
+        die "pg_dump produced an empty dump for database ${db}"
+    fi
+    mv "${DUMP}.tmp" "$DUMP"
+    DUMPED+=("$db")
+done
 
 # ── Named volumes ──────────────────────────────────────────────────────────
 # Sockets-only volumes (node-agent run/admin) are excluded: they hold no state.
@@ -135,7 +229,7 @@ MESH_VOLUME="deployer-node-agent-data"
 VOLUME_CANDIDATES=(
     "$SECRETS_VOLUME"
     "${PROJECT_NAME}_api_uploads_prod"
-    "${PROJECT_NAME}-redis-data"
+    "deployer-redis-data"
     "deployer-traefik-config"
     "$MESH_VOLUME"
 )
@@ -176,8 +270,10 @@ CREATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 HOSTNAME=$(hostname)
 PROJECT=${PROJECT_NAME}
 PG_DATABASE=${PG_DB}
+PG_DATABASES=${DUMPED[*]:-}
 PG_USER=${PG_USER}
 PG_DUMP=postgres-${PG_DB}.dump
+PG_ROLES_DUMP=${ROLES_DUMP}
 PG_IMAGE=${PG_IMAGE}
 PG_VOLUME=${POSTGRES_VOLUME}
 VOLUMES=${INCLUDED[*]:-}
@@ -187,9 +283,14 @@ EOF
 
 (
     cd "$DEST"
+    files=( ./*.dump ./*.tgz )
+    if [ -n "$ROLES_DUMP" ]; then
+        files+=( "./${ROLES_DUMP}" )
+    fi
+    files+=( manifest.env )
     # `manifest.env` is listed too: a corrupted manifest would point a restore
-    # at the wrong database, which is as bad as a corrupted dump.
-    sha256sum ./*.dump ./*.tgz manifest.env >SHA256SUMS
+    # at the wrong databases/roles, which is as bad as a corrupted dump.
+    sha256sum "${files[@]}" >SHA256SUMS
 )
 
 # A snapshot nobody verified is not a backup. `--verify-only` checks the same
@@ -199,7 +300,7 @@ EOF
 
 BYTES=$(du -sk "$DEST" | awk '{print $1}')
 log "Backup complete (checksums verified): ${DEST} (${BYTES} KB)"
-log "Included: ${PG_DB} dump, ${INCLUDED[*]:-no volumes}"
+log "Included: databases ${DUMPED[*]:-none}, roles ${ROLES_DUMP:-none}, volumes ${INCLUDED[*]:-none}"
 log "Secrets: ${SECRETS_VOLUME} (node_config/platform secret) · mesh roster: ${MESH_VOLUME}"
 log "Not included: the live Postgres data directory (logical dump only), off-node copy, encryption, retention"
 printf '%s\n' "$DEST"

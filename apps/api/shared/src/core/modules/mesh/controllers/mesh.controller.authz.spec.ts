@@ -1,6 +1,6 @@
 import '@orpc/effect/extensions/effect'
 
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { Permission } from '@deployer/auth/authz'
@@ -40,8 +40,8 @@ describe('shared mesh authz declarations', () => {
         expect(audit.declared).toHaveLength(8)
     })
 
-    it('defers exactly the procedure whose body is optional', () => {
-        expect(audit.deferred).toEqual(['mesh.getNodeConfig'])
+    it('declares access on the optional-body procedure instead of deferring it', () => {
+        expect(audit.deferred).toEqual([])
     })
 })
 
@@ -72,7 +72,7 @@ const authedRoutes = [
 ] as const
 
 const storeOf = (permissions: readonly Permission[]) => ({
-    capabilities: () => Promise.resolve({ permissions, sources: [] }),
+    capabilities: () => Effect.succeed({ permissions, sources: [] }),
 })
 
 const asRole = (role: string, permissions: readonly Permission[]) => ({

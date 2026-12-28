@@ -2,12 +2,28 @@ import { describe, expect, it } from 'vitest'
 
 import {
     REQUEST_CAPTURE_MAX_BODY_BYTES,
+    REQUEST_CAPTURE_MAX_HEADER_VALUE,
     REQUEST_CAPTURE_MAX_HEADERS,
     captureOfAccessLogRecord,
     redactBody,
     redactHeaderValue,
 } from './requests.capture'
 import { parseTraefikAccessLogLine } from './requests.parser'
+
+/** Assert absence without echoing the fixture value in a failure message. */
+function expectAbsent(text: string | null | undefined, marker: string): void {
+    expect(
+        text?.includes(marker) ?? false,
+        'redacted capture retained a fixture credential'
+    ).toBe(false)
+}
+
+function expectHeaderRedacted(value: string | undefined): void {
+    expect(
+        value === '[redacted]',
+        'sensitive header value was not fully redacted'
+    ).toBe(true)
+}
 
 function record(overrides: Record<string, unknown> = {}) {
     return {
@@ -183,6 +199,253 @@ describe('request capture', () => {
         expect(parsed?.capture?.requestHeaders?.Accept).toBe('application/json')
         expect(parsed?.capture?.requestBody).not.toContain('hunter2')
         expect(parsed?.capture?.responseBody).not.toContain('abcdefghijklmnop')
+    })
+
+    it('redacts sensitive header names regardless of spelling or casing', () => {
+        const names = [
+            'Authorization',
+            'authorization',
+            'Proxy-Authorization',
+            'Cookie',
+            'Set-Cookie',
+            'X-Goog-Api-Key',
+            'X-Api-Key',
+            'Api-Key',
+            'api_key',
+            'X-Custom-Token',
+            'X-Auth-Token',
+            'X-Access-Token',
+            'X-Session-Id',
+            'X-CSRF-Token',
+            'X-XSRF-Token',
+            'X-Secret',
+        ]
+        const fixture = ['fixture', 'header', 'value'].join('-')
+        for (const name of names) {
+            expectHeaderRedacted(redactHeaderValue(name, fixture))
+            expectHeaderRedacted(redactHeaderValue(name.toUpperCase(), fixture))
+        }
+    })
+
+    it('redacts credentials inside non-sensitive header values', () => {
+        const bearerSecret = `fixtureBearer${'B'.repeat(12)}`
+        const jwt = [
+            'eyJhbGciOiJIUzI1NiJ9',
+            'eyJzdWIiOiIxMjM0NTY3ODkwIn0',
+            'fixtureSignatureValue',
+        ].join('.')
+        const jwtSignature = 'fixtureSignatureValue'
+        const providerSecret = `ghp_${'f'.repeat(30)}`
+        const providerMarker = 'f'.repeat(30)
+        const refererToken = 'fixtureRefererToken'
+        const locationKey = 'fixtureLocationApiKey'
+        const noteToken = 'fixtureNoteAccessToken'
+
+        const referer = redactHeaderValue(
+            'Referer',
+            `https://example.test/page?token=${refererToken}&view=full`
+        )
+        const location = redactHeaderValue(
+            'Location',
+            `https://example.test/callback?api_key=${locationKey}&state=ok`
+        )
+        const note = redactHeaderValue(
+            'X-Note',
+            `Authorization: Bearer ${bearerSecret} jwt ${jwt} key ${providerSecret} https://example.test/n?x=1&access_token=${noteToken}`
+        )
+
+        for (const value of [referer, location, note]) {
+            expectAbsent(value, bearerSecret)
+            expectAbsent(value, jwt)
+            expectAbsent(value, jwtSignature)
+            expectAbsent(value, providerMarker)
+            expectAbsent(value, refererToken)
+            expectAbsent(value, locationKey)
+            expectAbsent(value, noteToken)
+        }
+        expect(referer).toBe(
+            'https://example.test/page?token=[redacted]&view=full'
+        )
+        expect(location).toBe(
+            'https://example.test/callback?api_key=[redacted]&state=ok'
+        )
+        expect(note.includes('Bearer [redacted]')).toBe(true)
+        expect(note.includes('https://example.test/n?x=1')).toBe(true)
+        expect(note.includes('&access_token=[redacted]')).toBe(true)
+    })
+
+    it('keeps ordinary non-sensitive header values intact', () => {
+        expect(redactHeaderValue('Accept', 'application/json')).toBe(
+            'application/json'
+        )
+        expect(redactHeaderValue('Accept', 'text/html; q=0.9')).toBe(
+            'text/html; q=0.9'
+        )
+        expect(redactHeaderValue('ETag', '"abc123"')).toBe('"abc123"')
+    })
+
+    it('redacts header values before the header cap', () => {
+        const providerSecret = `sk_live_${'z'.repeat(24)}`
+        const longValue = `${'a'.repeat(REQUEST_CAPTURE_MAX_HEADER_VALUE - 10)} ${providerSecret}`
+        const capture = captureOfAccessLogRecord({
+            RequestHeaders: { 'X-Note': longValue },
+        })
+        const stored = capture?.requestHeaders?.['X-Note'] ?? ''
+        expect(stored.length).toBe(REQUEST_CAPTURE_MAX_HEADER_VALUE)
+        expectAbsent(stored, providerSecret)
+        expectAbsent(stored, 'sk_live_')
+        expect(capture?.truncated).toBe(true)
+    })
+
+    it('redacts body secrets before the body cap', () => {
+        const providerSecret = `sk_live_${'q'.repeat(24)}`
+        const body = redactBody(
+            `${'x'.repeat(REQUEST_CAPTURE_MAX_BODY_BYTES - 10)} ${providerSecret}`
+        )
+        expect(body.truncated).toBe(true)
+        expect(Buffer.byteLength(body.text ?? '', 'utf8')).toBe(
+            REQUEST_CAPTURE_MAX_BODY_BYTES
+        )
+        expectAbsent(body.text, providerSecret)
+        expectAbsent(body.text, 'sk_live_')
+    })
+
+    it('serializes no credentials from a nested record capture', () => {
+        const bearerSecret = `fixtureBearer${'N'.repeat(12)}`
+        const cookieSecret = 'fixtureCookieSentinel'
+        const jwt = [
+            'eyJhbGciOiJIUzI1NiJ9',
+            'eyJzdWIiOiIxMjM0NTY3ODkwIn0',
+            'fixtureNestedSignature',
+        ].join('.')
+        const apiKey = `AIza${'K'.repeat(35)}`
+        const refererToken = 'fixtureNestedRefererToken'
+        const bodySecret = 'fixtureNestedBodySecret'
+        const raw = JSON.stringify({
+            ClientHost: '203.0.113.7',
+            RequestHost: 'api.example.com',
+            RequestMethod: 'POST',
+            RequestPath: `/v1/items?token=${refererToken}`,
+            DownstreamStatus: 201,
+            StartUTC: '2026-12-08T12:00:00.000Z',
+            Duration: 2_000_000,
+            RequestHeaders: {
+                Authorization: `Bearer ${bearerSecret}`,
+                'proxy-authorization': `Basic ${Buffer.from('fixture:fixture').toString('base64')}`,
+                Cookie: `session=${cookieSecret}`,
+                'X-Goog-Api-Key': apiKey,
+                Referer: `https://console.example.test/view?token=${refererToken}&page=2`,
+                'X-Note': `jwt=${jwt}`,
+                Accept: 'application/json',
+            },
+            ResponseHeaders: {
+                'Set-Cookie': `refresh=${cookieSecret}; HttpOnly`,
+                Location: `https://api.example.test/next?api_key=${apiKey}`,
+                'Content-Type': 'application/json',
+            },
+            request_body: JSON.stringify({
+                name: 'widget',
+                password: bodySecret,
+            }),
+            response_body: JSON.stringify({ token: bodySecret, id: 1 }),
+        })
+
+        const parsed = parseTraefikAccessLogLine(raw)
+        expect(parsed).not.toBeNull()
+        const serialized = JSON.stringify(parsed)
+        for (const marker of [
+            bearerSecret,
+            cookieSecret,
+            jwt,
+            'fixtureNestedSignature',
+            apiKey,
+            refererToken,
+            bodySecret,
+        ]) {
+            expectAbsent(serialized, marker)
+        }
+        expectHeaderRedacted(parsed?.capture?.requestHeaders?.Authorization)
+        expectHeaderRedacted(
+            parsed?.capture?.requestHeaders?.['proxy-authorization']
+        )
+        expectHeaderRedacted(parsed?.capture?.requestHeaders?.Cookie)
+        expectHeaderRedacted(
+            parsed?.capture?.requestHeaders?.['X-Goog-Api-Key']
+        )
+        expectHeaderRedacted(parsed?.capture?.responseHeaders?.['Set-Cookie'])
+        expect(parsed?.capture?.requestHeaders?.Accept).toBe('application/json')
+        expect(parsed?.capture?.requestHeaders?.Referer).toBe(
+            'https://console.example.test/view?token=[redacted]&page=2'
+        )
+        expect(parsed?.capture?.responseHeaders?.Location).toBe(
+            'https://api.example.test/next?api_key=[redacted]'
+        )
+        expect(parsed?.capture?.requestBody?.includes('widget')).toBe(true)
+        expect(parsed?.capture?.responseBody?.includes('"id":1')).toBe(true)
+        expect(parsed?.path).toBe('/v1/items')
+        expect(parsed?.method).toBe('POST')
+        expect(parsed?.status).toBe(201)
+    })
+
+    it('serializes no credentials from flat request_ and response_ capture fields', () => {
+        const bearerSecret = `fixtureBearer${'F'.repeat(12)}`
+        const cookieSecret = 'fixtureFlatCookieSentinel'
+        const refererToken = 'fixtureFlatRefererToken'
+        const locationToken = 'fixtureFlatLocationToken'
+        const customHeaderSecret = 'fixtureFlatCustomHeader'
+        const bodyToken = 'fixtureFlatBodyToken'
+        const raw = JSON.stringify({
+            RequestHost: 'api.example.com',
+            RequestMethod: 'GET',
+            RequestPath: '/v1/health',
+            DownstreamStatus: 200,
+            StartUTC: '2026-12-08T12:00:00.000Z',
+            'request_Authorization': `Bearer ${bearerSecret}`,
+            'request_Cookie': `session=${cookieSecret}`,
+            'request_X-Custom-Token': customHeaderSecret,
+            'request_Referer': `https://console.example.test/?token=${refererToken}&ok=1`,
+            'request_Accept': 'application/json',
+            'response_Set-Cookie': `sid=${cookieSecret}`,
+            'response_Location': `https://api.example.test/?access_token=${locationToken}`,
+            'response_Content-Type': 'application/json',
+            request_body: `token=${bodyToken}&keep=yes`,
+            response_body: `Bearer ${locationToken}`,
+        })
+
+        const parsed = parseTraefikAccessLogLine(raw)
+        expect(parsed).not.toBeNull()
+        const serialized = JSON.stringify(parsed)
+        for (const marker of [
+            bearerSecret,
+            cookieSecret,
+            refererToken,
+            locationToken,
+            customHeaderSecret,
+            bodyToken,
+        ]) {
+            expectAbsent(serialized, marker)
+        }
+        expectHeaderRedacted(parsed?.capture?.requestHeaders?.Authorization)
+        expectHeaderRedacted(parsed?.capture?.requestHeaders?.Cookie)
+        expectHeaderRedacted(
+            parsed?.capture?.requestHeaders?.['X-Custom-Token']
+        )
+        expectHeaderRedacted(parsed?.capture?.responseHeaders?.['Set-Cookie'])
+        expect(parsed?.capture?.requestHeaders?.Accept).toBe('application/json')
+        expect(parsed?.capture?.requestHeaders?.Referer).toBe(
+            'https://console.example.test/?token=[redacted]&ok=1'
+        )
+        expect(parsed?.capture?.responseHeaders?.Location).toBe(
+            'https://api.example.test/?access_token=[redacted]'
+        )
+        expect(parsed?.capture?.responseHeaders?.['Content-Type']).toBe(
+            'application/json'
+        )
+        expect(parsed?.capture?.requestBody).toBe(
+            'token=[redacted]&keep=yes'
+        )
+        expect(parsed?.capture?.responseBody).toBe('Bearer [redacted]')
+        expect(parsed?.path).toBe('/v1/health')
     })
 
     it('returns null when the log emitted no capture fields', () => {

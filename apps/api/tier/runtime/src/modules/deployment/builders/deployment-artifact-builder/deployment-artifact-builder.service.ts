@@ -11,6 +11,11 @@ import type {
     SupplyChainPolicy,
 } from '@deployer/contracts-entities'
 import { imageDigestFromReference, toRegistryConfig } from '@deployer/docker'
+import type {
+    DatabasePort,
+    PlatformDatabasePort,
+} from '@deployer/shared/core/modules/database/storage'
+import type { PeerReads } from '@deployer/shared/core/modules/peer-reads/index'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
@@ -70,10 +75,6 @@ import { normalizeBuildPlatform } from '../strategies/toolchain/toolchain'
 import type { BuildArtifactEvidence } from '../base/builder-strategy.interface'
 import type { StaticSiteBuildInput } from '../base/builder-strategy.interface'
 
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 
 /** Nothing in the checkout names a builder; the reason names the signal families it looked for. */
 const NO_BUILDABLE_SIGNAL =
@@ -190,8 +191,8 @@ export type DeploymentArtifactBuilderRequirements =
     | GithubCredentials
     // Both credential services read the global database and the GitHub App registry when they run.
     | GitHubService
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
+    | PlatformDatabasePort
 
 export type DeploymentArtifactBuilderShape = {
     /**
@@ -224,6 +225,8 @@ export class DeploymentArtifactBuilder extends Context.Service<
     DeploymentArtifactBuilderShape
 >()('runtime/DeploymentArtifactBuilder') {
     static readonly live = class DeploymentArtifactBuilderImpl implements DeploymentArtifactBuilderShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         buildContainerizedArtifact(
             input: BuildArtifactInput
         ): ReturnType<
@@ -244,14 +247,17 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 evidence: null,
                 recorder: null,
             }
-            return Effect.gen(function* () {
-                const recorder = yield* BuildAttemptRecorder.open({
-                    deploymentId: input.deploymentId,
-                    serviceId: input.serviceId,
-                    builderRequested: input.builder,
-                    sourceRef: sourceRefOf(input.sourceCheckout),
-                    secrets: Object.values(input.buildSecrets ?? {}),
-                })
+            return Effect.gen({ self: this }, function* () {
+                const recorder = yield* BuildAttemptRecorder.open(
+                    {
+                        deploymentId: input.deploymentId,
+                        serviceId: input.serviceId,
+                        builderRequested: input.builder,
+                        sourceRef: sourceRefOf(input.sourceCheckout),
+                        secrets: Object.values(input.buildSecrets ?? {}),
+                    },
+                    this.peer
+                )
                 state.recorder = recorder
                 const progress = (line: string): void => {
                     input.onProgressLine?.(line)
@@ -640,7 +646,8 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 const platformCredentials = yield* credentialSource.list()
                 const projectCredentials =
                     yield* projectRegistryCredentialsForServiceFromModule(
-                        input.serviceId
+                        input.serviceId,
+                        this.peer
                     )
                 const credentials = mergeRegistryCredentials(
                     projectCredentials,
@@ -829,7 +836,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 const buildServerDecision: Effect.Effect<
                     BuildServerDecision,
                     RuntimeInvalid,
-                    BuildServerConfigStore | RuntimeDb | RuntimeDatabasePort
+                    BuildServerConfigStore | PlatformDatabasePort
                 > = remoteEligible
                     ? (yield* BuildServerSelector)
                           .select(

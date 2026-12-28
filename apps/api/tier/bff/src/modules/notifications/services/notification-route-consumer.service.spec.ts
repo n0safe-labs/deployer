@@ -2,12 +2,15 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
-import type { NotificationRepositoryShape } from '@deployer/shared/core/modules/notifications/index'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { digestDeliveryEventId } from '../notifications.model'
 
 import { NotificationRouteConsumer } from './notification-route-consumer.service'
+
+import type { NotificationRepositoryShape } from '../remote/notification.repository'
 
 import type {
     NotificationRouteAckWrite,
@@ -126,18 +129,23 @@ function makeMessages(): NotificationRepositoryShape {
         listChannels: () => Effect.succeed([]),
         createChannel: () => Effect.die('unused'),
         updateChannel: () => Effect.succeed(null),
-        deleteChannel: () => Effect.succeed(false),
-        findChannelsForEvent: () => Effect.succeed([]),
-        findOpenIncident: () => Effect.succeed(null),
-        openIncident: () => Effect.die('unused'),
-        touchIncident: () => Effect.void,
-        resolveIncident: () => Effect.void,
-        findDelivery: () => Effect.succeed(null),
         recordDelivery: () => Effect.void,
         listDeliveries: () => Effect.succeed([]),
-        syncAlertRules: () => Effect.succeed({ emailRecipients: 0 }),
     }
 }
+
+const runtime = <A, E>(
+    effect: Effect.Effect<A, E, ServiceClients | PlatformSecret>
+) =>
+    Effect.runPromise(
+        effect.pipe(
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
+        )
+    )
 
 async function handle(
     event: CoreDomainEventEnvelope,
@@ -148,7 +156,7 @@ async function handle(
         repository.shape,
         makeMessages()
     )
-    await Effect.runPromise(consumer.handle(event))
+    await runtime(consumer.handle(event))
     return repository
 }
 
@@ -162,7 +170,7 @@ describe('NotificationRouteConsumer', () => {
 
         // A second delivery of the same envelope reuses the store; the unique
         // keys make it a no-op, so the row count cannot grow.
-        await Effect.runPromise(second.handle(envelope()))
+        await runtime(second.handle(envelope()))
 
         expect(first.acks.size).toBe(1)
         expect(first.digests.size).toBe(1)
@@ -227,7 +235,7 @@ describe('NotificationRouteConsumer', () => {
             },
             makeMessages()
         )
-        const outcome = await Effect.runPromise(
+        const outcome = await runtime(
             consumer.handle(envelope()).pipe(Effect.flip)
         )
 

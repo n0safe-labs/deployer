@@ -18,6 +18,7 @@ import {
 } from '@deployer/shared/server'
 
 import { OrchestratorDomainModule } from './modules/orchestrator/orchestrator.module'
+import { PlatformHostModule } from './modules/platform-host/platform-host.module'
 import { SetupClusterModule } from './modules/setup-cluster/cluster.module'
 import { SetupEngineModule } from './modules/setup-engine/setup-engine.module'
 import { HandoverModule } from './modules/setup-handover/handover.module'
@@ -60,6 +61,7 @@ export class OrchestratorServiceModule extends createModuleContext({
         // the Postgres/Redis/Traefik/managed-web supervisors. Both moved here
         // from the BFF (phases 2–3 of bff-v2-migration.md).
         ...(RUNS_PLATFORM_BOOT ? [BootstrapModule] : []),
+        ...(RUNS_PLATFORM_BOOT ? [PlatformHostModule] : []),
         // The engine the provision procedure schedules the tier onto.
         CoreDockerModule,
         PreflightModule.forRoot({ dependencies: DEPENDENCIES.none }),
@@ -87,7 +89,7 @@ export class OrchestratorServiceModule extends createModuleContext({
         SetupClusterModule,
         WizardModule,
         HandoverModule,
-        // The one-shot install job behind `ORCHESTRATOR_RUNS_INSTALL`.
+        // In-process local install provisioning, deployed by HandoverModule.
         SetupInstallModule,
         // The only module that STARTS the setup side effects. Everything it
         // imports is inert until `SetupSessionService.start()` is called.

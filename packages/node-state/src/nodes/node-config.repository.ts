@@ -41,7 +41,7 @@ export type PlatformSecretRing = {
 }
 
 export type NodeConfigRecordStore = {
-    readonly read: () => Effect.Effect<NodeConfigRow | null>
+    readonly read: () => Effect.Effect<NodeConfigRow | null, LocalDatabaseError>
     readonly write: (
         row: NewNodeConfigRow
     ) => Effect.Effect<NodeConfigRow | null>

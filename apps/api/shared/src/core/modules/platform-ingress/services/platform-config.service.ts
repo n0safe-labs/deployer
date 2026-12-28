@@ -4,17 +4,11 @@
  * env after first read; MANAGED_WEB_APP_ENABLED only seeds the initial value).
  */
 
-import { eq, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
-import { appConfig } from '@deployer/schema/global'
-
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '../../database/storage'
+import type { PlatformControlStoreShape } from '../../platform-control/platform-control.store'
+import type { StorageFailure } from '../../database/storage'
 
 export const MANAGED_WEB_APP_ENABLED_KEY = 'managed_web_app.enabled'
 
@@ -57,6 +51,12 @@ export type ManagedWebTunnel = {
     providerId: string
 }
 
+/** The config subset `PlatformConfigService` actually uses; a full platform-control store satisfies it. */
+export type PlatformConfigStoreShape = Pick<
+    PlatformControlStoreShape,
+    'getConfig' | 'upsertConfig' | 'deleteConfig'
+>
+
 export type PlatformConfigServiceShape = {
     /**
      * Read the managed-web flag; seeds from env on first access. Never fails: while the `app_config` table is missing (early
@@ -84,9 +84,9 @@ export type PlatformConfigServiceShape = {
 /**
  * Tag and implementation together: the tag is the contract, `live` the one implementation.
  *
- * The connection is a constructor argument (the Effect port, not the Nest service that owns it) and the managed-web seed is
- * a plain accessor: the module builds `new PlatformConfigService.live(database, seed)`. Nothing here yields a collaborator,
- * so a caller only has to reach the service itself.
+ * The platform-control store and the managed-web seed are constructor arguments: the module builds
+ * `new PlatformConfigService.live(platform, seed)`. Nothing here yields a collaborator, so a caller
+ * only has to reach the service itself.
  */
 export class PlatformConfigService extends Context.Service<
     PlatformConfigService,
@@ -94,26 +94,16 @@ export class PlatformConfigService extends Context.Service<
 >()('shared/PlatformConfigService') {
     static readonly live = class PlatformConfigServiceImpl implements PlatformConfigServiceShape {
         constructor(
-            private readonly database: Context.Service.Shape<
-                typeof DatabasePort
-            >,
+            private readonly platform: PlatformConfigStoreShape,
             private readonly managedWebSeed: () => boolean
         ) {}
 
         /** One app_config value; null when absent or when the table cannot be read. */
         private read(key: string): Effect.Effect<string | null> {
-            return storage(this.database, (db) =>
-                db
-                    .select()
-                    .from(appConfig)
-                    .where(eq(appConfig.key, key))
-                    .limit(1)
-            ).pipe(
-                Effect.map((rows) => {
-                    const raw = rows[0]?.value
-                    return raw === undefined || raw === '' ? null : raw
-                }),
-                Effect.catch(() => Effect.succeed(null))
+            return this.platform.getConfig(key).pipe(
+                Effect.map((row) => row?.value ?? null),
+                Effect.catch(() => Effect.succeed(null)),
+                Effect.map((raw) => (raw === null || raw === '' ? null : raw))
             )
         }
 
@@ -123,15 +113,9 @@ export class PlatformConfigService extends Context.Service<
             value: string,
             description: string | null
         ): Effect.Effect<void, StorageFailure> {
-            return storage(this.database, (db) =>
-                db
-                    .insert(appConfig)
-                    .values({ key, value, description })
-                    .onConflictDoUpdate({
-                        target: appConfig.key,
-                        set: { value, updatedAt: new Date() },
-                    })
-            )
+            return this.platform
+                .upsertConfig({ key, value, description })
+                .pipe(Effect.asVoid)
         }
 
         setManagedWebAppEnabled(
@@ -175,11 +159,9 @@ export class PlatformConfigService extends Context.Service<
             origin: string | null
         ): ReturnType<PlatformConfigServiceShape['setManagedWebOrigin']> {
             if (origin === null || origin.trim() === '') {
-                return storage(this.database, (db) =>
-                    db
-                        .delete(appConfig)
-                        .where(eq(appConfig.key, MANAGED_WEB_ORIGIN_KEY))
-                )
+                return this.platform
+                    .deleteConfig(MANAGED_WEB_ORIGIN_KEY)
+                    .pipe(Effect.asVoid)
             }
             return this.upsert(
                 MANAGED_WEB_ORIGIN_KEY,
@@ -232,17 +214,11 @@ export class PlatformConfigService extends Context.Service<
         clearManagedWebTunnel(): ReturnType<
             PlatformConfigServiceShape['clearManagedWebTunnel']
         > {
-            return storage(this.database, (db) =>
-                db
-                    .delete(appConfig)
-                    .where(
-                        or(
-                            eq(appConfig.key, MANAGED_WEB_TUNNEL_ID_KEY),
-                            eq(appConfig.key, MANAGED_WEB_TUNNEL_HOSTNAME_KEY),
-                            eq(appConfig.key, MANAGED_WEB_TUNNEL_PROVIDER_KEY)
-                        )
-                    )
-            )
+            return Effect.all([
+                this.platform.deleteConfig(MANAGED_WEB_TUNNEL_ID_KEY),
+                this.platform.deleteConfig(MANAGED_WEB_TUNNEL_HOSTNAME_KEY),
+                this.platform.deleteConfig(MANAGED_WEB_TUNNEL_PROVIDER_KEY),
+            ]).pipe(Effect.asVoid)
         }
     }
 }

@@ -1058,7 +1058,7 @@ class ServiceRuntimeServiceImpl {
                 'nodes',
                 Effect.gen({ self: this }, function* () {
                     const clients = yield* ServiceRuntimeClientsPort
-                    const cluster = clients.effectFor('fleet', clusterContract)
+                    const cluster = clients.bindEffect('fleet', clusterContract)
                     return yield* cluster.listNodes({ includeDown: true })
                 })
             )
@@ -1105,7 +1105,7 @@ class ServiceRuntimeServiceImpl {
     ) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const listed = yield* deployments.list({
                 query: {
                     limit: 20,
@@ -1162,7 +1162,7 @@ class ServiceRuntimeServiceImpl {
                 })
             }
             const clients = yield* ServiceRuntimeClientsPort
-            const previews = clients.effectFor(
+            const previews = clients.bindEffect(
                 'runtime',
                 deploymentPeerContract
             )
@@ -1183,7 +1183,7 @@ class ServiceRuntimeServiceImpl {
                 })
             }
             const clients = yield* ServiceRuntimeClientsPort
-            const previews = clients.effectFor(
+            const previews = clients.bindEffect(
                 'runtime',
                 deploymentPeerContract
             )
@@ -1194,7 +1194,7 @@ class ServiceRuntimeServiceImpl {
     scale(serviceId: string, replicas: number) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const result = yield* deployments.scale({
                 params: { serviceId },
                 body: { replicas },
@@ -1211,7 +1211,7 @@ class ServiceRuntimeServiceImpl {
     volumes(serviceId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const volumes = clients.bindEffect('runtime', serviceVolumeContract)
             const result = yield* volumes.listVolumes({
                 params: { serviceId },
             })
@@ -1234,7 +1234,7 @@ class ServiceRuntimeServiceImpl {
     backups(serviceId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const volumes = clients.bindEffect('runtime', serviceVolumeContract)
             const result = yield* volumes.listBackups({
                 params: { serviceId },
             })
@@ -1270,7 +1270,7 @@ class ServiceRuntimeServiceImpl {
     createBackup(serviceId: string, body: { volumeName: string }) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const volumes = clients.bindEffect('runtime', serviceVolumeContract)
             const created = yield* volumes.createBackup({
                 params: { serviceId },
                 body: { volumeName: body.volumeName },
@@ -1282,7 +1282,7 @@ class ServiceRuntimeServiceImpl {
     downloadBackup(serviceId: string, backupId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const volumes = clients.bindEffect('runtime', serviceVolumeContract)
             const file = yield* volumes.downloadBackup({
                 params: { serviceId, backupId },
             })
@@ -1293,7 +1293,7 @@ class ServiceRuntimeServiceImpl {
     restoreBackup(serviceId: string, backupId: string, confirm: boolean) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const volumes = clients.bindEffect('runtime', serviceVolumeContract)
             return yield* volumes.restoreBackup({
                 params: { serviceId, backupId },
                 body: { confirm },
@@ -1304,7 +1304,7 @@ class ServiceRuntimeServiceImpl {
     copyBackup(serviceId: string, backupId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const volumes = clients.bindEffect('runtime', serviceVolumeContract)
             const result = (yield* volumes.copyBackup({
                 params: { serviceId, backupId },
             })) as {
@@ -1335,7 +1335,7 @@ class ServiceRuntimeServiceImpl {
     drillBackup(serviceId: string, backupId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const volumes = clients.bindEffect('runtime', serviceVolumeContract)
             const result = yield* volumes.drillBackup({
                 params: { serviceId, backupId },
             })
@@ -1364,7 +1364,7 @@ class ServiceRuntimeServiceImpl {
     deleteBackup(serviceId: string, backupId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const volumes = clients.bindEffect('runtime', serviceVolumeContract)
             return yield* volumes.deleteBackup({
                 params: { serviceId, backupId },
             })
@@ -1384,7 +1384,7 @@ class ServiceRuntimeServiceImpl {
     restart(serviceId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
 
             const latest = yield* deployments.list({
                 query: {
@@ -1451,7 +1451,7 @@ class ServiceRuntimeServiceImpl {
     applyEnvironmentChanges(serviceId: string, environmentId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
 
             const status = yield* deployments.redeployStatus({
                 // The read builder carries its generic `id` beside the route's
@@ -1506,7 +1506,7 @@ class ServiceRuntimeServiceImpl {
     checkImageUpdate(serviceId: string) {
         return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const result = yield* deployments.checkImageAutoUpdate({
                 params: { serviceId },
             })

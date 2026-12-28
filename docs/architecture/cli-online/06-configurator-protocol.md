@@ -2261,7 +2261,7 @@ Timeouts:
   (`missing | provided`), never a value. `database.host`/`database.database` are
   parsed with credentials removed (report 10 §5.1).
 - `SetupStreamEvent.log` must be redacted by the engine/CLI. The current setup
-  pipeline already redacts install-job output
+  pipeline already redacts in-process provisioning output
   (`install-job.redact.ts`); the same redactor applies to logs before they enter
   the event buffer.
 - Terminal `completed.result` must not contain `databaseUrl` or a join token.
@@ -2472,7 +2472,7 @@ The relay must not:
   used by the E2E envelope and sealed fields.
 - `apps/api/shared/src/core/modules/secrets/sealed-box.ts` — ECIES/AAD pattern
   for sealed fields.
-- `apps/api/tier/orchestrator/src/modules/setup-install/install-job.redact.ts:16-61`
+- `apps/api/tier/orchestrator/src/modules/setup-install/install-job/install-job.redact.ts:16-61`
   — the redaction floor for logs/snapshots.
 - `apps/setup/src/lib/server/claim.ts:36-73,152-233` — current claim edge
   (legacy; report 13 replaces it with the CLI-generated claim).

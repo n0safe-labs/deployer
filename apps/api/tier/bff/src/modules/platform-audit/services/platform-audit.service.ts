@@ -28,10 +28,9 @@ import type {
     RetentionEnforcementRunRow,
     RetentionPolicyRow,
 } from '@deployer/schema/global/platform/retention'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { PlatformAuditLegalHoldInvalidError } from '../platform-audit.legal-hold-invalid.error'
 import { PlatformAuditLegalHoldNotFoundError } from '../platform-audit.legal-hold-not-found.error'
@@ -50,10 +49,6 @@ import {
     type PlatformAuditRow,
 } from '../repositories/platform-audit.repository'
 
-import {
-    hashPlatformAuditCheckpoint,
-    hashPlatformAuditEvent,
-} from './platform-audit.hash'
 import {
     hasLegalHoldSubject,
     legalHoldWindowIsOrdered,
@@ -99,25 +94,17 @@ export type PlatformAuditServiceShape = {
     /** Append one event and return the stored row. A failure is the caller's to handle. */
     readonly append: (
         input: PlatformAuditEventInput
-    ) => Effect.Effect<
-        PlatformAuditEvent,
-        unknown,
-        PlatformAuditRepository | DatabasePort
-    >
+    ) => Effect.Effect<PlatformAuditEvent, unknown, PlatformAuditRepository>
 
     /** Append, but never fail the request the event describes: a log line is the fallback. */
     readonly recordQuietly: (
         input: PlatformAuditEventInput
-    ) => Effect.Effect<void, never, PlatformAuditRepository | DatabasePort>
+    ) => Effect.Effect<void, never, PlatformAuditRepository>
 
     /** One newest-first page with the keyset cursor the screen sends back. */
     readonly list: (
         query: PlatformAuditListQuery
-    ) => Effect.Effect<
-        PlatformAuditPage,
-        unknown,
-        PlatformAuditRepository | DatabasePort
-    >
+    ) => Effect.Effect<PlatformAuditPage, unknown, PlatformAuditRepository>
 
     /** Walk a window of the chain and name the first event that does not verify. */
     readonly verify: (
@@ -125,25 +112,19 @@ export type PlatformAuditServiceShape = {
     ) => Effect.Effect<
         PlatformAuditVerification,
         unknown,
-        PlatformAuditRepository | DatabasePort
+        PlatformAuditRepository
     >
 
     /** Render a bounded, filtered window as NDJSON or CSV with a chain manifest. */
     readonly export: (
         query: PlatformAuditExportQuery
-    ) => Effect.Effect<
-        PlatformAuditExport,
-        unknown,
-        PlatformAuditRepository | DatabasePort
-    >
+    ) => Effect.Effect<PlatformAuditExport, unknown, PlatformAuditRepository>
 
     /** The retention policy, the stored window and the newest checkpoint. */
     readonly retention: () => Effect.Effect<
         PlatformAuditRetention,
         StorageFailure,
-        | PlatformAuditRepository
-        | PlatformAuditRetentionRepository
-        | DatabasePort
+        PlatformAuditRepository | PlatformAuditRetentionRepository
     >
 
     /**
@@ -158,16 +139,14 @@ export type PlatformAuditServiceShape = {
     ) => Effect.Effect<
         PlatformAuditRetentionPolicy,
         StorageFailure,
-        | PlatformAuditRepository
-        | PlatformAuditRetentionRepository
-        | DatabasePort
+        PlatformAuditRepository | PlatformAuditRetentionRepository
     >
 
     /** Every stored retention policy, one row per scope (the panel's table). */
     readonly retentionPolicies: () => Effect.Effect<
         { readonly items: readonly PlatformAuditRetentionPolicy[] },
         StorageFailure,
-        PlatformAuditRetentionRepository | DatabasePort
+        PlatformAuditRetentionRepository
     >
 
     /** Legal holds, newest first, optionally narrowed by scope and active state. */
@@ -176,10 +155,14 @@ export type PlatformAuditServiceShape = {
     ) => Effect.Effect<
         PlatformAuditLegalHoldsPage,
         StorageFailure,
-        PlatformAuditRetentionRepository | DatabasePort
+        PlatformAuditRetentionRepository
     >
 
-    /** Create an active hold and record the decision against the audit trail. */
+    /**
+     * Create an active hold and record the decision against the audit trail.
+     * `auth_audit` holds are created inside identity through its internal contract;
+     * `platform_audit` holds are created by the orchestrator platform host.
+     */
     readonly createHold: (
         input: PlatformAuditLegalHoldCreate,
         actor: PlatformAuditActor
@@ -188,10 +171,15 @@ export type PlatformAuditServiceShape = {
         PlatformAuditLegalHoldInvalidError | StorageFailure,
         | PlatformAuditRepository
         | PlatformAuditRetentionRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
 
-    /** Release an active hold; a released row is kept as evidence of who ended it and why. */
+    /**
+     * Release an active hold; a released row is kept as evidence of who ended it and why.
+     * `auth_audit` holds are released inside identity; `platform_audit` holds are released
+     * by the orchestrator platform host.
+     */
     readonly releaseHold: (
         input: { readonly id: string } & PlatformAuditLegalHoldRelease,
         actor: PlatformAuditActor
@@ -203,7 +191,8 @@ export type PlatformAuditServiceShape = {
         | StorageFailure,
         | PlatformAuditRepository
         | PlatformAuditRetentionRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
 
     /**
@@ -221,9 +210,7 @@ export type PlatformAuditServiceShape = {
         | PlatformAuditPruneUnconfirmedError
         | PlatformAuditRetentionUnavailableError
         | StorageFailure,
-        | PlatformAuditRepository
-        | PlatformAuditRetentionRepository
-        | DatabasePort
+        PlatformAuditRepository | PlatformAuditRetentionRepository
     >
 }
 
@@ -475,26 +462,19 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
             const ip = text(input.ip, 100)
             const userAgent = text(input.userAgent, 1000)
 
-            const row = yield* repository.append((prevHash) => {
-                const event = {
-                    occurredAt,
-                    actorUserId,
-                    actorLabel,
-                    action,
-                    resourceType,
-                    resourceId,
-                    projectId,
-                    serviceId,
-                    summary,
-                    metadata,
-                    ip,
-                    userAgent,
-                    prevHash,
-                }
-                return {
-                    ...event,
-                    hash: hashPlatformAuditEvent(event),
-                }
+            const row = yield* repository.append({
+                occurredAt,
+                actorUserId,
+                actorLabel,
+                action,
+                resourceType,
+                resourceId,
+                projectId,
+                serviceId,
+                summary,
+                metadata,
+                ip,
+                userAgent,
             })
             return toEvent(row)
         })
@@ -790,6 +770,7 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                 id: input.id,
                 releasedBy: actor.userId ?? actor.label,
                 releasedAt: new Date(),
+                scope: existing.scope,
             })
             // Another writer released it between the read and the update.
             if (row === null) {
@@ -847,10 +828,6 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                 rowCap: this.pruneRowCap,
                 dryRun,
                 skipIfLocked: options?.skipIfLocked === true,
-                buildCheckpoint: (facts) => ({
-                    ...facts,
-                    checkpointHash: hashPlatformAuditCheckpoint(facts),
-                }),
             })
             return {
                 dryRun,
@@ -874,12 +851,11 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
 }
 
 /**
- * The ONE writer of `platform_audit_events`.
+ * The platform audit service.
  *
- * The hash is computed here (not in SQL) because the canonical field order is a product rule a
- * verifier must share; keeping both on the same function is what stops "the writer's canonical
- * form" and "the verifier's canonical form" from drifting. The repository's transaction supplies
- * the previous hash, so a concurrent append cannot fork the chain.
+ * The orchestrator host owns the transaction, the lock and the canonical hash for
+ * writes and prunes; the BFF sanitizes input, maps rows and verifies the chain with
+ * the same canonical helpers from `@deployer/orchestrator-contracts`.
  */
 export class PlatformAuditService extends Context.Service<
     PlatformAuditService,

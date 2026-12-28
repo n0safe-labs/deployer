@@ -1,10 +1,11 @@
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
-    GlobalDatabaseService,
-    type GlobalDatabaseServiceShape,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { isWorkerProcess } from '@deployer/shared/server'
 
 import { RequestsController } from './controllers/requests.controller'
 import { RequestsRepository } from './repositories/requests.repository'
@@ -27,9 +28,9 @@ export class RequestsModule extends createModuleContext({
     providers: [
         {
             provide: RequestsRepository,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
+            useFactory: (database: DatabaseShape) =>
                 new RequestsRepository(database),
-            inject: [GlobalDatabaseService],
+            inject: [DatabasePort],
         },
         {
             provide: RequestsRepositoryPort,
@@ -43,7 +44,10 @@ export class RequestsModule extends createModuleContext({
             provide: RequestsCollector,
             useClass: RequestsCollector.live,
         },
-        serviceLifecycle(RequestsCollector),
+        // Request log collection lifecycle runs only in the standalone runtime worker.
+        ...(isWorkerProcess('execution')
+            ? [serviceLifecycle(RequestsCollector)]
+            : []),
         {
             provide: RequestsReadService,
             useClass: RequestsReadService.live,

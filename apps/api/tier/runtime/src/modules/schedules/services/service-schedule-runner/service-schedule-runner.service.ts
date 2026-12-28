@@ -2,11 +2,11 @@ import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import { EffectHost } from '@deployer/nest-effect'
+import type { ScheduleStepDefinition } from '@deployer/schema/global/runtime/schedule'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 import { SwarmCluster } from '@deployer/swarm'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     resolveBuildInputs,
     resolveDeploymentRequest,
@@ -85,11 +85,54 @@ export type ServiceScheduleRunnerShape = {
         | OperatorWebhookNotifier
         | ServiceScheduleWakeup
     >
+    /**
+     * Resolve the same deployed image/environment/settings a schedule uses for
+     * one ad-hoc one-shot job (no schedule-run ledger row). Never fails; a
+     * refusal carries the safe sentence explaining why there is no plan.
+     */
+    readonly planOneShot: (
+        input: OneShotJobSpec,
+        runId: string
+    ) => Effect.Effect<
+        ResolvedSchedulePlan,
+        never,
+        | ServiceScheduleRepository
+        | ServiceScheduleRepositoryRequirements
+        | ScheduleDeploymentPort
+        | RuntimeConfigurationAccessorService
+        | RunnerEnvPort
+        | DockerEngine
+        | SwarmCluster
+    >
 }
 
-type ResolvedSchedulePlan = SchedulePlanResult & {
+export type OneShotJobSpec = {
+    readonly jobId: string
+    readonly serviceId: string
+    readonly name: string
+    readonly command: string
+    readonly timeoutSeconds: number
+    readonly ttlSeconds: number
+    readonly retries?: number
+    readonly retryBackoffSeconds?: number
+}
+
+export type ResolvedSchedulePlan = SchedulePlanResult & {
     /** The service environment the run resolved to, carried to the operator notice. */
     readonly environment: string
+}
+
+type ResolvedPlanInput = {
+    readonly scheduleId: string
+    readonly serviceId: string
+    readonly name: string
+    readonly command: string | null
+    readonly steps: readonly ScheduleStepDefinition[]
+    readonly timeoutSeconds: number
+    readonly ttlSeconds: number
+    readonly retries: number
+    readonly retryBackoffSeconds: number
+    readonly ledger: boolean
 }
 
 /**
@@ -107,8 +150,8 @@ export class ServiceScheduleRunner extends Context.Service<
 >()('runtime/ServiceScheduleRunner') {
     static readonly live = class ServiceScheduleRunnerImpl implements ServiceScheduleRunnerShape {
         /** The resolved container plan, or the sentence explaining why there is none. */
-        private planFor(
-            schedule: ServiceSchedule,
+        private planResolved(
+            input: ResolvedPlanInput,
             runId: string
         ): Effect.Effect<
             ResolvedSchedulePlan,
@@ -125,7 +168,7 @@ export class ServiceScheduleRunner extends Context.Service<
             // an environment was resolved. It says "unknown", never "production":
             // this runner does not assume an environment.
             let environmentName = 'unknown'
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const schedules = yield* ServiceScheduleRepository
                 const deployments = yield* ScheduleDeploymentPort
                 const accessor = yield* RuntimeConfigurationAccessorService
@@ -140,7 +183,7 @@ export class ServiceScheduleRunner extends Context.Service<
                 )
 
                 const workload = yield* schedules
-                    .findLatestWorkload(schedule.serviceId)
+                    .findLatestWorkload(input.serviceId)
                     .pipe(Effect.orElseSucceed(() => null))
                 // A schedule runs in the environment of the deployment it mirrors.
                 // There is no fallback: running a scheduled job in `production`
@@ -155,17 +198,15 @@ export class ServiceScheduleRunner extends Context.Service<
                         ok: false as const,
                         reason:
                             workload === null
-                                ? `Service '${schedule.serviceId}' has no successful deployment, so the schedule has no environment; deploy it once before scheduling`
+                                ? `Service '${input.serviceId}' has no successful deployment, so the schedule has no environment; deploy it once before scheduling`
                                 : `Deployment '${workload.deploymentId}' has no environment; redeploy it into the environment the schedule should use`,
                         environment: environmentName,
                     }
                 }
                 environmentName = reference
-                const environment = yield* attempt(() =>
-                    deployments.resolveEnvironment(
-                        schedule.serviceId,
-                        reference
-                    )
+                const environment = yield* deployments.resolveEnvironment(
+                    input.serviceId,
+                    reference
                 )
                 if (environment === null) {
                     return {
@@ -176,16 +217,14 @@ export class ServiceScheduleRunner extends Context.Service<
                 }
                 const overlayKind =
                     environment.kind === 'preview' ? null : environment.type
-                const seed = yield* attempt(() =>
-                    deployments.getRuntimeConfigurationSeed(
-                        schedule.serviceId,
-                        overlayKind
-                    )
+                const seed = yield* deployments.getRuntimeConfigurationSeed(
+                    input.serviceId,
+                    overlayKind
                 )
                 if (seed === null) {
                     return {
                         ok: false as const,
-                        reason: `Service '${schedule.serviceId}' not found`,
+                        reason: `Service '${input.serviceId}' not found`,
                         environment: environmentName,
                     }
                 }
@@ -224,7 +263,7 @@ export class ServiceScheduleRunner extends Context.Service<
 
                 environmentName = requestedEnvironment
                 const resolved = yield* accessor.resolveForDeployment({
-                    serviceId: schedule.serviceId,
+                    serviceId: input.serviceId,
                     projectId: seed.projectId,
                     environment: requestedEnvironment,
                     sourceType: settings.source.sourceType,
@@ -243,11 +282,11 @@ export class ServiceScheduleRunner extends Context.Service<
                 const env = yield* RunnerEnvPort
                 const plan = buildScheduleContainerPlan({
                     schedule: {
-                        scheduleId: schedule.id,
-                        serviceId: schedule.serviceId,
-                        name: schedule.name,
-                        command: schedule.command,
-                        steps: (schedule.steps ?? []).map((step) => ({
+                        scheduleId: input.scheduleId,
+                        serviceId: input.serviceId,
+                        name: input.name,
+                        command: input.command,
+                        steps: input.steps.map((step) => ({
                             ...step,
                             command: step.command ?? null,
                             name: step.name,
@@ -255,10 +294,10 @@ export class ServiceScheduleRunner extends Context.Service<
                             env: step.env ?? {},
                             timeoutSeconds: step.timeoutSeconds ?? null,
                         })),
-                        timeoutSeconds: schedule.timeoutSeconds,
-                        ttlSeconds: schedule.ttlSeconds,
-                        retries: schedule.retries,
-                        retryBackoffSeconds: schedule.retryBackoffSeconds,
+                        timeoutSeconds: input.timeoutSeconds,
+                        ttlSeconds: input.ttlSeconds,
+                        retries: input.retries,
+                        retryBackoffSeconds: input.retryBackoffSeconds,
                     },
                     settings,
                     workload,
@@ -267,6 +306,7 @@ export class ServiceScheduleRunner extends Context.Service<
                     runId,
                     platformPrefix: env.get('DEPLOYER_PREFIX'),
                     swarmActive,
+                    ledger: input.ledger,
                 })
                 return { ...plan, environment: environmentName }
             }).pipe(
@@ -280,6 +320,58 @@ export class ServiceScheduleRunner extends Context.Service<
                         environment: environmentName,
                     })
                 )
+            )
+        }
+
+        private planFor(
+            schedule: ServiceSchedule,
+            runId: string
+        ): Effect.Effect<
+            ResolvedSchedulePlan,
+            never,
+            | ServiceScheduleRepository
+            | ServiceScheduleRepositoryRequirements
+            | ScheduleDeploymentPort
+            | RuntimeConfigurationAccessorService
+            | RunnerEnvPort
+            | DockerEngine
+            | SwarmCluster
+        > {
+            return this.planResolved(
+                {
+                    scheduleId: schedule.id,
+                    serviceId: schedule.serviceId,
+                    name: schedule.name,
+                    command: schedule.command,
+                    steps: schedule.steps ?? [],
+                    timeoutSeconds: schedule.timeoutSeconds,
+                    ttlSeconds: schedule.ttlSeconds,
+                    retries: schedule.retries,
+                    retryBackoffSeconds: schedule.retryBackoffSeconds,
+                    ledger: true,
+                },
+                runId
+            )
+        }
+
+        planOneShot(
+            input: OneShotJobSpec,
+            runId: string
+        ): ReturnType<ServiceScheduleRunnerShape['planOneShot']> {
+            return this.planResolved(
+                {
+                    scheduleId: input.jobId,
+                    serviceId: input.serviceId,
+                    name: input.name,
+                    command: input.command,
+                    steps: [],
+                    timeoutSeconds: input.timeoutSeconds,
+                    ttlSeconds: input.ttlSeconds,
+                    retries: input.retries ?? 0,
+                    retryBackoffSeconds: input.retryBackoffSeconds ?? 0,
+                    ledger: false,
+                },
+                runId
             )
         }
 

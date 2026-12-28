@@ -54,6 +54,60 @@ describe('actor claim', () => {
         })
     })
 
+    it('carries a trimmed organization claim and omits it when absent, null or invalid', async () => {
+        const withOrg = await verify(
+            signActorClaim(
+                { ...ada, organizationId: '  org-1  ' },
+                'project',
+                key
+            )
+        )
+
+        expect(withOrg?.kind).toBe('actor')
+        if (withOrg?.kind === 'actor') expect(withOrg.org).toBe('org-1')
+        // Existing actorFromClaim shape stays unchanged.
+        expect(actorFromClaim(withOrg!)).toEqual({
+            id: 'u-1',
+            role: 'admin',
+            sessionId: 's-1',
+        })
+
+        const absent = await verify(signActorClaim(ada, 'project', key))
+        expect(absent).not.toHaveProperty('org')
+
+        const nullOrg = await verify(
+            signActorClaim({ ...ada, organizationId: null }, 'project', key)
+        )
+        expect(nullOrg).not.toHaveProperty('org')
+
+        const blankOrg = await verify(
+            signActorClaim(
+                { ...ada, organizationId: '   ' },
+                'project',
+                key
+            )
+        )
+        expect(blankOrg).not.toHaveProperty('org')
+
+        const tooLong = await verify(
+            signActorClaim(
+                { ...ada, organizationId: 'x'.repeat(65) },
+                'project',
+                key
+            )
+        )
+        expect(tooLong).not.toHaveProperty('org')
+
+        const invalid = await verify(
+            signActorClaim(
+                { ...ada, organizationId: 'bad org!' },
+                'project',
+                key
+            )
+        )
+        expect(invalid).not.toHaveProperty('org')
+    })
+
     it('carries an API key’s scope and recorded permissions (AUTH-056)', async () => {
         const token = signActorClaim(
             {
@@ -188,6 +242,7 @@ describe('service token', () => {
             role: 'service',
             aud: 'fleet',
         })
+        expect(claim).not.toHaveProperty('org')
         expect(actorFromClaim(claim!)).toEqual({
             id: 'svc-project',
             role: 'service',

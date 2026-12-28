@@ -72,7 +72,7 @@ class ServiceBuildServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* ServiceBuildClientsPort
             const reads = yield* ScreenReadService
-            const projects = clients.effectFor('project', projectContract)
+            const projects = clients.bindEffect('project', projectContract)
 
             const service = yield* reads.findService(serviceId)
             if (service === null) {
@@ -128,7 +128,7 @@ class ServiceBuildServiceImpl {
         return Effect.gen({ self: this }, function* () {
             const projectId = yield* this.projectIdOf(serviceId)
             const clients = yield* ServiceBuildClientsPort
-            const projects = clients.effectFor('project', projectContract)
+            const projects = clients.bindEffect('project', projectContract)
             const rules = yield* projects.listDeploymentRules({
                 params: { id: projectId },
             })
@@ -143,7 +143,7 @@ class ServiceBuildServiceImpl {
         return Effect.gen({ self: this }, function* () {
             const projectId = yield* this.projectIdOf(serviceId)
             const clients = yield* ServiceBuildClientsPort
-            const projects = clients.effectFor('project', projectContract)
+            const projects = clients.bindEffect('project', projectContract)
             const pathConditions = rulePathConditions(input)
             const created = yield* projects.createDeploymentRule({
                 params: { id: projectId },
@@ -173,7 +173,7 @@ class ServiceBuildServiceImpl {
         return Effect.gen({ self: this }, function* () {
             const projectId = yield* this.projectIdOf(serviceId)
             const clients = yield* ServiceBuildClientsPort
-            const projects = clients.effectFor('project', projectContract)
+            const projects = clients.bindEffect('project', projectContract)
             // Path conditions are one object in the owner's contract. A PATCH that
             // touches one member must merge with the stored rule, or an unset
             // exclude list would be silently wiped.
@@ -253,7 +253,7 @@ class ServiceBuildServiceImpl {
         return Effect.gen({ self: this }, function* () {
             const projectId = yield* this.projectIdOf(serviceId)
             const clients = yield* ServiceBuildClientsPort
-            const projects = clients.effectFor('project', projectContract)
+            const projects = clients.bindEffect('project', projectContract)
             const answer = yield* projects.deleteDeploymentRule({
                 params: { id: projectId, ruleId: triggerId },
             })
@@ -264,7 +264,7 @@ class ServiceBuildServiceImpl {
     runs(serviceId: string, limit: number, cursor?: string) {
         return Effect.gen(function* () {
             const clients = yield* ServiceBuildClientsPort
-            const deployments = clients.effectFor('runtime', deploymentContract)
+            const deployments = clients.bindEffect('runtime', deploymentContract)
             const page = yield* deployments.list({
                 query: {
                     limit,

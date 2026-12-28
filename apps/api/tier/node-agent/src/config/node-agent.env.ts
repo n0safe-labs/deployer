@@ -17,6 +17,10 @@ import {
 
 import { declaredAddresses } from '../network/endpoint-discovery/endpoint-discovery'
 import { DEFAULT_WIREGUARD_PORT } from '../network/overlay/overlay'
+import {
+    plaintextPeerDoorAllowed,
+    resolvePeerDoorBind,
+} from '../network/peer-door/peer-door'
 
 /**
  * The agent's environment, and it is DEV-ONLY.
@@ -26,10 +30,18 @@ import { DEFAULT_WIREGUARD_PORT } from '../network/overlay/overlay'
  * is here only lets a developer or a test pin a value, or a deployment choose where the agent keeps its file.
  */
 export const nodeAgentEnvSchema = z.object({
-    /** The boot mode the dataplane rule keys on: `production` refuses the observe-only override. */
+    /**
+     * The boot mode the dataplane and peer-door rules key on: `production` refuses the observe-only override, and only
+     * explicit `development` honors the plaintext peer-door opt-in (unset or any other value fails closed).
+     */
     NODE_ENV: z.string().optional(),
     /** Where the agent keeps its local store. A deployment mount point, not node configuration. */
     NODE_AGENT_DATA_DIR: z.string().min(1).optional(),
+    /**
+     * Where the agent writes the read-only secret projection (`node-secrets.json`) for tier apps. A separate deployment
+     * mount point from the data dir: it never carries `agent.db` or the swarm credential.
+     */
+    NODE_AGENT_SECRETS_DIR: z.string().min(1).optional(),
     /**
      * Where this agent binds its local socket. A deployment mount point, not node configuration: the run volume is shared
      * with setup and the API, which reach the node door here.
@@ -164,9 +176,10 @@ export const nodeAgentEnvSchema = z.object({
      */
     NODE_AGENT_BIND_ADDRESS: z.string().min(1).optional(),
     /**
-     * DEPLOYMENT: the explicit allow for a plaintext peer door outside the overlay (F-04). Only `true` and `1` count.
-     * Without it a non-loopback bind is refused at boot: the door carries the swarm credential and relayed caller
-     * cookies, so a plaintext interface is a decision the deployment states, not a default it inherits.
+     * DEV: the explicit allow for a plaintext peer door outside the overlay (F-04). Only `true` and `1` count, and it
+     * is honored only when `NODE_ENV=development`: production, unset or any other environment refuses plaintext even
+     * with this set unless the bind is loopback or the WireGuard overlay. The door carries the swarm credential and
+     * relayed caller cookies, so a plaintext interface is a dev-only decision, never a production default.
      */
     NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: z.string().optional(),
     /** DEPLOYMENT: the Docker socket the agent converges its doors through. */
@@ -183,6 +196,9 @@ export const nodeAgentEnvSchema = z.object({
 export type NodeAgentEnv = z.infer<typeof nodeAgentEnvSchema>
 
 export const DEFAULT_DATA_DIR = '/var/lib/deployer/node-agent'
+
+/** Where the agent publishes the node secret projection unless the deployment names its own mount point. */
+export const DEFAULT_SECRETS_DIR = '/var/lib/deployer/node-secrets'
 
 /** Eight peers per round: a large fleet converges in a few rounds without every agent dialing every other agent. */
 export const DEFAULT_GOSSIP_FANOUT = 8
@@ -225,6 +241,14 @@ export function parseNodeAgentEnv(env: Record<string, unknown>): NodeAgentEnv {
                 : 'MESH_AGENT_DATAPLANE=observe is refused in production: the observe-only dataplane converges no WireGuard interface, so no mesh traffic flows. Set MESH_AGENT_DATAPLANE=wireguard.'
         )
     }
+    // F-04: use the same bind policy as boot so a non-development plaintext peer door (even with ALLOW=true) is
+    // rejected at env parse, while loopback and WireGuard overlay configurations keep passing.
+    resolvePeerDoorBind({
+        bindAddress: parsed.NODE_AGENT_BIND_ADDRESS,
+        dataplane: resolveDataplane(parsed),
+        allowPlaintext: plaintextPeerDoorAllowed(parsed),
+        nodeEnv: parsed.NODE_ENV,
+    })
     return parsed
 }
 
@@ -253,6 +277,13 @@ export function resolveDataDir(
     env: Pick<NodeAgentEnv, 'NODE_AGENT_DATA_DIR'>
 ): string {
     return env.NODE_AGENT_DATA_DIR ?? DEFAULT_DATA_DIR
+}
+
+/** Where the agent publishes the node secret projection: its own mount point, never the agent data dir. */
+export function resolveSecretsDir(
+    env: Pick<NodeAgentEnv, 'NODE_AGENT_SECRETS_DIR'>
+): string {
+    return env.NODE_AGENT_SECRETS_DIR ?? DEFAULT_SECRETS_DIR
 }
 
 /** The socket this agent binds: the deployment's mount point, or the fixed name inside its data dir. */

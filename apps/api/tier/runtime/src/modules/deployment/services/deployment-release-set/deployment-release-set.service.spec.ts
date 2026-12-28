@@ -1,12 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { EffectHostShape } from '@deployer/nest-effect'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { InMemoryDeploymentRunRepository } from '../../repositories/in-memory-deployment-run.repository'
 
@@ -17,12 +13,6 @@ import type { DeploymentRunRepositoryRequirements } from '../../repositories/dep
 
 const OWNER = 'user-1'
 const PROJECT = 'project-1'
-
-/** `runUnwrapped` on the app runtime; every effect here is already self-contained. */
-const host = {
-    runUnwrapped: (effect: Effect.Effect<unknown, unknown, unknown>) =>
-        Effect.runPromise(effect as Effect.Effect<unknown>),
-} as unknown as EffectHostShape
 
 type Dependency = {
     dependsOnServiceId: string
@@ -52,10 +42,13 @@ const runLedger = <A, E>(
 ) =>
     Effect.runPromise(
         effect.pipe(
-            Effect.provideService(RuntimeDb, {} as never),
-            Effect.provideService(RuntimeDatabasePort, {} as never)
+            Effect.provideService(DatabasePort, { db: {} } as never)
         )
     )
+
+/** Run a service method, supplying the fake collaborators' context. */
+const runService = <A, E>(effect: Effect.Effect<A, E, unknown>): Promise<A> =>
+    Effect.runPromise(effect as Effect.Effect<A, E>)
 
 /** The shaped answer of `DeploymentService.deployCascade`, with deterministic ids. */
 const cascadeResult = (serviceId: string, waves: readonly string[][]) => ({
@@ -76,13 +69,13 @@ function setup(options?: {
 }) {
     const repository = {
         getServiceProjectId: vi.fn((serviceId: string) =>
-            Promise.resolve(options?.projects?.[serviceId] ?? PROJECT)
+            Effect.succeed(options?.projects?.[serviceId] ?? PROJECT)
         ),
         getServiceDependencies: vi.fn((serviceId: string) =>
-            Promise.resolve(options?.dependencies?.[serviceId] ?? [])
+            Effect.succeed(options?.dependencies?.[serviceId] ?? [])
         ),
         findServiceName: vi.fn((serviceId: string) =>
-            Promise.resolve(`name-${serviceId}`)
+            Effect.succeed(`name-${serviceId}`)
         ),
     }
     const runs = new InMemoryDeploymentRunRepository()
@@ -96,13 +89,25 @@ function setup(options?: {
             ),
         assertServiceWriteAccess: vi.fn(() => Effect.void),
         assertReadAccess: vi.fn(() => Effect.void),
-        getDeploymentById: vi.fn(),
+        getDeploymentById: vi.fn(
+            (
+                id: string
+            ): Effect.Effect<{
+                id: string
+                status: string
+                errorMessage: string | null
+            }, unknown> =>
+                Effect.succeed({
+                    id,
+                    status: 'success',
+                    errorMessage: null,
+                })
+        ),
     }
     const service = new DeploymentReleaseSetService.live(
         deployments as unknown as DeploymentServiceShape,
         repository as never,
-        runs,
-        host
+        runs
     )
     return { service, deployments, repository, runs }
 }
@@ -120,7 +125,7 @@ describe('DeploymentReleaseSetService', () => {
             deployCascade,
         })
 
-        const result = await Effect.runPromise(
+        const result = await runService(
             service.create(
                 { serviceIds: ['web'], environment: 'production' },
                 OWNER,
@@ -175,7 +180,7 @@ describe('DeploymentReleaseSetService', () => {
             deployCascade,
         })
 
-        const result = await Effect.runPromise(
+        const result = await runService(
             service.create(
                 { serviceIds: ['web', 'admin'], environment: 'production' },
                 OWNER,
@@ -201,7 +206,7 @@ describe('DeploymentReleaseSetService', () => {
         })
 
         await expect(
-            Effect.runPromise(
+            runService(
                 service.create(
                     {
                         serviceIds: ['web', 'worker'],
@@ -226,7 +231,7 @@ describe('DeploymentReleaseSetService', () => {
         })
 
         await expect(
-            Effect.runPromise(
+            runService(
                 service.create(
                     { serviceIds: ['web'], environment: 'production' },
                     OWNER,
@@ -247,10 +252,10 @@ describe('DeploymentReleaseSetService', () => {
             idempotencyKey: 'release-set-key-1',
         }
 
-        const first = await Effect.runPromise(
+        const first = await runService(
             service.create(input, OWNER, null)
         )
-        const second = await Effect.runPromise(
+        const second = await runService(
             service.create(input, OWNER, null)
         )
 
@@ -265,7 +270,7 @@ describe('DeploymentReleaseSetService', () => {
         ).toBe(1)
 
         await expect(
-            Effect.runPromise(
+            runService(
                 service.create({ ...input, serviceIds: ['api'] }, OWNER, null)
             )
         ).rejects.toThrow(RuntimeInvalid)
@@ -280,7 +285,7 @@ describe('DeploymentReleaseSetService', () => {
                 Effect.succeed(cascadeResult('web', [['api'], ['web']]))
             ),
         })
-        const created = await Effect.runPromise(
+        const created = await runService(
             service.create(
                 { serviceIds: ['web'], environment: 'production' },
                 OWNER,
@@ -295,7 +300,7 @@ describe('DeploymentReleaseSetService', () => {
             })
         )
 
-        const read = await Effect.runPromise(
+        const read = await runService(
             service.get(created.releaseSetId, OWNER, null)
         )
 
@@ -317,14 +322,14 @@ describe('DeploymentReleaseSetService', () => {
                 )
             ),
         })
-        const production = await Effect.runPromise(
+        const production = await runService(
             service.create(
                 { serviceIds: ['web'], environment: 'production' },
                 OWNER,
                 null
             )
         )
-        await Effect.runPromise(
+        await runService(
             service.create(
                 { serviceIds: ['worker'], environment: 'staging' },
                 OWNER,
@@ -332,7 +337,7 @@ describe('DeploymentReleaseSetService', () => {
             )
         )
 
-        const listed = await Effect.runPromise(
+        const listed = await runService(
             service.list(
                 { environment: 'production', limit: 20, offset: 0 },
                 OWNER,
@@ -348,7 +353,7 @@ describe('DeploymentReleaseSetService', () => {
 
     it('lists a finished set as succeeded even when nobody opened it first', async () => {
         const { service, deployments, runs } = setup()
-        const created = await Effect.runPromise(
+        const created = await runService(
             service.create(
                 { serviceIds: ['web'], environment: 'production' },
                 OWNER,
@@ -364,7 +369,7 @@ describe('DeploymentReleaseSetService', () => {
             })
         )
 
-        const listed = await Effect.runPromise(
+        const listed = await runService(
             service.list(
                 { environment: 'production', limit: 20, offset: 0 },
                 OWNER,
@@ -381,7 +386,7 @@ describe('DeploymentReleaseSetService', () => {
 
     it('keeps a set listed as running when its member read fails', async () => {
         const { service, deployments, runs } = setup()
-        const created = await Effect.runPromise(
+        const created = await runService(
             service.create(
                 { serviceIds: ['web'], environment: 'production' },
                 OWNER,
@@ -392,7 +397,7 @@ describe('DeploymentReleaseSetService', () => {
             Effect.fail(new Error('member read failed'))
         )
 
-        const listed = await Effect.runPromise(
+        const listed = await runService(
             service.list(
                 { environment: 'production', limit: 20, offset: 0 },
                 OWNER,

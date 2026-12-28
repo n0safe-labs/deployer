@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { CapabilitySet, Scope } from '@deployer/auth/authz'
@@ -16,20 +17,21 @@ function storeOf(
     scoped: readonly string[] = []
 ): PermissionStore {
     return {
-        capabilities: (_actor, scope): Promise<CapabilitySet> =>
-            Promise.resolve({
+        capabilities: (_actor, scope) =>
+            Effect.succeed({
                 permissions:
                     scope.kind === 'platform'
                         ? ([...platform] as CapabilitySet['permissions'])
                         : ([...scoped] as CapabilitySet['permissions']),
-                sources: scope.kind === 'platform' ? ['platform'] : ['scoped'],
+                sources:
+                    scope.kind === 'platform' ? ['platform'] : ['scoped'],
             }),
     }
 }
 
 const sourceOf = (permissions: readonly string[]): ScopeCapabilitySource => ({
     capabilities: () =>
-        Promise.resolve({
+        Effect.succeed({
             permissions: [...permissions] as CapabilitySet['permissions'],
             sources: ['source'],
         }),
@@ -41,7 +43,9 @@ describe('scopeCapabilityStore', () => {
             sourceOf(['service:deploy']),
         ])
 
-        const answer = await store.capabilities(actor, { kind: 'platform' })
+        const answer = await Effect.runPromise(
+            store.capabilities(actor, { kind: 'platform' })
+        )
 
         expect(answer.permissions).toEqual(['role:read'])
         expect(answer.sources).toEqual(['platform'])
@@ -53,7 +57,9 @@ describe('scopeCapabilityStore', () => {
             () => [sourceOf(['project:read'])]
         )
 
-        const answer = await store.capabilities(actor, PROJECT)
+        const answer = await Effect.runPromise(
+            store.capabilities(actor, PROJECT)
+        )
 
         expect([...answer.permissions].sort()).toEqual([
             'project:read',
@@ -69,7 +75,9 @@ describe('scopeCapabilityStore', () => {
             sourceOf(['service:deploy']),
         ])
 
-        const answer = await store.capabilities(actor, PROJECT)
+        const answer = await Effect.runPromise(
+            store.capabilities(actor, PROJECT)
+        )
 
         expect([...answer.permissions].sort()).toEqual([
             'project:read',
@@ -80,7 +88,9 @@ describe('scopeCapabilityStore', () => {
     it('keeps the platform fallback when no source claims the scope', async () => {
         const store = scopeCapabilityStore(storeOf(['role:read']), () => [])
 
-        const answer = await store.capabilities(actor, PROJECT)
+        const answer = await Effect.runPromise(
+            store.capabilities(actor, PROJECT)
+        )
 
         expect(answer.permissions).toEqual(['role:read'])
     })

@@ -73,8 +73,8 @@ const release = {
     rollbackTargets: [],
 }
 
-describe('SDK-backed BFF client', () => {
-    it('drives authenticated commands through @deployer/sdk', async () => {
+describe('Effect BFF client', () => {
+    it('drives authenticated commands through the contract Effect client', async () => {
         const calls: { url: URL; init: RequestInit; input: RequestInfo }[] = []
         const originalFetch = globalThis.fetch
         globalThis.fetch = ((input: RequestInfo, init: RequestInit) => {
@@ -132,6 +132,7 @@ describe('SDK-backed BFF client', () => {
             expect(result.items).toEqual([])
             const call = calls[0]
             expect(call?.url.pathname).toBe('/projects')
+            expect(call?.init.redirect).toBe('error')
             const merged = new Headers(
                 call?.input instanceof Request ? call.input.headers : undefined
             )

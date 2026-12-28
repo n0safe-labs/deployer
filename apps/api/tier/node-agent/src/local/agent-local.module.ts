@@ -12,6 +12,7 @@ import {
     type NodeAgentEnv,
     parseNodeAgentEnv,
     resolveDataDir,
+    resolveSecretsDir,
 } from '../config/node-agent.env'
 import { NodeIdentity } from '../modules/mesh/services/node-identity.service'
 import { NodeLabels } from '../modules/node/services/node-labels/node-labels.service'
@@ -19,7 +20,11 @@ import { NodeSettings } from '../modules/node/services/node-settings/node-settin
 import { NodeState } from '../modules/node/services/node-state/node-state.service'
 
 import { AgentStore, openAgentStore } from './agent-store/agent-store'
-import { SwarmCredential, swarmCredentialFrom } from './swarm-credential/swarm-credential'
+import { publishStoredNodeSecretsProjection } from './projection/publish-stored-projection'
+import {
+    SwarmCredential,
+    swarmCredentialFrom,
+} from './swarm-credential/swarm-credential'
 
 type Config = ConfigService<NodeAgentEnv, true>
 
@@ -45,14 +50,29 @@ export class AgentLocalModule extends createModuleContext({
         {
             provide: AgentStore,
             inject: [ConfigService],
-            useFactory: (config: Config) =>
-                openAgentStore(
+            // Opening the store also publishes the stored record into the
+            // read-only projection. Provider resolution happens before any
+            // module lifecycle hook, so mesh and runtime transports always
+            // start with the file already in place on a restart.
+            useFactory: async (config: Config) => {
+                const store = await openAgentStore(
                     resolveDataDir({
                         NODE_AGENT_DATA_DIR: config.get('NODE_AGENT_DATA_DIR', {
                             infer: true,
                         }),
                     })
-                ),
+                )
+                await publishStoredNodeSecretsProjection(
+                    store,
+                    resolveSecretsDir({
+                        NODE_AGENT_SECRETS_DIR: config.get(
+                            'NODE_AGENT_SECRETS_DIR',
+                            { infer: true }
+                        ),
+                    })
+                )
+                return store
+            },
         },
         {
             provide: SwarmCredential,
@@ -89,7 +109,19 @@ export class AgentLocalModule extends createModuleContext({
                 ).nodeId,
             }),
         },
-        { provide: NodeState, useClass: NodeState.live },
+        {
+            provide: NodeState,
+            inject: [ConfigService],
+            useFactory: (config: Config) =>
+                new NodeState.live({
+                    secretsDir: resolveSecretsDir({
+                        NODE_AGENT_SECRETS_DIR: config.get(
+                            'NODE_AGENT_SECRETS_DIR',
+                            { infer: true }
+                        ),
+                    }),
+                }),
+        },
         { provide: NodeSettings, useClass: NodeSettings.live },
         { provide: NodeLabels, useClass: NodeLabels.live },
         {

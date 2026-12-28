@@ -32,17 +32,17 @@ function makeService(
     const identity = {
         status: vi.fn(() => Effect.succeed({ critical: stepUpCritical })),
     }
-    const effectFor = vi.fn((name: string) =>
+    const bindEffect = vi.fn((name: string) =>
         name === 'fleet' ? { ...fleet, ...mesh } : identity
     )
     const service = provideTo(new NodeService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(SettingsClientsPort, {
-                effectFor,
+                bindEffect,
             } as never)
         )
     )
-    return { service, effectFor, fleet, mesh }
+    return { service, bindEffect, fleet, mesh }
 }
 
 describe('the node settings write surface', () => {

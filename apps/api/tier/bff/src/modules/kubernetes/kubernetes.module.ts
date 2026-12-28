@@ -1,6 +1,5 @@
 import { createModuleContext } from '@deployer/nest-effect'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
+import { ServiceClientRegistry } from '@deployer/shared/server'
 
 import { KubernetesController } from './controllers/kubernetes.controller'
 import { KubernetesClientsPort } from './kubernetes.clients.port'

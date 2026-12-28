@@ -2,7 +2,8 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { AttentionItem } from '@deployer/bff-contracts'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { IncidentRepository } from '../../../inbox/repositories/incident.repository'
 import { AttentionClientsPort } from '../../attention.clients.port'
@@ -198,7 +199,16 @@ function run<A, E>(
             Effect.provideService(AttentionClientsPort, {} as never),
             Effect.provideService(IncidentRepository, incidentRepository()),
             Effect.provideService(AttentionItemRepository, input.repository),
-            Effect.provideService(DatabasePort, {} as never)
+            Effect.provideService(ServiceClients, {} as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed('platform-secret'),
+                    accepted: () => Effect.succeed([]),
+                } as never),
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         ) as Effect.Effect<A>
     )
 }

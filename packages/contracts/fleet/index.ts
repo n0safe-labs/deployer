@@ -4,11 +4,13 @@
 // nothing else, so the contract cannot drift from the implementation. The BFF
 // composes this into its public router.
 
+export * from './modules/app-instances'
 export * from './modules/cloud'
 export * from './modules/cluster'
 export * from './modules/events'
 export * from './modules/git-providers'
 export * from './modules/ingress'
+export * from './modules/internal-reads'
 export * from './modules/mesh'
 export * from './modules/nodes'
 export * from './modules/platform'
@@ -18,6 +20,7 @@ export * from './modules/providers'
 export * from './modules/reachability'
 export * from './modules/secret'
 export * from './modules/status-checks'
+export * from './modules/worker-tasks'
 
 import { oc } from '@orpc/contract'
 

@@ -15,6 +15,8 @@ export const PROBED_SERVICES = [
     'project',
     'fleet',
     'runtime',
+    'jobs',
+    'agent',
 ] as const satisfies readonly ApiServiceName[]
 
 export type ProbedService = (typeof PROBED_SERVICES)[number]
@@ -47,28 +49,55 @@ export function nextPhaseFromHealth({ phase, healthy }: HealthSignal): Phase {
     return phase === 'ready' && allHealthy(healthy) ? 'running' : phase
 }
 
+export type ProbeEvent =
+    | { readonly service: ProbedService; readonly ok: true }
+    | {
+          readonly service: ProbedService
+          readonly ok: false
+          readonly status?: number
+          readonly error?: string
+      }
+
 /**
  * Ask every service for readiness, in parallel, with a bounded timeout.
  *
  * A slow or throwing probe is `false`, never an error: the caller is a loop that
- * tries again, so an unreachable service is just "not yet".
+ * tries again, so an unreachable service is just "not yet". An optional
+ * `onProbe` callback exposes each outcome (including the failure reason) without
+ * changing the boolean verdict.
  */
 export async function probeServices(
     fetchImpl: FetchLike = fetch,
-    timeoutMs = 2_000
+    timeoutMs = 2_000,
+    onProbe?: (event: ProbeEvent) => void
 ): Promise<ServiceHealth> {
     const results = await Promise.all(
         PROBED_SERVICES.map(async (name) => {
+            let event: ProbeEvent
             try {
                 const response = await fetchImpl(serviceHealthUrl(name), {
                     signal: AbortSignal.timeout(timeoutMs),
                 })
                 // The verdict is the status code; the body is never read.
                 void response.body?.cancel().catch(() => undefined)
-                return [name, response.ok] as const
-            } catch {
-                return [name, false] as const
+                event = response.ok
+                    ? { service: name, ok: true }
+                    : {
+                          service: name,
+                          ok: false,
+                          status: response.status,
+                          error: `HTTP ${String(response.status)}`,
+                      }
+            } catch (error) {
+                event = {
+                    service: name,
+                    ok: false,
+                    error:
+                        error instanceof Error ? error.message : String(error),
+                }
             }
+            onProbe?.(event)
+            return [name, event.ok] as const
         })
     )
     return Object.fromEntries(results) as ServiceHealth

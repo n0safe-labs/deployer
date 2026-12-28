@@ -1,0 +1,30 @@
+{
+  "name": "meta-whoami-happy",
+  "description": "meta.whoami returns the authenticated workload identity and protocol version.",
+  "procedure": "meta.whoami",
+  "category": "happy",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/meta/whoami",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "schema": "runtime-whoami.schema.json",
+    "json": {
+      "protocolVersion": 1
+    }
+  }
+}

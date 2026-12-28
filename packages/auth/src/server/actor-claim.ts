@@ -94,6 +94,8 @@ const actorClaimSchema = z.object({
     sub: z.string().min(1),
     /** The platform role, for the gate's `{ id, role }`. Grants are resolved from the database, not from here. */
     role: z.string().min(1),
+    /** The effective organization, when the caller acts inside one. */
+    org: z.string().min(1).max(64).optional(),
     /** The session the proof is bound to. */
     sid: z.string().min(1),
     /** How the user proved it, so a service can tell a session from an API key. */
@@ -145,6 +147,8 @@ export type Claim = z.infer<typeof claimSchema>
 export interface ActorClaimSubject {
     readonly id: string
     readonly role: string
+    /** The authoritative effective organization, when one applies. Omitted from the claim when null/absent. */
+    readonly organizationId?: string | null
     readonly sessionId: string
     readonly credential: ActorClaim['cred']
     readonly aal: number
@@ -274,6 +278,17 @@ function signClaim(claim: Claim, key: ClaimKeyPair): string {
     return `${signingInput}.${signature}`
 }
 
+/** Same opaque id shape as tenant-context: a letter or digit first, then `_`/`-`, at most 64 chars. */
+const ORGANIZATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+function normalizedOrganizationClaim(
+    value: string | null | undefined
+): string | undefined {
+    if (typeof value !== 'string') return undefined
+    const trimmed = value.trim()
+    return ORGANIZATION_ID_PATTERN.test(trimmed) ? trimmed : undefined
+}
+
 export function signActorClaim(
     subject: ActorClaimSubject,
     audience: string,
@@ -281,12 +296,14 @@ export function signActorClaim(
     now: Date = new Date()
 ): string {
     const iat = Math.floor(now.getTime() / 1000)
+    const org = normalizedOrganizationClaim(subject.organizationId)
     return signClaim(
         {
             v: 1,
             kind: 'actor',
             sub: subject.id,
             role: subject.role,
+            ...(org === undefined ? {} : { org }),
             sid: subject.sessionId,
             cred: subject.credential,
             aal: subject.aal,

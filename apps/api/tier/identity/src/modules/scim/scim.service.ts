@@ -585,6 +585,7 @@ export class ScimService extends Context.Service<
                 }
 
                 const core = yield* AuthCoreService
+                // External Better Auth boundary: `provisionUserAccount` is Promise-based; keep the bridge narrow here.
                 const userId = yield* fromAbortable(
                     () =>
                         provisionUserAccount(core.instance, {

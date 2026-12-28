@@ -7,15 +7,23 @@ import '@orpc/effect/extensions/effect'
 import '@deployer/shared/core/orpc/context'
 // Adds `effect/context` to `DefaultInitialContext` for `.effect()` handlers.
 
+import { logger } from '@n0safe-labs/logger'
+
 import { apiServicePort } from '@deployer/env'
-import { waitForGate } from '@deployer/orchestrator'
-import { healthContract } from '@deployer/health-contracts'
+import {
+    healthContract,
+    healthInternalContract,
+    healthWorkerTasksContract,
+} from '@deployer/health-contracts'
 import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet, EffectRuntime } from '@deployer/nest-effect'
+import { waitForGate } from '@deployer/orchestrator'
 import {
     DEPENDENCIES,
     DependencyNotReadyError,
     bootstrapApiServer,
+    createGateWaitLog,
+    getBootId,
 } from '@deployer/shared/server'
 
 import { HealthServiceModule } from './app.module'
@@ -30,16 +38,19 @@ import type { Server } from 'node:http'
  * service and where the BFF calls it, so a service cannot listen on one port and
  * be addressed on another.
  */
+if (
+    process.env.DEPLOYER_PROCESS_ROLE === 'worker' ||
+    process.env.DEPLOYER_WORKER_SCOPE !== undefined
+) {
+    throw new Error(
+        'svc-health main.ts is API-only; run the maintenance worker (@deployer/worker-maintenance) instead.'
+    )
+}
+
 const PORT = apiServicePort('health')
 const NAME = 'svc-health'
+const appLog = logger.scope(NAME)
 
-/**
- * This service reads the database to answer readiness, so it declares the
- * database dependency — reachable AND migrated. It does not declare Redis:
- * requiring a dependency it never uses would make it un-startable for no gain,
- * and the first service to fall over would be the one reporting everyone else's
- * health.
- */
 /**
  * The strict check, before a single provider is built.
  *
@@ -49,6 +60,10 @@ const NAME = 'svc-health'
  */
 const rootModule = assertRequirementsMet(HealthServiceModule)
 
+// Database-only readiness (`DEPENDENCIES.database`): the service reads the
+// database and does not declare Redis — requiring a dependency it never uses
+// would make it un-startable for no gain, and the first service to fall over
+// would be the one reporting everyone else's health.
 const gateUrl = process.env.ORCHESTRATOR_URL
 
 void (
@@ -59,7 +74,11 @@ void (
               name: NAME,
               dependencies: DEPENDENCIES.database,
           })
-        : waitForGate({ baseUrl: gateUrl, service: 'health' }).then(() =>
+        : waitForGate({
+              baseUrl: gateUrl,
+              service: 'health',
+              log: createGateWaitLog(NAME),
+          }).then(() =>
               bootstrapApiServer({
                   rootModule,
                   port: PORT,
@@ -72,8 +91,9 @@ void (
         // Which services a controller reaches today that its module does not allow once the scope is enforced.
         if (process.env.EFFECT_SCOPE_REPORT === '1') {
             for (const row of app.get(EffectRuntime).scopeReport()) {
-                console.log(
-                    `[scope] ${row.controller} → out of scope: ${row.outOfScope.join(', ')}`
+                appLog.info(
+                    `[scope] ${row.controller} → out of scope: ${row.outOfScope.join(', ')}`,
+                    { app: NAME, bootId: getBootId() }
                 )
             }
         }
@@ -83,7 +103,11 @@ void (
             service: 'health',
             port: PORT,
             server: app.getHttpServer() as Server,
-            contracts: [healthContract] as never,
+            contracts: [
+                healthContract,
+                healthInternalContract,
+                healthWorkerTasksContract,
+            ] as never,
         })
         ;(app.getHttpServer() as Server).once(
             'close',
@@ -94,10 +118,24 @@ void (
         // A missing dependency is a KNOWN, reportable condition — not an unhandled boot
         // crash. Exit 5 (the documented "dependency unavailable" code) so the
         // orchestrator and the swarm branch on it without parsing a stack trace.
+        const errorName = error instanceof Error ? error.name : typeof error
+        const errorMessage = (
+            error instanceof Error ? error.message : String(error)
+        ).slice(0, 500)
         if (error instanceof DependencyNotReadyError) {
-            console.error(error.message)
+            appLog.error(errorMessage, {
+                app: NAME,
+                bootId: getBootId(),
+                errorName,
+                errorMessage,
+            })
             process.exit(5)
         }
-        console.error(error)
+        appLog.error('boot failed', {
+            app: NAME,
+            bootId: getBootId(),
+            errorName,
+            errorMessage,
+        })
         process.exit(1)
     })

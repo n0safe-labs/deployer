@@ -16,7 +16,6 @@ import { Context, Effect, Option, Schedule } from 'effect'
 import { DockerEngine } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
@@ -41,7 +40,7 @@ export class DeploymentRetentionService extends Context.Service<
 >()('runtime/DeploymentRetentionService') {
     static readonly live = class DeploymentRetentionServiceImpl implements DeploymentRetentionShape {
         runSweep(): ReturnType<DeploymentRetentionShape['runSweep']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 // ── A FORKED SWEEP MAY RUN WITHOUT THE PORT ──────────────────
                 // `host.fork` runs on the app's Effect host, and a port that is
                 // only provided as `useExisting` in the module graph can arrive
@@ -60,15 +59,15 @@ export class DeploymentRetentionService extends Context.Service<
                     )
                     return
                 }
-                const targets = yield* attempt(() =>
-                    repository.value.findRetentionTargets()
-                ).pipe(
-                    Effect.catch((error) =>
-                        Effect.logWarning(
-                            `Deployment retention could not list services: ${String(error)}`
-                        ).pipe(Effect.as([]))
+                const targets = yield* repository.value
+                    .findRetentionTargets()
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.logWarning(
+                                `Deployment retention could not list services: ${String(error)}`
+                            ).pipe(Effect.as([]))
+                        )
                     )
-                )
 
                 for (const target of targets) {
                     const config = target.deploymentRetention
@@ -78,12 +77,11 @@ export class DeploymentRetentionService extends Context.Service<
                         // DEPLOY-055: log history expires on the project's `autoCleanupDays` even
                         // when the service opted out of deployment pruning — keeping a run for
                         // rollback is not keeping every line it printed.
-                        const prunedLogs = yield* attempt(() =>
-                            repository.value.pruneLogsOlderThan(
+                        const prunedLogs =
+                            yield* repository.value.pruneLogsOlderThan(
                                 target.id,
                                 logRetentionCutoff(target.projectSettings)
                             )
-                        )
                         if (prunedLogs > 0) {
                             yield* Effect.logInfo(
                                 `Retention: pruned ${String(prunedLogs)} old log row(s) for service ${target.id}`
@@ -91,18 +89,17 @@ export class DeploymentRetentionService extends Context.Service<
                         }
                         if (limit === 0) return
 
-                        const candidates = yield* attempt(() =>
-                            repository.value.findRetentionCandidates(target.id)
-                        )
+                        const candidates =
+                            yield* repository.value.findRetentionCandidates(
+                                target.id
+                            )
                         const prunable = selectDeploymentsToPrune(
                             candidates,
                             limit
                         )
 
                         for (const candidate of prunable) {
-                            yield* attempt(() =>
-                                repository.value.delete(candidate.id)
-                            )
+                            yield* repository.value.delete(candidate.id)
                             if (
                                 config?.keepArtifacts === false &&
                                 candidate.containerImage

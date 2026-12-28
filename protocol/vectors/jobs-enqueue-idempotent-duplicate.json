@@ -1,0 +1,37 @@
+{
+  "name": "jobs-enqueue-idempotent-duplicate",
+  "description": "Repeating the same idempotencyKey for the same service returns the existing queued job rather than a second row. Real mode expects the happy enqueue vector to have run first (or an existing row for the same key).",
+  "procedure": "jobs.enqueue",
+  "category": "happy",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/jobs",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    },
+    "body": {
+      "command": "bun run backup",
+      "payload": {
+        "dryRun": false
+      },
+      "idempotencyKey": "conformance-jobs-enqueue-1",
+      "timeoutSeconds": 60
+    }
+  },
+  "expect": {
+    "status": 200,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "command": "bun run backup"
+    }
+  }
+}

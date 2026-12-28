@@ -22,6 +22,7 @@ import { MeshController } from './controllers/mesh.controller'
 import { MeshInitializationModule } from './initialization/mesh-initialization.module'
 import {
     makeNodeMeshConfigRepository,
+    noopNodeMeshConfigRepository,
     NodeMeshConfigRepository,
     type NodeMeshConfigRepositoryShape,
 } from './repositories/node-mesh-config.repository'
@@ -49,9 +50,12 @@ export class MeshCoreModule extends createModuleContext({
         effectHostProvider(),
         {
             provide: NodeMeshConfigRepository,
-            useFactory: (localDb: LocalDatabaseShape) =>
-                makeNodeMeshConfigRepository(localDb),
-            inject: [LocalDatabase],
+            useFactory: (localDb: LocalDatabaseShape, env: EnvService) =>
+                env.get('NODE_LOCAL_DB_ENABLED') &&
+                env.get('NODE_CONFIG_SOURCE') !== 'projection'
+                    ? makeNodeMeshConfigRepository(localDb)
+                    : noopNodeMeshConfigRepository,
+            inject: [LocalDatabase, EnvService],
         },
         {
             provide: SystemMeshConfigService,

@@ -4,7 +4,6 @@ import type { HttpEdgeEntry } from '../../server/http-edge/http-edge'
 import type { INestApplication, Type } from '@nestjs/common'
 import type { TestingModule } from '@nestjs/testing'
 import type { AnyContractRouter, ContractRouterClient } from '@orpc/contract'
-import type { Pool } from 'pg'
 import type request from 'supertest'
 
 export type SharedPostgresContainerHandle = {
@@ -29,11 +28,29 @@ export type RuntimeModuleBuilder = {
     compile(): Promise<TestingModule>
 }
 
+/**
+ * Promise-shaped assertion surface exposed by the e2e harness over an Effect
+ * PgClient. Test-only: no production code imports e2e-harness.
+ */
+export type RuntimeTestDatabase = {
+    query<T extends Record<string, unknown> = Record<string, unknown>>(
+        sql: string,
+        params?: ReadonlyArray<unknown>
+    ): Promise<{ rows: T[] }>
+    close(): Promise<void>
+}
+
 export type SharedApiRuntime = {
     app: INestApplication
     moduleRef: TestingModule
     postgresContainer: SharedPostgresContainerHandle
-    runtimePool: Pool
+    /**
+     * Test-only database assertion handle, kept under its historical `runtimePool`
+     * name. It is a lazy Effect PgClient (`DynamicDatabaseClient`) scoped to this
+     * test runtime, never injected into the app: providers use their own Effect
+     * database clients through `GlobalDatabasePool`.
+     */
+    runtimePool: RuntimeTestDatabase
     instanceKey: string
     databaseName: string
     databaseUrl: string

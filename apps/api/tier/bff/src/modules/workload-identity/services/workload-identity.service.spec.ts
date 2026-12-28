@@ -3,7 +3,8 @@ import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { WorkloadDiscoveryService } from './workload-discovery.service'
 import { WorkloadIdentityService } from './workload-identity.service'
@@ -132,7 +133,11 @@ async function exchangeError(
                         role: 'operator',
                     }),
             }),
-            Effect.provideService(DatabasePort, { db: {} as never })
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         ) as Effect.Effect<unknown, unknown>
     )
     expect(Exit.isFailure(exit)).toBe(true)
@@ -168,7 +173,11 @@ describe('OIDC exchange', () => {
                             }
                         }),
                 }),
-                Effect.provideService(DatabasePort, { db: {} as never })
+                Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
             ) as unknown as Effect.Effect<{
                 key: string
                 ttlSeconds: number
@@ -294,9 +303,11 @@ describe('registration ceiling', () => {
                             WorkloadIdentityStorePort,
                             capturingStore
                         ),
-                        Effect.provideService(DatabasePort, {
-                            db: {} as never,
-                        })
+                        Effect.provideService(ServiceClients, {} as never),
+                        Effect.provideService(PlatformSecret, {
+                            get: () => Effect.succeed('platform-secret'),
+                            accepted: () => Effect.succeed([]),
+                        } as never)
                     )
             )
 

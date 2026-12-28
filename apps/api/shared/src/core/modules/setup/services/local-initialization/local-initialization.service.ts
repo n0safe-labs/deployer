@@ -4,10 +4,9 @@ import {
     layer as pgClientLayer,
     PgClient as PgClientTag,
 } from '@effect/sql-pg/PgClient'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, or, sql } from 'drizzle-orm'
 import * as PgDrizzle from 'drizzle-orm/effect-postgres'
 import { migrate } from 'drizzle-orm/effect-postgres/migrator'
-import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres'
 import {
     Clock,
     Config,
@@ -21,7 +20,6 @@ import {
     Schedule,
 } from 'effect'
 import * as Redacted from 'effect/Redacted'
-import { Pool } from 'pg'
 
 import { AppError, ConflictError } from '@n0safe-labs/errors'
 
@@ -36,7 +34,6 @@ import {
 } from '@deployer/docker'
 import { DockerEngine, PostgresProvisioner } from '@deployer/docker'
 import { resolveManagedGlobalDbUrl } from '@deployer/env'
-import { NodeConfigRepository } from '@deployer/node-state'
 import { GLOBAL_MIGRATIONS_DIR } from '@deployer/schema'
 import { catalogTables } from '@deployer/schema/global/catalog'
 import { user } from '@deployer/schema/global/identity/auth'
@@ -52,6 +49,7 @@ import {
     provisioningSecret,
 } from '../../../../../config/auth/auth'
 import { ApiEnvironment } from '../../../../../config/env/env.module'
+import { withAuthDatabase } from '../../../../admin-bootstrap/auth-database'
 import { DEPLOYER_VERSION } from '../../../../utils/deployer-version/deployer-version'
 import { globalRelations } from '../../../database/global/global-database/global-database.service'
 import { resolvePostgresIdentity } from '../../../docker/containers/postgres/postgres-identity'
@@ -61,17 +59,21 @@ import {
 } from '../../../managed-services'
 import { SWARM_APP_WIRING_SUPERVISOR_ID } from '../../../supervisors/platform/swarm-app-wiring/swarm-app-wiring.supervisor'
 import { SetupInitializationFailed } from '../../setup.errors'
+import { SetupNodeConfigRepository } from '../../setup-node-config.repository'
 import {
     SetupStepTracker,
     listMigrationNames,
     redactUrl,
-    runStepEffect as runStep,
+    runStepEffect,
     type EmitEvent,
 } from '../../utils/setup-runner.utils'
+import {
+    databaseEnvOf,
+    provisionServiceDatabases,
+} from './service-databases'
 
 import type { SQL } from 'drizzle-orm'
 import type { Logger as DrizzleLogger } from 'drizzle-orm/logger'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { SqlError } from 'effect/sql/SqlError'
 
 // ── WHY THE PACKAGE CONSTANT AND NOT A RELATIVE PATH ───────────────────────
@@ -134,7 +136,7 @@ export type LocalInitializationPorts =
     | PostgresProvisioner
     | DockerEngine
     | ApiEnvironment
-    | NodeConfigRepository
+    | SetupNodeConfigRepository
     | SwarmBootstrap
     | SwarmBootstrapPorts
     | SwarmCluster
@@ -177,6 +179,14 @@ export type LocalInitializationSteps = {
         migrationsFolder: string,
         log: StepLog
     ) => Effect.Effect<void, unknown>
+    readonly provisionServiceDatabases: (
+        adminDatabaseUrl: string,
+        log: StepLog
+    ) => Effect.Effect<
+        { readonly identityUrl: string },
+        unknown,
+        ApiEnvironment | ManagedServices
+    >
     readonly seedInitialData: (
         databaseUrl: string,
         input: SetupInitializeLocalInput,
@@ -262,27 +272,6 @@ const rawQuery = <T extends Record<string, unknown>>(
 /** The Effect database handle, as `effectDatabase` returns it. */
 type EffectDatabase = Effect.Success<ReturnType<typeof effectDatabase>>
 
-/**
- * A Promise-facing Drizzle handle. NOT a fallback: better-auth's drizzle adapter `await`s every
- * builder, and an Effect is not a Promise, so the ONE consumer that needs it is the auth instance
- * the seed provisions the super-admin through. Nothing else in this file uses it.
- */
-const withPromiseDatabase = <A, E>(
-    url: string,
-    use: (db: NodePgDatabase) => Effect.Effect<A, E>
-): Effect.Effect<A, E> =>
-    Effect.acquireUseRelease(
-        Effect.sync(() => new Pool({ connectionString: url, max: 1 })),
-        (pool) =>
-            use(
-                drizzleNodePg({
-                    client: pool,
-                    relations: globalRelations,
-                }) as unknown as NodePgDatabase
-            ),
-        (pool) => Effect.promise(() => pool.end().then(() => undefined))
-    )
-
 /** Collapse blank runs, indent each line — one SQL statement as a log block. */
 const formatStatement = (sql: string): string =>
     sql
@@ -336,6 +325,9 @@ function makeSteps(
         ensureDatabaseEmpty:
             overrides.ensureDatabaseEmpty ?? ensureDatabaseEmpty,
         runMigrations: overrides.runMigrations ?? runMigrations,
+        provisionServiceDatabases:
+            overrides.provisionServiceDatabases ??
+            provisionSplitServiceDatabases,
         seedInitialData: overrides.seedInitialData ?? seedInitialData,
     }
 }
@@ -431,12 +423,24 @@ const ensureDatabaseEmpty: (
     const tables = yield* withPg(databaseUrl, (sqlClient) =>
         Effect.flatMap(effectDatabase(sqlClient), (db) =>
             db
-                .select({ tableName: catalogTables.tableName })
+                .select({
+                    schema: catalogTables.tableSchema,
+                    name: catalogTables.tableName,
+                })
                 .from(catalogTables)
                 .where(
                     and(
-                        eq(catalogTables.tableSchema, 'public'),
-                        eq(catalogTables.tableType, 'BASE TABLE')
+                        eq(catalogTables.tableType, 'BASE TABLE'),
+                        or(
+                            eq(catalogTables.tableSchema, 'public'),
+                            and(
+                                eq(catalogTables.tableSchema, 'drizzle'),
+                                eq(
+                                    catalogTables.tableName,
+                                    '__drizzle_migrations'
+                                )
+                            )
+                        )
                     )
                 )
                 .pipe(
@@ -447,36 +451,40 @@ const ensureDatabaseEmpty: (
                                 message: messageOf(cause),
                                 cause,
                             })
-                    ),
-                    Effect.map((rows) =>
-                        rows
-                            .map((row) => row.tableName)
-                            .filter((name) => name !== null)
                     )
                 )
         )
     )
 
-    if (tables.length === 0) return tables
+    const publicTables = tables
+        .filter((row) => row.schema === 'public')
+        .map((row) => row.name)
+        .filter((name): name is string => name !== null)
+    if (publicTables.length === 0) return publicTables
 
     // Tables exist: with migration tracking this is a container reuse (let the flow proceed);
-    // without it, it is a leftover database and must be blocked.
+    // without it, it is a leftover database and must be blocked. The drizzle journal lives in
+    // the `drizzle` schema; the global ops baseline has no public `schema_version` table.
     const hasMigrations =
-        tables.includes('__drizzle_migrations') ||
-        tables.includes('schema_version')
+        tables.some(
+            (row) =>
+                row.schema === 'drizzle' && row.name === '__drizzle_migrations'
+        ) ||
+        publicTables.includes('__drizzle_migrations') ||
+        publicTables.includes('schema_version')
 
     if (!hasMigrations) {
         return yield* Effect.fail(
             new ConflictError(
-                `Database is not empty. Found tables: ${tables.join(', ')}`
+                `Database is not empty. Found tables: ${publicTables.join(', ')}`
             )
         )
     }
 
     yield* Effect.logInfo(
-        `Database already initialized (${String(tables.length)} tables found) — skipping fresh setup`
+        `Database already initialized (${String(publicTables.length)} tables found) — skipping fresh setup`
     )
-    return tables
+    return publicTables
 })
 
 const runMigrations: (
@@ -537,6 +545,19 @@ const runMigrations: (
         })
     )
 })
+
+const provisionSplitServiceDatabases: LocalInitializationSteps['provisionServiceDatabases'] =
+    (adminDatabaseUrl, log) =>
+        Effect.gen(function* () {
+            const env = yield* ApiEnvironment
+            const managed = yield* ManagedServices
+            return yield* provisionServiceDatabases({
+                adminUrl: adminDatabaseUrl,
+                env: databaseEnvOf(env),
+                managed,
+                log,
+            })
+        })
 
 function provisionDatabaseNamespace(
     sharedUri: string,
@@ -787,7 +808,7 @@ const seedInitialData: (
             )
 
         // Idempotent seed: never call sign-up a second time for an existing admin.
-        yield* log('▸ Checking whether the admin already exists…')
+        yield* log('▸ Checking whether the admin already exists in identity_db…')
         const existing = yield* findAdminId('lookup-existing')
         if (existing) {
             // AUTH-005: an existing account is never promoted by matching an email.
@@ -811,7 +832,9 @@ const seedInitialData: (
             AUTH_BASE_DOMAIN: optionalEnv('AUTH_BASE_DOMAIN'),
         })
 
-        const userId = yield* withPromiseDatabase(databaseUrl, (db) =>
+        // Shared Better Auth adapter boundary: `withAuthDatabase` owns the Promise-facing
+        // pool/Drizzle handle that Better Auth's drizzle adapter awaits.
+        const userId = yield* withAuthDatabase(databaseUrl, (db) =>
             Effect.gen(function* () {
                 const { auth } = yield* Effect.try({
                     try: () =>
@@ -823,6 +846,7 @@ const seedInitialData: (
                     "▸ Provisioning the super-admin through Better Auth's internal adapter …"
                 )
                 // Public sign-up is disabled (AUTH-001): provision verified, role written at creation.
+                // Promise boundary: `provisionUserAccount` wraps Better Auth's Promise-only internal adapter.
                 return yield* Effect.tryPromise({
                     try: () =>
                         provisionUserAccount(auth, {
@@ -893,7 +917,7 @@ function runFlow(
         const explicitUrl = input.existingDatabaseUrl?.trim() ?? ''
 
         const managedServices = yield* ManagedServices
-        const nodeConfigRepository = yield* NodeConfigRepository
+        const nodeConfigRepository = yield* SetupNodeConfigRepository
         const managedDb = managedServices.configFor('globalDb')
         const managedUrl = managedDb.enabled
             ? resolveManagedGlobalDbUrl(managedDb)
@@ -926,7 +950,7 @@ function runFlow(
         const deploymentOwnsEverything = managedServices.isFullyManaged()
 
         if (databaseProvisioning === 'local' && !deploymentOwnsEverything) {
-            yield* runStep(
+            yield* runStepEffect(
                 tracker,
                 emit,
                 'initialize_swarm',
@@ -1001,7 +1025,7 @@ function runFlow(
             )
         }
 
-        const databaseUrl = yield* runStep(
+        const databaseUrl = yield* runStepEffect(
             tracker,
             emit,
             'provision_database',
@@ -1013,7 +1037,7 @@ function runFlow(
                         yield* logLines(stepLog, [
                             explicitUrl
                                 ? '▸ Using database URL supplied in the setup request'
-                                : '▸ Using the database URL provided for this node (MANAGED_GLOBAL_DB_ENABLED / SETUP_AUTO)',
+                                : '▸ Using the database URL provided for this node (MANAGED_GLOBAL_DB_ENABLED)',
                             `  host = ${redactUrl(existingUrl)}`,
                             '▸ Opening probe connection (max 1 client)…',
                         ])
@@ -1044,7 +1068,7 @@ function runFlow(
             if (readyEvent) emit(readyEvent)
         })
 
-        const existingTables = yield* runStep(
+        const existingTables = yield* runStepEffect(
             tracker,
             emit,
             'ensure_empty',
@@ -1071,15 +1095,14 @@ function runFlow(
                 })
         )
 
-        // Already initialized (tables exist): skip migration and seed.
-        if (existingTables.length === 0) {
-            yield* runStep(
-                tracker,
-                emit,
-                'run_migrations',
-                'Run migrations',
-                (stepLog) =>
-                    Effect.gen(function* () {
+        const serviceDatabases = yield* runStepEffect(
+            tracker,
+            emit,
+            'run_migrations',
+            'Run migrations',
+            (stepLog) =>
+                Effect.gen(function* () {
+                    if (existingTables.length === 0) {
                         // Resolved by the package that owns the migrations — not a `../..` count.
                         const migrationsFolder = GLOBAL_MIGRATIONS_DIR
                         const migrationNames = yield* Effect.try({
@@ -1093,7 +1116,7 @@ function runFlow(
                         })
                         const total = String(migrationNames.length)
                         yield* logLines(stepLog, [
-                            `▸ Migration folder: ${migrationsFolder}`,
+                            `▸ Global ops migration folder: ${migrationsFolder}`,
                             `▸ Found ${total} migration file(s):`,
                             ...migrationNames.map(
                                 (name, i) =>
@@ -1107,16 +1130,28 @@ function runFlow(
                             stepLog
                         )
                         yield* stepLog(
-                            `✅ All ${total} migration(s) applied successfully`
+                            `✅ All ${total} global ops migration(s) applied successfully`
                         )
-                    }),
-                'Connecting to the database and applying every Drizzle migration one statement at a time.'
-            )
-        } else {
-            yield* Effect.logInfo(
-                '⏭️  Database already initialized — migrations skipped'
-            )
-        }
+                    } else {
+                        yield* logLines(stepLog, [
+                            '▸ Global ops database already initialized — skipping global ops baseline',
+                        ])
+                    }
+
+                    yield* stepLog(
+                        '▸ Provisioning and migrating split service databases (6 services + platform_db)…'
+                    )
+                    const provisioned = yield* steps.provisionServiceDatabases(
+                        databaseUrl,
+                        stepLog
+                    )
+                    yield* stepLog(
+                        '✅ Split service databases ready (6 services + platform_db)'
+                    )
+                    return provisioned
+                }),
+            'Applying the global ops baseline and provisioning every split service database.'
+        )
 
         // ── THE ADMIN IS NOT PART OF THE MIGRATION, SO IT IS NOT SKIPPED ─────
         // This step used to sit inside the `existingTables.length === 0` branch,
@@ -1126,7 +1161,7 @@ function runFlow(
         // password". `seedInitialData` is idempotent (an existing address is
         // reused and never promoted), which is what makes running it
         // unconditionally safe.
-        yield* runStep(
+        yield* runStepEffect(
             tracker,
             emit,
             'seed_initial_data',
@@ -1142,7 +1177,7 @@ function runFlow(
                         '▸ Inserting credentials account…',
                     ])
                     const seedResult = yield* steps.seedInitialData(
-                        databaseUrl,
+                        serviceDatabases.identityUrl,
                         input,
                         stepLog
                     )
@@ -1153,7 +1188,7 @@ function runFlow(
                 })
         )
 
-        yield* runStep(
+        yield* runStepEffect(
             tracker,
             emit,
             'register_node',
@@ -1203,40 +1238,45 @@ function runFlow(
                 })
         )
 
-        yield* runStep(tracker, emit, 'finalize', 'Finalize setup', (stepLog) =>
-            Effect.gen(function* () {
-                yield* logLines(stepLog, [
-                    '▸ Marking setup as completed…',
-                    `  nodeId  = ${nodeId}`,
-                    `  dbUrl   = ${redactUrl(databaseUrl)}`,
-                    '▸ Generating readiness summary…',
-                    '  database  = ready',
-                    '  migrations = applied',
-                    '  workspace  = seeded',
-                    '▸ Swarm summary…',
-                ])
+        yield* runStepEffect(
+            tracker,
+            emit,
+            'finalize',
+            'Finalize setup',
+            (stepLog) =>
+                Effect.gen(function* () {
+                    yield* logLines(stepLog, [
+                        '▸ Marking setup as completed…',
+                        `  nodeId  = ${nodeId}`,
+                        `  dbUrl   = ${redactUrl(databaseUrl)}`,
+                        '▸ Generating readiness summary…',
+                        '  database  = ready',
+                        '  migrations = applied',
+                        '  workspace  = seeded',
+                        '▸ Swarm summary…',
+                    ])
 
-                // Reported from the LIVE engine snapshot, so a cluster that degraded since is
-                // reported honestly instead of echoing a stale success.
-                const swarmSnapshot =
-                    yield* (yield* SwarmCluster).getLocalClusterSnapshot()
-                yield* swarmSnapshot.localNodeState === 'active'
-                    ? logLines(stepLog, [
-                          '✅ Swarm cluster active',
-                          `  mode    = ${swarmChoice?.mode ?? 'create'}`,
-                          `  policy  = ${swarmChoice?.policy ?? 'auto'}`,
-                          `  role    = ${swarmSnapshot.localNode.swarmRole}`,
-                          `  master  = ${swarmSnapshot.master?.nodeId ?? 'self'}`,
-                          `  nodes   = ${String(swarmSnapshot.nodeCount)} (managers ${String(swarmSnapshot.managerCount)})`,
-                          '  → every platform service is scheduled on Swarm',
-                      ])
-                    : logLines(stepLog, [
-                          `⚠️  Swarm not active (state=${swarmSnapshot.localNodeState})`,
-                          '  → re-converge from the Cluster page',
-                      ])
+                    // Reported from the LIVE engine snapshot, so a cluster that degraded since is
+                    // reported honestly instead of echoing a stale success.
+                    const swarmSnapshot =
+                        yield* (yield* SwarmCluster).getLocalClusterSnapshot()
+                    yield* swarmSnapshot.localNodeState === 'active'
+                        ? logLines(stepLog, [
+                              '✅ Swarm cluster active',
+                              `  mode    = ${swarmChoice?.mode ?? 'create'}`,
+                              `  policy  = ${swarmChoice?.policy ?? 'auto'}`,
+                              `  role    = ${swarmSnapshot.localNode.swarmRole}`,
+                              `  master  = ${swarmSnapshot.master?.nodeId ?? 'self'}`,
+                              `  nodes   = ${String(swarmSnapshot.nodeCount)} (managers ${String(swarmSnapshot.managerCount)})`,
+                              '  → every platform service is scheduled on Swarm',
+                          ])
+                        : logLines(stepLog, [
+                              `⚠️  Swarm not active (state=${swarmSnapshot.localNodeState})`,
+                              '  → re-converge from the Cluster page',
+                          ])
 
-                yield* stepLog('✅ Setup complete')
-            })
+                    yield* stepLog('✅ Setup complete')
+                })
         )
 
         return { nodeId, databaseUrl }

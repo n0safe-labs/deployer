@@ -140,7 +140,7 @@ class NetworkWriteServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -163,7 +163,7 @@ class NetworkWriteServiceImpl {
     setConsoleVisibility(input: { visibility: 'private' | 'public' }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -194,7 +194,7 @@ class NetworkWriteServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -221,7 +221,7 @@ class NetworkWriteServiceImpl {
     pausePublicLane() {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -239,7 +239,7 @@ class NetworkWriteServiceImpl {
     resumePublicLane() {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -262,7 +262,7 @@ class NetworkWriteServiceImpl {
     prepareDomain(input: NetworkDomainQuery) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -276,7 +276,7 @@ class NetworkWriteServiceImpl {
     teardownPublicLane() {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -300,7 +300,7 @@ class NetworkWriteServiceImpl {
     checkLane(input: { lane: NetworkLaneKey }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -358,7 +358,7 @@ class NetworkWriteServiceImpl {
     checkHostname(input: { domain: string; expectedIp?: string | undefined }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -422,7 +422,7 @@ class NetworkWriteServiceImpl {
     refreshCertificates() {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -462,7 +462,7 @@ class NetworkWriteServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const dns = clients.bindEffect('fleet', dnsProviderAppContract)
             const created = yield* dns.create({
                 name: input.name,
                 providerType: input.providerType,
@@ -488,7 +488,7 @@ class NetworkWriteServiceImpl {
             // edge: the lane keeps a tunnel whose credentials no longer work. Refuse it while the
             // edge runs there, and fail closed when the lanes cannot be read rather than guess.
             if (disablesAccount(input)) {
-                const reachability = clients.effectFor(
+                const reachability = clients.bindEffect(
                     'fleet',
                     reachabilityContract
                 )
@@ -514,7 +514,7 @@ class NetworkWriteServiceImpl {
                     )
                 }
             }
-            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const dns = clients.bindEffect('fleet', dnsProviderAppContract)
             const hasFeatures =
                 input.dnsManagement !== undefined ||
                 input.tunnelManagement !== undefined
@@ -551,7 +551,7 @@ class NetworkWriteServiceImpl {
     removeDnsProvider(input: { id: string }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const dns = clients.bindEffect('fleet', dnsProviderAppContract)
             const removed = yield* dns.delete({ params: { id: input.id } })
             return { ok: removed.success }
         })
@@ -561,7 +561,7 @@ class NetworkWriteServiceImpl {
     verifyDnsProvider(input: { id: string }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const dns = clients.bindEffect('fleet', dnsProviderAppContract)
             yield* dns.checkState({ params: { id: input.id } })
             const listed = yield* dns.list({})
             const account = listed.providers.find(
@@ -579,7 +579,7 @@ class NetworkWriteServiceImpl {
     replaceDnsToken(input: { id: string; apiToken: string }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const dns = clients.bindEffect('fleet', dnsProviderAppContract)
             const updated = yield* dns.replaceToken({
                 params: { id: input.id },
                 body: { apiToken: input.apiToken },
@@ -595,7 +595,7 @@ class NetworkWriteServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -617,7 +617,7 @@ class NetworkWriteServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -637,7 +637,7 @@ class NetworkWriteServiceImpl {
     removeDnsRecord(input: { providerId: string; zoneId: string; id: string }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -661,7 +661,7 @@ class NetworkWriteServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
@@ -697,11 +697,11 @@ class NetworkWriteServiceImpl {
     removeTunnel(input: { providerId: string; id: string }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const cloudflare = clients.effectFor(
+            const cloudflare = clients.bindEffect(
                 'fleet',
                 cloudflareProviderContract
             )
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -745,7 +745,7 @@ class NetworkWriteServiceImpl {
     > {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const reachability = clients.effectFor(
+            const reachability = clients.bindEffect(
                 'fleet',
                 reachabilityContract
             )
@@ -765,7 +765,7 @@ class NetworkWriteServiceImpl {
     ): Effect.Effect<NetworkSwarmData, unknown, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const runtime = clients.effectFor('runtime', dockerContract)
+            const runtime = clients.bindEffect('runtime', dockerContract)
             const result = yield* runtime.swarmData.create(input)
             return toNetworkSwarmData(result.body)
         })
@@ -780,7 +780,7 @@ class NetworkWriteServiceImpl {
     > {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const runtime = clients.effectFor('runtime', dockerContract)
+            const runtime = clients.bindEffect('runtime', dockerContract)
             yield* runtime.swarmData.remove(input)
             return { ok: true as const }
         })
@@ -795,7 +795,7 @@ class NetworkWriteServiceImpl {
     > {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const runtime = clients.effectFor('runtime', dockerContract)
+            const runtime = clients.bindEffect('runtime', dockerContract)
             const result = yield* runtime.swarmData.rotate(input)
             return result.body
         })
@@ -806,7 +806,7 @@ class NetworkWriteServiceImpl {
     ): Effect.Effect<NetworkSwarmDataMountOutput, unknown, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const runtime = clients.effectFor('runtime', dockerContract)
+            const runtime = clients.bindEffect('runtime', dockerContract)
             const result = yield* runtime.swarmData.mount(input)
             return result.body
         })
@@ -817,7 +817,7 @@ class NetworkWriteServiceImpl {
     ): Effect.Effect<NetworkSwarmDataMountOutput, unknown, NetworkClientsPort> {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
-            const runtime = clients.effectFor('runtime', dockerContract)
+            const runtime = clients.bindEffect('runtime', dockerContract)
             const result = yield* runtime.swarmData.unmount(input)
             return result.body
         })

@@ -246,7 +246,7 @@ function makeSupervisor(
             } as unknown as PlatformConfigServiceShape,
             edges: testEdgeRegistry().registry,
             bus: testBus(),
-            platformSecret: () => 'test-secret',
+            ingressSecret: () => 'test-secret',
         }).registration
     )
     return { supervisor, writeSetting, ...mocks }

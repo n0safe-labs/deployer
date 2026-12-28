@@ -1,0 +1,30 @@
+{
+  "name": "error-discovery-unknown-service",
+  "description": "discovery.resolve returns 404 NOT_FOUND for a valid service name that is not registered.",
+  "procedure": "discovery.resolve",
+  "category": "error",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/discovery/services/conformance-missing-service",
+    "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer {{token}}"
+    }
+  },
+  "expect": {
+    "status": 404,
+    "headers": {
+      "content-type": {
+        "prefix": "application/json"
+      },
+      "x-deployer-runtime-version": "1",
+      "x-request-id": {
+        "matches": "^\\S+$"
+      }
+    },
+    "json": {
+      "defined": true,
+      "code": "NOT_FOUND"
+    }
+  }
+}

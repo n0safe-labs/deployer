@@ -130,7 +130,7 @@ export class UnionPlanner {
         )
         for (const member of union) {
             const shared = member.contributors.length > 1 ? '  (shared)' : ''
-            this.logger.info(
+            this.logger.debug(
                 `  ${member.name}  <- ${member.contributors.join(', ')}${shared}`
             )
         }

@@ -11,11 +11,11 @@
  *
  * This rule checks the imported SYMBOLS against the registry, so the answer matches
  * `mayRead` exactly. It reads that registry (a pure data module) directly, which means
- * adding a table, claiming an owner, or granting a shared read needs NO regeneration
- * and NO config change: the next lint follows the registry.
+ * adding a table or claiming an owner needs NO regeneration and NO config change: the
+ * next lint follows the registry.
  *
- * A boundary violation is reported per symbol, naming the fix, so the error tells you
- * whether to claim the table or to declare a shared read with a reason.
+ * A boundary violation is reported per symbol, naming the fix: cross-owner access goes
+ * through an internal contract, never a direct schema import.
  */
 import type { Rule } from 'eslint'
 
@@ -60,14 +60,14 @@ export function createSchemaBoundaryRule(
             type: 'problem',
             docs: {
                 description:
-                    "Restrict schema imports to the tables this service's owner may read (TABLE_OWNERSHIP / SHARED_TABLES).",
+                    "Restrict schema imports to the tables this service owns (TABLE_OWNERSHIP).",
             },
             schema: [],
             messages: {
                 unionBarrel:
                     'Import the schema directory that declares the table, not the union barrel: `@deployer/schema/global/<owner>/<file>`. The union barrel makes every table reachable regardless of ownership.',
                 notReadable:
-                    '`{{table}}` is owned by `{{tableOwner}}` and `{{service}}` may not read it. Either claim it in TABLE_OWNERSHIP, or add a SHARED_TABLES entry naming {{service}} as a reader with a reason — reachable tables are declared in packages/schema/src/ownership/table-ownership.ts, not chosen at the import site.',
+                    '`{{table}}` is owned by `{{tableOwner}}`; `{{service}}` must not read or write it directly. Use the owning service internal contract, or apply the owning service database pattern in packages/schema/migrations/services/<owner>.',
             },
         },
 
@@ -123,9 +123,6 @@ export function createSchemaBoundaryRule(
                     if (tableOwner === undefined) continue
 
                     if (ownership.multiOwner.has(table)) continue
-                    const readers = ownership.readers[table]
-                    if (readers !== undefined && readers.includes(owner))
-                        continue
 
                     context.report({
                         node: specifier as never,

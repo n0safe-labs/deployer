@@ -1,13 +1,14 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClients } from '@deployer/shared/server'
 
+import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 import { ProjectsModule } from '../projects/projects.module'
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
-import { ScreenReadService } from '../../shared/screen-read/services/screen-read.service'
 
 import { ServiceCatalogRepository } from './repositories/service-catalog.repository'
 import { ServiceCatalogService } from './service-catalog.service'
@@ -66,7 +67,8 @@ export class ServicesModule extends createModuleContext(
     ServiceCatalogRepository,
     ServicePortsService,
     ServiceImportService,
-    DatabasePort,
+    ServiceClients,
+    PlatformSecret,
     PlatformAuditRepository,
     PlatformAuditService
 ) {}

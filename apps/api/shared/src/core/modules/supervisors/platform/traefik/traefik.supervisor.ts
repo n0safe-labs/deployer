@@ -62,8 +62,8 @@ export type TraefikSupervisorDeps = {
     readonly platformConfig: PlatformConfigServiceShape
     readonly edges: EdgeProviderRegistryShape
     readonly bus: SupervisorEventBusFacade
-    /** The node's platform secret, read synchronously (the supervisor's config callbacks cannot wait); null before it exists. */
-    readonly platformSecret: () => string | null
+    /** The node's ingress purpose secret, read synchronously (the supervisor's config callbacks cannot wait); null before it exists. */
+    readonly ingressSecret: () => string | null
 }
 
 /**
@@ -87,7 +87,7 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
         platformConfig,
         edges,
         bus,
-        platformSecret,
+        ingressSecret,
     } = deps
     const logger = new Logger('TraefikSupervisor')
     const prefix = () => env.get('DEPLOYER_PREFIX')
@@ -162,7 +162,7 @@ export function makeTraefikRegistration(deps: TraefikSupervisorDeps): {
             providerToken: () => ({
                 header: INGRESS_TOKEN_HEADER,
                 value: deriveIngressProviderToken(
-                    requireIngressSecret(platformSecret())
+                    requireIngressSecret(ingressSecret())
                 ),
             }),
             // The operator's contact is the admin they already configured; ACME

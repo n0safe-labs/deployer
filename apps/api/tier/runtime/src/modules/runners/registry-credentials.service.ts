@@ -7,11 +7,11 @@ import {
     type RegistryCredential,
 } from '@deployer/docker'
 import {
-    registries,
-    type RegistryRow,
-} from '@deployer/schema/global/fleet/registries'
+    fleetInternalReadsContract,
+    PeerReads,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../core/runtime.errors'
 import { registryPushConfig } from '../deployment/builders/registry-config'
 
@@ -23,8 +23,15 @@ import { registryPushConfig } from '../deployment/builders/registry-config'
  * read and the payloads this service returns are engine `authconfig` values — never logged, never part
  * of a result, only handed to dockerode.
  */
-/** What the service reads from the Effect context while a method runs. */
-export type RegistryCredentialsRequirements = RuntimeDb | RuntimeDatabasePort
+/** The peer client is injected; methods read no Effect context of their own. */
+export type RegistryCredentialsRequirements = never
+
+type RegistryCredentialRow = {
+    readonly host: string
+    readonly username: string
+    readonly password: string
+    readonly isActive: boolean
+}
 
 export type RegistryCredentialsShape = {
     /** Every usable credential, for a build's `registryconfig` (the engine resolves one per base image). */
@@ -49,16 +56,23 @@ export type RegistryCredentialsShape = {
 }
 
 class RegistryCredentialsImpl implements RegistryCredentialsShape {
-    private rows(): Effect.Effect<
-        RegistryRow[],
-        RuntimeInvalid,
-        RegistryCredentialsRequirements
-    > {
+    constructor(private readonly peer?: PeerReads) {}
+
+    private rows(): Effect.Effect<RegistryCredentialRow[], RuntimeInvalid> {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(async (db) =>
-                db.select().from(registries)
+            const peer = yield* requirePeerReads(peerReads)
+            const { rows } = yield* peer.call(
+                'fleet',
+                fleetInternalReadsContract,
+                (client) => client.registryCredentials({ activeOnly: true })
             )
+            return rows.map((row) => ({
+                host: row.host,
+                username: row.username,
+                password: row.password,
+                isActive: row.isActive,
+            }))
         }).pipe(
             Effect.catch((cause) =>
                 Effect.fail(

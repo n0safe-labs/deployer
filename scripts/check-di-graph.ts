@@ -79,6 +79,45 @@ function packageMap(): Map<string, string> {
 	return m
 }
 
+// App package names -> their `src` roots and bare-import entrypoint. Subpath specifiers are
+// consumed relative to src (shared's exports map `./core/*` to `./src/core/*.ts`, `./auth` to
+// `./src/auth.ts`, etc.). The bare specifier resolves `main` (or `exports["."]`) since none of
+// the app packages have `src/index.ts`.
+type AppPkg = { srcRoot: string; entry: string | null }
+function appPackageMap(): Map<string, AppPkg> {
+	const m = new Map<string, AppPkg>()
+	const readPkg = (dir: string): { name?: string; main?: string; exports?: Record<string, unknown> } | null => {
+		try {
+			return JSON.parse(readFileSync(resolve(dir, "package.json"), "utf8"))
+		} catch {
+			return null
+		}
+	}
+	const add = (dir: string, srcRoot: string): void => {
+		const j = readPkg(dir)
+		if (!j?.name) return
+		const rootExport = typeof j.exports?.["."] === "string" ? j.exports["."] : null
+		const cond = j.exports?.["."] && typeof j.exports["."] === "object" ? (j.exports["."] as Record<string, unknown>) : null
+		const target = rootExport ?? (typeof cond?.import === "string" ? cond.import : typeof cond?.default === "string" ? cond.default : j.main)
+		m.set(j.name, { srcRoot, entry: typeof target === "string" ? resolve(dir, target) : null })
+	}
+	const shared = resolve(TIER, "shared")
+	if (existsSync(resolve(shared, "package.json"))) add(shared, SHARED_SRC)
+	if (!existsSync(SERVICES_DIR)) return m
+	for (const n of readdirSync(SERVICES_DIR)) {
+		const dir = resolve(SERVICES_DIR, n)
+		const src = resolve(dir, "src")
+		if (existsSync(src)) add(dir, src)
+	}
+	return m
+}
+
+const BFF_ALIASES: Array<[prefix: string, target: string]> = [
+	["@/core/", resolve(SHARED_SRC, "core")],
+	["@/config/", resolve(SHARED_SRC, "config")],
+	["@/e2e-harness/", resolve(SHARED_SRC, "e2e-harness")],
+]
+
 // Mask comments only. String literals are preserved so import specifiers survive.
 function maskComments(src: string): string {
 	const out: string[] = []
@@ -271,11 +310,22 @@ function tryFile(p: string): string | null {
 
 function resolveSpec(spec: string, fromFile: string, pkgMap: Map<string, string>): string | null {
 	if (spec.startsWith(".")) return tryFile(resolve(dirname(fromFile), spec))
+	if (spec.startsWith("@/") && fromFile.startsWith(`${BFF_SRC}/`)) {
+		// BFF tsconfig aliases map these prefixes into shared; they must win over BFF's own `@/*`.
+		if (spec === "@/auth") return tryFile(resolve(SHARED_SRC, "auth.ts"))
+		for (const [prefix, target] of BFF_ALIASES) {
+			if (spec.startsWith(prefix)) return tryFile(resolve(target, spec.slice(prefix.length)))
+		}
+	}
 	if (spec.startsWith("@/")) {
 		const own = srcRootOf(fromFile)
 		return own ? tryFile(resolve(own, spec.slice(2))) : null
 	}
 	if (spec.startsWith("~/")) return tryFile(resolve(ROOT, spec.slice(2)))
+	for (const [name, pkg] of appPkgMap) {
+		if (spec === name) return (pkg.entry ? tryFile(pkg.entry) : null) ?? tryFile(pkg.srcRoot)
+		if (spec.startsWith(`${name}/`)) return tryFile(resolve(pkg.srcRoot, spec.slice(name.length + 1)))
+	}
 	for (const [name, dir] of pkgMap) {
 		if (spec === name) return tryFile(dir)
 		if (spec.startsWith(`${name}/`)) return tryFile(resolve(dir, spec.slice(name.length + 1)))
@@ -283,6 +333,7 @@ function resolveSpec(spec: string, fromFile: string, pkgMap: Map<string, string>
 	return null
 }
 const pkgMap = packageMap()
+const appPkgMap = appPackageMap()
 const moduleFiles = [...TIER_SRCS.flatMap((d) => walkModuleFiles(d)), ...walkModuleFiles(resolve(ROOT, DEPLOYER, "packages"))].sort()
 const moduleSet = new Set(moduleFiles)
 
@@ -366,6 +417,13 @@ for (const f of moduleFiles) {
 		if (!resolved || resolved === f || !moduleSet.has(resolved) || seen.has(resolved)) continue
 		seen.add(resolved)
 		fileEdges.push({ from: f, to: resolved, fromRel: relative(ROOT, f), toRel: relative(ROOT, resolved), line: b.line, via: b.spec })
+	}
+	for (const s of collectSpecs(fileMasked.get(f) ?? "", fileStarts.get(f) ?? [0])) {
+		if (s.kind !== "reexport") continue
+		const resolved = resolveSpec(s.spec, f, pkgMap)
+		if (!resolved || resolved === f || !moduleSet.has(resolved) || seen.has(resolved)) continue
+		seen.add(resolved)
+		fileEdges.push({ from: f, to: resolved, fromRel: relative(ROOT, f), toRel: relative(ROOT, resolved), line: s.line, via: s.spec })
 	}
 }
 
@@ -569,7 +627,7 @@ for (const f of tierFiles) {
 	const masked = fileMasked.get(f) ?? maskComments(readFileSync(f, "utf8"))
 	const starts = fileStarts.get(f) ?? lineStarts(readFileSync(f, "utf8"))
 	for (const s of collectSpecs(masked, starts)) {
-		if (s.kind === "dynamic" || s.kind === "require") {
+		if (s.kind === "dynamic" || s.kind === "require" || s.kind === "reexport") {
 			const resolved = resolveSpec(s.spec, f, pkgMap)
 			if (resolved && violates(f, resolved)) {
 				sc7.push({ file: relative(ROOT, f), line: s.line, spec: s.spec, resolved: relative(ROOT, resolved), kind: s.kind })
@@ -598,6 +656,11 @@ for (const f of [...tierFiles, ...moduleFiles]) {
 	const adj: string[] = []
 	for (const b of (fileBindings.get(f) ?? new Map()).values()) {
 		const r = resolveSpec(b.spec, f, pkgMap)
+		if (r && r !== f) adj.push(r)
+	}
+	for (const s of collectSpecs(fileMasked.get(f) ?? "", fileStarts.get(f) ?? [0])) {
+		if (s.kind !== "reexport") continue
+		const r = resolveSpec(s.spec, f, pkgMap)
 		if (r && r !== f) adj.push(r)
 	}
 	importGraph.set(f, adj)

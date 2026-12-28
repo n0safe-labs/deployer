@@ -11,7 +11,6 @@ import type {
     LogDrainUpdateBody,
 } from '@deployer/runtime-contracts'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeInvalid, RuntimeNotFound } from '../../../../core/runtime.errors'
 
 import {
@@ -84,11 +83,10 @@ const toView = (
     lastDelivery: lastDelivery === null ? null : toDeliveryView(lastDelivery),
 })
 
-const asInvalid = (error: unknown): never => {
-    if (error instanceof LogDrainValidationError)
-        throw new RuntimeInvalid({ reason: error.reason })
-    throw error
-}
+const asInvalidError = (error: unknown): unknown =>
+    error instanceof LogDrainValidationError
+        ? new RuntimeInvalid({ reason: error.reason })
+        : error
 
 /**
  * CRUD, test and delivery history for `/settings/log-drains`.
@@ -109,10 +107,8 @@ export class LogDrainService extends Context.Service<
 
         list(): ReturnType<LogDrainServiceShape['list']> {
             return Effect.gen({ self: this }, function* () {
-                const drains = yield* attempt(() => this.store.list())
-                const latest = yield* attempt(() =>
-                    this.store.latestDeliveryByDrain()
-                )
+                const drains = yield* this.store.list()
+                const latest = yield* this.store.latestDeliveryByDrain()
                 return {
                     drains: drains.map((drain) =>
                         toView(drain, latest.get(drain.id) ?? null)
@@ -125,10 +121,8 @@ export class LogDrainService extends Context.Service<
 
         status(): ReturnType<LogDrainServiceShape['status']> {
             return Effect.gen({ self: this }, function* () {
-                const drains = yield* attempt(() => this.store.list())
-                const latest = yield* attempt(() =>
-                    this.store.latestDeliveryByDrain()
-                )
+                const drains = yield* this.store.list()
+                const latest = yield* this.store.latestDeliveryByDrain()
                 return {
                     drains: drains.map((drain) => {
                         const last = latest.get(drain.id) ?? null
@@ -150,29 +144,24 @@ export class LogDrainService extends Context.Service<
             input: LogDrainCreateBody
         ): ReturnType<LogDrainServiceShape['create']> {
             return Effect.gen({ self: this }, function* () {
-                const validated = yield* attempt(async () => {
-                    try {
-                        return {
-                            url: await validateLogDrainUrl(input.url),
-                            headers: sanitizeLogDrainHeaders(input.headers),
-                        }
-                    } catch (error) {
-                        return asInvalid(error)
-                    }
+                const validated = yield* Effect.tryPromise({
+                    try: async () => ({
+                        url: await validateLogDrainUrl(input.url),
+                        headers: sanitizeLogDrainHeaders(input.headers),
+                    }),
+                    catch: asInvalidError,
                 })
-                const drain = yield* attempt(() =>
-                    this.store.create({
-                        name: input.name,
-                        kind: input.kind,
-                        url: validated.url,
-                        enabled: input.enabled,
-                        headers: validated.headers,
-                        token: input.token ?? null,
-                        filters: normalizeLogDrainFilter(input.filters),
-                        batchSize: input.batchSize,
-                        flushIntervalMs: input.flushIntervalMs,
-                    })
-                )
+                const drain = yield* this.store.create({
+                    name: input.name,
+                    kind: input.kind,
+                    url: validated.url,
+                    enabled: input.enabled,
+                    headers: validated.headers,
+                    token: input.token ?? null,
+                    filters: normalizeLogDrainFilter(input.filters),
+                    batchSize: input.batchSize,
+                    flushIntervalMs: input.flushIntervalMs,
+                })
                 this.dispatcher.refresh()
                 return toView(drain, null)
             })
@@ -183,27 +172,24 @@ export class LogDrainService extends Context.Service<
             input: LogDrainUpdateBody
         ): ReturnType<LogDrainServiceShape['update']> {
             return Effect.gen({ self: this }, function* () {
-                const current = yield* attempt(() => this.store.findById(id))
+                const current = yield* this.store.findById(id)
                 if (current === null)
                     return yield* new RuntimeNotFound({
                         reason: `Log drain '${id}' not found`,
                     })
 
-                const validated = yield* attempt(async () => {
-                    try {
-                        return {
-                            url:
-                                input.url === undefined
-                                    ? current.url
-                                    : await validateLogDrainUrl(input.url),
-                            headers:
-                                input.headers === undefined
-                                    ? current.headers
-                                    : sanitizeLogDrainHeaders(input.headers),
-                        }
-                    } catch (error) {
-                        return asInvalid(error)
-                    }
+                const validated = yield* Effect.tryPromise({
+                    try: async () => ({
+                        url:
+                            input.url === undefined
+                                ? current.url
+                                : await validateLogDrainUrl(input.url),
+                        headers:
+                            input.headers === undefined
+                                ? current.headers
+                                : sanitizeLogDrainHeaders(input.headers),
+                    }),
+                    catch: asInvalidError,
                 })
 
                 const filters =
@@ -216,46 +202,42 @@ export class LogDrainService extends Context.Service<
                                 ...input.filters,
                             })
 
-                const updated = yield* attempt(() =>
-                    this.store.update(id, {
-                        ...(input.name === undefined
-                            ? {}
-                            : { name: input.name }),
-                        ...(input.kind === undefined
-                            ? {}
-                            : { kind: input.kind }),
-                        url: validated.url,
-                        ...(input.enabled === undefined
-                            ? {}
-                            : { enabled: input.enabled }),
-                        headers: validated.headers,
-                        ...(input.token === undefined
-                            ? {}
-                            : { token: input.token }),
-                        filters,
-                        ...(input.batchSize === undefined
-                            ? {}
-                            : { batchSize: input.batchSize }),
-                        ...(input.flushIntervalMs === undefined
-                            ? {}
-                            : { flushIntervalMs: input.flushIntervalMs }),
-                    })
-                )
+                const updated = yield* this.store.update(id, {
+                    ...(input.name === undefined
+                        ? {}
+                        : { name: input.name }),
+                    ...(input.kind === undefined
+                        ? {}
+                        : { kind: input.kind }),
+                    url: validated.url,
+                    ...(input.enabled === undefined
+                        ? {}
+                        : { enabled: input.enabled }),
+                    headers: validated.headers,
+                    ...(input.token === undefined
+                        ? {}
+                        : { token: input.token }),
+                    filters,
+                    ...(input.batchSize === undefined
+                        ? {}
+                        : { batchSize: input.batchSize }),
+                    ...(input.flushIntervalMs === undefined
+                        ? {}
+                        : { flushIntervalMs: input.flushIntervalMs }),
+                })
                 if (updated === null)
                     return yield* new RuntimeNotFound({
                         reason: `Log drain '${id}' not found`,
                     })
                 this.dispatcher.refresh()
-                const latest = yield* attempt(() =>
-                    this.store.latestDeliveryByDrain()
-                )
+                const latest = yield* this.store.latestDeliveryByDrain()
                 return toView(updated, latest.get(id) ?? null)
             })
         }
 
         remove(id: string): ReturnType<LogDrainServiceShape['remove']> {
             return Effect.gen({ self: this }, function* () {
-                const removed = yield* attempt(() => this.store.remove(id))
+                const removed = yield* this.store.remove(id)
                 if (!removed)
                     return yield* new RuntimeNotFound({
                         reason: `Log drain '${id}' not found`,
@@ -267,15 +249,11 @@ export class LogDrainService extends Context.Service<
 
         test(id: string): ReturnType<LogDrainServiceShape['test']> {
             return Effect.gen({ self: this }, function* () {
-                return yield* attempt(() => this.dispatcher.sendTest(id)).pipe(
-                    Effect.catch((error) =>
+                return yield* this.dispatcher.sendTest(id).pipe(
+                    Effect.mapError((error) =>
                         error instanceof LogDrainNotFoundError
-                            ? Effect.fail(
-                                  new RuntimeNotFound({
-                                      reason: error.message,
-                                  })
-                              )
-                            : Effect.fail(error)
+                            ? new RuntimeNotFound({ reason: error.message })
+                            : error
                     )
                 )
             })
@@ -301,18 +279,16 @@ export class LogDrainService extends Context.Service<
                 }
                 // One extra row answers "is there an older page?" without a
                 // second count query; the page itself stays `limit` rows.
-                const rows = yield* attempt(() =>
-                    this.store.listDeliveries({
-                        ...(input.drainId === undefined
-                            ? {}
-                            : { drainId: input.drainId }),
-                        ...(input.status === undefined
-                            ? {}
-                            : { status: input.status }),
-                        ...(cursor === null ? {} : { cursor }),
-                        limit: limit + 1,
-                    })
-                )
+                const rows = yield* this.store.listDeliveries({
+                    ...(input.drainId === undefined
+                        ? {}
+                        : { drainId: input.drainId }),
+                    ...(input.status === undefined
+                        ? {}
+                        : { status: input.status }),
+                    ...(cursor === null ? {} : { cursor }),
+                    limit: limit + 1,
+                })
                 const page = rows.slice(0, limit)
                 const last = page.at(-1)
                 const nextCursor =

@@ -1,4 +1,6 @@
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
+
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import type { LogsExplorerQuery } from '@deployer/runtime-contracts/modules/logs'
 import type {
@@ -42,23 +44,26 @@ export type RuntimeLogsPageRecord = {
  */
 export type RuntimeLogsRepositoryShape = {
     readonly page: (
-        query: RuntimeLogsQuery,
-        signal?: AbortSignal
-    ) => Promise<RuntimeLogsPageRecord>
+        query: RuntimeLogsQuery
+    ) => Effect.Effect<RuntimeLogsPageRecord, StorageFailure>
     readonly explore: (
-        query: LogsExplorerQuery,
-        signal?: AbortSignal
-    ) => Promise<RuntimeLogsPageRecord>
+        query: LogsExplorerQuery
+    ) => Effect.Effect<RuntimeLogsPageRecord, StorageFailure>
     readonly latestByContainer: (
         containerIds: readonly string[]
-    ) => Promise<ReadonlyMap<string, Date>>
-    readonly insertLogs: (lines: readonly ParsedRuntimeLog[]) => Promise<number>
-    /** The stored policy row, or null when absent; a read failure rejects. */
-    readonly readRetentionPolicy: () => Promise<StoredRuntimeLogPolicy | null>
+    ) => Effect.Effect<ReadonlyMap<string, Date>, StorageFailure>
+    readonly insertLogs: (
+        lines: readonly ParsedRuntimeLog[]
+    ) => Effect.Effect<number, StorageFailure>
+    /** The stored policy row, or null when absent; a read failure fails. */
+    readonly readRetentionPolicy: () => Effect.Effect<
+        StoredRuntimeLogPolicy | null,
+        StorageFailure
+    >
     readonly prune: (
         now: Date,
         retention: RuntimeLogRetentionPolicy
-    ) => Promise<void>
+    ) => Effect.Effect<void, StorageFailure>
 }
 
 export class RuntimeLogsRepositoryPort extends Context.Service<

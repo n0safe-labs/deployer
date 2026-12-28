@@ -265,10 +265,14 @@ export class DockerContainerMetricsStreamService extends AbstractDomainEventStre
 
         for (const candidateId of targetIds) {
             try {
-                const [inspect, rawStatsUnknown] = await Promise.all([
-                    runPromiseUnwrapped(containers.inspect(candidateId)),
-                    runPromiseUnwrapped(containers.stats(candidateId)),
-                ])
+                const { inspect, rawStatsUnknown } = await Promise.allKeyed({
+                    inspect: runPromiseUnwrapped(
+                        containers.inspect(candidateId)
+                    ),
+                    rawStatsUnknown: runPromiseUnwrapped(
+                        containers.stats(candidateId)
+                    ),
+                })
 
                 const rawStats = isRecord(rawStatsUnknown)
                     ? rawStatsUnknown

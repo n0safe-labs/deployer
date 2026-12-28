@@ -16,7 +16,7 @@ export const DEFAULT_LOCAL_BUILD_DOCKERFILES = [
     'infra/docker/builder/api/Dockerfile.api.prod',
     'infra/docker/builder/setup/Dockerfile.setup.prod',
     'infra/docker/builder/dashboard/Dockerfile.dashboard.prod',
-    'infra/docker/builder/doc/Dockerfile.doc.runtime.prod',
+    'infra/docker/builder/doc/Dockerfile.doc.build-time.prod',
     'infra/docker/builder/node-agent/Dockerfile.svc-node-agent',
     'infra/docker/scanner-runner/Dockerfile',
 ] as const
@@ -33,6 +33,12 @@ export const PLATFORM_IMAGE_ENV: Readonly<
     project: ['DEPLOYER_SVC_PROJECT_IMAGE'],
     fleet: ['DEPLOYER_SVC_FLEET_IMAGE'],
     runtime: ['DEPLOYER_SVC_RUNTIME_IMAGE'],
+    jobs: ['DEPLOYER_SVC_JOBS_IMAGE'],
+    agent: ['DEPLOYER_SVC_AGENT_IMAGE'],
+    workerExecution: ['DEPLOYER_WORKER_EXECUTION_IMAGE'],
+    workerDelivery: ['DEPLOYER_WORKER_DELIVERY_IMAGE'],
+    workerMaintenance: ['DEPLOYER_WORKER_MAINTENANCE_IMAGE'],
+    workerReconciliation: ['DEPLOYER_WORKER_RECONCILIATION_IMAGE'],
     web: ['MANAGED_WEB_APP_IMAGE', 'DEPLOYER_WEB_IMAGE'],
     doc: ['DEPLOYER_DOC_IMAGE'],
     nodeAgent: ['NODE_AGENT_IMAGE'],
@@ -62,6 +68,12 @@ const COMPOSE_BUILD_SERVICE: Readonly<Record<PlatformImageKey, string | null>> =
         project: 'build-svc-project',
         fleet: 'build-svc-fleet',
         runtime: 'build-svc-runtime',
+        jobs: 'build-svc-jobs',
+        agent: 'build-svc-agent',
+        workerExecution: 'build-svc-worker-execution',
+        workerDelivery: 'build-svc-worker-delivery',
+        workerMaintenance: 'build-svc-worker-maintenance',
+        workerReconciliation: 'build-svc-worker-reconciliation',
         web: 'build-svc-web',
         doc: 'doc-prod',
         nodeAgent: 'build-svc-node-agent',
@@ -129,8 +141,6 @@ export const toComposeRelease = (
         if (service !== null) services.push(service)
     }
 
-    // The install job reuses the identity image today; keep that default explicit.
-    env.DEPLOYER_INSTALL_IMAGE = images.identity.ref
     env.DEPLOYER_IMAGE_SOURCE = options.source
     if (options.releaseVersion !== undefined)
         env.DEPLOYER_RELEASE_VERSION = options.releaseVersion

@@ -1,5 +1,6 @@
 /**
  * Integration: the split-service database path against a REAL Postgres 16.
+ * Split topology is mandatory: there is no shared-database mode fallback.
  *
  * ── HOW TO RUN IT ───────────────────────────────────────────────────────────
  * docker run -d --rm --name deployer-svc-db-test -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:16-alpine
@@ -15,11 +16,15 @@
  */
 import { readFileSync } from 'node:fs'
 
-import { drizzle } from 'drizzle-orm/node-postgres'
+import { Effect } from 'effect'
 import { Pool } from 'pg'
 import { describe, expect, it } from 'vitest'
 
 import { listServiceMigrations } from '@deployer/schema'
+import {
+    DynamicDatabaseClient,
+    POOL_SIZING,
+} from '@deployer/shared/core/modules/database/global/global-database-clients'
 import {
     appliedServiceMigrations,
     applyServiceMigrations,
@@ -38,7 +43,7 @@ const EVENT_INFRASTRUCTURE_TABLES = [
 ] as const
 
 describe.skipIf(adminUrl === undefined)(
-    'service database (split mode, real Postgres)',
+    'service database (mandatory split, real Postgres)',
     () => {
         it('provisions a role + database, migrates it, and the role owns it', async () => {
             // `skipIf` already removed the suite when the env var is absent; throwing
@@ -55,6 +60,11 @@ describe.skipIf(adminUrl === undefined)(
             })
             const servicePool = new Pool({
                 connectionString: scratch.serviceUrl,
+            })
+            const serviceClient = new DynamicDatabaseClient({
+                label: 'service-database-integration',
+                sizing: POOL_SIZING,
+                resolveUrl: () => scratch.serviceUrl,
             })
             try {
                 // ── 1. The DDL `ensureServiceDatabase` ran is real ─────────────
@@ -75,19 +85,20 @@ describe.skipIf(adminUrl === undefined)(
                 // The role OWNS the database, so it (not admin) must run the DDL:
                 // otherwise every table is owned by admin and the service role
                 // cannot read its own schema. Mirrors `migrateServiceDatabase`.
-                const db = drizzle({ client: servicePool })
-                const first = await applyServiceMigrations({
-                    service: 'health',
-                    db,
-                    pool: servicePool,
-                })
+                const first = await Effect.runPromise(
+                    applyServiceMigrations({
+                        service: 'health',
+                        db: serviceClient.database,
+                    })
+                )
                 expect(first).toBe('applied')
 
                 const expectedMigrations =
                     listServiceMigrations('health').length
                 expect(expectedMigrations).toBeGreaterThan(0)
-                const journalAfterFirst =
-                    await appliedServiceMigrations(servicePool)
+                const journalAfterFirst = await Effect.runPromise(
+                    appliedServiceMigrations(serviceClient.database)
+                )
                 expect(journalAfterFirst).toBe(expectedMigrations)
 
                 const table = await adminPool.query(
@@ -127,15 +138,18 @@ describe.skipIf(adminUrl === undefined)(
                 // ── 4. Re-running is idempotent ───────────────────────────────
                 // The journal records every applied migration, so a pristine
                 // re-run applies nothing and does not grow the journal.
-                const second = await applyServiceMigrations({
-                    service: 'health',
-                    db,
-                    pool: servicePool,
-                })
-                expect(second).toBe('applied')
-                expect(await appliedServiceMigrations(servicePool)).toBe(
-                    journalAfterFirst
+                const second = await Effect.runPromise(
+                    applyServiceMigrations({
+                        service: 'health',
+                        db: serviceClient.database,
+                    })
                 )
+                expect(second).toBe('applied')
+                expect(
+                    await Effect.runPromise(
+                        appliedServiceMigrations(serviceClient.database)
+                    )
+                ).toBe(journalAfterFirst)
 
                 // Exercise the duplicate-object path `already-applied` exists
                 // for: the DDL is in place but the journal forgot the migration.
@@ -146,15 +160,18 @@ describe.skipIf(adminUrl === undefined)(
                         SET name = name || '-journal-lost'`
                 )
                 await expect(
-                    applyServiceMigrations({
-                        service: 'health',
-                        db,
-                        pool: servicePool,
-                    })
+                    Effect.runPromise(
+                        applyServiceMigrations({
+                            service: 'health',
+                            db: serviceClient.database,
+                        })
+                    )
                 ).resolves.toBe('already-applied')
-                expect(await appliedServiceMigrations(servicePool)).toBe(
-                    journalAfterFirst
-                )
+                expect(
+                    await Effect.runPromise(
+                        appliedServiceMigrations(serviceClient.database)
+                    )
+                ).toBe(journalAfterFirst)
 
                 // ── 5. The service role reaches its own database ──────────────
                 const own = await servicePool.query(
@@ -181,6 +198,7 @@ describe.skipIf(adminUrl === undefined)(
             } finally {
                 // Close every pool before dropping; cleanup runs even after a
                 // failed assertion so the server is left as it was found.
+                await Effect.runPromise(serviceClient.closeAll())
                 await Promise.allSettled([adminPool.end(), servicePool.end()])
                 await scratch.drop()
             }

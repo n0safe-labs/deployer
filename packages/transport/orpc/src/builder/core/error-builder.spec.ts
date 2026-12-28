@@ -201,4 +201,24 @@ describe('ErrorDefinitionBuilder', () => {
         const contract = route.build()
         expect(contract).toBeDefined()
     })
+
+    it('keeps declared errors in the built contract error map', () => {
+        const contract = new RouteBuilder()
+            .path('/test')
+            .input(z.object({ id: z.string() }))
+            .output(z.object({ name: z.string() }))
+            .errors((e) => [
+                e()
+                    .code('NOT_FOUND')
+                    .message('Not found')
+                    .status(404)
+                    .data(z.object({ reason: z.string() })),
+            ])
+            .build()
+
+        expect(contract['~orpc'].errorMap).toMatchObject({
+            NOT_FOUND: { message: 'Not found', status: 404 },
+        })
+        expect(contract['~orpc'].errorMap.NOT_FOUND.data).toBeDefined()
+    })
 })

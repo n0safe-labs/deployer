@@ -25,7 +25,7 @@ function policy(permissions: readonly string[]): AuthzOptions {
         mode: 'enforce',
         store: {
             capabilities: () =>
-                Promise.resolve({
+                Effect.succeed({
                     permissions: [...permissions] as never,
                     sources: ['spec'],
                 }),

@@ -1,7 +1,8 @@
 import { Context, Effect } from 'effect'
 
 import type { CoreDomainEventEnvelope } from '@deployer/contracts-entities'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 
 import { attentionOperationOf } from '../../attention-event'
 import { AttentionItemRepository } from '../../repositories/attention-item.repository'
@@ -28,7 +29,7 @@ export const ATTENTION_CONSUMER_NAME = 'attention.inbox'
 class AttentionInboxConsumerImpl {
     handle(
         event: CoreDomainEventEnvelope
-    ): Effect.Effect<void, unknown, AttentionItemRepository | DatabasePort> {
+    ): Effect.Effect<void, unknown, AttentionItemRepository | ServiceClients | PlatformSecret> {
         const operation = attentionOperationOf(event)
         if (operation === null) return Effect.void
 

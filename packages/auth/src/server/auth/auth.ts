@@ -36,11 +36,22 @@ import {
 } from '../mail-templates'
 import { buildSsoPlugin } from '../sso/provider'
 import type { SsoProviderConfig } from '../sso/types'
+import {
+    sessionTokenPlugin,
+    type AuthSessionTokenOptions,
+} from './session-token-hook'
 
 import type { MailSink } from '../../mail'
 import type { StepUpSink } from '../plugins/step-up/step-up'
-import type { AnyRelations } from 'drizzle-orm'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+
+/**
+ * The Promise-awaitable Drizzle database facade Better Auth's drizzle adapter consumes.
+ *
+ * Better Auth is Promise-facing: it awaits builders and expects Promise transaction callbacks.
+ * Production hands this the shared app's Effect-database thenable facade (no second pool);
+ * provisioning uses the same Effect-backed Promise facade.
+ */
+export type BetterAuthDatabase = Parameters<typeof drizzleAdapter>[0]
 
 /** The environment the factory reads. One named shape, shared by every helper. */ export interface AuthFactoryEnv {
     DEV_AUTH_KEY: string | undefined
@@ -139,6 +150,11 @@ export interface AuthFactoryOptions {
      * that has not configured an IdP.
      */
     readonly sso?: readonly SsoProviderConfig[]
+    /**
+     * Session-token emission and revocation wiring. Absent means no session token is emitted
+     * on Better Auth responses and self-service password changes do not bump the epoch.
+     */
+    readonly sessionToken?: AuthSessionTokenOptions
 }
 
 /** Request-derived values the factory computes and the config builder consumes. */
@@ -179,6 +195,13 @@ export interface BetterAuthFactoryResult {
 
 /**
  * Build the options object handed to `betterAuth()`.
+ *
+ * DATABASE BOUNDARY
+ * This takes a Promise-awaitable Drizzle `BetterAuthDatabase` because Better Auth remains
+ * Promise-facing: its `drizzleAdapter` awaits every query builder and expects a Promise
+ * transaction callback. Production hands it the thenable facade over the shared app's Effect
+ * database handle (no second pool); provisioning uses the same Effect-backed Promise facade.
+ * Keep this library-level type here rather than importing the shared app's alias.
  *
  * WHY A NAMED BUILDER
  * The return type is what `BetterAuthFactoryResult` is derived from, so it has
@@ -222,8 +245,8 @@ export function devAuthDoors(
     }
 }
 
-function buildAuthConfig<TSchema extends AnyRelations>(
-    database: NodePgDatabase<TSchema>,
+function buildAuthConfig(
+    database: BetterAuthDatabase,
     env: AuthFactoryEnv,
     { origins, isHttps, schema }: AuthConfigContext,
     options: AuthFactoryOptions = {}
@@ -345,6 +368,10 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // mint a user, and `role` below was writable by anyone.
             enabled: true,
             disableSignUp: true,
+            // A self-service password reset ends every session row, not just the current one: the
+            // account may be recovering from a compromise. The session-token hook also bumps the
+            // global authorization epoch so previously minted short-lived tokens stop verifying.
+            revokeSessionsOnPasswordReset: true,
             ...(options.mail === undefined
                 ? {}
                 : {
@@ -567,6 +594,16 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             ...(options.sso === undefined || options.sso.length === 0
                 ? []
                 : [buildSsoPlugin(options.sso)]),
+            // Must stay LAST: this plugin's after hook reads the session state after the
+            // two-factor plugin's after hook has cleared a half-authenticated sign-in.
+            ...(options.sessionToken === undefined
+                ? []
+                : [
+                      sessionTokenPlugin({
+                          ...options.sessionToken,
+                          secureCookies: isHttps,
+                      }),
+                  ]),
         ],
         // ── AUDIT (AUTH-029) ────────────────────────────────────────────────
         // One `after` hook for every endpoint: the mapping decides which requests are audited, so a new provider or a
@@ -640,8 +677,15 @@ function authAuditHook(sink: AuthAuditSink) {
     })
 }
 
-export const betterAuthFactory = <TSchema extends AnyRelations = AnyRelations>(
-    database: NodePgDatabase<TSchema>,
+/**
+ * Build the Better Auth instance over a Promise-awaitable Drizzle database facade.
+ *
+ * Better Auth stays Promise-facing because the library awaits builders and expects Promise
+ * transactions. Production passes the thenable facade over the app's Effect database handle
+ * (no second pool); provisioning uses the same Effect-backed Promise facade.
+ */
+export const betterAuthFactory = (
+    database: BetterAuthDatabase,
     env: AuthFactoryEnv,
     options: AuthFactoryOptions = {}
 ): BetterAuthFactoryResult => {

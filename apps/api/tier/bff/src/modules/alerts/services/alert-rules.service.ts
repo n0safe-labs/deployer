@@ -7,26 +7,21 @@ import type {
     AlertRuleUpdate,
     AlertRulesOverview,
 } from '@deployer/bff-contracts/modules/alerts'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import type { StorageFailure } from '@deployer/shared/core/modules/database/storage'
-import type { AlertRuleStateRow } from '@deployer/shared/core/modules/notifications/alert-control.repository'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
 import {
     metricConditionProblems,
     type MetricCondition,
 } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import {
-    AlertRuleRepository,
     EVENT_REGISTRY,
-    alertRuleProblems,
     eventDefinition,
-    NotificationRepository,
-} from '@deployer/shared/core/modules/notifications/index'
-import type {
-    AlertRuleDefinition,
-    AlertRuleRow,
-    AlertRuleWrite,
-} from '@deployer/shared/core/modules/notifications/index'
+} from '@deployer/shared/core/modules/notifications/events.registry'
+import { alertRuleProblems } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
+import type { AlertRuleDefinition } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
+import type { ServiceClients } from '@deployer/shared/server'
 
+import { NotificationRepository } from '../../notifications/remote/notification.repository'
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../platform-audit/services/platform-audit.metadata'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
@@ -36,6 +31,12 @@ import {
     toAlertRuleView,
     toAlertSilenceView,
 } from '../alerts.model'
+import { AlertRuleRepository } from '../remote/alert-rule.repository'
+import type {
+    AlertRuleRow,
+    AlertRuleStateRow,
+    AlertRuleWrite,
+} from '../remote/types'
 import {
     AlertEvaluatorRepository,
     type AlertRuleConditionRow,
@@ -58,7 +59,8 @@ export type AlertRulesServiceShape = {
         | NotificationRepository
         | AlertEvaluatorRepository
         | AlertEvaluationService
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly create: (
         actor: NotificationSettingsActor,
@@ -70,7 +72,8 @@ export type AlertRulesServiceShape = {
         | AlertEvaluatorRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly update: (
         actor: NotificationSettingsActor,
@@ -83,7 +86,8 @@ export type AlertRulesServiceShape = {
         | AlertEvaluatorRepository
         | PlatformAuditService
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly remove: (
         actor: NotificationSettingsActor,
@@ -91,10 +95,7 @@ export type AlertRulesServiceShape = {
     ) => Effect.Effect<
         { readonly deleted: true },
         StorageFailure | AlertRuleNotFoundError,
-        | AlertRuleRepository
-        | PlatformAuditService
-        | PlatformAuditRepository
-        | DatabasePort
+        AlertRuleRepository | PlatformAuditService | PlatformAuditRepository
     >
 }
 

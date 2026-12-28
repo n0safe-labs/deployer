@@ -2,7 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { databaseContract } from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
@@ -73,7 +73,7 @@ export class PitrController {
     status() {
         return procedure(databaseContract.pitrStatus)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertReadAccess(input.params.id, context)
                 const pitr = yield* PitrService
@@ -85,7 +85,7 @@ export class PitrController {
     enable() {
         return procedure(databaseContract.pitrEnable)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const pitr = yield* PitrService
@@ -97,7 +97,7 @@ export class PitrController {
     disable() {
         return procedure(databaseContract.pitrDisable)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const pitr = yield* PitrService
@@ -109,7 +109,7 @@ export class PitrController {
     baseBackup() {
         return procedure(databaseContract.pitrBaseBackup)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const pitr = yield* PitrService
@@ -121,7 +121,7 @@ export class PitrController {
     restorePlan() {
         return procedure(databaseContract.pitrRestorePlan)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const pitr = yield* PitrService
@@ -135,7 +135,7 @@ export class PitrController {
     restore() {
         return procedure(databaseContract.pitrRestore)
             .use(requireAuth())
-            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .use(accessDelegated(MANAGE_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertManageAccess(input.params.id, context)
                 const pitr = yield* PitrService
@@ -150,7 +150,7 @@ export class PitrController {
     wal() {
         return procedure(databaseContract.pitrWal)
             .use(requireAuth())
-            .use(accessDeferred(READ_SCOPE_REASON))
+            .use(accessDelegated(READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 yield* assertReadAccess(input.params.id, context)
                 const pitr = yield* PitrService

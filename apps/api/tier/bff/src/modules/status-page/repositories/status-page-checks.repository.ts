@@ -36,7 +36,7 @@ class FleetStatusPageChecksRepositoryImpl implements StatusPageChecksReads {
         }
         return Effect.gen(function* () {
             const clients = yield* StatusPageClientsPort
-            const checks = clients.effectFor('fleet', statusChecksContract)
+            const checks = clients.bindEffect('fleet', statusChecksContract)
             return yield* checks.public(
                 serviceIds.length === 0 ? {} : { serviceIds: [...serviceIds] }
             )
@@ -48,7 +48,7 @@ class FleetStatusPageChecksRepositoryImpl implements StatusPageChecksReads {
     ): ReturnType<StatusPageChecksReads['list']> {
         return Effect.gen(function* () {
             const clients = yield* StatusPageClientsPort
-            const checks = clients.effectFor('fleet', statusChecksContract)
+            const checks = clients.bindEffect('fleet', statusChecksContract)
             return yield* checks.list(
                 serviceIds.length === 0 ? {} : { serviceIds: [...serviceIds] }
             )
@@ -62,7 +62,7 @@ class FleetStatusPageChecksRepositoryImpl implements StatusPageChecksReads {
         // the result unchanged is all the BFF should do with an operation fleet owns.
         return Effect.gen(function* () {
             const clients = yield* StatusPageClientsPort
-            const checks = clients.effectFor('fleet', statusChecksContract)
+            const checks = clients.bindEffect('fleet', statusChecksContract)
             return yield* checks.refresh(
                 serviceIds === undefined || serviceIds.length === 0
                     ? {}
@@ -77,7 +77,7 @@ class FleetStatusPageChecksRepositoryImpl implements StatusPageChecksReads {
     ): ReturnType<StatusPageChecksReads['setEnabled']> {
         return Effect.gen(function* () {
             const clients = yield* StatusPageClientsPort
-            const checks = clients.effectFor('fleet', statusChecksContract)
+            const checks = clients.bindEffect('fleet', statusChecksContract)
             return yield* checks.update({
                 params: { serviceId },
                 body: { enabled },

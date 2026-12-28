@@ -1,13 +1,12 @@
 import { Effect } from 'effect'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../../core/runtime.errors'
 import { SourceGitPort } from '../../../providers.ports'
 import { BitbucketCredentials } from '../../bitbucket/services/bitbucket-credentials.service'
@@ -29,11 +28,11 @@ type Provider = GitlabSourceProviderImpl
 const token = { kind: 'token' as const, token: 'glpat-secret' }
 
 /**
- * `RuntimeDb.use` names the Nest-owned database service. A unit spec has no pool and the GitLab
+ * `DatabasePort` names the Nest-owned database service. A unit spec has no pool and the GitLab
  * branch never reads it, so this is the tag's shape and nothing else — not `as never`, which would
  * hide a genuinely missing provider behind the cast.
  */
-const globalDatabase = {} as unknown as GlobalDatabaseServiceShape
+const globalDatabase = { db: {} } as unknown as DatabaseShape
 
 describe('GitlabSourceProvider (DEPLOY-034)', () => {
     const gitService = {
@@ -76,8 +75,7 @@ describe('GitlabSourceProvider (DEPLOY-034)', () => {
                     forRepository: () => Effect.succeed(null),
                 }),
                 Effect.provideService(GitHubService, new GitHubService.live()),
-                Effect.provideService(RuntimeDb, RuntimeDb.live),
-                Effect.provideService(RuntimeDatabasePort, globalDatabase),
+                Effect.provideService(DatabasePort, globalDatabase),
                 Effect.provideService(UploadBundleRegistry, {
                     register: () => Effect.die('not used by this spec'),
                     findByUploadId: () => Effect.succeed(null),

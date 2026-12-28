@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { apiEnvSchema, managedGlobalDbSchema, type ManagedGlobalDbEnv } from '../index'
 import {
     DB_SERVICES,
+    SPLIT_READY_SERVICES,
+    isSplitReady,
+    platformDbName,
+    resolvePlatformDbUrl,
     resolveServiceDbUrl,
     resolveServiceReplicaUrls,
-    serviceDbMode,
-    serviceDbModeFor,
     serviceDbName,
-    splitServiceNames,
 } from '../service-database'
 
 const global: ManagedGlobalDbEnv = {
@@ -22,7 +23,7 @@ const global: ManagedGlobalDbEnv = {
 }
 
 describe('DB_SERVICES', () => {
-    it('is the fixed list of services that own a database', () => {
+    it('is the fixed list of five services that own a database (the BFF is stateless)', () => {
         expect(DB_SERVICES).toEqual([
             'identity',
             'project',
@@ -30,6 +31,15 @@ describe('DB_SERVICES', () => {
             'fleet',
             'health',
         ])
+    })
+})
+
+describe('SPLIT_READY_SERVICES', () => {
+    it('covers every database service now that every baseline exists', () => {
+        expect(SPLIT_READY_SERVICES).toEqual(DB_SERVICES)
+        for (const service of DB_SERVICES) {
+            expect(isSplitReady(service)).toBe(true)
+        }
     })
 })
 
@@ -41,25 +51,11 @@ describe('apiEnvSchema: database-per-service keys', () => {
             expect(dbService.safeParse(service).success).toBe(true)
         }
         expect(dbService.safeParse('billing').success).toBe(false)
+        expect(dbService.safeParse('bff').success).toBe(false)
         expect(dbService.safeParse(undefined).success).toBe(true)
     })
 
-    it('defaults to shared mode, so an unset process behaves as before', () => {
-        expect(apiEnvSchema.shape.SERVICE_DB_MODE.parse(undefined)).toBe(
-            'shared'
-        )
-        expect(apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('split').success).toBe(
-            true
-        )
-        expect(apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('shared').success).toBe(
-            true
-        )
-        expect(apiEnvSchema.shape.SERVICE_DB_MODE.safeParse('weird').success).toBe(
-            false
-        )
-    })
-
-    it('defaults the role catalogue to auto, derived from service mode', () => {
+    it('defaults the role catalogue to auto, derived from the service', () => {
         expect(apiEnvSchema.shape.ROLE_CATALOGUE_SOURCE.parse(undefined)).toBe(
             'auto'
         )
@@ -77,20 +73,52 @@ describe('apiEnvSchema: database-per-service keys', () => {
         ).toBe(false)
     })
 
-    it('keeps the generic credentials optional but non-empty when set', () => {
+    it('keeps the generic credentials optional, treating Compose-empty values as unset', () => {
         expect(apiEnvSchema.shape.SERVICE_DB_URL.parse(undefined)).toBeUndefined()
-        expect(apiEnvSchema.shape.SERVICE_DB_URL.safeParse('').success).toBe(
+        expect(apiEnvSchema.shape.SERVICE_DB_URL.parse('')).toBeUndefined()
+        expect(apiEnvSchema.shape.SERVICE_DB_URL.safeParse('   ').success).toBe(
             false
         )
         expect(apiEnvSchema.shape.SERVICE_DB_PASSWORD.parse(undefined)).toBeUndefined()
-        expect(apiEnvSchema.shape.SERVICE_DB_PASSWORD.safeParse('').success).toBe(
-            false
+        expect(apiEnvSchema.shape.SERVICE_DB_PASSWORD.parse('')).toBeUndefined()
+    })
+
+    it('requires remote auth and AUTH_SERVICE_URL for every non-identity service', () => {
+        for (const service of DB_SERVICES) {
+            if (service === 'identity') continue
+            const local = apiEnvSchema.safeParse({ DB_SERVICE: service })
+            expect(local.success, `${service} must refuse local auth`).toBe(false)
+            if (!local.success) {
+                expect(
+                    local.error.issues.some((issue) =>
+                        issue.message.includes('AUTH_PROVIDER=remote')
+                    )
+                ).toBe(true)
+            }
+            expect(
+                apiEnvSchema.safeParse({
+                    DB_SERVICE: service,
+                    AUTH_PROVIDER: 'remote',
+                    AUTH_SERVICE_URL: 'http://identity:3102',
+                }).success
+            ).toBe(true)
+        }
+
+        expect(apiEnvSchema.safeParse({ DB_SERVICE: 'identity' }).success).toBe(
+            true
         )
+        expect(
+            apiEnvSchema.safeParse({
+                DB_SERVICE: 'identity',
+                AUTH_PROVIDER: 'remote',
+                AUTH_SERVICE_URL: 'http://identity:3102',
+            }).success
+        ).toBe(false)
     })
 
     it('defaults boot migration off and only applies when explicitly opted in', () => {
         const env = apiEnvSchema.parse({})
-        expect(Object.hasOwn(env, 'SERVICE_DB_MIGRATE_ON_BOOT')).toBe(true)
+        expect('SERVICE_DB_MIGRATE_ON_BOOT' in env).toBe(true)
         expect(env.SERVICE_DB_MIGRATE_ON_BOOT).toBe(false)
         expect(
             apiEnvSchema.parse({ SERVICE_DB_MIGRATE_ON_BOOT: 'true' })
@@ -100,6 +128,18 @@ describe('apiEnvSchema: database-per-service keys', () => {
             apiEnvSchema.parse({ SERVICE_DB_MIGRATE_ON_BOOT: '1' })
                 .SERVICE_DB_MIGRATE_ON_BOOT
         ).toBe(true)
+    })
+
+    it('keeps the platform database credentials optional (platform_db is always separate)', () => {
+        expect(apiEnvSchema.shape.PLATFORM_DB_URL.parse(undefined)).toBeUndefined()
+        expect(apiEnvSchema.shape.PLATFORM_DB_URL.parse('')).toBeUndefined()
+        expect(
+            apiEnvSchema.shape.PLATFORM_DB_URL.safeParse('   ').success
+        ).toBe(false)
+        expect(
+            apiEnvSchema.shape.PLATFORM_DB_PASSWORD.parse(undefined)
+        ).toBeUndefined()
+        expect(apiEnvSchema.shape.PLATFORM_DB_PASSWORD.parse('')).toBeUndefined()
     })
 })
 
@@ -113,179 +153,70 @@ describe('serviceDbName', () => {
     })
 })
 
-describe('serviceDbMode', () => {
-    it('defaults to shared, so an unset or unknown value changes nothing', () => {
-        expect(serviceDbMode({})).toBe('shared')
-        expect(serviceDbMode({ SERVICE_DB_MODE: 'weird' })).toBe('shared')
-        expect(serviceDbMode({ SERVICE_DB_MODE: 'SPLIT' })).toBe('shared')
-    })
-
-    it('is split only when asked', () => {
-        expect(serviceDbMode({ SERVICE_DB_MODE: 'split' })).toBe('split')
-        expect(serviceDbMode({ SERVICE_DB_MODE: 'shared' })).toBe('shared')
+describe('platformDbName', () => {
+    it('names the platform database', () => {
+        expect(platformDbName()).toBe('platform_db')
     })
 })
 
-describe('serviceDbModeFor', () => {
-    it('lets a per-service split win while the generic mode is unset', () => {
+describe('resolvePlatformDbUrl', () => {
+    it('lets an explicit PLATFORM_DB_URL win without a password', () => {
         expect(
-            serviceDbModeFor('health', { SERVICE_DB_HEALTH_MODE: 'split' })
-        ).toBe('split')
+            resolvePlatformDbUrl(
+                { PLATFORM_DB_URL: 'postgresql://platform:pw@db:5432/platform_db' },
+                global
+            )
+        ).toBe('postgresql://platform:pw@db:5432/platform_db')
     })
 
-    it('lets a per-service split win over generic shared', () => {
+    it('derives role platform and platform_db from PLATFORM_DB_PASSWORD, encoding the password', () => {
         expect(
-            serviceDbModeFor('health', {
-                SERVICE_DB_MODE: 'shared',
-                SERVICE_DB_HEALTH_MODE: 'split',
-            })
-        ).toBe('split')
+            resolvePlatformDbUrl(
+                {
+                    PLATFORM_DB_PASSWORD: 'p@ss/word',
+                },
+                global
+            )
+        ).toBe('postgresql://platform:p%40ss%2Fword@global-db:5432/platform_db')
     })
 
-    it('lets a per-service shared win over generic split', () => {
-        expect(
-            serviceDbModeFor('project', {
-                SERVICE_DB_MODE: 'split',
-                SERVICE_DB_PROJECT_MODE: 'shared',
-            })
-        ).toBe('shared')
-    })
-
-    it('falls back to generic split when the per-service key is absent', () => {
-        expect(serviceDbModeFor('project', { SERVICE_DB_MODE: 'split' })).toBe(
-            'split'
+    it('refuses to invent or fall back to a password', () => {
+        expect(() => resolvePlatformDbUrl({}, global)).toThrow(
+            /PLATFORM_DB_PASSWORD/
         )
-    })
-
-    it('treats an unknown or empty per-service value as shared', () => {
-        expect(
-            serviceDbModeFor('health', {
-                SERVICE_DB_MODE: 'split',
-                SERVICE_DB_HEALTH_MODE: 'SPLIT',
-            })
-        ).toBe('shared')
-        expect(
-            serviceDbModeFor('health', {
-                SERVICE_DB_MODE: 'split',
-                SERVICE_DB_HEALTH_MODE: '',
-            })
-        ).toBe('shared')
-        expect(
-            serviceDbModeFor('health', {
-                SERVICE_DB_MODE: 'split',
-                SERVICE_DB_HEALTH_MODE: 'weird',
-            })
-        ).toBe('shared')
-    })
-})
-
-describe('splitServiceNames', () => {
-    it('returns only the services explicitly split', () => {
-        expect(
-            splitServiceNames({ SERVICE_DB_HEALTH_MODE: 'split' })
-        ).toEqual(['health'])
-    })
-
-    it('is empty when nothing is split', () => {
-        expect(splitServiceNames({})).toEqual([])
-        expect(splitServiceNames({ SERVICE_DB_MODE: 'shared' })).toEqual([])
-    })
-
-    it('returns all five when generic split has no per-service overrides', () => {
-        expect(splitServiceNames({ SERVICE_DB_MODE: 'split' })).toEqual([
-            ...DB_SERVICES,
-        ])
-    })
-
-    it('preserves DB_SERVICES order for a subset', () => {
-        expect(
-            splitServiceNames({
-                SERVICE_DB_IDENTITY_MODE: 'split',
-                SERVICE_DB_HEALTH_MODE: 'split',
-            })
-        ).toEqual(['identity', 'health'])
+        expect(() =>
+            resolvePlatformDbUrl({ PLATFORM_DB_PASSWORD: '' }, global)
+        ).toThrow(/PLATFORM_DB_PASSWORD/)
     })
 })
 
 describe('resolveServiceDbUrl', () => {
-    it('falls back to the global URL in shared mode', () => {
-        expect(resolveServiceDbUrl('health', {}, global)).toBe(
-            'postgresql://deployer:g-pass@global-db:5432/deployer'
-        )
-    })
-
-    it('derives the split URL from a per-service mode with generic mode unset', () => {
+    it('derives the service URL from its own password (split is mandatory)', () => {
         expect(
             resolveServiceDbUrl(
                 'health',
-                {
-                    SERVICE_DB_HEALTH_MODE: 'split',
-                    SERVICE_DB_HEALTH_PASSWORD: 'h-pass',
-                },
+                { SERVICE_DB_HEALTH_PASSWORD: 'h-pass' },
                 global
             )
         ).toBe('postgresql://health:h-pass@global-db:5432/health_db')
     })
 
-    it('derives the split URL from a per-service mode over generic shared', () => {
-        expect(
-            resolveServiceDbUrl(
-                'health',
-                {
-                    SERVICE_DB_MODE: 'shared',
-                    SERVICE_DB_HEALTH_MODE: 'split',
-                    SERVICE_DB_HEALTH_PASSWORD: 'h-pass',
-                },
-                global
-            )
-        ).toBe('postgresql://health:h-pass@global-db:5432/health_db')
-    })
-
-    it('keeps the shared URL when a per-service mode is shared over generic split', () => {
-        expect(
-            resolveServiceDbUrl(
-                'health',
-                {
-                    SERVICE_DB_MODE: 'split',
-                    SERVICE_DB_HEALTH_MODE: 'shared',
-                },
-                global
-            )
-        ).toBe('postgresql://deployer:g-pass@global-db:5432/deployer')
-    })
-
-    it('lets an explicit URL win in shared mode', () => {
+    it('lets an explicit URL win, no password needed', () => {
         const env = { SERVICE_DB_HEALTH_URL: 'postgresql://x:y@h:1/z' }
         expect(resolveServiceDbUrl('health', env, global)).toBe(
             'postgresql://x:y@h:1/z'
         )
+        expect(
+            resolveServiceDbUrl(
+                'fleet',
+                { SERVICE_DB_FLEET_URL: 'postgresql://x:y@h:1/z' },
+                global
+            )
+        ).toBe('postgresql://x:y@h:1/z')
     })
 
-    it('lets an explicit URL win in split mode, no password needed', () => {
-        const env = {
-            SERVICE_DB_MODE: 'split',
-            SERVICE_DB_FLEET_URL: 'postgresql://x:y@h:1/z',
-        }
-        expect(resolveServiceDbUrl('fleet', env, global)).toBe(
-            'postgresql://x:y@h:1/z'
-        )
-    })
-
-    it('derives the service role, password and database in split mode', () => {
-        const env = {
-            SERVICE_DB_MODE: 'split',
-            SERVICE_DB_HEALTH_PASSWORD: 'p@ss/word',
-        }
-        expect(resolveServiceDbUrl('health', env, global)).toBe(
-            'postgresql://health:p%40ss%2Fword@global-db:5432/health_db'
-        )
-    })
-
-    it('uses the global host and port in split mode', () => {
-        const env = {
-            SERVICE_DB_MODE: 'split',
-            SERVICE_DB_PROJECT_PASSWORD: 's3cret',
-        }
+    it('uses the global host and port', () => {
+        const env = { SERVICE_DB_PROJECT_PASSWORD: 's3cret' }
         const remote = { ...global, host: 'db.internal', port: 6543 }
         expect(resolveServiceDbUrl('project', env, remote)).toBe(
             'postgresql://project:s3cret@db.internal:6543/project_db'
@@ -298,42 +229,33 @@ describe('resolveServiceDbUrl', () => {
         expect(
             resolveServiceDbUrl(
                 'runtime',
-                {
-                    SERVICE_DB_MODE: 'split',
-                    SERVICE_DB_RUNTIME_PASSWORD: 's3cret',
-                },
+                { SERVICE_DB_RUNTIME_PASSWORD: 's3cret' },
                 defaults
             )
         ).toBe('postgresql://runtime:s3cret@global-db:5432/runtime_db')
     })
 
-    it('URL-encodes the password in split mode', () => {
-        const env = {
-            SERVICE_DB_MODE: 'split',
-            SERVICE_DB_RUNTIME_PASSWORD: 'p@ss/w:rd',
-        }
+    it('URL-encodes the password', () => {
+        const env = { SERVICE_DB_RUNTIME_PASSWORD: 'p@ss/w:rd' }
         expect(resolveServiceDbUrl('runtime', env, global)).toBe(
             'postgresql://runtime:p%40ss%2Fw%3Ard@global-db:5432/runtime_db'
         )
     })
 
-    it('refuses to invent a password in split mode', () => {
-        expect(() =>
-            resolveServiceDbUrl('runtime', { SERVICE_DB_MODE: 'split' }, global)
-        ).toThrow(/SERVICE_DB_RUNTIME_PASSWORD/)
+    it('refuses to invent or fall back to a password', () => {
+        expect(() => resolveServiceDbUrl('runtime', {}, global)).toThrow(
+            /SERVICE_DB_RUNTIME_PASSWORD/
+        )
         expect(() =>
             resolveServiceDbUrl(
                 'runtime',
-                { SERVICE_DB_MODE: 'split', SERVICE_DB_RUNTIME_PASSWORD: '' },
+                { SERVICE_DB_RUNTIME_PASSWORD: '' },
                 global
             )
         ).toThrow(/SERVICE_DB_RUNTIME_PASSWORD/)
-    })
-
-    it('never silently falls back to shared in split mode', () => {
-        expect(() =>
-            resolveServiceDbUrl('identity', { SERVICE_DB_MODE: 'split' }, global)
-        ).toThrow(/SERVICE_DB_IDENTITY_PASSWORD/)
+        expect(() => resolveServiceDbUrl('identity', {}, global)).toThrow(
+            /SERVICE_DB_IDENTITY_PASSWORD/
+        )
     })
 })
 

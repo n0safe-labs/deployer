@@ -115,7 +115,7 @@ export class RequestsCollector extends Context.Service<
                 ) {
                     // Retention is independent of the source: an ingress that stopped
                     // emitting logs must not pin its old rows forever.
-                    yield* Effect.promise(() => repository.prune(now))
+                    yield* repository.prune(now)
                     return {
                         parsed: 0,
                         stored: 0,
@@ -124,16 +124,16 @@ export class RequestsCollector extends Context.Service<
                     }
                 }
 
-                const sinceMs =
-                    this.cursorMs ??
-                    (yield* Effect.promise(async () => {
-                        const last = await repository.latestOccurredAt()
-                        return last === null
+                let sinceMs = this.cursorMs
+                if (sinceMs === null) {
+                    const last = yield* repository.latestOccurredAt()
+                    sinceMs =
+                        last === null
                             ? nowMs -
-                                  (this.options.initialLookbackMs ??
-                                      REQUEST_EVENT_INITIAL_LOOKBACK_MS)
+                              (this.options.initialLookbackMs ??
+                                  REQUEST_EVENT_INITIAL_LOOKBACK_MS)
                             : Math.min(nowMs, last.getTime() - 60 * 1000)
-                    }))
+                }
 
                 const firstRead = this.firstRead
                 const batch = yield* source.read(
@@ -158,14 +158,12 @@ export class RequestsCollector extends Context.Service<
                     )
                 const ignored = batch.lines.length - parsed.length
 
-                const stored =
-                    parsed.length === 0
-                        ? 0
-                        : yield* Effect.promise(() =>
-                              repository.recordEvents(parsed)
-                          )
+                let stored = 0
+                if (parsed.length > 0) {
+                    stored = yield* repository.recordEvents(parsed)
+                }
 
-                yield* Effect.promise(() => repository.prune(now))
+                yield* repository.prune(now)
 
                 // Overlap by two seconds: Docker's `since` has second precision
                 // and a line written at the boundary can appear twice. The

@@ -207,7 +207,7 @@ function makeService(
             )
     )
 
-    const effectFor = vi.fn(() => ({
+    const bindEffect = vi.fn(() => ({
         containers: {
             list,
             logs: { list: logsList },
@@ -223,7 +223,7 @@ function makeService(
         (effect) =>
             effect.pipe(
                 Effect.provideService(ServiceObservabilityClientsPort, {
-                    effectFor,
+                    bindEffect,
                 } as unknown as ServiceObservabilityClientsPort['Service']),
                 Effect.provideService(ScreenReadService, reads)
             )

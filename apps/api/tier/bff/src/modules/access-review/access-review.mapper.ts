@@ -7,9 +7,9 @@ import {
     type AccessReviewItem,
 } from '@deployer/bff-contracts'
 import type {
-    AccessReviewCampaignRow,
-    AccessReviewItemRow,
-} from '@deployer/schema/global/identity/access-review'
+    IdentityAccessReviewCampaignRow as AccessReviewCampaignRow,
+    IdentityAccessReviewItemRow as AccessReviewItemRow,
+} from '@deployer/identity-contracts'
 
 import {
     isOverdue,

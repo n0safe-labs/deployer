@@ -6,7 +6,6 @@ import type {
     EdgeFunctionRow,
     EdgeFunctionVersionRow,
 } from '@deployer/schema/global/runtime/edge-function'
-import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {
     EdgeFunctionProviderPort,
@@ -147,19 +146,20 @@ function harness(
             )
         ),
     }
-    const access = {
-        assertProjectAccess: vi.fn(() =>
+    const peer = {
+        call: vi.fn(() =>
             Effect.succeed({
-                id: current.projectId,
-                organizationId: current.organizationId,
-                ownerId: 'user-1',
+                access: {
+                    ownerId: 'user-1',
+                    collaboratorRole: null,
+                },
             })
         ),
     }
     return {
         repository,
         provider,
-        access,
+        peer,
         deployments,
         state: {
             get row() {
@@ -176,11 +176,10 @@ function withServices<A, E, R>(
     return effect.pipe(
         Effect.provideService(
             EdgeFunctionService,
-            new EdgeFunctionService.live()
+            new EdgeFunctionService.live(h.peer as never)
         ),
         Effect.provideService(EdgeFunctionRepository, h.repository as never),
-        Effect.provideService(EdgeFunctionProviderPort, h.provider),
-        Effect.provideService(ProjectAccessService, h.access as never)
+        Effect.provideService(EdgeFunctionProviderPort, h.provider)
     )
 }
 

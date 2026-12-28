@@ -9,6 +9,7 @@ import {
     convergeAll,
     DEGRADED_RETRY_INTERVAL_MS,
     everyInterval,
+    logStateTransitions,
     RECONCILE_SWEEP_INTERVAL_MS,
     retryDegraded,
 } from './drift-control'
@@ -71,6 +72,7 @@ class SupervisorOrchestratorImpl
         readonly degradedRetryMs?: number
         readonly reconcileSweepMs?: number
     }
+    private readonly lastHealth = new Map<string, string>()
 
     constructor(
         bus?: SupervisorEventBusShape,
@@ -132,11 +134,48 @@ class SupervisorOrchestratorImpl
 
     get healthOfAll(): Effect.Effect<HealthSnapshot<unknown>[]> {
         return Effect.suspend(() =>
-            Effect.forEach(
-                this.list(),
-                (supervisor) => supervisor.getHealthAndNotify,
-                { concurrency: 'unbounded' }
-            )
+            Effect.gen({ self: this }, function* () {
+                const snapshots = yield* Effect.forEach(
+                    this.list(),
+                    (supervisor) => supervisor.getHealthAndNotify,
+                    { concurrency: 'unbounded' }
+                )
+                const fingerprint = (snapshot: HealthSnapshot<unknown>) =>
+                    JSON.stringify({
+                        healthy: snapshot.healthy,
+                        state: snapshot.state,
+                        detail: snapshot.detail,
+                        warnings: snapshot.warnings,
+                    })
+                const changed =
+                    snapshots.length !== this.lastHealth.size ||
+                    snapshots.some(
+                        (snapshot) =>
+                            this.lastHealth.get(snapshot.supervisorId) !==
+                            fingerprint(snapshot)
+                    )
+                if (changed) {
+                    const unhealthy = snapshots.filter(
+                        (snapshot) => !snapshot.healthy
+                    )
+                    if (unhealthy.length > 0) {
+                        yield* Effect.logWarning(
+                            `Health transition: ${String(snapshots.length - unhealthy.length)}/${String(snapshots.length)} supervisors healthy — ${unhealthy.map((snapshot) => `"${snapshot.supervisorId}": ${snapshot.detail ?? 'unhealthy'}`).join('; ')}`
+                        )
+                    } else {
+                        yield* Effect.logInfo(
+                            `Health transition: all ${String(snapshots.length)} supervisor(s) healthy`
+                        )
+                    }
+                    this.lastHealth.clear()
+                    for (const snapshot of snapshots)
+                        this.lastHealth.set(
+                            snapshot.supervisorId,
+                            fingerprint(snapshot)
+                        )
+                }
+                return snapshots
+            })
         )
     }
 
@@ -145,10 +184,48 @@ class SupervisorOrchestratorImpl
     }> {
         const { intervals } = this
         return Effect.gen({ self: this }, function* () {
+            const knownStates = new Map<string, SupervisorState>()
+            const detailOf = (id: string): Effect.Effect<string | null> => {
+                const supervisor = this.get(id)
+                return (
+                    supervisor?.getStateSnapshot ??
+                    Effect.succeed({ state: 'idle' as SupervisorState, detail: null })
+                ).pipe(Effect.map((snapshot) => snapshot.detail))
+            }
+            const trackStates = (
+                next: ReadonlyMap<string, SupervisorState>,
+                log: boolean
+            ): Effect.Effect<void> =>
+                (log
+                    ? logStateTransitions(knownStates, next, detailOf)
+                    : Effect.void
+                ).pipe(
+                    Effect.tap(() =>
+                        Effect.sync(() => {
+                            knownStates.clear()
+                            for (const [id, state] of next)
+                                knownStates.set(id, state)
+                        })
+                    )
+                )
+            const syncStates = (): Effect.Effect<void> =>
+                Effect.forEach(this.list(), (supervisor) =>
+                    supervisor.getStateSnapshot.pipe(
+                        Effect.map(
+                            (snapshot) =>
+                                [supervisor.id, snapshot.state] as const
+                        )
+                    )
+                ).pipe(
+                    Effect.flatMap((entries) =>
+                        trackStates(new Map(entries), false)
+                    )
+                )
             const loops = yield* Effect.forkDetach(
                 Effect.gen({ self: this }, function* () {
                     const results = yield* this.ensureAll
                     for (const [id, state] of results) {
+                        knownStates.set(id, state)
                         const snapshot = yield* this.get(id)
                             ?.getStateSnapshot ??
                             Effect.succeed({ state, detail: null })
@@ -171,13 +248,19 @@ class SupervisorOrchestratorImpl
                             'Degraded-supervisor retry',
                             intervals.degradedRetryMs ??
                                 DEGRADED_RETRY_INTERVAL_MS,
-                            Effect.suspend(() => retryDegraded(this.list()))
+                            Effect.suspend(() =>
+                                retryDegraded(this.list())
+                            ).pipe(Effect.tap(() => syncStates()))
                         ),
                         everyInterval(
                             'Reconcile sweep',
                             intervals.reconcileSweepMs ??
                                 RECONCILE_SWEEP_INTERVAL_MS,
-                            this.ensureAll
+                            Effect.suspend(() => this.ensureAll).pipe(
+                                Effect.flatMap((next) =>
+                                    trackStates(next, true)
+                                )
+                            )
                         ),
                     ])
                 })

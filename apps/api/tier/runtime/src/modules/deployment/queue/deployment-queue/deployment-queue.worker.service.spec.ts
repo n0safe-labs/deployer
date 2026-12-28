@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { Cause, Context, Effect, Exit, Fiber, Queue, Stream } from 'effect'
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Queue, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BadRequestError } from '@n0safe-labs/errors'
 
 import type { DeploymentQueueJob } from '@deployer/contracts-entities'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { GitServiceShape } from '@deployer/shared/core/modules/git/services/git.service'
 import { GitService } from '@deployer/shared/core/modules/git/services/git.service'
 
@@ -37,7 +38,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         failQueueJob: ReturnType<typeof vi.fn>
     }
     let deploymentArtifactBuilderService: {
-        buildContainerizedArtifact: ReturnType<typeof vi.fn>
+        buildContainerizedArtifact: ReturnType<
+            typeof vi.fn<(input: any) => Effect.Effect<string | null, unknown>>
+        >
     }
     let deploymentRepository: {
         insertLog: ReturnType<typeof vi.fn>
@@ -50,22 +53,17 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     let deploymentEvents: { emit: ReturnType<typeof vi.fn> }
     let worker: DeploymentQueueWorkerShape
 
-    /** The builder the jobs run against: the promise-based mock, behind the Effect shape (its signal is the fiber's). */
+    /** The builder the jobs run against: the Effect-returning mock. */
     const builder = () => ({
         buildContainerizedArtifact: (input: unknown) =>
-            Effect.tryPromise({
-                try: (signal) =>
-                    (
-                        deploymentArtifactBuilderService.buildContainerizedArtifact as (
-                            i: unknown
-                        ) => Promise<string | null>
-                    )({ ...(input as object), signal }),
-                catch: (error: unknown) => error,
-            }),
+            deploymentArtifactBuilderService.buildContainerizedArtifact(
+                input
+            ) as Effect.Effect<string | null, unknown>,
     })
     const builderContext = (extra?: Context.Context<never>) => {
         const base = Context.make(DeploymentArtifactBuilder, builder()).pipe(
-            Context.add(DeploymentRepositoryPort, deploymentRepository as never)
+            Context.add(DeploymentRepositoryPort, deploymentRepository as never),
+            Context.add(DatabasePort, { db: {} } as never)
         )
         return extra === undefined ? base : Context.merge(base, extra)
     }
@@ -100,22 +98,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         context?: Context.Context<never>
     ) =>
         new DeploymentQueueWorker.live(
-            // The deployment service answers Effects; this suite fakes it with Promise spies and lifts them here.
-            Object.fromEntries(
-                Object.entries(deploymentService).map(([name, fn]) => [
-                    name,
-                    (...args: unknown[]) =>
-                        Effect.tryPromise({
-                            try: () =>
-                                Promise.resolve(
-                                    (fn as (...a: unknown[]) => unknown)(
-                                        ...args
-                                    )
-                                ),
-                            catch: (cause) => cause,
-                        }),
-                ])
-            ) as never,
+            deploymentService as never,
             queueLifecycle,
             {
                 context: () =>
@@ -130,19 +113,27 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     beforeEach(() => {
         // Effect's scheduler and sleeps run on real timers; the heartbeat cadence is shortened per test instead.
         deploymentService = {
-            claimQueueJobByIdempotencyKey: vi.fn(),
-            heartbeatQueueJob: vi.fn().mockReturnValue({ acknowledged: true }),
-            completeQueueJob: vi.fn().mockResolvedValue({ updated: true }),
-            failQueueJob: vi.fn(),
+            claimQueueJobByIdempotencyKey: vi.fn(() =>
+                Effect.succeed(null)
+            ),
+            heartbeatQueueJob: vi.fn(() =>
+                Effect.succeed({ acknowledged: true })
+            ),
+            completeQueueJob: vi.fn(() =>
+                Effect.succeed({ updated: true })
+            ),
+            failQueueJob: vi.fn(() => Effect.succeed(undefined)),
         }
         deploymentArtifactBuilderService = {
-            buildContainerizedArtifact: vi.fn().mockResolvedValue(null),
+            buildContainerizedArtifact: vi.fn<
+                (input: any) => Effect.Effect<string | null, unknown>
+            >(() => Effect.succeed(null)),
         }
         deploymentRepository = {
             // Mirrors the real repository: the inserted row is the payload of the `logAppended` event.
             insertLog: vi.fn(
                 (deploymentId: string, entry: Record<string, unknown>) =>
-                    Promise.resolve({
+                    Effect.succeed({
                         id: 'log-1',
                         deploymentId,
                         ...entry,
@@ -150,7 +141,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             ),
             // DEPLOY-040: a row is looked up to decide whether the workspace may go; absent in most tests,
             // which is the "not terminal, keep it" answer the guard needs.
-            findById: vi.fn().mockResolvedValue(null),
+            findById: vi.fn(() => Effect.succeed(null)),
         }
         queueLifecycle = {
             jobQueued: Stream.empty,
@@ -165,8 +156,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('claims the matching lifecycle job by idempotency key and completes it', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
 
         await run(
@@ -197,7 +188,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('does nothing when no lifecycle job matches the typed delivery', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(null)
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(null)
+        )
 
         await run(
             worker.processQueueJob(createQueueJob('job-2', 'deploy:job:2'))
@@ -209,19 +202,19 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('sends heartbeats while the lifecycle job is still running', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
 
-        let resolveCompletion: (() => void) | undefined
-        const completionPromise = new Promise<{ updated: boolean }>(
-            (resolve) => {
-                resolveCompletion = () => {
-                    resolve({ updated: true })
-                }
-            }
+        const completion = Effect.runSync(
+            Deferred.make<{ updated: boolean }>()
         )
-        deploymentService.completeQueueJob.mockReturnValue(completionPromise)
+        const resolveCompletion = () => {
+            Effect.runSync(Deferred.succeed(completion, { updated: true }))
+        }
+        deploymentService.completeQueueJob.mockReturnValue(
+            Deferred.await(completion)
+        )
 
         worker = makeWorker({ heartbeatEveryMs: 20 })
 
@@ -254,11 +247,11 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('fails the lifecycle job when completion throws', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
-        deploymentService.completeQueueJob.mockRejectedValue(
-            new Error('runtime exploded')
+        deploymentService.completeQueueJob.mockReturnValue(
+            Effect.fail(new Error('runtime exploded'))
         )
 
         await expect(
@@ -280,11 +273,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('marks permanent configuration errors as NON-retryable (W-Queue Q5)', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
-        deploymentService.completeQueueJob.mockRejectedValue(
-            new BadRequestError('Builder image missing required build label')
+        deploymentService.completeQueueJob.mockReturnValue(
+            Effect.fail(
+                new BadRequestError(
+                    'Builder image missing required build label'
+                )
+            )
         )
 
         await expect(
@@ -305,13 +302,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('re-queues a transient failure with the policy backoff, not a fixed 5 s (DEPLOY-020)', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
-        deploymentService.completeQueueJob.mockRejectedValue({
-            code: 'ECONNRESET',
-            message: 'socket hang up',
-        })
+        deploymentService.completeQueueJob.mockReturnValue(
+            Effect.fail({
+                code: 'ECONNRESET',
+                message: 'socket hang up',
+            })
+        )
 
         await expect(
             run(
@@ -332,8 +331,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('forwards storageBinding from the typed payload context into completion result', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
 
         await run(
@@ -371,8 +370,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('forwards runtime runner and typed options from source checkout context', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
 
         await run(
@@ -420,8 +419,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('hydrates runtime runner network mode from runtime configuration when absent from source options', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
 
         await run(
@@ -458,8 +457,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('keeps runtime environment values out of the job result (DEPLOY-023)', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
 
         await run(
@@ -494,17 +493,19 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('retries build phase according to execution plan build health policy', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
         const uploadDir = mkdtempSync(
             path.join('/tmp', 'deployer-upload-retry-build-')
         )
         deploymentArtifactBuilderService.buildContainerizedArtifact
-            .mockRejectedValueOnce(new Error('build attempt 1 failed'))
-            .mockRejectedValueOnce(new Error('build attempt 2 failed'))
-            .mockResolvedValueOnce(
-                'deployer/service-job-10:deployment-job-10-dockerfile'
+            .mockReturnValueOnce(Effect.fail(new Error('build attempt 1 failed')))
+            .mockReturnValueOnce(Effect.fail(new Error('build attempt 2 failed')))
+            .mockReturnValueOnce(
+                Effect.succeed(
+                    'deployer/service-job-10:deployment-job-10-dockerfile'
+                )
             )
 
         const processing = run(
@@ -540,14 +541,14 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('fails queue job when build health policy retries are exhausted', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
         const uploadDir = mkdtempSync(
             path.join('/tmp', 'deployer-upload-retry-fail-')
         )
-        deploymentArtifactBuilderService.buildContainerizedArtifact.mockRejectedValue(
-            new Error('build failed permanently')
+        deploymentArtifactBuilderService.buildContainerizedArtifact.mockReturnValue(
+            Effect.fail(new Error('build failed permanently'))
         )
 
         const processing = run(
@@ -591,11 +592,11 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('forwards container image and container name from source checkout context', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
-        deploymentArtifactBuilderService.buildContainerizedArtifact.mockResolvedValue(
-            'ghcr.io/acme/web:sha-123'
+        deploymentArtifactBuilderService.buildContainerizedArtifact.mockReturnValue(
+            Effect.succeed('ghcr.io/acme/web:sha-123')
         )
 
         await run(
@@ -627,12 +628,14 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('prefers execution plan runner/options over provider checkout hints', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
         const uploadDir = mkdtempSync(path.join('/tmp', 'deployer-upload-'))
-        deploymentArtifactBuilderService.buildContainerizedArtifact.mockResolvedValue(
-            'deployer/service-job-8:deployment-job-8-nixpacks'
+        deploymentArtifactBuilderService.buildContainerizedArtifact.mockReturnValue(
+            Effect.succeed(
+                'deployer/service-job-8:deployment-job-8-nixpacks'
+            )
         )
 
         await run(
@@ -707,14 +710,16 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('forwards custom build/run commands and cli policy from execution plan', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
         const uploadDir = mkdtempSync(
             path.join('/tmp', 'deployer-upload-custom-')
         )
-        deploymentArtifactBuilderService.buildContainerizedArtifact.mockResolvedValue(
-            'deployer/service-job-9:deployment-job-9-buildpack'
+        deploymentArtifactBuilderService.buildContainerizedArtifact.mockReturnValue(
+            Effect.succeed(
+                'deployer/service-job-9:deployment-job-9-buildpack'
+            )
         )
 
         await run(
@@ -777,8 +782,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
 
     /** Build a TYPED job payload (the Zod-shaped DeploymentQueueJob), no Bull. */
     it('runs a replay by asking the executor to replay, with no builder work at all', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
 
         await run(
@@ -810,12 +815,14 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('treats a typed ledger conflict as a lost lease and never records success', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
-        deploymentService.completeQueueJob.mockRejectedValue(
-            new DeploymentJobConflict(
-                'Queue job is no longer held; the result was not recorded'
+        deploymentService.completeQueueJob.mockReturnValue(
+            Effect.fail(
+                new DeploymentJobConflict(
+                    'Queue job is no longer held; the result was not recorded'
+                )
             )
         )
 
@@ -832,8 +839,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('runs a rollback job without a build; the executor in completeQueueJob does the revert (DEPLOY-074)', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
 
         await run(
@@ -863,18 +870,17 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     })
 
     it('persists build output lines into the deployment logs (DEPLOY-044)', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
-        // The builder is a Promise boundary; `vi.fn()` types the mock's return loosely, so the async body is intended.
+        // The builder is an Effect port; its progress callback is synchronous.
         deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
-            // eslint-disable-next-line @typescript-eslint/no-misused-promises
             (input: { onProgressLine?: (line: string) => void }) => {
                 input.onProgressLine?.(
                     '#1 [internal] load build definition from Dockerfile'
                 )
                 input.onProgressLine?.('npm ERR! token=super-secret-value')
-                return Promise.resolve('deployer/service:tag')
+                return Effect.succeed('deployer/service:tag')
             }
         )
 
@@ -959,22 +965,17 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     }
 
     it('cancelling the job aborts the build it is running and writes no completion or failure', async () => {
-        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-            claimedJob
+        deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+            Effect.succeed(claimedJob)
         )
         let aborted = false
-        let startedBuild: (() => void) | undefined
-        const buildStarted = new Promise<void>((resolve) => {
-            startedBuild = resolve
-        })
+        const buildStarted = Effect.runSync(Deferred.make<void>())
         deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
-            // eslint-disable-next-line @typescript-eslint/no-misused-promises
-            (input: { signal?: AbortSignal }) =>
-                new Promise((_resolve, reject) => {
-                    startedBuild?.()
-                    input.signal?.addEventListener('abort', () => {
+            () =>
+                Effect.callback<string | null, unknown>(() => {
+                    Effect.runSync(Deferred.succeed(buildStarted, undefined))
+                    return Effect.sync(() => {
                         aborted = true
-                        reject(new Error('aborted'))
                     })
                 })
         )
@@ -986,7 +987,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 })
             )
         )
-        await buildStarted
+        await Effect.runPromise(Deferred.await(buildStarted))
 
         expect(await run(worker.cancelRunningJob('queue-job-1'))).toBe(true)
         await processing
@@ -1023,13 +1024,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             const root = workspaceRoot()
             const workspace = seedWorkspace(root, 'job-cleanup')
             worker = workerWithGit(gitContext(root))
-            deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-                claimedJob
+            deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+                Effect.succeed(claimedJob)
             )
-            deploymentRepository.findById.mockResolvedValue({
-                id: 'job-cleanup',
-                status: 'success',
-            })
+            deploymentRepository.findById.mockReturnValue(
+                Effect.succeed({
+                    id: 'job-cleanup',
+                    status: 'success',
+                })
+            )
 
             await run(
                 worker.processQueueJob(
@@ -1046,13 +1049,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             const root = workspaceRoot()
             const workspace = seedWorkspace(root, 'job-live')
             worker = workerWithGit(gitContext(root))
-            deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-                claimedJob
+            deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+                Effect.succeed(claimedJob)
             )
-            deploymentRepository.findById.mockResolvedValue({
-                id: 'job-live',
-                status: 'building',
-            })
+            deploymentRepository.findById.mockReturnValue(
+                Effect.succeed({
+                    id: 'job-live',
+                    status: 'building',
+                })
+            )
 
             await run(
                 worker.processQueueJob(
@@ -1071,13 +1076,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             // A retry is a NEW deployment id, so its checkout lives beside the failed one, not on top of it.
             const retryWorkspace = seedWorkspace(root, 'job-next')
             worker = workerWithGit(gitContext(root))
-            deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-                claimedJob
+            deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+                Effect.succeed(claimedJob)
             )
-            deploymentRepository.findById.mockResolvedValue({
-                id: 'job-prev',
-                status: 'failed',
-            })
+            deploymentRepository.findById.mockReturnValue(
+                Effect.succeed({
+                    id: 'job-prev',
+                    status: 'failed',
+                })
+            )
 
             await run(
                 worker.processQueueJob(
@@ -1098,13 +1105,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 cleanupDeployment: () => Effect.die(new Error('disk busy')),
             } as unknown as GitServiceShape
             worker = workerWithGit(Context.make(BuilderGitPort, failingGit))
-            deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
-                claimedJob
+            deploymentService.claimQueueJobByIdempotencyKey.mockReturnValue(
+                Effect.succeed(claimedJob)
             )
-            deploymentRepository.findById.mockResolvedValue({
-                id: 'job-busy',
-                status: 'success',
-            })
+            deploymentRepository.findById.mockReturnValue(
+                Effect.succeed({
+                    id: 'job-busy',
+                    status: 'success',
+                })
+            )
 
             await expect(
                 run(
@@ -1125,10 +1134,11 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             // The durable queue dedupes on the key; the second claim finds nothing to claim.
             let claims = 0
             deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
-                () => (claims++ === 0 ? claimedJob : null)
+                () =>
+                    Effect.succeed(claims++ === 0 ? claimedJob : null)
             )
-            deploymentArtifactBuilderService.buildContainerizedArtifact.mockResolvedValue(
-                'deployer/service:dup'
+            deploymentArtifactBuilderService.buildContainerizedArtifact.mockReturnValue(
+                Effect.succeed('deployer/service:dup')
             )
 
             await Promise.all([
@@ -1184,10 +1194,10 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             let started = 0
             let completed = 0
 
-            let releaseBuilds: () => void = () => undefined
-            const releases = new Promise<void>((resolve) => {
-                releaseBuilds = resolve
-            })
+            const releases = Effect.runSync(Deferred.make<void>())
+            const releaseBuilds = () => {
+                Effect.runSync(Deferred.succeed(releases, undefined))
+            }
             const expectedPeak =
                 options.sameService === true
                     ? 1
@@ -1196,37 +1206,36 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                           options.concurrency ?? 1,
                           options.projectConcurrency ?? Number.POSITIVE_INFINITY
                       )
-            let enoughStarted: () => void = () => undefined
-            const concurrentSlotFilled = new Promise<void>((resolve) => {
-                enoughStarted = resolve
-            })
-            let allDone: () => void = () => undefined
-            const drained = new Promise<void>((resolve) => {
-                allDone = resolve
-            })
+            const concurrentSlotFilled =
+                Effect.runSync(Deferred.make<void>())
+            const drained = Effect.runSync(Deferred.make<void>())
 
             deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
-                // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the queue port resolves a Promise the Effect lifts
                 (key: string) =>
-                    Promise.resolve({
+                    Effect.succeed({
                         ...claimedJob,
                         id: key,
                         idempotencyKey: key,
                     })
             )
             deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
-                // eslint-disable-next-line @typescript-eslint/no-misused-promises
-                async () => {
-                    running += 1
-                    peak = Math.max(peak, running)
-                    started += 1
-                    if (started === expectedPeak) enoughStarted()
-                    await releases
-                    running -= 1
-                    completed += 1
-                    if (completed === 3) allDone()
-                    return null
-                }
+                () =>
+                    Effect.gen(function* () {
+                        running += 1
+                        peak = Math.max(peak, running)
+                        started += 1
+                        if (started === expectedPeak)
+                            yield* Deferred.succeed(
+                                concurrentSlotFilled,
+                                undefined
+                            )
+                        yield* Deferred.await(releases)
+                        running -= 1
+                        completed += 1
+                        if (completed === 3)
+                            yield* Deferred.succeed(drained, undefined)
+                        return null
+                    })
             )
             const worker = Effect.runFork(instance.run())
             // The reader attaches on its first pull; offering before that would publish into nothing.
@@ -1250,12 +1259,14 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             // Every runnable build starts and blocks on `releases`; one macrotask
             // turn lets the worker's fibers reach their slots, so `peak` is the
             // concurrency the worker actually allowed.
-            await concurrentSlotFilled
+            await Effect.runPromise(
+                Deferred.await(concurrentSlotFilled)
+            )
             await new Promise<void>((resolve) => setImmediate(resolve))
             const observedPeak = peak
 
             releaseBuilds()
-            await drained
+            await Effect.runPromise(Deferred.await(drained))
             await Effect.runPromise(Fiber.interrupt(worker))
             if (previousConcurrency === undefined) {
                 delete process.env.DEPLOYMENT_WORKER_CONCURRENCY
@@ -1310,29 +1321,31 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         }
         const instance = makeWorker()
         deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
-            (key: string) => ({
-                ...claimedJob,
-                id: key,
-                idempotencyKey: key,
-            })
+            (key: string) =>
+                Effect.succeed({
+                    ...claimedJob,
+                    id: key,
+                    idempotencyKey: key,
+                })
         )
         // Half the jobs fail, so the per-job failure map is exercised too.
-        deploymentService.failQueueJob.mockResolvedValue({
-            transition: { job: { status: 'failed' } },
-        })
+        deploymentService.failQueueJob.mockReturnValue(
+            Effect.succeed({
+                transition: { job: { status: 'failed' } },
+            })
+        )
         let builds = 0
-        let allBuildsDone: () => void = () => undefined
-        const buildsDone = new Promise<void>((resolve) => {
-            allBuildsDone = resolve
-        })
+        const buildsDone = Effect.runSync(Deferred.make<void>())
         deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
-            // eslint-disable-next-line @typescript-eslint/no-misused-promises
             () => {
                 builds += 1
-                if (builds === 20) allBuildsDone()
+                if (builds === 20)
+                    Effect.runSync(
+                        Deferred.succeed(buildsDone, undefined)
+                    )
                 return builds % 2 === 0
-                    ? Promise.reject(new Error('build failed'))
-                    : Promise.resolve(null)
+                    ? Effect.fail(new Error('build failed'))
+                    : Effect.succeed(null)
             }
         )
 
@@ -1349,7 +1362,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             })
         }
         // The queue is drained when every delivery has run to completion.
-        await buildsDone
+        await Effect.runPromise(Deferred.await(buildsDone))
         await Effect.runPromise(Fiber.interrupt(fiber))
 
         const internals = instance as unknown as {

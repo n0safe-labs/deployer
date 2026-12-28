@@ -13,7 +13,7 @@ import { SecretsProvidersClientsPort } from '../secrets-providers.clients.port'
 function runtime() {
     return Effect.gen(function* () {
         const clients = yield* SecretsProvidersClientsPort
-        return clients.effectFor('runtime', secretsProviderContract)
+        return clients.bindEffect('runtime', secretsProviderContract)
     })
 }
 

@@ -1,6 +1,6 @@
 import '@orpc/effect/extensions/effect'
 
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { AccessPolicy, auditController } from '@deployer/nest-effect'
@@ -44,7 +44,7 @@ const routes = [
 ] as const
 
 const emptyStore = {
-    capabilities: () => Promise.resolve({ permissions: [], sources: [] }),
+    capabilities: () => Effect.succeed({ permissions: [], sources: [] }),
 }
 
 const asRole = (role: string) => ({

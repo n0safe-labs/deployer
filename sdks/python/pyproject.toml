@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deployer-runtime"
+version = "0.1.0"
+description = "Typed Python client for the Deployer Runtime API (runtime.v1)."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["deployer_runtime*"]
+
+[tool.setuptools.package-data]
+deployer_runtime = ["py.typed"]

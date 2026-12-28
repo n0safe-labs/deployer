@@ -14,7 +14,11 @@ import { randomUUID } from 'node:crypto'
 import { Context, Effect } from 'effect'
 
 import { DockerEngine, DockerHost } from '@deployer/docker'
-import type { DbError } from '@deployer/effect-infra'
+import type {
+    DatabasePort,
+    PlatformDatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import type {
     DockerCleanupDiskUsage,
     DockerCleanupPolicy,
@@ -24,11 +28,6 @@ import type {
     DockerCleanupTrigger,
     DockerCleanupTriggerResult,
 } from '@deployer/runtime-contracts/modules/docker/cleanup'
-
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
 
 import { DockerCleanupDisk } from './docker-cleanup.disk'
 import {
@@ -54,8 +53,8 @@ export type DockerCleanupRequirements =
     | DockerCleanupDisk
     | DockerEngine
     | DockerHost
-    | RuntimeDb
-    | RuntimeDatabasePort
+    | DatabasePort
+    | PlatformDatabasePort
 
 export type DockerCleanupRunOptions = {
     /** Can only force dry-run ON; a stored dry-run is never turned off by a trigger. */
@@ -67,23 +66,23 @@ export type DockerCleanupShape = {
     readonly getPolicy: () => Effect.Effect<
         DockerCleanupPolicy,
         never,
-        DockerCleanupPolicyStore | RuntimeDb | RuntimeDatabasePort
+        DockerCleanupPolicyStore | PlatformDatabasePort
     >
     readonly updatePolicy: (
         policy: DockerCleanupPolicy,
         actorId: string | null
     ) => Effect.Effect<
         DockerCleanupPolicy,
-        DbError,
-        DockerCleanupPolicyStore | RuntimeDb | RuntimeDatabasePort
+        StorageFailure,
+        DockerCleanupPolicyStore | PlatformDatabasePort
     >
     readonly status: () => Effect.Effect<
         DockerCleanupStatus,
         never,
         | DockerCleanupPolicyStore
         | DockerCleanupRunsStore
-        | RuntimeDb
-        | RuntimeDatabasePort
+        | DatabasePort
+        | PlatformDatabasePort
     >
     readonly run: (
         trigger: DockerCleanupTrigger,
@@ -104,14 +103,14 @@ export type DockerCleanupShape = {
     ) => Effect.Effect<
         DockerCleanupRun[],
         never,
-        DockerCleanupRunsStore | RuntimeDb | RuntimeDatabasePort
+        DockerCleanupRunsStore | DatabasePort
     >
     readonly getRun: (
         id: string
     ) => Effect.Effect<
         DockerCleanupRun | null,
         never,
-        DockerCleanupRunsStore | RuntimeDb | RuntimeDatabasePort
+        DockerCleanupRunsStore | DatabasePort
     >
 }
 
@@ -355,7 +354,7 @@ export class DockerCleanup extends Context.Service<
                 yield* runsStore
                     .finish(finished)
                     .pipe(
-                        Effect.catch((error: DbError) =>
+                        Effect.catch((error: StorageFailure) =>
                             Effect.logWarning(
                                 `Docker cleanup finished but its history row could not be updated: ${describe(error)}`
                             )

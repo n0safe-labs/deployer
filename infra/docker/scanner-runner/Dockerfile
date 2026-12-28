@@ -5,24 +5,23 @@
 # stops itself so Docker AutoRemove can clean it up.
 # =============================================================================
 
-FROM ubuntu:24.04 AS base
+ARG ALPINE_VERSION=3.22
+FROM alpine:${ALPINE_VERSION} AS base
 
 LABEL org.opencontainers.image.title="Deployer Scanner Runner"
 LABEL org.opencontainers.image.description="Shared scanner container for Trivy, Grype, and Dive"
 LABEL org.opencontainers.image.source="https://github.com/N0SAFE/deployer"
 
-# Prevent tzdata interactive prompt
-ENV DEBIAN_FRONTEND=noninteractive
-
 # ---------------------------------------------------------------------------
-# Install system dependencies
+# Install system dependencies (Alpine + busybox keeps the image far smaller than Ubuntu; the wrapper scripts
+# need bash, curl is used by the upstream installers, jq by the callers).
 # ---------------------------------------------------------------------------
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apk add --no-cache \
+    bash \
     ca-certificates \
     curl \
-    cron \
     jq \
-    && rm -rf /var/lib/apt/lists/*
+    tzdata
 
 # ---------------------------------------------------------------------------
 # Install Trivy
@@ -79,14 +78,11 @@ COPY scripts/idle-monitor.sh    /usr/local/bin/idle-monitor
 RUN chmod +x /usr/local/bin/scanner-entrypoint /usr/local/bin/idle-monitor
 
 # ---------------------------------------------------------------------------
-# Create activity tracking file and set up cron for idle checking
+# Create activity tracking file for idle checking (the entrypoint runs the idle
+# monitor every minute with a busybox sleep loop — no cron daemon needed).
 # ---------------------------------------------------------------------------
 RUN mkdir -p /var/run/scanner /var/log/scanner
 RUN touch /var/run/scanner/last-activity /var/log/scanner/idle-cron.log
-
-# Cron job: check every minute if container has been idle too long
-RUN echo "* * * * * /usr/local/bin/idle-monitor >> /var/log/scanner/idle-cron.log 2>&1" \
-    | crontab -
 
 # ---------------------------------------------------------------------------
 # Container metadata

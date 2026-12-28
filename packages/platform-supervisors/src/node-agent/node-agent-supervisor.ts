@@ -30,6 +30,9 @@ import {
 } from '@deployer/supervision'
 
 import {
+    describeDockerFailure,
+    isDockerNotFound,
+    sanitizeFailureCause,
     SupervisedResourceMissing,
     SupervisedResourceUnavailable,
 } from '../errors'
@@ -126,7 +129,7 @@ export function makeNodeAgentSwarmSupervisor({
                 Effect.catch((error) =>
                     Effect.sync(() => {
                         logger.warn(
-                            `Could not read the host ${NODE_AGENT_CONTAINER_NAME} container (${error instanceof Error ? error.message : String(error)}) — it is left as it is`
+                            `Could not read the host ${NODE_AGENT_CONTAINER_NAME} container (${sanitizeFailureCause(error)}) — it is left as it is`
                         )
                         return null
                     })
@@ -157,7 +160,7 @@ export function makeNodeAgentSwarmSupervisor({
                   Effect.catch((error) =>
                       Effect.sync(() => {
                           logger.warn(
-                              `Host ${NODE_AGENT_CONTAINER_NAME} container not stopped (${error instanceof Error ? error.message : String(error)}) — it and the swarm task would fight for the node's port`
+                              `Host ${NODE_AGENT_CONTAINER_NAME} container not stopped (${sanitizeFailureCause(error)}) — it and the swarm task would fight for the node's port`
                           )
                       })
                   )
@@ -180,7 +183,7 @@ export function makeNodeAgentSwarmSupervisor({
                   Effect.catch((error) =>
                       Effect.sync(() => {
                           logger.warn(
-                              `Host ${NODE_AGENT_CONTAINER_NAME} container not restarted (${error instanceof Error ? error.message : String(error)})`
+                              `Host ${NODE_AGENT_CONTAINER_NAME} container not restarted (${sanitizeFailureCause(error)})`
                           )
                       })
                   )
@@ -203,13 +206,13 @@ export function makeNodeAgentSwarmSupervisor({
                   Effect.catch((error) =>
                       Effect.sync(() => {
                           logger.warn(
-                              `Host mesh agent container not removed (${error instanceof Error ? error.message : String(error)}) — it is stopped, so it no longer competes`
+                              `Host mesh agent container not removed (${sanitizeFailureCause(error)}) — it is stopped, so it no longer competes`
                           )
                       })
                   )
               )
 
-    /** This node's task state, or null when the service has no task here (or cannot be listed). */
+    /** This node's task state, or null when the service has no task here; only not-found is absent, other engine failures propagate. */
     const localTask = (
         serviceName: string
     ): Effect.Effect<LocalTask | null, DockerError> =>
@@ -217,10 +220,14 @@ export function makeNodeAgentSwarmSupervisor({
             const service = yield* engine.swarmServices.inspect(serviceName)
             const tasks = yield* engine.swarmServices
                 .listTasks(serviceName)
-                .pipe(Effect.orElseSucceed(() => []))
+                .pipe(
+                    Effect.catchTag('DockerNotFound', () =>
+                        Effect.succeed([])
+                    )
+                )
             const selfNodeId = yield* engine.swarmCluster.info().pipe(
                 Effect.map((info) => (info.NodeID === '' ? null : info.NodeID)),
-                Effect.orElseSucceed(() => null)
+                Effect.catchTag('DockerNotFound', () => Effect.succeed(null))
             )
             const local =
                 selfNodeId === null
@@ -229,7 +236,7 @@ export function makeNodeAgentSwarmSupervisor({
             return local === undefined
                 ? null
                 : { serviceId: service.ID ?? null, state: local.Status.State }
-        }).pipe(Effect.orElseSucceed(() => null))
+        }).pipe(Effect.catchTag('DockerNotFound', () => Effect.succeed(null)))
 
     /**
      * Wait until THIS node's task runs — the supervisor's own definition of healthy, and the same one `probe`
@@ -308,6 +315,8 @@ export function makeNodeAgentSwarmSupervisor({
         )
     })
 
+    let lastProbeFailure: string | null = null
+
     /** Health: THIS node's task runs. */
     const probe: Effect.Effect<
         ProbeResult<NodeAgentSwarmSupervisorPayload>,
@@ -315,7 +324,34 @@ export function makeNodeAgentSwarmSupervisor({
     > = Effect.gen(function* () {
         const startedAt = Date.now()
         const serviceName = config.serviceName()
-        const task = yield* localTask(serviceName)
+        const observed = yield* localTask(serviceName).pipe(
+            Effect.map((task) => ({ task, failure: null as string | null })),
+            Effect.catch((error) =>
+                Effect.gen(function* () {
+                    if (isDockerNotFound(error))
+                        return { task: null, failure: null }
+                    const cause = describeDockerFailure(error)
+                    if (lastProbeFailure !== cause) {
+                        lastProbeFailure = cause
+                        yield* Effect.sync(() => {
+                            logger.warn(
+                                `mesh agent task probe failed: ${cause}`
+                            )
+                        })
+                    }
+                    return { task: null, failure: cause }
+                })
+            )
+        )
+        if (observed.failure !== null) {
+            return {
+                healthy: false,
+                detail: `mesh agent task probe failed: ${observed.failure}`,
+                payload: payload(startedAt),
+            }
+        }
+        lastProbeFailure = null
+        const task = observed.task
         const healthy = task?.state === 'running'
         return {
             healthy,

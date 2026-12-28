@@ -3,7 +3,11 @@ import { createServer, type Server } from 'node:http'
 import { Effect } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { DockerNotFound, type DockerEngineShape } from '@deployer/docker'
+import {
+    DockerNotFound,
+    DockerUnavailable,
+    type DockerEngineShape,
+} from '@deployer/docker'
 
 import {
     makeManagedWebSupervisor,
@@ -35,6 +39,27 @@ async function ingress(status: number, contentType = 'text/html') {
     return { port: (server.address() as AddressInfo).port, hosts }
 }
 
+async function dynamicIngress() {
+    let status = 404
+    let contentType = 'text/plain'
+    const hosts: string[] = []
+    const server = createServer((request, response) => {
+        hosts.push(String(request.headers.host))
+        response.writeHead(status, { 'content-type': contentType })
+        response.end('x')
+    })
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    return {
+        port: (server.address() as AddressInfo).port,
+        hosts,
+        set: (nextStatus: number, nextContentType = 'text/html') => {
+            status = nextStatus
+            contentType = nextContentType
+        },
+    }
+}
+
 type Setup = {
     flag?: boolean
     external?: boolean
@@ -44,6 +69,7 @@ type Setup = {
     mintFailures?: number
     prefix?: string
     ingressPort?: number
+    inspectError?: unknown
 }
 
 function setup(options: Setup = {}) {
@@ -66,6 +92,7 @@ function setup(options: Setup = {}) {
     const reconciled: { env: string[]; networks: unknown }[] = []
     const removed: string[] = []
     let mintFailures = options.mintFailures ?? 0
+    let inspectCalls = 0
     const mint = vi.fn(() =>
         mintFailures-- > 0
             ? Effect.fail(new Error('db down'))
@@ -96,6 +123,9 @@ function setup(options: Setup = {}) {
                     })
                 }),
             inspect: (name: string) => {
+                inspectCalls += 1
+                if (options.inspectError !== undefined)
+                    return Effect.fail(options.inspectError)
                 const found = services.get(name)
                 return found === undefined
                     ? Effect.fail(new DockerNotFound({ resource: name }))
@@ -130,12 +160,15 @@ function setup(options: Setup = {}) {
         flagEnabled: Effect.succeed(options.flag ?? true),
         appInstances: { mint, revokeManaged: Effect.suspend(revoke) },
     }
+    const logger = { warn: vi.fn(), log: vi.fn() }
     return {
-        managedWeb: makeManagedWebSupervisor({ engine, config }),
+        managedWeb: makeManagedWebSupervisor({ engine, config, logger }),
         reconciled,
         removed,
         mint,
         revoke,
+        logger,
+        inspectCalls: () => inspectCalls,
     }
 }
 
@@ -226,6 +259,26 @@ describe('managed web — convergence', () => {
             await run(managedWeb.spec.blocker ?? Effect.succeed(null))
         ).toContain('deferred until an active swarm')
     })
+
+    it('propagates and retries an engine failure while inspecting the converged service', async () => {
+        vi.useFakeTimers()
+        try {
+            const failure = new DockerUnavailable({
+                reason: 'engine unavailable',
+            })
+            const { managedWeb, inspectCalls } = setup({
+                inspectError: failure,
+            })
+            const done = run(managedWeb.spec.converge).catch(
+                (error: unknown) => error
+            )
+            await vi.advanceTimersByTimeAsync(120_000)
+            expect(await done).toMatchObject({ _tag: 'DockerUnavailable' })
+            expect(inspectCalls()).toBe(3)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
 })
 
 describe('managed web — probe', () => {
@@ -277,6 +330,55 @@ describe('managed web — probe', () => {
         })
         const probe = await run(managedWeb.spec.probe)
         expect(managedWeb.spec.warnings?.(probe, 'converged', null)).toEqual([])
+    })
+
+    it('reports an engine failure during the service probe, not missing, and warns once', async () => {
+        const failure = new DockerUnavailable({
+            reason: 'Failed to inspect service: postgres://u:supersecret@host/db password=hunter2',
+        })
+        const { managedWeb, logger } = setup({ inspectError: failure })
+
+        const first = await run(managedWeb.spec.probe)
+        const second = await run(managedWeb.spec.probe)
+
+        expect(first.healthy).toBe(false)
+        expect(first.detail).toContain('managed web service probe failed:')
+        expect(first.detail).not.toContain('missing')
+        expect(first.detail).not.toContain('supersecret')
+        expect(first.detail).not.toContain('hunter2')
+        expect(first.payload).toMatchObject({ service: null })
+        expect(second.healthy).toBe(false)
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+        const warning = String(logger.warn.mock.calls[0]?.[0])
+        expect(warning).toContain('managed web service probe failed:')
+        expect(warning).not.toContain('supersecret')
+        expect(warning).not.toContain('hunter2')
+    })
+
+    it('warns once on repeated route warnings and logs recovery when the route appears', async () => {
+        const router = await dynamicIngress()
+        const { managedWeb, logger } = setup({
+            existing: true,
+            tasks: [{ Status: { State: 'running' } }],
+            ingressPort: router.port,
+        })
+
+        await run(managedWeb.spec.probe)
+        await run(managedWeb.spec.probe)
+        expect(logger.warn).toHaveBeenCalledTimes(1)
+        expect(String(logger.warn.mock.calls[0]?.[0])).toContain(
+            'managed web route warning:'
+        )
+
+        router.set(200)
+        await run(managedWeb.spec.probe)
+        expect(logger.log).toHaveBeenCalledWith(
+            expect.stringContaining('managed web route recovered:')
+        )
+
+        router.set(404, 'text/plain')
+        await run(managedWeb.spec.probe)
+        expect(logger.warn).toHaveBeenCalledTimes(2)
     })
 })
 

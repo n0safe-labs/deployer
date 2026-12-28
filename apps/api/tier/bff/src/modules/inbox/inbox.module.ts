@@ -1,19 +1,9 @@
-import { Effect } from 'effect'
-
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
-import { ServiceClientRegistry } from '@/clients/service-registry'
-import { EventConsumerRegistry } from '@/core/modules/events/consumers/event-consumer-registry'
-import type { EventConsumerRegistryShape } from '@/core/modules/events/consumers/event-consumer-registry'
-import { EventsModule } from '@/core/modules/events/events.module'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { ServiceClientRegistry, ServiceClients } from '@deployer/shared/server'
 
 import { AttentionClientsPort } from '../attention/attention.clients.port'
 import { AttentionItemRepository } from '../attention/repositories/attention-item.repository'
-import {
-    ATTENTION_CONSUMER_NAME,
-    AttentionInboxConsumer,
-} from '../attention/services/attention-inbox/attention-inbox.consumer'
 import { AttentionInboxService } from '../attention/services/attention-inbox/attention-inbox.service'
 import { AttentionStateService } from '../attention/services/attention-state/attention-state.service'
 import { AttentionService } from '../attention/services/attention/attention.service'
@@ -28,13 +18,6 @@ import { IncidentPostmortemService } from './services/incident-postmortem/incide
 import { IncidentService } from './services/incident/incident.service'
 
 import type { AttentionItemRepositoryShape } from '../attention/repositories/attention-item.repository'
-import type { AttentionInboxConsumerShape } from '../attention/services/attention-inbox/attention-inbox.consumer'
-import type { Context } from 'effect'
-
-/** The registration handle; the provider exists to run at boot, not to be injected. */
-const attentionInboxConsumerRegistration = Symbol(
-    'bff/AttentionInboxConsumerRegistration'
-)
 
 /**
  * Inbox: the operations inbox, the incident ledger and approval decisions.
@@ -45,19 +28,12 @@ const attentionInboxConsumerRegistration = Symbol(
  * rows and the outbox consumer; the Board still reads the legacy shape, which now stores its
  * state in the same table, so the two screens cannot disagree about seen/snooze/dismiss.
  *
- * ── WHY `EventsModule` IS IMPORTED EXPLICITLY ──────────────────────────────
- * The registry is global in the running app (the reachability graph already pulls it in), but
- * a module that registers a consumer must be assemblable on its own. Naming the import states
- * the dependency instead of relying on a sibling's graph, and Nest deduplicates the module.
- *
- * ── WHY THE CONSUMER REGISTRATION IS A PROVIDER ────────────────────────────
- * Nest builds providers at bootstrap, which is the only point early enough: a consumer that
- * registered on the first request would miss every event dispatched before it. The factory
- * binds the repository into `handle`, so the consumer yields the same instance the screens use.
+ * `ServiceClients` and `PlatformSecret` are extra context keys because the incident
+ * repository signs a system-actor claim and asks identity to append incident audit rows.
+ * Outbox consumption lives in identity with the `attention_items` table it writes.
  */
 export class InboxModule extends createModuleContext(
     {
-        imports: [EventsModule],
         controllers: [
             InboxController,
             IncidentController,
@@ -81,45 +57,6 @@ export class InboxModule extends createModuleContext(
                 provide: AttentionInboxService,
                 useClass: AttentionInboxService.live,
             },
-            {
-                provide: AttentionInboxConsumer,
-                useClass: AttentionInboxConsumer.live,
-            },
-            {
-                provide: attentionInboxConsumerRegistration,
-                useFactory: (
-                    consumer: AttentionInboxConsumerShape,
-                    repository: AttentionItemRepositoryShape,
-                    consumers: EventConsumerRegistryShape,
-                    database: Context.Service.Shape<typeof DatabasePort>
-                ) => {
-                    Effect.runSync(
-                        consumers.register({
-                            name: ATTENTION_CONSUMER_NAME,
-                            handle: (event) =>
-                                consumer
-                                    .handle(event)
-                                    .pipe(
-                                        Effect.provideService(
-                                            AttentionItemRepository,
-                                            repository
-                                        ),
-                                        Effect.provideService(
-                                            DatabasePort,
-                                            database
-                                        )
-                                    ),
-                        })
-                    )
-                    return { name: ATTENTION_CONSUMER_NAME }
-                },
-                inject: [
-                    AttentionInboxConsumer,
-                    AttentionItemRepository,
-                    EventConsumerRegistry,
-                    DatabasePort,
-                ],
-            },
             { provide: InboxService, useClass: InboxService.live },
             { provide: IncidentRepository, useClass: IncidentRepository.live },
             { provide: IncidentService, useClass: IncidentService.live },
@@ -140,5 +77,6 @@ export class InboxModule extends createModuleContext(
             IncidentPostmortemService,
         ],
     },
-    DatabasePort
+    ServiceClients,
+    PlatformSecret
 ) {}

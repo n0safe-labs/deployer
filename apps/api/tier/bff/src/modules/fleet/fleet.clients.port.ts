@@ -1,17 +1,17 @@
 import { Context } from 'effect'
 
-import type { ServiceClientRegistry } from '@/clients/service-registry'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 /**
  * The typed clients the Fleet screens fan out to (`fleet` and `runtime`), as one Effect key.
  *
  * `ServiceClientRegistry` is a `@Global()` Nest provider, not a `Context.Service`, so a procedure
- * cannot `yield*` it. The port names the one member used (`effectFor`) and the module binds it to
+ * cannot `yield*` it. The port names the one member used (`bindEffect`) and the module binds it to
  * the ONE registry with `useExisting`, exactly like `AttentionClientsPort`.
  */
 export class FleetClientsPort extends Context.Service<
     FleetClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/FleetClientsPort') {}
 
 /**
@@ -25,5 +25,5 @@ export class FleetClientsPort extends Context.Service<
  */
 export class ScanClientsPort extends Context.Service<
     ScanClientsPort,
-    Pick<ServiceClientRegistry, 'effectFor'>
+    Pick<ServiceClientRegistry, 'bindEffect'>
 >()('bff/ScanClientsPort') {}

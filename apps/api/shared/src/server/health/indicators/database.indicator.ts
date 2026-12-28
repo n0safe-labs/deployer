@@ -3,7 +3,11 @@ import { Context, Effect } from 'effect'
 import { indicatorFor, type HealthIndicatorShape } from './indicator-result'
 
 import type { IndicatorResult } from '../types'
-import type { Pool } from 'pg'
+
+/** The full PgClient service shape (`PgClient` + `SqlClient`). */
+type PgClientShape = Context.Service.Shape<
+    typeof import('@effect/sql-pg/PgClient').PgClient
+>
 
 /**
  * The Postgres check — a REAL round trip, not a presence test.
@@ -24,11 +28,11 @@ import type { Pool } from 'pg'
  * which renders as `{ database: { status: "down", message } }` — the shape a
  * client already understands.
  *
- * ── THE POOL, NOT THE CONNECTION ────────────────────────────────────────────
- * `GLOBAL_DATABASE_CONNECTION` is the DRIZZLE handle (a query builder) and
- * `GLOBAL_DATABASE_POOL` is the raw `pg.Pool`. This check issues a bare
- * `SELECT version()`, which only the pool can do — so the module passes the
- * pool into the constructor (it may be absent, which is reported, not thrown).
+ * ── THE CLIENT, NOT THE DRIZZLE HANDLE ──────────────────────────────────────
+ * `GLOBAL_DATABASE_CONNECTION` is the Effect DRIZZLE handle (a query builder) and
+ * `GLOBAL_DATABASE_POOL` is the Effect `PgClient`. This check issues a bare
+ * `SELECT version()`, which the client exposes directly — so the module passes
+ * the client into the constructor (it may be absent, which is reported, not thrown).
  */
 export class DatabaseHealthIndicator extends Context.Service<
     DatabaseHealthIndicator,
@@ -38,17 +42,17 @@ export class DatabaseHealthIndicator extends Context.Service<
     static readonly NAME = 'database'
 
     static readonly live = class DatabaseHealthIndicatorImpl implements HealthIndicatorShape {
-        constructor(private readonly pool?: Pool | null | undefined) {}
+        constructor(private readonly client?: PgClientShape | null | undefined) {}
 
         check(): Effect.Effect<IndicatorResult> {
             const name = DatabaseHealthIndicator.NAME
-            const pool = this.pool
+            const client = this.client
             return Effect.gen(function* () {
                 const check = indicatorFor(name)
 
-                // `@Optional()` used to yield `undefined` (not `null`) when no pool was bound — both must be
+                // `@Optional()` used to yield `undefined` (not `null`) when no client was bound — both must be
                 // rejected, or the check would report a TypeError instead of the actionable cause.
-                if (pool === undefined || pool === null) {
+                if (client === undefined || client === null) {
                     return check.down({
                         message: 'no database pool is bound to this service',
                         hint: "declare DatabaseModule in the service's root module",
@@ -57,13 +61,7 @@ export class DatabaseHealthIndicator extends Context.Service<
 
                 const started = Date.now()
                 const outcome = yield* Effect.result(
-                    Effect.tryPromise({
-                        try: () =>
-                            pool.query<
-                                { version: string } & Record<string, unknown>
-                            >('SELECT version() AS version'),
-                        catch: (error) => error,
-                    })
+                    client.queryTextValues('SELECT version() AS version')
                 )
 
                 if (outcome._tag === 'Failure') {
@@ -79,7 +77,7 @@ export class DatabaseHealthIndicator extends Context.Service<
                     })
                 }
 
-                const version = outcome.success.rows[0]?.version
+                const version = outcome.success.values[0]?.[0]
 
                 // The server banner is long ("PostgreSQL 16.4 (Debian …) on x86_64…");
                 // the product + version is the useful part.

@@ -10,6 +10,7 @@ import { BootstrapIngressService } from '@/modules/setup-ingress/services/bootst
 import { SetupIngressModule } from '@/modules/setup-ingress/setup-ingress.module'
 import { InstallJobService } from '@/modules/setup-install/install-job/install-job.service'
 import { SetupInstallModule } from '@/modules/setup-install/setup-install.module'
+import { ServiceDatabaseProvisioner } from '@/modules/service-release/service-database'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 import { SetupGateService } from '@/modules/setup-wizard/setup-gate/setup-gate.service'
@@ -36,10 +37,12 @@ import { IngressHandoverService } from './services/ingress-handover/ingress-hand
  *                                 over, then sequences the rest in the order plan
  *                                 §9.3 requires, as a retry-safe RxJS pipeline.
  *
- * ── PROVISIONING IS NOT THIS APP'S JOB ──────────────────────────────────────
+ * ── LOCAL PROVISIONING IS IN-PROCESS ─────────────────────────────────────────
  * The orchestrator owns Docker/swarm: its phase runner schedules the tier once the
- * handover has advanced the phase. Setup performs no Docker work; it calls the
- * boot authority in-process and watches the API it points the ingress at.
+ * handover has advanced the phase. A local install provisions its databases and
+ * first admin in-process (`InstallJobService` + `ServiceDatabaseProvisioner`)
+ * before releasing the tier; remote joins and restarts still deliver their
+ * trigger to the API.
  *
  * ── WHY IT IMPORTS `SetupHealthModule`, NOT `SetupClusterModule` ─────────────
  * The handover is TRIGGERED BY the gate opening — a phase EDGE on
@@ -75,7 +78,7 @@ export class HandoverModule extends createModuleContext({
         SetupIngressModule,
         SetupProgressModule,
         WizardModule,
-        // The one-shot install job (`ORCHESTRATOR_RUNS_INSTALL`); inert when off.
+        // In-process local install provisioning (InstallJobService).
         SetupInstallModule,
         // The handover calls `SetupCompletionService` and `OrchestratorService`
         // directly: both live in this process now.
@@ -119,6 +122,7 @@ export class HandoverModule extends createModuleContext({
                 OrchestratorService,
                 SetupCompletionService,
                 InstallJobService,
+                ServiceDatabaseProvisioner,
             ],
         },
         serviceLifecycle(HandoverOrchestratorService),

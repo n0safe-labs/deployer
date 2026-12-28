@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -9,14 +10,14 @@ import {
 import type { GlobalDatabase as Database } from '../../modules/database/services/global-database.service'
 
 /**
- * Drizzle's chain is only used for its shape here: each terminal await resolves to the
+ * Drizzle's chain is only used for its shape here: each terminal Effect resolves to the
  * rows the test supplies, while `limit`/`offset` are captured to prove what would have
  * been interpolated into SQL.
  */
 function fakeDatabase(rows: unknown[] = []) {
     const captured: { limit?: number; offset?: number } = {}
 
-    const chain = {
+    const chain = Object.assign(Effect.succeed(rows), {
         $dynamic: () => chain,
         from: () => chain,
         where: () => chain,
@@ -29,11 +30,7 @@ function fakeDatabase(rows: unknown[] = []) {
             captured.offset = offset
             return chain
         },
-        then: <T>(
-            onFulfilled?: ((value: unknown[]) => T) | null,
-            onRejected?: ((reason: unknown) => T) | null
-        ) => Promise.resolve(rows).then(onFulfilled, onRejected),
-    }
+    })
 
     return {
         db: { select: () => chain } as unknown as Database,
@@ -41,15 +38,29 @@ function fakeDatabase(rows: unknown[] = []) {
     }
 }
 
+function executeEffect(
+    pagination: PaginationInput,
+    rows: unknown[] = []
+) {
+    const { db, captured } = fakeDatabase(rows)
+    const effect = listBuilder(null)
+        .pagination(pagination)
+        .execute(db, {} as never)
+    return { effect, captured }
+}
+
 async function execute(
     pagination: PaginationInput,
     rows: unknown[] = []
 ): Promise<{ meta: unknown; captured: { limit?: number; offset?: number } }> {
-    const { db, captured } = fakeDatabase(rows)
-    const result = await listBuilder(null)
-        .pagination(pagination)
-        .execute(db, {} as never)
+    const { effect, captured } = executeEffect(pagination, rows)
+    const result = await Effect.runPromise(effect)
     return { meta: result.meta, captured }
+}
+
+async function failureOf(pagination: PaginationInput) {
+    const { effect } = executeEffect(pagination)
+    return Effect.runPromise(Effect.flip(effect))
 }
 
 describe('listBuilder filter targets', () => {
@@ -66,7 +77,9 @@ describe('listBuilder filter targets', () => {
 
 describe('listBuilder pagination validation', () => {
     it('rejects a negative offset with a typed 400 instead of a Postgres 2201X', async () => {
-        await expect(execute({ limit: 10, offset: -1 })).rejects.toMatchObject({
+        await expect(
+            failureOf({ limit: 10, offset: -1 })
+        ).resolves.toMatchObject({
             code: 'BAD_REQUEST',
             httpStatus: 400,
         })
@@ -75,7 +88,9 @@ describe('listBuilder pagination validation', () => {
     it.each([0, -5, Number.NaN, Number.POSITIVE_INFINITY, 1.5])(
         'rejects an invalid limit (%s) with a typed 400',
         async (limit) => {
-            await expect(execute({ limit, offset: 0 })).rejects.toMatchObject({
+            await expect(
+                failureOf({ limit, offset: 0 })
+            ).resolves.toMatchObject({
                 code: 'BAD_REQUEST',
                 httpStatus: 400,
             })
@@ -85,7 +100,9 @@ describe('listBuilder pagination validation', () => {
     it.each([0, -1, Number.NaN, 2.5])(
         'rejects an invalid page (%s) with a typed 400',
         async (page) => {
-            await expect(execute({ limit: 10, page })).rejects.toMatchObject({
+            await expect(
+                failureOf({ limit: 10, page })
+            ).resolves.toMatchObject({
                 code: 'BAD_REQUEST',
                 httpStatus: 400,
             })
@@ -94,8 +111,8 @@ describe('listBuilder pagination validation', () => {
 
     it('rejects a negative pageSize with a typed 400', async () => {
         await expect(
-            execute({ limit: 10, page: 2, pageSize: -20 })
-        ).rejects.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
+            failureOf({ limit: 10, page: 2, pageSize: -20 })
+        ).resolves.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
     })
 
     it('clamps an oversized limit to the configured maximum', async () => {

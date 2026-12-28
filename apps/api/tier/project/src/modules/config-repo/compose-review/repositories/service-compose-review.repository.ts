@@ -6,10 +6,12 @@ import {
     serviceComposeReviews,
     type ServiceComposeReviewRow,
 } from '@deployer/schema/global/project/service-compose-review'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { attempt, type AttemptFailure } from '@/modules/project/project-effects'
+import type { AttemptFailure } from '@/modules/project/project-effects'
+import { ProjectInfraFailure } from '@/modules/project/project.failures'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { projectStorage } from '@project/core/database/project-db'
 
 import type {
     ComposeReviewRowFacts,
@@ -140,9 +142,8 @@ export class ServiceComposeReviewRepository extends Context.Service<
             serviceId: string
         ): ReturnType<ServiceComposeReviewRepositoryShape['serviceFacts']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [row] = await db
+                const [row] = yield* projectStorage((db) =>
+                    db
                         .select({
                             projectId: services.projectId,
                             builderId: services.builderId,
@@ -151,18 +152,18 @@ export class ServiceComposeReviewRepository extends Context.Service<
                         .from(services)
                         .where(eq(services.id, serviceId))
                         .limit(1)
-                    if (row === undefined) return null
-                    return {
-                        projectId: row.projectId,
-                        builderId: row.builderId,
-                        builderConfig:
-                            row.builderConfig !== null &&
-                            typeof row.builderConfig === 'object' &&
-                            !Array.isArray(row.builderConfig)
-                                ? row.builderConfig
-                                : null,
-                    } satisfies ComposeReviewServiceFacts
-                })
+                )
+                if (row === undefined) return null
+                return {
+                    projectId: row.projectId,
+                    builderId: row.builderId,
+                    builderConfig:
+                        row.builderConfig !== null &&
+                        typeof row.builderConfig === 'object' &&
+                        !Array.isArray(row.builderConfig)
+                            ? row.builderConfig
+                            : null,
+                } satisfies ComposeReviewServiceFacts
             })
         }
 
@@ -170,15 +171,14 @@ export class ServiceComposeReviewRepository extends Context.Service<
             serviceId: string
         ): ReturnType<ServiceComposeReviewRepositoryShape['read']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [row] = await db
+                const [row] = yield* projectStorage((db) =>
+                    db
                         .select()
                         .from(serviceComposeReviews)
                         .where(eq(serviceComposeReviews.serviceId, serviceId))
                         .limit(1)
-                    return row === undefined ? null : recordOf(row)
-                })
+                )
+                return row === undefined ? null : recordOf(row)
             })
         }
 
@@ -187,10 +187,9 @@ export class ServiceComposeReviewRepository extends Context.Service<
             write: ComposeReviewPlanWrite
         ): ReturnType<ServiceComposeReviewRepositoryShape['upsertPlan']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const now = new Date(write.checkedAt)
-                    const [row] = await db
+                const now = new Date(write.checkedAt)
+                const [row] = yield* projectStorage((db) =>
+                    db
                         .update(serviceComposeReviews)
                         .set({
                             provider: write.source.provider,
@@ -211,13 +210,17 @@ export class ServiceComposeReviewRepository extends Context.Service<
                         })
                         .where(eq(serviceComposeReviews.serviceId, serviceId))
                         .returning()
-                    if (row === undefined) {
-                        throw new Error(
-                            `compose review row for service '${serviceId}' disappeared during a plan`
-                        )
-                    }
-                    return recordOf(row)
-                })
+                )
+                if (row === undefined) {
+                    return yield* Effect.fail(
+                        new ProjectInfraFailure({
+                            cause: new Error(
+                                `compose review row for service '${serviceId}' disappeared during a plan`
+                            ),
+                        })
+                    )
+                }
+                return recordOf(row)
             })
         }
 
@@ -226,10 +229,9 @@ export class ServiceComposeReviewRepository extends Context.Service<
             write: ComposeReviewCheckedWrite
         ): ReturnType<ServiceComposeReviewRepositoryShape['setChecked']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const now = new Date(write.checkedAt)
-                    const [row] = await db
+                const now = new Date(write.checkedAt)
+                const [row] = yield* projectStorage((db) =>
+                    db
                         .update(serviceComposeReviews)
                         .set({
                             provider: write.source.provider,
@@ -250,13 +252,17 @@ export class ServiceComposeReviewRepository extends Context.Service<
                         })
                         .where(eq(serviceComposeReviews.serviceId, serviceId))
                         .returning()
-                    if (row === undefined) {
-                        throw new Error(
-                            `compose review row for service '${serviceId}' disappeared during a check`
-                        )
-                    }
-                    return recordOf(row)
-                })
+                )
+                if (row === undefined) {
+                    return yield* Effect.fail(
+                        new ProjectInfraFailure({
+                            cause: new Error(
+                                `compose review row for service '${serviceId}' disappeared during a check`
+                            ),
+                        })
+                    )
+                }
+                return recordOf(row)
             })
         }
 
@@ -266,11 +272,10 @@ export class ServiceComposeReviewRepository extends Context.Service<
             write: ComposeReviewBaselineWrite
         ): ReturnType<ServiceComposeReviewRepositoryShape['applyBaseline']> {
             return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const now = new Date(write.at)
-                    if (expectedVersion === 0) {
-                        const [inserted] = await db
+                const now = new Date(write.at)
+                if (expectedVersion === 0) {
+                    const [inserted] = yield* projectStorage((db) =>
+                        db
                             .insert(serviceComposeReviews)
                             .values({
                                 serviceId,
@@ -293,11 +298,13 @@ export class ServiceComposeReviewRepository extends Context.Service<
                                 target: serviceComposeReviews.serviceId,
                             })
                             .returning()
-                        return inserted === undefined
-                            ? null
-                            : recordOf(inserted)
-                    }
-                    const [row] = await db
+                    )
+                    return inserted === undefined
+                        ? null
+                        : recordOf(inserted)
+                }
+                const [row] = yield* projectStorage((db) =>
+                    db
                         .update(serviceComposeReviews)
                         .set({
                             provider: write.source.provider,
@@ -330,8 +337,8 @@ export class ServiceComposeReviewRepository extends Context.Service<
                             )
                         )
                         .returning()
-                    return row === undefined ? null : recordOf(row)
-                })
+                )
+                return row === undefined ? null : recordOf(row)
             })
         }
     }

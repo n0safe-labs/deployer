@@ -25,6 +25,14 @@ export interface OrchestratorStatus {
  */
 export type FetchLike = FetchCall
 
+export type GateLogLevel = 'info' | 'warn'
+
+export type GateLog = (
+    level: GateLogLevel,
+    message: string,
+    fields: Record<string, unknown>
+) => void
+
 export interface WaitForGateOptions {
     /** Where the orchestrator answers, e.g. `http://svc-orchestrator:3100`. */
     readonly baseUrl: string
@@ -35,6 +43,12 @@ export interface WaitForGateOptions {
     readonly intervalMs?: number
     readonly fetchImpl?: FetchLike
     readonly signal?: AbortSignal
+    /** Optional logger callback; callers such as the BFF bind their app/boot context here. */
+    readonly log?: GateLog
+    /** Test seams: override the timer/clock and jitter source. */
+    readonly sleepImpl?: (ms: number, signal?: AbortSignal) => Promise<void>
+    readonly now?: () => number
+    readonly random?: () => number
 }
 
 /** The gate never opened; the message names the last reason the orchestrator gave. */
@@ -95,30 +109,76 @@ async function readGate(options: WaitForGateOptions): Promise<GateResponse> {
  * platform allows it to serve" are different states. Polling (not a long request)
  * keeps the orchestrator stateless and makes a restart of either side harmless.
  */
+/** Backoff starts at `intervalMs` and doubles up to this ceiling. */
+const GATE_MAX_BACKOFF_MS = 5_000
+/** Repeated identical denials are summarized at most this often. */
+const GATE_PERIODIC_LOG_MS = 30_000
+
+function jitter(ms: number, random: () => number): number {
+    const factor = 0.8 + random() * 0.4
+    return Math.max(1, Math.round(ms * factor))
+}
+
 export async function waitForGate(
     options: WaitForGateOptions
 ): Promise<GateResponse> {
     const timeoutMs = options.timeoutMs ?? 120_000
-    const intervalMs = options.intervalMs ?? 500
-    let deadline = Date.now() + timeoutMs
+    const intervalMs = Math.max(1, options.intervalMs ?? 500)
+    const now = options.now ?? (() => Date.now())
+    const random = options.random ?? Math.random
+    const sleepFor = options.sleepImpl ?? sleep
+    const log = options.log ?? (() => undefined)
+    const startedAt = now()
+    let deadline = startedAt + timeoutMs
     let reason = 'the orchestrator did not answer'
     let code: GateDenialCode | undefined
+    let attempts = 0
+    let backoffMs = intervalMs
+    const maxBackoffMs = Math.max(GATE_MAX_BACKOFF_MS, intervalMs)
+    let lastDenialKey: string | undefined
+    let lastWaitLogAt = startedAt
+    let deferredIndefinitely = false
+    let phase: Phase | undefined
 
-    while (Date.now() < deadline) {
+    log('info', 'gate wait started', {
+        service: options.service,
+        baseUrl: options.baseUrl,
+        timeoutMs,
+        intervalMs,
+    })
+
+    while (now() < deadline) {
+        attempts += 1
+        phase = undefined
+        let denialKey: string | undefined
+        let probeError = false
         try {
             const decision = await readGate(options)
-            if (decision.allowed) return decision
+            if (decision.allowed) {
+                log('info', 'gate released', {
+                    service: options.service,
+                    phase: decision.phase,
+                    attempts,
+                    waitedMs: now() - startedAt,
+                })
+                return decision
+            }
             reason = decision.reason ?? `phase ${decision.phase}`
             code = decision.code
+            phase = decision.phase
+            denialKey = `denied:${code ?? ''}:${decision.phase}:${reason}`
             // Terminal, not transient: the node is configured, so waiting only
             // delays the caller's clean exit by the whole timeout.
-            if (code === 'already-configured') {
-                throw new GateTimeoutError(options.service, reason, code)
-            }
-            // An unknown resource is not a phase that can pass: the orchestrator answers the same thing
-            // forever, so waiting turns a configuration bug (a typo, a resource removed from RANK_OF)
-            // into a hang that looks like a slow boot.
-            if (code === 'unknown-resource') {
+            const terminal = code === 'already-configured' || code === 'unknown-resource'
+            if (terminal) {
+                log('info', 'gate wait denied', {
+                    service: options.service,
+                    attempt: attempts,
+                    phase,
+                    code,
+                    reason,
+                    terminal: true,
+                })
                 throw new GateTimeoutError(options.service, reason, code)
             }
             // The gate is closed because the OPERATOR has not acted yet
@@ -126,6 +186,16 @@ export async function waitForGate(
             // exits here crash-loops for the whole wizard; it must wait for the
             // decision instead. Only infrastructure failures keep the deadline.
             if (code === 'not-yet' || code === 'unconfigured') {
+                if (!deferredIndefinitely) {
+                    deferredIndefinitely = true
+                    log('warn', 'gate wait deferring indefinitely', {
+                        service: options.service,
+                        attempts,
+                        phase,
+                        code,
+                        reason,
+                    })
+                }
                 deadline = Number.POSITIVE_INFINITY
             }
         } catch (error) {
@@ -133,12 +203,41 @@ export async function waitForGate(
             // An aborted wait is over. The deadline is lifted while the wizard is pending, so retrying a
             // fetch that rejects on the aborted signal would spin at full CPU forever.
             if (options.signal?.aborted) throw error
+            probeError = true
             reason = error instanceof Error ? error.message : String(error)
+            denialKey = `error:${reason}`
         }
-        if (Date.now() + intervalMs >= deadline) break
-        await sleep(intervalMs, options.signal)
+
+        const delay = jitter(Math.min(backoffMs, maxBackoffMs), random)
+        backoffMs = Math.min(backoffMs * 2, maxBackoffMs)
+        const fields = {
+            service: options.service,
+            attempt: attempts,
+            ...(phase === undefined ? {} : { phase }),
+            ...(code === undefined ? {} : { code }),
+            reason,
+            nextRetryMs: delay,
+        }
+        if (denialKey !== lastDenialKey) {
+            log(probeError ? 'warn' : 'info', 'gate wait denied', fields)
+            lastDenialKey = denialKey
+            lastWaitLogAt = now()
+        } else if (now() - lastWaitLogAt >= GATE_PERIODIC_LOG_MS) {
+            log('info', 'gate wait still waiting', fields)
+            lastWaitLogAt = now()
+        }
+        if (now() + delay >= deadline) break
+        await sleepFor(delay, options.signal)
     }
 
+    log('warn', 'gate wait timed out', {
+        service: options.service,
+        attempts,
+        waitedMs: now() - startedAt,
+        phase,
+        code,
+        reason,
+    })
     throw new GateTimeoutError(options.service, reason, code)
 }
 

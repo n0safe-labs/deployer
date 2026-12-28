@@ -2,9 +2,13 @@ import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DeploymentQueueJobType } from '@deployer/contracts-entities'
-import type { DbError, DbShape } from '@deployer/effect-infra'
 import { deploymentJobs } from '@deployer/schema/global/runtime/deployment-job'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    databaseTransaction,
+    storage,
+    type DatabaseShape,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { RuntimeConflict } from '../../../../core/runtime.errors'
 
@@ -107,27 +111,33 @@ export type DeploymentJobExpireInput = {
 export type DeploymentJobLedgerShape = {
     readonly claim: (
         input: DeploymentJobClaimInput
-    ) => Effect.Effect<DeploymentJobAttempt, DbError>
+    ) => Effect.Effect<DeploymentJobAttempt, StorageFailure>
     readonly heartbeat: (
         input: DeploymentJobHeartbeatLedgerInput
-    ) => Effect.Effect<DeploymentJobAttempt | null, DbError>
+    ) => Effect.Effect<DeploymentJobAttempt | null, StorageFailure>
     readonly complete: (
         input: DeploymentJobCompleteLedgerInput
-    ) => Effect.Effect<DeploymentJobAttempt, DbError | DeploymentJobConflict>
+    ) => Effect.Effect<
+        DeploymentJobAttempt,
+        StorageFailure | DeploymentJobConflict
+    >
     readonly fail: (
         input: DeploymentJobFailLedgerInput
-    ) => Effect.Effect<DeploymentJobAttempt, DbError | DeploymentJobConflict>
+    ) => Effect.Effect<
+        DeploymentJobAttempt,
+        StorageFailure | DeploymentJobConflict
+    >
     /** Closes every live attempt of the named queue job or deployment; returns how many. */
     readonly cancel: (
         input: DeploymentJobCancelInput
-    ) => Effect.Effect<number, DbError>
+    ) => Effect.Effect<number, StorageFailure>
     /** Closes every live attempt whose lease lapsed at `at`; returns how many. */
     readonly expire: (
         input: DeploymentJobExpireInput
-    ) => Effect.Effect<number, DbError>
+    ) => Effect.Effect<number, StorageFailure>
     readonly listForDeployment: (
         deploymentId: string
-    ) => Effect.Effect<DeploymentJobAttempt[], DbError>
+    ) => Effect.Effect<DeploymentJobAttempt[], StorageFailure>
 }
 
 /**
@@ -222,24 +232,22 @@ const attemptKeyOf = (input: DeploymentJobClaimInput): string =>
  * The durable attempt ledger over the runtime's database handle.
  *
  * Like the queue repository it is built next to the module it belongs to
- * (`new DeploymentJobLedger.live(runtimeDbOver(database))`), and a spec hands in
- * its own. The database callback cannot throw the typed conflict — the `DbShape`
- * wraps a throw as `DbError` — so every guarded write returns its row (or null)
- * and the typed failure is raised OUTSIDE the callback.
+ * (`new DeploymentJobLedger.live(database)`), and a spec hands in its own. Every
+ * guarded write returns its row (or null) and the typed failure is raised
+ * OUTSIDE the database callback.
  */
 export class DeploymentJobLedgerImpl implements DeploymentJobLedgerShape {
-    constructor(private readonly database: DbShape<GlobalDatabase>) {}
+    constructor(private readonly database: DatabaseShape) {}
 
     claim(
         input: DeploymentJobClaimInput
     ): ReturnType<DeploymentJobLedgerShape['claim']> {
-        const { transaction, use } = this.database
         const attemptKey = attemptKeyOf(input)
-        return transaction(
-            use(async (db) => {
+        return databaseTransaction(this.database, (tx) =>
+            Effect.gen({ self: this }, function* () {
                 // A retried claim (same attempt key) is the same attempt; the queue
                 // hands out a fresh lock token for a genuinely new claim.
-                const [existing] = await db
+                const [existing] = yield* tx
                     .select()
                     .from(deploymentJobs)
                     .where(eq(deploymentJobs.attemptKey, attemptKey))
@@ -250,7 +258,7 @@ export class DeploymentJobLedgerImpl implements DeploymentJobLedgerShape {
                 // A new claim proves the previous holder is gone, even when the
                 // reaper missed it: close any still-live attempt of this queue job
                 // before the new row is written.
-                await db
+                yield* tx
                     .update(deploymentJobs)
                     .set({
                         status: 'expired',
@@ -266,7 +274,7 @@ export class DeploymentJobLedgerImpl implements DeploymentJobLedgerShape {
                         )
                     )
 
-                const [inserted] = await db
+                const [inserted] = yield* tx
                     .insert(deploymentJobs)
                     .values({
                         deploymentId: input.deploymentId,
@@ -294,14 +302,18 @@ export class DeploymentJobLedgerImpl implements DeploymentJobLedgerShape {
                     .returning()
                 if (inserted !== undefined) return toAttempt(inserted)
 
-                const [raced] = await db
+                const [raced] = yield* tx
                     .select()
                     .from(deploymentJobs)
                     .where(eq(deploymentJobs.attemptKey, attemptKey))
                     .limit(1)
                 if (raced === undefined)
-                    throw new Error(
-                        `attempt key '${attemptKey}' conflicted but no row exists`
+                    return yield* Effect.fail(
+                        new StorageFailure({
+                            cause: new Error(
+                                `attempt key '${attemptKey}' conflicted but no row exists`
+                            ),
+                        })
                     )
                 return toAttempt(raced)
             })
@@ -311,66 +323,68 @@ export class DeploymentJobLedgerImpl implements DeploymentJobLedgerShape {
     heartbeat(
         input: DeploymentJobHeartbeatLedgerInput
     ): ReturnType<DeploymentJobLedgerShape['heartbeat']> {
-        const { use } = this.database
-        return use(async (db) => {
-            const now =
-                input.heartbeatAt === undefined
-                    ? new Date()
-                    : new Date(input.heartbeatAt)
-            const [row] = await db
-                .update(deploymentJobs)
-                .set({
-                    status: 'running',
-                    heartbeatAt: now,
-                    ...(input.leaseExpiresAt === undefined
-                        ? {}
-                        : {
-                              leaseExpiresAt:
-                                  input.leaseExpiresAt === null
-                                      ? null
-                                      : new Date(input.leaseExpiresAt),
-                          }),
-                    updatedAt: now,
-                })
-                .where(
-                    and(
-                        heldAttempt(input.queueJobId, input.lockToken),
-                        eq(deploymentJobs.leaseOwner, input.leaseOwner)
+        return storage(this.database, (db) =>
+            Effect.gen(function* () {
+                const now =
+                    input.heartbeatAt === undefined
+                        ? new Date()
+                        : new Date(input.heartbeatAt)
+                const [row] = yield* db
+                    .update(deploymentJobs)
+                    .set({
+                        status: 'running',
+                        heartbeatAt: now,
+                        ...(input.leaseExpiresAt === undefined
+                            ? {}
+                            : {
+                                  leaseExpiresAt:
+                                      input.leaseExpiresAt === null
+                                          ? null
+                                          : new Date(input.leaseExpiresAt),
+                              }),
+                        updatedAt: now,
+                    })
+                    .where(
+                        and(
+                            heldAttempt(input.queueJobId, input.lockToken),
+                            eq(deploymentJobs.leaseOwner, input.leaseOwner)
+                        )
                     )
-                )
-                .returning()
-            return row === undefined ? null : toAttempt(row)
-        })
+                    .returning()
+                return row === undefined ? null : toAttempt(row)
+            })
+        )
     }
 
     complete(
         input: DeploymentJobCompleteLedgerInput
     ): ReturnType<DeploymentJobLedgerShape['complete']> {
-        const { use } = this.database
-        return use(async (db) => {
-            const now =
-                input.completedAt === undefined
-                    ? new Date()
-                    : new Date(input.completedAt)
-            const [row] = await db
-                .update(deploymentJobs)
-                .set({
-                    status: 'succeeded',
-                    completedAt: now,
-                    heartbeatAt: now,
-                    outcome: input.outcome ?? 'succeeded',
-                    error: null,
-                    ...(input.result === undefined
-                        ? {}
-                        : {
-                              metadata: sql`coalesce(${deploymentJobs.metadata}, '{}'::jsonb) || ${JSON.stringify({ result: input.result })}::jsonb`,
-                          }),
-                    updatedAt: now,
-                })
-                .where(heldAttempt(input.queueJobId, input.lockToken))
-                .returning()
-            return row === undefined ? null : toAttempt(row)
-        }).pipe(
+        return storage(this.database, (db) =>
+            Effect.gen(function* () {
+                const now =
+                    input.completedAt === undefined
+                        ? new Date()
+                        : new Date(input.completedAt)
+                const [row] = yield* db
+                    .update(deploymentJobs)
+                    .set({
+                        status: 'succeeded',
+                        completedAt: now,
+                        heartbeatAt: now,
+                        outcome: input.outcome ?? 'succeeded',
+                        error: null,
+                        ...(input.result === undefined
+                            ? {}
+                            : {
+                                  metadata: sql`coalesce(${deploymentJobs.metadata}, '{}'::jsonb) || ${JSON.stringify({ result: input.result })}::jsonb`,
+                              }),
+                        updatedAt: now,
+                    })
+                    .where(heldAttempt(input.queueJobId, input.lockToken))
+                    .returning()
+                return row === undefined ? null : toAttempt(row)
+            })
+        ).pipe(
             Effect.flatMap((attempt) =>
                 attempt === null
                     ? Effect.fail(
@@ -387,26 +401,27 @@ export class DeploymentJobLedgerImpl implements DeploymentJobLedgerShape {
     fail(
         input: DeploymentJobFailLedgerInput
     ): ReturnType<DeploymentJobLedgerShape['fail']> {
-        const { use } = this.database
-        return use(async (db) => {
-            const now =
-                input.completedAt === undefined
-                    ? new Date()
-                    : new Date(input.completedAt)
-            const [row] = await db
-                .update(deploymentJobs)
-                .set({
-                    status: 'failed',
-                    completedAt: now,
-                    heartbeatAt: now,
-                    outcome: input.outcome ?? 'failed',
-                    error: input.error,
-                    updatedAt: now,
-                })
-                .where(heldAttempt(input.queueJobId, input.lockToken))
-                .returning()
-            return row === undefined ? null : toAttempt(row)
-        }).pipe(
+        return storage(this.database, (db) =>
+            Effect.gen(function* () {
+                const now =
+                    input.completedAt === undefined
+                        ? new Date()
+                        : new Date(input.completedAt)
+                const [row] = yield* db
+                    .update(deploymentJobs)
+                    .set({
+                        status: 'failed',
+                        completedAt: now,
+                        heartbeatAt: now,
+                        outcome: input.outcome ?? 'failed',
+                        error: input.error,
+                        updatedAt: now,
+                    })
+                    .where(heldAttempt(input.queueJobId, input.lockToken))
+                    .returning()
+                return row === undefined ? null : toAttempt(row)
+            })
+        ).pipe(
             Effect.flatMap((attempt) =>
                 attempt === null
                     ? Effect.fail(
@@ -425,34 +440,37 @@ export class DeploymentJobLedgerImpl implements DeploymentJobLedgerShape {
     ): ReturnType<DeploymentJobLedgerShape['cancel']> {
         if (input.queueJobId === undefined && input.deploymentId === undefined)
             return Effect.succeed(0)
-        const { use } = this.database
-        return use(async (db) => {
-            const now =
-                input.cancelledAt === undefined
-                    ? new Date()
-                    : new Date(input.cancelledAt)
-            const conditions = [
-                inArray(deploymentJobs.status, [...LIVE_STATUSES]),
-            ]
-            if (input.queueJobId !== undefined)
-                conditions.push(eq(deploymentJobs.queueJobId, input.queueJobId))
-            if (input.deploymentId !== undefined)
-                conditions.push(
-                    eq(deploymentJobs.deploymentId, input.deploymentId)
-                )
-            const rows = await db
-                .update(deploymentJobs)
-                .set({
-                    status: 'cancelled',
-                    outcome: 'cancelled',
-                    error: input.reason,
-                    completedAt: now,
-                    updatedAt: now,
-                })
-                .where(and(...conditions))
-                .returning({ id: deploymentJobs.id })
-            return rows.length
-        })
+        return storage(this.database, (db) =>
+            Effect.gen(function* () {
+                const now =
+                    input.cancelledAt === undefined
+                        ? new Date()
+                        : new Date(input.cancelledAt)
+                const conditions = [
+                    inArray(deploymentJobs.status, [...LIVE_STATUSES]),
+                ]
+                if (input.queueJobId !== undefined)
+                    conditions.push(
+                        eq(deploymentJobs.queueJobId, input.queueJobId)
+                    )
+                if (input.deploymentId !== undefined)
+                    conditions.push(
+                        eq(deploymentJobs.deploymentId, input.deploymentId)
+                    )
+                const rows = yield* db
+                    .update(deploymentJobs)
+                    .set({
+                        status: 'cancelled',
+                        outcome: 'cancelled',
+                        error: input.reason,
+                        completedAt: now,
+                        updatedAt: now,
+                    })
+                    .where(and(...conditions))
+                    .returning({ id: deploymentJobs.id })
+                return rows.length
+            })
+        )
     }
 
     expire(
@@ -460,51 +478,56 @@ export class DeploymentJobLedgerImpl implements DeploymentJobLedgerShape {
     ): ReturnType<DeploymentJobLedgerShape['expire']> {
         if (input.queueJobId === undefined && input.deploymentId === undefined)
             return Effect.succeed(0)
-        const { use } = this.database
-        return use(async (db) => {
-            const at = input.at === undefined ? new Date() : new Date(input.at)
-            const conditions = [
-                inArray(deploymentJobs.status, [...LIVE_STATUSES]),
-                lte(deploymentJobs.leaseExpiresAt, at),
-            ]
-            if (input.queueJobId !== undefined)
-                conditions.push(eq(deploymentJobs.queueJobId, input.queueJobId))
-            if (input.deploymentId !== undefined)
-                conditions.push(
-                    eq(deploymentJobs.deploymentId, input.deploymentId)
-                )
-            const rows = await db
-                .update(deploymentJobs)
-                .set({
-                    status: 'expired',
-                    outcome: 'expired',
-                    error:
-                        input.reason ??
-                        'Execution lease expired; the worker is gone and the attempt is closed',
-                    completedAt: at,
-                    updatedAt: at,
-                })
-                .where(and(...conditions))
-                .returning({ id: deploymentJobs.id })
-            return rows.length
-        })
+        return storage(this.database, (db) =>
+            Effect.gen(function* () {
+                const at =
+                    input.at === undefined ? new Date() : new Date(input.at)
+                const conditions = [
+                    inArray(deploymentJobs.status, [...LIVE_STATUSES]),
+                    lte(deploymentJobs.leaseExpiresAt, at),
+                ]
+                if (input.queueJobId !== undefined)
+                    conditions.push(
+                        eq(deploymentJobs.queueJobId, input.queueJobId)
+                    )
+                if (input.deploymentId !== undefined)
+                    conditions.push(
+                        eq(deploymentJobs.deploymentId, input.deploymentId)
+                    )
+                const rows = yield* db
+                    .update(deploymentJobs)
+                    .set({
+                        status: 'expired',
+                        outcome: 'expired',
+                        error:
+                            input.reason ??
+                            'Execution lease expired; the worker is gone and the attempt is closed',
+                        completedAt: at,
+                        updatedAt: at,
+                    })
+                    .where(and(...conditions))
+                    .returning({ id: deploymentJobs.id })
+                return rows.length
+            })
+        )
     }
 
     listForDeployment(
         deploymentId: string
     ): ReturnType<DeploymentJobLedgerShape['listForDeployment']> {
-        const { use } = this.database
-        return use(async (db) => {
-            const rows = await db
-                .select()
-                .from(deploymentJobs)
-                .where(eq(deploymentJobs.deploymentId, deploymentId))
-                .orderBy(
-                    asc(deploymentJobs.createdAt),
-                    asc(deploymentJobs.attempt)
-                )
-            return rows.map(toAttempt)
-        })
+        return storage(this.database, (db) =>
+            Effect.gen(function* () {
+                const rows = yield* db
+                    .select()
+                    .from(deploymentJobs)
+                    .where(eq(deploymentJobs.deploymentId, deploymentId))
+                    .orderBy(
+                        asc(deploymentJobs.createdAt),
+                        asc(deploymentJobs.attempt)
+                    )
+                return rows.map(toAttempt)
+            })
+        )
     }
 }
 

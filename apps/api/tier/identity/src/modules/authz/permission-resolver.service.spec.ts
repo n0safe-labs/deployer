@@ -1,12 +1,12 @@
 import { Effect, Layer } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type {
-    PermissionSnapshot,
-    PermissionSnapshotReader,
-} from '@deployer/auth/permissions'
+import type { PermissionSnapshot } from '@deployer/auth/permissions'
 
-import { PermissionResolverService } from './permission-resolver.service'
+import {
+    PermissionResolverService,
+    type PermissionSnapshotEffectReader,
+} from './permission-resolver.service'
 
 /**
  * `SEC-055`: the resolver answers from one snapshot, keeps deciding from a warm cache, and FAILS (never allows) when the
@@ -43,7 +43,7 @@ const request = {
 }
 
 const run = <A, E>(
-    reader: PermissionSnapshotReader,
+    reader: PermissionSnapshotEffectReader,
     use: (resolver: PermissionResolverService['Service']) => Effect.Effect<A, E>
 ): Promise<A> =>
     Effect.gen(function* () {
@@ -60,7 +60,7 @@ const run = <A, E>(
 
 describe('PermissionResolverService', () => {
     it('resolves capabilities through grants, roles and deny-first', async () => {
-        const read = vi.fn(() => Promise.resolve(snapshot))
+        const read = vi.fn(() => Effect.succeed(snapshot))
         const result = await run({ read }, (resolver) =>
             Effect.all({
                 capabilities: resolver.capabilities(request),
@@ -87,8 +87,11 @@ describe('PermissionResolverService', () => {
     })
 
     it('fails closed when the source throws', async () => {
-        const reader: PermissionSnapshotReader = {
-            read: () => Promise.reject(new Error('postgres down')),
+        const reader: PermissionSnapshotEffectReader = {
+            read: () =>
+                Effect.sync(() => {
+                    throw new Error('postgres down')
+                }),
         }
 
         await expect(
@@ -100,7 +103,7 @@ describe('PermissionResolverService', () => {
     })
 
     it('re-reads after invalidate', async () => {
-        const read = vi.fn(() => Promise.resolve(snapshot))
+        const read = vi.fn(() => Effect.succeed(snapshot))
         await run({ read }, (resolver) =>
             Effect.gen(function* () {
                 yield* resolver.capabilities(request)

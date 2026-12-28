@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import type { DeploymentStatus } from '@deployer/runtime-contracts/modules/deployment/schemas'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { verifyDeployHookToken } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
 import {
@@ -9,7 +10,10 @@ import {
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
 
-import { DeploymentEventTriggerService } from '../deployment-event-trigger/deployment-event-trigger.service'
+import {
+    DeploymentEventTriggerService,
+    type DeploymentTriggerDeploymentRequirements,
+} from '../deployment-event-trigger/deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
@@ -18,10 +22,7 @@ import {
     DeployHookLookupPort,
     SystemDeploymentsPort,
 } from '../deployment-trigger.ports'
-import {
-    DeploymentTriggerEventStore,
-    type DeploymentTriggerEventStoreRequirements,
-} from '../trigger-event/trigger-event.store'
+import { DeploymentTriggerEventStore } from '../trigger-event/trigger-event.store'
 
 export type DeployHookResult =
     | {
@@ -58,7 +59,8 @@ export type DeployHookServiceShape = {
         | TriggerSourceServices
         | SystemDeploymentsPort
         | DeploymentTriggerEventStore
-        | DeploymentTriggerEventStoreRequirements
+        | DatabasePort
+        | DeploymentTriggerDeploymentRequirements
     >
 }
 
@@ -153,9 +155,7 @@ export class DeployHookService extends Context.Service<
                 const lookup = yield* DeployHookLookupPort
                 // A rejected read is an infrastructure failure (a 500), not a 404: only a
                 // MISSING row is the caller's answer.
-                const service = yield* Effect.promise(() =>
-                    lookup.findServiceDeployHook(call.serviceId)
-                )
+                const service = yield* lookup.findServiceDeployHook(call.serviceId)
                 if (!service) {
                     return yield* Effect.fail(
                         new RuntimeNotFound({

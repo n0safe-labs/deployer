@@ -69,6 +69,70 @@ const logger = new Logger('MeshTransport')
 /** How often the agent re-reads its Swarm node id: a node can join (or leave) a Swarm after the process starts. */
 const SWARM_NODE_ID_INTERVAL_MS = 30_000
 
+const CAUSE_LIMIT = 300
+const FAILURE_COOLDOWN_MS = 60_000
+
+const causeOf = (error: unknown): string =>
+    (error instanceof Error ? error.message : String(error))
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, CAUSE_LIMIT)
+
+type FailureEntry = {
+    readonly message: string
+    lastLoggedAt: number
+    suppressed: number
+}
+
+export type FailureThrottle = {
+    readonly report: (key: string, message: string) => void
+    readonly reset: (key: string) => void
+}
+
+/**
+ * Rate-limits repeated loop failures: first occurrence logs immediately, an unchanged error within the cooldown is
+ * suppressed and counted, and a changed error or the first failure after the cooldown logs with the suppressed count.
+ */
+export function createFailureThrottle(
+    warn: (message: string) => void,
+    options: {
+        readonly cooldownMs?: number
+        readonly now?: () => number
+    } = {}
+): FailureThrottle {
+    const cooldownMs = options.cooldownMs ?? FAILURE_COOLDOWN_MS
+    const now = options.now ?? (() => Date.now())
+    const entries = new Map<string, FailureEntry>()
+
+    return {
+        report(key, message) {
+            const at = now()
+            const previous = entries.get(key)
+            if (
+                previous !== undefined &&
+                previous.message === message &&
+                at - previous.lastLoggedAt < cooldownMs
+            ) {
+                previous.suppressed += 1
+                return
+            }
+            const suppressed =
+                previous !== undefined && previous.message === message
+                    ? previous.suppressed
+                    : 0
+            entries.set(key, { message, lastLoggedAt: at, suppressed: 0 })
+            warn(
+                suppressed > 0
+                    ? `${message} (${String(suppressed)} similar failure(s) suppressed)`
+                    : message
+            )
+        },
+        reset(key) {
+            entries.delete(key)
+        },
+    }
+}
+
 /** A loop the transport started: one `stop`, and nothing to await. */
 type Loop = { readonly stop: () => void }
 
@@ -103,6 +167,9 @@ export class MeshTransportService
     private loops: Loop[] = []
     private stopping: Promise<void> | null = null
     private drainingPhase = false
+    private readonly failures = createFailureThrottle((message) => {
+        logger.warn(message)
+    })
 
     /**
      * The readiness answer during shutdown: `/health/ready` reports `draining` (503) rather than letting a caller start
@@ -270,8 +337,9 @@ export class MeshTransportService
                 addresses: dnsAddresses,
                 port,
                 onError: (error) => {
-                    logger.warn(
-                        `Mesh DNS failed: ${error instanceof Error ? error.message : String(error)}`
+                    this.failures.report(
+                        'mesh-dns',
+                        `Mesh DNS failed: ${causeOf(error)}`
                     )
                 },
                 resolve: (name) => this.host.runUnwrapped(dns.resolve(name)),
@@ -302,8 +370,9 @@ export class MeshTransportService
                     this.env('MESH_DOORS_INTERVAL_MS')
                 ),
                 onError: (error) => {
-                    logger.warn(
-                        `Doors pass failed: ${error instanceof Error ? error.message : String(error)}`
+                    this.failures.report(
+                        'doors',
+                        `Doors pass failed: ${causeOf(error)}`
                     )
                 },
                 tick: () =>
@@ -327,8 +396,9 @@ export class MeshTransportService
                         this.env('MESH_WIREGUARD_INTERVAL_MS')
                     ),
                     onError: (error) => {
-                        logger.warn(
-                            `Wireguard pass failed: ${error instanceof Error ? error.message : String(error)}`
+                        this.failures.report(
+                            'wireguard',
+                            `Wireguard pass failed: ${causeOf(error)}`
                         )
                     },
                     tick: () =>
@@ -338,6 +408,10 @@ export class MeshTransportService
                             )
                         ),
                 })
+            )
+        } else {
+            logger.log(
+                'WireGuard dataplane disabled (observe): overlay interface is not managed by this agent'
             )
         }
 
@@ -352,8 +426,9 @@ export class MeshTransportService
                     this.env('MESH_EVICTION_INTERVAL_MS')
                 ),
                 onError: (error) => {
-                    logger.warn(
-                        `Link eviction failed: ${error instanceof Error ? error.message : String(error)}`
+                    this.failures.report(
+                        'link-eviction',
+                        `Link eviction failed: ${causeOf(error)}`
                     )
                 },
                 tick: async () => {
@@ -369,8 +444,9 @@ export class MeshTransportService
                 this.env('MESH_GOSSIP_INTERVAL_MS')
             ),
             onError: (error) => {
-                logger.warn(
-                    `Gossip round failed: ${error instanceof Error ? error.message : String(error)}`
+                this.failures.report(
+                    'gossip',
+                    `Gossip round failed: ${causeOf(error)}`
                 )
             },
             pending: () =>
@@ -406,12 +482,17 @@ export class MeshTransportService
             startTickLoop({
                 intervalMs: SWARM_NODE_ID_INTERVAL_MS,
                 onError: (error) => {
-                    logger.warn(
-                        `Swarm node id publication failed: ${error instanceof Error ? error.message : String(error)}`
+                    this.failures.report(
+                        'swarm-node-id-loop',
+                        `Swarm node id publication failed: ${causeOf(error)}`
                     )
                 },
                 tick: () => this.publishSwarmNodeId(),
             })
+        )
+
+        logger.log(
+            `Mesh transport started: peer websocket ${MESH_WEBSOCKET_PATH}, local socket ${servicePath}, admin socket ${adminPath}, mesh DNS ${dnsAddresses.length > 0 ? dnsAddresses.join(', ') : 'off'}, loops ${String(this.loops.length)}`
         )
     }
 
@@ -421,14 +502,26 @@ export class MeshTransportService
             .runUnwrapped(
                 Effect.flatMap(DockerEngine, (engine) => engine.swarmNodeId())
             )
-            .catch(() => null)
+            .catch((error: unknown) => {
+                this.failures.report(
+                    'swarm-node-id-lookup',
+                    `Swarm node id lookup failed (will retry on the next pass): ${causeOf(error)}`
+                )
+                return null
+            })
         if (swarmNodeId === null) return
 
         const labels = await this.host
             .runUnwrapped(
                 Effect.flatMap(NodeLabels, (service) => service.read())
             )
-            .catch(() => null)
+            .catch((error: unknown) => {
+                this.failures.report(
+                    'swarm-node-id-labels',
+                    `Could not read roster labels for the Swarm node id (will retry on the next pass): ${causeOf(error)}`
+                )
+                return null
+            })
         if (labels?.[SWARM_NODE_ID_LABEL] === swarmNodeId) return
 
         await this.host
@@ -443,8 +536,9 @@ export class MeshTransportService
                 )
             })
             .catch((error: unknown) => {
-                logger.warn(
-                    `Could not publish the Swarm node id: ${error instanceof Error ? error.message : String(error)}`
+                this.failures.report(
+                    'swarm-node-id-publish',
+                    `Could not publish the Swarm node id (will retry on the next pass): ${causeOf(error)}`
                 )
             })
     }
@@ -470,6 +564,7 @@ export class MeshTransportService
     private async stopOnce(): Promise<void> {
         // First, so a readiness probe answers `draining` for the whole shutdown, not only once the sockets close.
         this.drainingPhase = true
+        logger.log('Mesh transport draining: stopping loops and closing sockets')
 
         const loops = this.loops
         this.loops = []
@@ -524,6 +619,7 @@ export class MeshTransportService
         for (const path of paths) {
             if (path !== null) rmSync(path, { force: true })
         }
+        logger.log('Mesh transport stopped')
     }
 
     /** The http server Nest owns: the peer websocket shares its port. */

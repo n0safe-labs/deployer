@@ -108,27 +108,19 @@ export class PreviewGatewayService extends Context.Service<
                 const previewId = /^([0-9a-f-]{36})\./.exec(normalized)?.[1]
                 const deployment =
                     internalId !== undefined
-                        ? yield* Effect.promise(() =>
-                              repository.findById(internalId)
-                          )
+                        ? yield* repository.findById(internalId)
                         : laneServiceId !== undefined &&
                             laneEnvironment !== undefined
-                          ? yield* Effect.promise(() =>
-                                repository.findLatestSuccessfulDeploymentForServiceEnvironment(
-                                    laneServiceId,
-                                    laneEnvironment
-                                )
+                          ? yield* repository.findLatestSuccessfulDeploymentForServiceEnvironment(
+                                laneServiceId,
+                                laneEnvironment
                             )
                           : previewId !== undefined
-                            ? yield* Effect.promise(() =>
-                                  repository.findPreviewDeploymentById(
-                                      previewId
-                                  )
+                            ? yield* repository.findPreviewDeploymentById(
+                                  previewId
                               )
-                            : yield* Effect.promise(() =>
-                                  repository.findPreviewDeploymentByHost(
-                                      normalized
-                                  )
+                            : yield* repository.findPreviewDeploymentByHost(
+                                  normalized
                               )
                 if (deployment === null) {
                     return {
@@ -143,20 +135,20 @@ export class PreviewGatewayService extends Context.Service<
                 if (laneServiceId !== undefined) {
                     // A stable environment's idle clock belongs to this
                     // deployment, not to the preview row's last access.
-                    yield* Effect.promise(() =>
-                        repository.touchAutoSleepAccess(deployment.id)
-                    ).pipe(Effect.ignore)
+                    yield* repository
+                        .touchAutoSleepAccess(deployment.id)
+                        .pipe(Effect.ignore)
                 } else if (internalId === undefined) {
                     // Only real previews carry an idle clock; an internal
                     // deployment access URL is a console convenience.
-                    yield* Effect.promise(() =>
+                    yield* (
                         previewId !== undefined
                             ? repository.touchPreviewAccessById(previewId)
                             : repository.touchPreviewAccess(normalized)
                     ).pipe(Effect.ignore)
                 }
-                const serviceName = yield* Effect.promise(() =>
-                    repository.findServiceName(deployment.serviceId)
+                const serviceName = yield* repository.findServiceName(
+                    deployment.serviceId
                 )
                 const sleeping = isSleeping(deployment.metadata)
                 if (sleeping) {
@@ -165,16 +157,16 @@ export class PreviewGatewayService extends Context.Service<
                     // starting page. Once it does, move previews to the replay
                     // (or clear the mark for an internal access URL) and report
                     // awake; the page reloads into the new container.
-                    const latest = yield* Effect.promise(() =>
-                        repository.findLatestDeploymentForServiceEnvironment(
+                    const latest =
+                        yield* repository.findLatestDeploymentForServiceEnvironment(
                             deployment.serviceId,
                             deployment.environment
                         )
-                    )
                     if (latest !== null && latest.id !== deployment.id) {
                         if (latest.status === 'success') {
-                            yield* Effect.promise(() =>
-                                repository.setPreviewSleep(deployment.id, null)
+                            yield* repository.setPreviewSleep(
+                                deployment.id,
+                                null
                             )
                             // Only a preview row points at a deployment; a
                             // service lane resolves by service+environment and
@@ -183,11 +175,9 @@ export class PreviewGatewayService extends Context.Service<
                                 internalId === undefined &&
                                 laneServiceId === undefined
                             ) {
-                                yield* Effect.promise(() =>
-                                    repository.reattachPreviewDeployments(
-                                        deployment.id,
-                                        latest.id
-                                    )
+                                yield* repository.reattachPreviewDeployments(
+                                    deployment.id,
+                                    latest.id
                                 )
                             }
                             const refresher = yield* TraefikConfigRefresher
@@ -231,7 +221,7 @@ export class PreviewGatewayService extends Context.Service<
                     host: normalized,
                     wakeToken: sleeping ? wakeToken(deployment.id) : null,
                 }
-            })
+            }).pipe(Effect.orDie)
         }
 
         wake(
@@ -249,9 +239,8 @@ export class PreviewGatewayService extends Context.Service<
                         message: 'The wake token is invalid or expired.',
                     }
                 }
-                const deployment = yield* Effect.promise(() =>
-                    repository.findById(deploymentId)
-                )
+                const deployment =
+                    yield* repository.findById(deploymentId)
                 if (deployment === null || !isSleeping(deployment.metadata)) {
                     return {
                         accepted: false,

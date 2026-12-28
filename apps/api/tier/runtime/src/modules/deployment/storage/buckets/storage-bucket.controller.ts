@@ -3,7 +3,7 @@ import { Implement } from '@orpc/nest'
 import { Effect, type Context } from 'effect'
 
 import type { ProjectRole } from '@deployer/auth'
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     storageBucketContract,
     type StorageBucketView,
@@ -83,7 +83,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.list)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project or platform-operator access before it returns a bucket'
                 )
             )
@@ -115,7 +115,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.create)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project manage access or platform-operator access before it provisions anything'
                 )
             )
@@ -147,7 +147,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.get)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project membership before it returns a bucket'
                 )
             )
@@ -167,7 +167,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.delete)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project manage access before it deletes a bucket'
                 )
             )
@@ -187,7 +187,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.rotateCredentials)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project manage access before it rotates a credential'
                 )
             )
@@ -207,7 +207,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.presignGet)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project membership before it signs a URL'
                 )
             )
@@ -230,7 +230,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.presignPut)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project membership before it signs a URL'
                 )
             )
@@ -253,7 +253,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.cors.get)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project membership before it reads CORS'
                 )
             )
@@ -273,7 +273,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.cors.put)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project manage access before it changes CORS'
                 )
             )
@@ -293,7 +293,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.cors.delete)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project manage access before it clears CORS'
                 )
             )
@@ -313,7 +313,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.lifecycle.get)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project membership before it reads lifecycle rules'
                 )
             )
@@ -333,7 +333,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.lifecycle.put)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project manage access before it changes lifecycle rules'
                 )
             )
@@ -356,7 +356,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.lifecycle.delete)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project manage access before it clears lifecycle rules'
                 )
             )
@@ -376,7 +376,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.usage)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project membership before it returns usage'
                 )
             )
@@ -399,7 +399,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.measure)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project manage access before it measures a bucket'
                 )
             )
@@ -419,7 +419,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.measureAll)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service meters every project, so this is a platform-operator sweep'
                 )
             )
@@ -441,7 +441,7 @@ export class StorageBucketController {
         return procedure(storageBucketContract.health)
             .use(requireAuth())
             .use(
-                accessDeferred(
+                accessDelegated(
                     'the storage bucket service checks project membership before it probes a bucket'
                 )
             )

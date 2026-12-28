@@ -10,7 +10,7 @@ import {
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
 
-import { attempt, attemptSync } from '@deployer/shared/core/utils/effects'
+import { attemptSync } from '@deployer/shared/core/utils/effects'
 import { SystemActorClients } from '@/core/ports/system-actor-clients.port'
 
 import type { RouterContract } from '@orpc/contract'
@@ -152,8 +152,10 @@ export class DeploymentTriggerGateway extends Context.Service<
                     )
                 )
                 const clients = yield* SystemActorClients
-                return yield* attemptSync(() =>
-                    clients.systemActorClientFor('runtime', contract, token)
+                return clients.systemActorEffectFor(
+                    'runtime',
+                    contract,
+                    token
                 )
             })
         }
@@ -169,14 +171,12 @@ export class DeploymentTriggerGateway extends Context.Service<
                     `${event.provider}-${event.eventName}`,
                     event.deliveryId
                 )
-                return yield* attempt((): Promise<TriggerRelayResult> =>
-                    client.triggerFromEvent({
-                        provider: event.provider,
-                        eventName: event.eventName,
-                        deliveryId: event.deliveryId,
-                        payload: event.payload,
-                    })
-                )
+                return yield* client.triggerFromEvent({
+                    provider: event.provider,
+                    eventName: event.eventName,
+                    deliveryId: event.deliveryId,
+                    payload: event.payload,
+                })
             })
         }
 
@@ -188,11 +188,9 @@ export class DeploymentTriggerGateway extends Context.Service<
                     'fleet-preview-teardown',
                     `teardown-${deploymentId}`
                 )
-                return yield* attempt((): Promise<PreviewTeardownRelayResult> =>
-                    client.teardownPreview({
-                        params: { deploymentId },
-                    })
-                )
+                return yield* client.teardownPreview({
+                    params: { deploymentId },
+                })
             })
         }
 
@@ -205,12 +203,10 @@ export class DeploymentTriggerGateway extends Context.Service<
                     'fleet-preview-run',
                     `deploy-${plan.rootKey}`
                 )
-                return yield* attempt((): Promise<PreviewRunRelayResult> =>
-                    client.deployPreviewRun({
-                        plan,
-                        isFork: options?.isFork === true,
-                    })
-                )
+                return yield* client.deployPreviewRun({
+                    plan,
+                    isFork: options?.isFork === true,
+                })
             })
         }
 
@@ -232,27 +228,25 @@ export class DeploymentTriggerGateway extends Context.Service<
                     deploymentPeerContract
                 )
                 const sourceType = input.sourceType ?? 'github'
-                const started = yield* attempt(() =>
-                    client.triggerAsSystem({
-                        serviceId: input.serviceId,
-                        environment: input.environment,
-                        source: {
-                            sourceType,
-                            repositoryUrl: input.repositoryUrl,
-                            branch: input.branch,
-                            commitSha: input.commitSha,
-                            ...(input.mergeRequestIid === undefined
-                                ? {}
-                                : { mergeRequestIid: input.mergeRequestIid }),
-                            ...(input.pullRequestNumber === undefined
-                                ? {}
-                                : {
-                                      pullRequestNumber:
-                                          input.pullRequestNumber,
-                                  }),
-                        },
-                    })
-                )
+                const started = yield* client.triggerAsSystem({
+                    serviceId: input.serviceId,
+                    environment: input.environment,
+                    source: {
+                        sourceType,
+                        repositoryUrl: input.repositoryUrl,
+                        branch: input.branch,
+                        commitSha: input.commitSha,
+                        ...(input.mergeRequestIid === undefined
+                            ? {}
+                            : { mergeRequestIid: input.mergeRequestIid }),
+                        ...(input.pullRequestNumber === undefined
+                            ? {}
+                            : {
+                                  pullRequestNumber:
+                                      input.pullRequestNumber,
+                              }),
+                    },
+                })
                 return {
                     deploymentId: started.deploymentId,
                     status: started.status,
@@ -268,10 +262,9 @@ export class DeploymentTriggerGateway extends Context.Service<
                     'fleet-preview-run-teardown',
                     `teardown-run-${runId}`
                 )
-                return yield* attempt(
-                    (): Promise<PreviewRunTeardownRelayResult> =>
-                        client.teardownPreviewRun({ params: { runId } })
-                )
+                return yield* client.teardownPreviewRun({
+                    params: { runId },
+                })
             })
         }
     }

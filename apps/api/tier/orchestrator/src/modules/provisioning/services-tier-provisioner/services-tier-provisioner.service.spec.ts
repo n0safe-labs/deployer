@@ -10,6 +10,7 @@ import { testEnvService } from '../../../test-support/env'
 import {
     planTierReplicas,
     ServicesTierProvisioner,
+    tierAuthEnvironment,
     tierReplicaFlags,
     type TierImageOverrides,
     type TierVersionOverrides,
@@ -23,6 +24,37 @@ const IMAGES = {
     DEPLOYER_SVC_PROJECT_IMAGE: 'svc-project:t',
     DEPLOYER_SVC_FLEET_IMAGE: 'svc-fleet:t',
     DEPLOYER_SVC_RUNTIME_IMAGE: 'svc-runtime:t',
+    DEPLOYER_SVC_JOBS_IMAGE: 'svc-jobs:t',
+    DEPLOYER_SVC_AGENT_IMAGE: 'svc-agent:t',
+    DEPLOYER_WORKER_EXECUTION_IMAGE: 'worker-execution:t',
+    DEPLOYER_WORKER_DELIVERY_IMAGE: 'worker-delivery:t',
+    DEPLOYER_WORKER_MAINTENANCE_IMAGE: 'worker-maintenance:t',
+    DEPLOYER_WORKER_RECONCILIATION_IMAGE: 'worker-reconciliation:t',
+}
+
+const WORKER_APPS = [
+    'svc-execution-worker',
+    'svc-delivery-worker',
+    'svc-maintenance-worker',
+    'svc-reconciliation-worker',
+] as const
+
+/** The base app whose mounts and doors a scheduled app inherits. */
+function baseAppOf(name: string): string {
+    const bare = name.replace(/^svc-/, '')
+    if (!bare.endsWith('-worker')) return bare
+    switch (bare) {
+        case 'execution-worker':
+            return 'runtime'
+        case 'delivery-worker':
+            return 'identity'
+        case 'maintenance-worker':
+            return 'bff'
+        case 'reconciliation-worker':
+            return 'fleet'
+        default:
+            return bare.slice(0, -'-worker'.length)
+    }
 }
 
 type CreatedSpec = {
@@ -109,10 +141,17 @@ async function schedule(
     versionOverrides: TierVersionOverrides = {}
 ) {
     const created: CreatedSpec[] = []
+    const ensuredVolumes: string[] = []
     // The engine's `reconcile` takes the platform's spec; the Docker spec it becomes is what the
     // assertions read, so the mapper runs for real.
     const docker = {
         networks: { ensureOverlay: () => Effect.void },
+        volumes: {
+            ensure: (name: string) =>
+                Effect.sync(() => {
+                    ensuredVolumes.push(name)
+                }),
+        },
         swarmServices: {
             reconcile: (input: Parameters<typeof toDockerServiceSpec>[0]) =>
                 Effect.sync(() => {
@@ -124,6 +163,8 @@ async function schedule(
     }
     const tier = new TestTier(
         testEnvService({
+            MANAGED_GLOBAL_DB_HOST: 'global-db',
+            MANAGED_GLOBAL_DB_PORT: '5432',
             ...IMAGES,
             ...env,
         }),
@@ -142,11 +183,11 @@ async function schedule(
             throw new Error(`service ${name} was not created`)
         return spec.TaskTemplate.ContainerSpec.Env
     }
-    return { apps, created, envOf }
+    return { apps, created, envOf, ensuredVolumes }
 }
 
 describe('ServicesTierProvisioner', () => {
-    it('schedules the services, then the BFF last, from the configured images', async () => {
+    it('schedules the services, then the workers, then the BFF last, from the configured images', async () => {
         const { apps, created } = await schedule({})
 
         expect(apps.map((a) => a.name)).toEqual([
@@ -157,8 +198,15 @@ describe('ServicesTierProvisioner', () => {
             'svc-project',
             'svc-fleet',
             'svc-runtime',
+            'svc-jobs',
+            'svc-agent',
+            'svc-execution-worker',
+            'svc-delivery-worker',
+            'svc-maintenance-worker',
+            'svc-reconciliation-worker',
             'svc-bff',
         ])
+        expect(created).toHaveLength(12)
         expect(created[0]?.TaskTemplate.ContainerSpec.Image).toBe(
             'svc-health:t'
         )
@@ -171,6 +219,79 @@ describe('ServicesTierProvisioner', () => {
         await expect(
             schedule({ DEPLOYER_SVC_FLEET_IMAGE: '' })
         ).rejects.toThrow(/svc-fleet/)
+        await expect(schedule({ DEPLOYER_SVC_JOBS_IMAGE: '' })).rejects.toThrow(
+            /svc-jobs/
+        )
+        // Each worker is its own standalone image, so the error names the worker
+        // whose image variable is empty rather than its base app.
+        await expect(
+            schedule({ DEPLOYER_WORKER_MAINTENANCE_IMAGE: '' })
+        ).rejects.toThrow(/svc-maintenance-worker/)
+        await expect(
+            schedule({ DEPLOYER_WORKER_EXECUTION_IMAGE: '' })
+        ).rejects.toThrow(/svc-execution-worker/)
+        await expect(schedule({ DEPLOYER_BFF_IMAGE: '' })).rejects.toThrow(
+            /svc-bff/
+        )
+    })
+
+    it('schedules workers on their own standalone images and ports, with the worker env contract', async () => {
+        const { created, envOf } = await schedule({})
+
+        const expected = [
+            ['svc-execution-worker', 'worker-execution:t', 3108, 'execution'],
+            ['svc-delivery-worker', 'worker-delivery:t', 3109, 'delivery'],
+            [
+                'svc-maintenance-worker',
+                'worker-maintenance:t',
+                3110,
+                'maintenance',
+            ],
+            [
+                'svc-reconciliation-worker',
+                'worker-reconciliation:t',
+                3111,
+                'reconciliation',
+            ],
+        ] as const
+        for (const [name, image, port, scope] of expected) {
+            const spec = created.find((s) => s.Name === name)
+            expect(spec?.TaskTemplate.ContainerSpec.Image).toBe(image)
+            const env = envOf(name)
+            expect(env).toContain(`APP_PORT=${String(port)}`)
+            expect(env).toContain('DEPLOYER_PROCESS_ROLE=worker')
+            expect(env).toContain(`DEPLOYER_WORKER_SCOPE=${scope}`)
+            expect(env.some((entry) => entry.startsWith('BFF_PORT='))).toBe(
+                false
+            )
+        }
+        // Every purpose worker binds its own APP_PORT; only the BFF gets BFF_PORT.
+        expect(envOf('svc-bff')).toContain('BFF_PORT=3005')
+        // Only the maintenance worker dials the BFF's internal URL.
+        expect(envOf('svc-maintenance-worker')).toContain(
+            'BFF_INTERNAL_URL=http://svc-bff:3005'
+        )
+        for (const name of [
+            'svc-execution-worker',
+            'svc-delivery-worker',
+            'svc-reconciliation-worker',
+            'svc-bff',
+            'svc-runtime',
+        ]) {
+            expect(
+                envOf(name).some((entry) =>
+                    entry.startsWith('BFF_INTERNAL_URL=')
+                )
+            ).toBe(false)
+        }
+        for (const name of ['svc-runtime', 'svc-bff', 'svc-jobs']) {
+            expect(envOf(name)).not.toContain('DEPLOYER_PROCESS_ROLE=worker')
+            expect(
+                envOf(name).some((entry) =>
+                    entry.startsWith('DEPLOYER_WORKER_SCOPE=')
+                )
+            ).toBe(false)
+        }
     })
 
     describe('every app is health-checked and rolled forward', () => {
@@ -183,14 +304,7 @@ describe('ServicesTierProvisioner', () => {
                 const healthCheck = created.find((s) => s.Name === app.name)
                     ?.TaskTemplate.ContainerSpec.HealthCheck
                 expect(healthCheck).toEqual({
-                    Test: [
-                        'CMD',
-                        'wget',
-                        '--no-verbose',
-                        '--tries=1',
-                        '--spider',
-                        `http://127.0.0.1:${String(app.port)}/health`,
-                    ],
+                    Test: ['CMD', '/app/bin/app', '--healthcheck'],
                     Interval: 10_000 * NANOS_PER_MS,
                     Timeout: 5_000 * NANOS_PER_MS,
                     Retries: 3,
@@ -276,7 +390,7 @@ describe('ServicesTierProvisioner', () => {
         it('omits the variable when the agent is silent, and still schedules the tier', async () => {
             const { apps, envOf } = await schedule({})
 
-            expect(apps).toHaveLength(6)
+            expect(apps).toHaveLength(12)
             expect(advertised(envOf('svc-bff'))).toBeUndefined()
         })
     })
@@ -358,6 +472,12 @@ describe('ServicesTierProvisioner', () => {
                 'svc-project': 1,
                 'svc-fleet': 1,
                 'svc-runtime': 1,
+                'svc-jobs': 1,
+                'svc-agent': 1,
+                'svc-execution-worker': 1,
+                'svc-delivery-worker': 1,
+                'svc-maintenance-worker': 1,
+                'svc-reconciliation-worker': 1,
                 'svc-bff': 1,
             })
         })
@@ -379,6 +499,12 @@ describe('ServicesTierProvisioner', () => {
                 'svc-project': 3,
                 'svc-fleet': 1,
                 'svc-runtime': 1,
+                'svc-jobs': 1,
+                'svc-agent': 1,
+                'svc-execution-worker': 1,
+                'svc-delivery-worker': 1,
+                'svc-maintenance-worker': 1,
+                'svc-reconciliation-worker': 1,
                 'svc-bff': 1,
             })
         })
@@ -400,6 +526,16 @@ describe('ServicesTierProvisioner', () => {
                 'svc-project': 2,
                 'svc-fleet': 3,
                 'svc-runtime': 3,
+                // jobs follows the existing non-stateless policy: it takes
+                // statefulReplicas only when Redis fan-out is wired.
+                'svc-jobs': 3,
+                // Agent is a singleton: in-memory plan store/audit, never scales with HA/fan-out.
+                'svc-agent': 1,
+                // Workers are pinned to one replica regardless of HA/fan-out.
+                'svc-execution-worker': 1,
+                'svc-delivery-worker': 1,
+                'svc-maintenance-worker': 1,
+                'svc-reconciliation-worker': 1,
                 'svc-bff': 3,
             })
         })
@@ -421,6 +557,15 @@ describe('ServicesTierProvisioner', () => {
                     sseFanout: 'local',
                 })
             ).toBe(1)
+            // jobs is kept off STATELESS_TIER_APPS: conservative, like an unknown name.
+            expect(
+                planTierReplicas('jobs', {
+                    ha: true,
+                    statelessReplicas: 4,
+                    statefulReplicas: 4,
+                    sseFanout: 'local',
+                })
+            ).toBe(1)
             // An unknown name is treated as stateful: conservative.
             expect(
                 planTierReplicas('mystery', {
@@ -430,6 +575,56 @@ describe('ServicesTierProvisioner', () => {
                     sseFanout: 'redis',
                 })
             ).toBe(4)
+            // Agent is a singleton in every flag combination: in-memory plan store/audit.
+            expect(
+                planTierReplicas('agent', {
+                    ha: false,
+                    statelessReplicas: 4,
+                    statefulReplicas: 4,
+                    sseFanout: 'local',
+                })
+            ).toBe(1)
+            expect(
+                planTierReplicas('agent', {
+                    ha: false,
+                    statelessReplicas: 4,
+                    statefulReplicas: 4,
+                    sseFanout: 'redis',
+                })
+            ).toBe(1)
+            expect(
+                planTierReplicas('agent', {
+                    ha: true,
+                    statelessReplicas: 4,
+                    statefulReplicas: 4,
+                    sseFanout: 'local',
+                })
+            ).toBe(1)
+            expect(
+                planTierReplicas('agent', {
+                    ha: true,
+                    statelessReplicas: 4,
+                    statefulReplicas: 4,
+                    sseFanout: 'redis',
+                })
+            ).toBe(1)
+            expect(
+                planTierReplicas('agent', {
+                    ha: true,
+                    statelessReplicas: 1,
+                    statefulReplicas: 1,
+                    sseFanout: 'redis',
+                })
+            ).toBe(1)
+            // Stateless and unknown behavior unchanged by singleton policy.
+            expect(
+                planTierReplicas('health', {
+                    ha: true,
+                    statelessReplicas: 3,
+                    statefulReplicas: 4,
+                    sseFanout: 'redis',
+                })
+            ).toBe(3)
         })
 
         it('reads the flags with single-node defaults and tolerates a malformed count', () => {
@@ -553,15 +748,19 @@ describe('ServicesTierProvisioner', () => {
                 'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
             )
             const runtime = created.find((s) => s.Name === 'svc-runtime')
-            expect(
-                runtime?.TaskTemplate.ContainerSpec.Mounts
-            ).toContainEqual(adminMount)
+            expect(runtime?.TaskTemplate.ContainerSpec.Mounts).toContainEqual(
+                adminMount
+            )
 
             for (const name of [
                 'svc-health',
                 'svc-identity',
                 'svc-project',
                 'svc-bff',
+                'svc-jobs',
+                'svc-agent',
+                'svc-delivery-worker',
+                'svc-maintenance-worker',
             ]) {
                 expect(
                     envOf(name).some((entry) =>
@@ -575,6 +774,23 @@ describe('ServicesTierProvisioner', () => {
                     expect.objectContaining({
                         Source: 'deployer-node-agent-admin',
                     })
+                )
+            }
+        })
+
+        it('gives execution-worker and reconciliation-worker the admin door inherited from their base app', async () => {
+            const { created, envOf } = await schedule({})
+
+            for (const name of [
+                'svc-execution-worker',
+                'svc-reconciliation-worker',
+            ]) {
+                expect(envOf(name)).toContain(
+                    'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
+                )
+                const spec = created.find((s) => s.Name === name)
+                expect(spec?.TaskTemplate.ContainerSpec.Mounts).toContainEqual(
+                    adminMount
                 )
             }
         })
@@ -602,9 +818,222 @@ describe('ServicesTierProvisioner', () => {
                 'NODE_AGENT_ADMIN_SOCKET=/run/deployer-node-admin/admin.sock'
             )
             const runtime = created.find((s) => s.Name === 'svc-runtime-acme')
+            expect(runtime?.TaskTemplate.ContainerSpec.Mounts).toContainEqual(
+                adminMount
+            )
+        })
+    })
+
+    describe('the engine socket', () => {
+        const socketMount = {
+            Type: 'bind',
+            Source: '/var/run/docker.sock',
+            Target: '/var/run/docker.sock',
+            ReadOnly: false,
+        }
+
+        it('gives runtime, fleet, bff and their workers the socket, and no other app', async () => {
+            const { created } = await schedule({})
+            const mountsOf = (name: string) =>
+                created.find((s) => s.Name === name)?.TaskTemplate.ContainerSpec
+                    .Mounts ?? []
+
+            for (const name of [
+                'svc-runtime',
+                'svc-fleet',
+                'svc-bff',
+                'svc-execution-worker',
+                'svc-reconciliation-worker',
+                'svc-maintenance-worker',
+            ]) {
+                expect(mountsOf(name)).toContainEqual(socketMount)
+            }
+            for (const name of [
+                'svc-health',
+                'svc-identity',
+                'svc-project',
+                'svc-jobs',
+                'svc-agent',
+                'svc-delivery-worker',
+            ]) {
+                expect(mountsOf(name)).not.toContainEqual(socketMount)
+            }
+        })
+    })
+
+    describe('prefixed worker services', () => {
+        it('prefixes every worker name while keeping its own port and base env', async () => {
+            const { apps, envOf } = await schedule({ DEPLOYER_PREFIX: 'acme' })
+            const names = apps.map((app) => app.name)
+
+            expect(names).toEqual(
+                expect.arrayContaining([
+                    'svc-execution-worker-acme',
+                    'svc-delivery-worker-acme',
+                    'svc-maintenance-worker-acme',
+                    'svc-reconciliation-worker-acme',
+                ])
+            )
+            expect(envOf('svc-execution-worker-acme')).toContain(
+                'APP_PORT=3108'
+            )
+            expect(envOf('svc-execution-worker-acme')).toContain(
+                'DEPLOYER_WORKER_SCOPE=execution'
+            )
+            const maintenance = envOf('svc-maintenance-worker-acme')
+            expect(maintenance).toContain('APP_PORT=3110')
+            expect(maintenance).toContain('DEPLOYER_WORKER_SCOPE=maintenance')
+            expect(maintenance).toContain('NODE_CONFIG_PROJECTION_APP=bff')
             expect(
-                runtime?.TaskTemplate.ContainerSpec.Mounts
-            ).toContainEqual(adminMount)
+                maintenance.some((entry) => entry.startsWith('BFF_PORT='))
+            ).toBe(false)
+            expect(maintenance).toContain(
+                'BFF_INTERNAL_URL=http://svc-bff-acme:3005'
+            )
+            expect(envOf('svc-bff-acme')).toContain('BFF_PORT=3005')
+        })
+    })
+
+    describe('secret projection (all scheduled tier apps, workers inherit base volumes)', () => {
+        const ALL_APPS = [
+            'svc-health',
+            'svc-identity',
+            'svc-project',
+            'svc-bff',
+            'svc-fleet',
+            'svc-runtime',
+            'svc-jobs',
+            'svc-agent',
+            ...WORKER_APPS,
+        ]
+        const projectionMountOf = (name: string) => ({
+            Type: 'volume',
+            Source: `deployer-node-secrets-${baseAppOf(name)}`,
+            Target: '/run/deployer-secrets',
+            ReadOnly: true,
+        })
+        const localDbMount = {
+            Target: '/app/data',
+            ReadOnly: false,
+        }
+
+        it('ensures every base per-app projection volume exists incl jobs, never worker volumes or the shared base volume', async () => {
+            const { ensuredVolumes } = await schedule({})
+
+            expect([...ensuredVolumes].sort()).toEqual(
+                [
+                    'deployer-node-secrets-health',
+                    'deployer-node-secrets-identity',
+                    'deployer-node-secrets-project',
+                    'deployer-node-secrets-bff',
+                    'deployer-node-secrets-fleet',
+                    'deployer-node-secrets-runtime',
+                    'deployer-node-secrets-jobs',
+                    'deployer-node-secrets-agent',
+                ].sort()
+            )
+            expect(ensuredVolumes).not.toContain('deployer-node-secrets')
+            for (const worker of WORKER_APPS) {
+                expect(ensuredVolumes).not.toContain(
+                    `deployer-node-secrets-${worker.replace(/^svc-/, '')}`
+                )
+            }
+        })
+
+        it('gives every scheduled app its base per-app projection mount and no shared local DB mount', async () => {
+            const { created, envOf } = await schedule({})
+
+            for (const name of ALL_APPS) {
+                const bare = baseAppOf(name)
+                const mounts =
+                    created.find((s) => s.Name === name)?.TaskTemplate
+                        .ContainerSpec.Mounts ?? []
+
+                expect(
+                    mounts.filter(
+                        (mount) => mount.Target === '/run/deployer-secrets'
+                    )
+                ).toEqual([projectionMountOf(name)])
+                expect(
+                    mounts.filter((mount) =>
+                        mount.Source.startsWith('deployer-node-secrets')
+                    )
+                ).toEqual([
+                    expect.objectContaining({
+                        Source: `deployer-node-secrets-${bare}`,
+                    }),
+                ])
+                expect(mounts).not.toContainEqual(
+                    expect.objectContaining({ Source: 'deployer-node-secrets' })
+                )
+                expect(mounts).not.toContainEqual(
+                    expect.objectContaining({ Target: '/app/data' })
+                )
+                expect(envOf(name)).toEqual(
+                    expect.arrayContaining([
+                        'NODE_CONFIG_SOURCE=projection',
+                        'NODE_LOCAL_DB_ENABLED=false',
+                        `NODE_CONFIG_PROJECTION_APP=${bare}`,
+                    ])
+                )
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('NODE_LOCAL_DB_PATH=')
+                    )
+                ).toBe(false)
+            }
+        })
+
+        it('never gives an app a sibling per-app volume or the base secrets volume', async () => {
+            const { created } = await schedule({})
+
+            for (const name of ALL_APPS) {
+                const bare = baseAppOf(name)
+                const mounts =
+                    created.find((s) => s.Name === name)?.TaskTemplate
+                        .ContainerSpec.Mounts ?? []
+                const secretSources = mounts
+                    .map((mount) => mount.Source)
+                    .filter((source) =>
+                        source.startsWith('deployer-node-secrets')
+                    )
+
+                expect(secretSources).toEqual([`deployer-node-secrets-${bare}`])
+            }
+        })
+
+        it("keeps svc-bff, svc-runtime, svc-fleet and the workers' base-derived mounts off /app/data and on base projection volumes", async () => {
+            const { created, envOf } = await schedule({})
+
+            for (const name of [
+                'svc-bff',
+                'svc-runtime',
+                'svc-fleet',
+                'svc-maintenance-worker',
+                'svc-execution-worker',
+                'svc-reconciliation-worker',
+                'svc-delivery-worker',
+            ]) {
+                const bare = baseAppOf(name)
+                const mounts =
+                    created.find((s) => s.Name === name)?.TaskTemplate
+                        .ContainerSpec.Mounts ?? []
+
+                expect(mounts).toContainEqual(projectionMountOf(name))
+                expect(mounts).not.toContainEqual(
+                    expect.objectContaining(localDbMount)
+                )
+                expect(envOf(name)).toContain('NODE_CONFIG_SOURCE=projection')
+                expect(envOf(name)).toContain('NODE_LOCAL_DB_ENABLED=false')
+                expect(envOf(name)).toContain(
+                    `NODE_CONFIG_PROJECTION_APP=${bare}`
+                )
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('NODE_LOCAL_DB_PATH=')
+                    )
+                ).toBe(false)
+            }
         })
     })
 
@@ -616,6 +1045,12 @@ describe('ServicesTierProvisioner', () => {
             ['svc-project', 'project@2.2.0'],
             ['svc-fleet', 'fleet@2.3.0'],
             ['svc-runtime', 'runtime@2.4.0'],
+            ['svc-jobs', 'jobs@2.6.0'],
+            ['svc-agent', 'agent@1.0.0'],
+            ['svc-execution-worker', 'execution-worker@2.4.0'],
+            ['svc-delivery-worker', 'delivery-worker@2.1.0'],
+            ['svc-maintenance-worker', 'maintenance-worker@2.5.0'],
+            ['svc-reconciliation-worker', 'reconciliation-worker@2.3.0'],
             ['svc-bff', 'bff@2.5.0'],
         ]
 
@@ -625,6 +1060,13 @@ describe('ServicesTierProvisioner', () => {
             DEPLOYER_SVC_PROJECT_VERSION: 'project@2.2.0',
             DEPLOYER_SVC_FLEET_VERSION: 'fleet@2.3.0',
             DEPLOYER_SVC_RUNTIME_VERSION: 'runtime@2.4.0',
+            DEPLOYER_SVC_JOBS_VERSION: 'jobs@2.6.0',
+            DEPLOYER_SVC_AGENT_VERSION: 'agent@1.0.0',
+            DEPLOYER_WORKER_EXECUTION_VERSION: 'execution-worker@2.4.0',
+            DEPLOYER_WORKER_DELIVERY_VERSION: 'delivery-worker@2.1.0',
+            DEPLOYER_WORKER_MAINTENANCE_VERSION: 'maintenance-worker@2.5.0',
+            DEPLOYER_WORKER_RECONCILIATION_VERSION:
+                'reconciliation-worker@2.3.0',
             DEPLOYER_BFF_VERSION: 'bff@2.5.0',
             DEPLOYER_RELEASE_VERSION: '2.0.0',
             // The orchestrator's OWN version: forwarding it to the tier (or to an
@@ -665,6 +1107,12 @@ describe('ServicesTierProvisioner', () => {
                     DEPLOYER_SVC_PROJECT_VERSION: undefined,
                     DEPLOYER_SVC_FLEET_VERSION: undefined,
                     DEPLOYER_SVC_RUNTIME_VERSION: undefined,
+                    DEPLOYER_SVC_JOBS_VERSION: undefined,
+                    DEPLOYER_SVC_AGENT_VERSION: undefined,
+                    DEPLOYER_WORKER_EXECUTION_VERSION: undefined,
+                    DEPLOYER_WORKER_DELIVERY_VERSION: undefined,
+                    DEPLOYER_WORKER_MAINTENANCE_VERSION: undefined,
+                    DEPLOYER_WORKER_RECONCILIATION_VERSION: undefined,
                     DEPLOYER_BFF_VERSION: undefined,
                     DEPLOYER_RELEASE_VERSION: '',
                 },
@@ -674,55 +1122,105 @@ describe('ServicesTierProvisioner', () => {
             expect(envOf('svc-health')).toContain(
                 'DEPLOYER_VERSION=health@2.0.0'
             )
+            // Workers have their OWN version keys; no sibling's version leaks.
+            expect(envOf('svc-delivery-worker')).not.toContain(
+                'DEPLOYER_VERSION=health@2.0.0'
+            )
             for (const app of apps) {
-                const env = envOf(app.name)
-                if (app.name !== 'svc-health')
-                    expect(versionEntries(env)).toEqual([])
+                if (app.name === 'svc-health') continue
+                expect(versionEntries(envOf(app.name))).toEqual([])
+            }
+            for (const app of apps) {
                 expect(
-                    env.some((entry) =>
+                    envOf(app.name).some((entry) =>
                         entry.startsWith('DEPLOYER_RELEASE_VERSION=')
                     )
                 ).toBe(false)
             }
         })
 
-        it('gives ONLY the named app its override version, leaving the rest on ambient', async () => {
+        it('gives ONLY the named app its override version, never its worker; a worker override uses its own key', async () => {
             const { apps, envOf } = await withProcessEnv(
                 {
                     DEPLOYER_SVC_HEALTH_VERSION: 'health@2.0.0',
+                    DEPLOYER_SVC_RUNTIME_VERSION: 'runtime@2.4.0',
                     DEPLOYER_BFF_VERSION: 'bff@2.5.0',
+                    DEPLOYER_WORKER_EXECUTION_VERSION: 'execution-worker@2.4.0',
+                    DEPLOYER_WORKER_DELIVERY_VERSION: 'delivery-worker@2.1.0',
+                    DEPLOYER_WORKER_MAINTENANCE_VERSION:
+                        'maintenance-worker@2.5.0',
+                    DEPLOYER_WORKER_RECONCILIATION_VERSION:
+                        'reconciliation-worker@2.3.0',
                 },
                 () =>
-                    schedule({}, null, null, {}, { health: 'health@3.0.0' })
+                    schedule(
+                        {},
+                        null,
+                        null,
+                        {},
+                        {
+                            health: 'health@3.0.0',
+                            runtime: 'runtime@9.0.0',
+                            'execution-worker': 'execution-worker@9.0.0',
+                            bff: 'bff@9.0.0',
+                        }
+                    )
             )
 
             expect(versionEntries(envOf('svc-health'))).toEqual([
                 'DEPLOYER_VERSION=health@3.0.0',
             ])
-            // The BFF keeps the version THIS process was started with.
-            expect(versionEntries(envOf('svc-bff'))).toEqual([
-                'DEPLOYER_VERSION=bff@2.5.0',
+            // The base override does not propagate to its worker.
+            expect(versionEntries(envOf('svc-delivery-worker'))).toEqual([
+                'DEPLOYER_VERSION=delivery-worker@2.1.0',
             ])
+            expect(versionEntries(envOf('svc-runtime'))).toEqual([
+                'DEPLOYER_VERSION=runtime@9.0.0',
+            ])
+            expect(versionEntries(envOf('svc-execution-worker'))).toEqual([
+                'DEPLOYER_VERSION=execution-worker@9.0.0',
+            ])
+            expect(versionEntries(envOf('svc-bff'))).toEqual([
+                'DEPLOYER_VERSION=bff@9.0.0',
+            ])
+            // The BFF override does not propagate to the maintenance worker either.
+            expect(versionEntries(envOf('svc-maintenance-worker'))).toEqual([
+                'DEPLOYER_VERSION=maintenance-worker@2.5.0',
+            ])
+            expect(versionEntries(envOf('svc-reconciliation-worker'))).toEqual([
+                'DEPLOYER_VERSION=reconciliation-worker@2.3.0',
+            ])
+            expect(apps.find((app) => app.name === 'svc-health')?.version).toBe(
+                'health@3.0.0'
+            )
             expect(
-                apps.find((app) => app.name === 'svc-health')?.version
-            ).toBe('health@3.0.0')
+                apps.find((app) => app.name === 'svc-delivery-worker')?.version
+            ).toBe('delivery-worker@2.1.0')
+            expect(
+                apps.find((app) => app.name === 'svc-execution-worker')?.version
+            ).toBe('execution-worker@9.0.0')
         })
 
         it('treats a blank override version as absent, so the ambient version wins', async () => {
             const { envOf } = await withProcessEnv(
-                { DEPLOYER_SVC_HEALTH_VERSION: 'health@2.0.0' },
+                {
+                    DEPLOYER_SVC_HEALTH_VERSION: 'health@2.0.0',
+                    DEPLOYER_WORKER_EXECUTION_VERSION: 'execution-worker@2.4.0',
+                },
                 () => schedule({}, null, null, {}, { health: '  ' })
             )
 
             expect(versionEntries(envOf('svc-health'))).toEqual([
                 'DEPLOYER_VERSION=health@2.0.0',
             ])
+            expect(versionEntries(envOf('svc-execution-worker'))).toEqual([
+                'DEPLOYER_VERSION=execution-worker@2.4.0',
+            ])
         })
     })
 
-    describe('database-per-service (per service, never per tier)', () => {
+    describe('database-per-service (each service owns its database, mandatory)', () => {
         const DB_KEYS = [
-            'SERVICE_DB_MODE=',
             'DB_SERVICE=',
             'SERVICE_DB_URL=',
             'SERVICE_DB_PASSWORD=',
@@ -734,162 +1232,215 @@ describe('ServicesTierProvisioner', () => {
                 DB_KEYS.some((prefix) => entry.startsWith(prefix))
             )
 
-        it('tells each service its own mode, and gives a selected one its own database and credential', async () => {
-            const { envOf } = await withProcessEnv(
+        const modeEntries = (env: string[]): string[] =>
+            env.filter(
+                (entry) =>
+                    entry.startsWith('SERVICE_DB_MODE=') ||
+                    /^SERVICE_DB_[A-Z]+_MODE=/.test(entry)
+            )
+
+        it('gives each DB-backed app — the five database services and their workers — its own database and credential, and none to the stateless BFF', async () => {
+            const { apps, envOf } = await withProcessEnv(
                 {
-                    SERVICE_DB_MODE: 'shared',
-                    SERVICE_DB_HEALTH_MODE: 'split',
                     SERVICE_DB_HEALTH_URL: undefined,
                     SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
-                    SERVICE_DB_PROJECT_MODE: 'split',
+                    SERVICE_DB_IDENTITY_URL: undefined,
+                    SERVICE_DB_IDENTITY_PASSWORD: 'identity-pw',
                     SERVICE_DB_PROJECT_URL: undefined,
                     SERVICE_DB_PROJECT_PASSWORD: 'project-pw',
-                    SERVICE_DB_IDENTITY_MODE: undefined,
-                    SERVICE_DB_FLEET_MODE: undefined,
-                    SERVICE_DB_RUNTIME_MODE: undefined,
+                    SERVICE_DB_FLEET_URL: undefined,
+                    SERVICE_DB_FLEET_PASSWORD: 'fleet-pw',
+                    SERVICE_DB_RUNTIME_URL: undefined,
+                    SERVICE_DB_RUNTIME_PASSWORD: 'runtime-pw',
                 },
                 () => schedule({})
             )
 
             expect(dbEntries(envOf('svc-health'))).toEqual([
-                'SERVICE_DB_MODE=split',
                 'DB_SERVICE=health',
                 'SERVICE_DB_URL=postgresql://health:health-pw@global-db:5432/health_db',
                 'SERVICE_DB_PASSWORD=health-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
+            expect(dbEntries(envOf('svc-identity'))).toEqual([
+                'DB_SERVICE=identity',
+                'SERVICE_DB_URL=postgresql://identity:identity-pw@global-db:5432/identity_db',
+                'SERVICE_DB_PASSWORD=identity-pw',
+            ])
             expect(dbEntries(envOf('svc-project'))).toEqual([
-                'SERVICE_DB_MODE=split',
                 'DB_SERVICE=project',
                 'SERVICE_DB_URL=postgresql://project:project-pw@global-db:5432/project_db',
                 'SERVICE_DB_PASSWORD=project-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
+            expect(dbEntries(envOf('svc-fleet'))).toEqual([
+                'DB_SERVICE=fleet',
+                'SERVICE_DB_URL=postgresql://fleet:fleet-pw@global-db:5432/fleet_db',
+                'SERVICE_DB_PASSWORD=fleet-pw',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+            expect(dbEntries(envOf('svc-runtime'))).toEqual([
+                'DB_SERVICE=runtime',
+                'SERVICE_DB_URL=postgresql://runtime:runtime-pw@global-db:5432/runtime_db',
+                'SERVICE_DB_PASSWORD=runtime-pw',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+            expect(dbEntries(envOf('svc-bff'))).toEqual([])
+            // Workers inherit their base app's database contract, if it has one.
+            expect(dbEntries(envOf('svc-execution-worker'))).toEqual(
+                dbEntries(envOf('svc-runtime'))
+            )
+            expect(dbEntries(envOf('svc-delivery-worker'))).toEqual(
+                dbEntries(envOf('svc-identity'))
+            )
+            // maintenance-worker inherits the stateless BFF: no database contract.
+            expect(dbEntries(envOf('svc-maintenance-worker'))).toEqual([])
+            expect(dbEntries(envOf('svc-reconciliation-worker'))).toEqual(
+                dbEntries(envOf('svc-fleet'))
+            )
+            // jobs and agent own no domain DB.
+            expect(dbEntries(envOf('svc-jobs'))).toEqual([])
+            expect(dbEntries(envOf('svc-agent'))).toEqual([])
         })
 
-        it('keeps unselected services shared: a mode, and none of the split-only values', async () => {
-            const { envOf } = await withProcessEnv(
+        it('never emits a mode variable from legacy SERVICE_DB_MODE inputs', async () => {
+            const { apps, envOf } = await withProcessEnv(
                 {
                     SERVICE_DB_MODE: 'shared',
-                    SERVICE_DB_HEALTH_MODE: 'split',
+                    SERVICE_DB_HEALTH_MODE: 'shared',
+                    SERVICE_DB_HEALTH_URL: undefined,
                     SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
-                    SERVICE_DB_IDENTITY_MODE: undefined,
-                    SERVICE_DB_PROJECT_MODE: undefined,
-                    SERVICE_DB_FLEET_MODE: undefined,
-                    SERVICE_DB_RUNTIME_MODE: undefined,
                 },
                 () => schedule({})
             )
 
+            for (const app of apps) {
+                expect(modeEntries(envOf(app.name))).toEqual([])
+            }
+            expect(dbEntries(envOf('svc-health'))).toEqual([
+                'DB_SERVICE=health',
+                'SERVICE_DB_URL=postgresql://health:health-pw@global-db:5432/health_db',
+                'SERVICE_DB_PASSWORD=health-pw',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+            expect(dbEntries(envOf('svc-bff'))).toEqual([])
+            expect(
+                envOf('svc-bff').some((entry) =>
+                    entry.startsWith('SERVICE_DB_URL=')
+                )
+            ).toBe(false)
+        })
+
+        it('names each service but invents no password when its own credential is missing', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
+                    SERVICE_DB_IDENTITY_PASSWORD: undefined,
+                    SERVICE_DB_IDENTITY_URL: undefined,
+                    SERVICE_DB_PROJECT_PASSWORD: undefined,
+                    SERVICE_DB_PROJECT_URL: undefined,
+                    SERVICE_DB_FLEET_PASSWORD: undefined,
+                    SERVICE_DB_FLEET_URL: undefined,
+                    SERVICE_DB_RUNTIME_PASSWORD: undefined,
+                    SERVICE_DB_RUNTIME_URL: undefined,
+                },
+                () => schedule({})
+            )
+
+            // A missing password omits both URL and password; the key fails by name.
             for (const name of [
                 'svc-identity',
                 'svc-project',
                 'svc-fleet',
                 'svc-runtime',
             ]) {
-                expect(dbEntries(envOf(name))).toEqual([
-                    'SERVICE_DB_MODE=shared',
-                ])
+                const env = envOf(name)
+                expect(
+                    env.some((entry) => entry.startsWith('SERVICE_DB_URL='))
+                ).toBe(false)
+                expect(
+                    env.some((entry) =>
+                        entry.startsWith('SERVICE_DB_PASSWORD=')
+                    )
+                ).toBe(false)
             }
-        })
-
-        it('falls back to the global SERVICE_DB_MODE and invents no password', async () => {
-            const { envOf } = await withProcessEnv(
-                {
-                    SERVICE_DB_MODE: 'split',
-                    SERVICE_DB_HEALTH_MODE: 'shared',
-                    SERVICE_DB_HEALTH_URL: undefined,
-                    SERVICE_DB_IDENTITY_MODE: undefined,
-                    SERVICE_DB_IDENTITY_URL: undefined,
-                    SERVICE_DB_PROJECT_MODE: undefined,
-                    SERVICE_DB_PROJECT_URL: undefined,
-                    SERVICE_DB_FLEET_MODE: undefined,
-                    SERVICE_DB_FLEET_URL: undefined,
-                    SERVICE_DB_RUNTIME_MODE: undefined,
-                    SERVICE_DB_RUNTIME_URL: undefined,
-                    SERVICE_DB_IDENTITY_PASSWORD: 'identity-pw',
-                    SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
-                    SERVICE_DB_PROJECT_PASSWORD: undefined,
-                },
-                () => schedule({})
-            )
-
-            // The per-service mode wins over the global one, in BOTH directions.
-            expect(dbEntries(envOf('svc-health'))).toEqual([
-                'SERVICE_DB_MODE=shared',
-            ])
-            // identity is selected but OWNS the role tables: it keeps `database`.
-            expect(dbEntries(envOf('svc-identity'))).toEqual([
-                'SERVICE_DB_MODE=split',
-                'DB_SERVICE=identity',
-                'SERVICE_DB_URL=postgresql://identity:identity-pw@global-db:5432/identity_db',
-                'SERVICE_DB_PASSWORD=identity-pw',
-            ])
-            // Selected with no credential: named, but no password and no URL are invented.
             expect(dbEntries(envOf('svc-project'))).toEqual([
-                'SERVICE_DB_MODE=split',
                 'DB_SERVICE=project',
+                'ROLE_CATALOGUE_SOURCE=identity',
+            ])
+            expect(dbEntries(envOf('svc-bff'))).toEqual([])
+            expect(dbEntries(envOf('svc-maintenance-worker'))).toEqual([])
+            expect(dbEntries(envOf('svc-identity'))).toEqual([
+                'DB_SERVICE=identity',
+            ])
+            expect(dbEntries(envOf('svc-health'))).toEqual([
+                'DB_SERVICE=health',
+                'SERVICE_DB_URL=postgresql://health:health-pw@global-db:5432/health_db',
+                'SERVICE_DB_PASSWORD=health-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
         })
 
-        it("forwards the selected service's own database URL, and never a sibling's", async () => {
+        it("forwards each service's own explicit URL and password, and never a sibling's", async () => {
             const { envOf } = await withProcessEnv(
                 {
-                    SERVICE_DB_MODE: 'shared',
-                    SERVICE_DB_HEALTH_MODE: 'split',
                     SERVICE_DB_HEALTH_URL: 'postgresql://health@db/health_db',
                     SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
-                    SERVICE_DB_PROJECT_MODE: 'split',
                     SERVICE_DB_PROJECT_PASSWORD: 'project-pw',
                     SERVICE_DB_PROJECT_URL: undefined,
-                    // Set, but identity is NOT selected: a shared service gets no URL.
+                    SERVICE_DB_IDENTITY_PASSWORD: 'identity-pw',
                     SERVICE_DB_IDENTITY_URL:
                         'postgresql://identity@db/identity_db',
-                    SERVICE_DB_IDENTITY_MODE: undefined,
-                    SERVICE_DB_FLEET_MODE: undefined,
-                    SERVICE_DB_RUNTIME_MODE: undefined,
+                    SERVICE_DB_FLEET_PASSWORD: undefined,
+                    SERVICE_DB_RUNTIME_PASSWORD: undefined,
                 },
                 () => schedule({})
             )
 
             expect(dbEntries(envOf('svc-health'))).toEqual([
-                'SERVICE_DB_MODE=split',
                 'DB_SERVICE=health',
                 'SERVICE_DB_URL=postgresql://health@db/health_db',
                 'SERVICE_DB_PASSWORD=health-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
-            // Selected with its own password: its OWN URL, never health's.
             expect(dbEntries(envOf('svc-project'))).toEqual([
-                'SERVICE_DB_MODE=split',
                 'DB_SERVICE=project',
                 'SERVICE_DB_URL=postgresql://project:project-pw@global-db:5432/project_db',
                 'SERVICE_DB_PASSWORD=project-pw',
                 'ROLE_CATALOGUE_SOURCE=identity',
             ])
+            expect(dbEntries(envOf('svc-bff'))).toEqual([])
             expect(envOf('svc-project')).not.toContain(
                 'SERVICE_DB_URL=postgresql://health@db/health_db'
             )
-            expect(dbEntries(envOf('svc-identity'))).toEqual([
-                'SERVICE_DB_MODE=shared',
-            ])
+            expect(envOf('svc-project')).not.toContain(
+                'SERVICE_DB_PASSWORD=health-pw'
+            )
+            const bffEnv = envOf('svc-bff')
+            expect(bffEnv.some((entry) => entry.startsWith('SERVICE_DB_'))).toBe(
+                false
+            )
+            expect(bffEnv).not.toContain(
+                'SERVICE_DB_URL=postgresql://health@db/health_db'
+            )
+            expect(bffEnv).not.toContain('SERVICE_DB_PASSWORD=health-pw')
+            expect(bffEnv).not.toContain(
+                'SERVICE_DB_URL=postgresql://identity@db/identity_db'
+            )
+            expect(bffEnv).not.toContain('SERVICE_DB_PASSWORD=identity-pw')
+            expect(bffEnv).not.toContain('SERVICE_DB_PASSWORD=project-pw')
         })
 
-        it('builds the selected URL from the deployment global server, not the task default', async () => {
+        it('builds each URL from the deployment global server, not the task default', async () => {
             const { envOf } = await withProcessEnv(
                 {
-                    SERVICE_DB_MODE: 'shared',
-                    SERVICE_DB_HEALTH_MODE: 'split',
                     SERVICE_DB_HEALTH_PASSWORD: 'health-pw',
                     SERVICE_DB_HEALTH_URL: undefined,
-                    SERVICE_DB_PROJECT_MODE: 'split',
                     SERVICE_DB_PROJECT_PASSWORD: 'project-pw',
                     SERVICE_DB_PROJECT_URL: undefined,
-                    SERVICE_DB_IDENTITY_MODE: undefined,
-                    SERVICE_DB_IDENTITY_URL: undefined,
-                    SERVICE_DB_FLEET_MODE: undefined,
-                    SERVICE_DB_RUNTIME_MODE: undefined,
+                    SERVICE_DB_RUNTIME_PASSWORD: undefined,
+                    SERVICE_DB_FLEET_PASSWORD: undefined,
+                    SERVICE_DB_IDENTITY_PASSWORD: undefined,
                 },
                 () => schedule({ MANAGED_GLOBAL_DB_HOST: 'db.internal' })
             )
@@ -900,52 +1451,340 @@ describe('ServicesTierProvisioner', () => {
             expect(envOf('svc-project')).toContain(
                 'SERVICE_DB_URL=postgresql://project:project-pw@db.internal:5432/project_db'
             )
+            expect(dbEntries(envOf('svc-bff'))).toEqual([])
+            expect(
+                envOf('svc-bff').some((entry) =>
+                    entry.startsWith('SERVICE_DB_URL=')
+                )
+            ).toBe(false)
             expect(envOf('svc-project')).not.toContain(healthUrl)
             expect(dbEntries(envOf('svc-identity'))).toEqual([
-                'SERVICE_DB_MODE=shared',
+                'DB_SERVICE=identity',
             ])
         })
 
         it("never leaks a sibling's password", async () => {
             const { envOf } = await withProcessEnv(
                 {
-                    SERVICE_DB_MODE: 'split',
-                    SERVICE_DB_HEALTH_MODE: undefined,
-                    SERVICE_DB_IDENTITY_MODE: undefined,
-                    SERVICE_DB_PROJECT_MODE: undefined,
-                    SERVICE_DB_FLEET_MODE: undefined,
-                    SERVICE_DB_RUNTIME_MODE: undefined,
+                    SERVICE_DB_HEALTH_URL: undefined,
+                    SERVICE_DB_HEALTH_PASSWORD: undefined,
+                    SERVICE_DB_IDENTITY_URL: undefined,
+                    SERVICE_DB_IDENTITY_PASSWORD: undefined,
+                    SERVICE_DB_PROJECT_URL: undefined,
                     SERVICE_DB_PROJECT_PASSWORD: 'project-pw',
+                    SERVICE_DB_FLEET_URL: undefined,
+                    SERVICE_DB_FLEET_PASSWORD: undefined,
+                    SERVICE_DB_RUNTIME_URL: undefined,
+                    SERVICE_DB_RUNTIME_PASSWORD: undefined,
                 },
                 () => schedule({})
             )
 
-            // health has no password of its own: it must not receive project's.
-            expect(
-                envOf('svc-health').some((entry) =>
-                    entry.startsWith('SERVICE_DB_PASSWORD=')
-                )
-            ).toBe(false)
+            for (const name of [
+                'svc-health',
+                'svc-identity',
+                'svc-fleet',
+                'svc-runtime',
+                'svc-bff',
+                'svc-execution-worker',
+                'svc-delivery-worker',
+                'svc-maintenance-worker',
+                'svc-reconciliation-worker',
+            ]) {
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('SERVICE_DB_PASSWORD=')
+                    )
+                ).toBe(false)
+            }
             expect(envOf('svc-project')).toContain(
                 'SERVICE_DB_PASSWORD=project-pw'
             )
+            // The stateless BFF and its maintenance worker carry no DB contract or credential.
+            for (const name of ['svc-bff', 'svc-maintenance-worker']) {
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('DB_SERVICE=')
+                    )
+                ).toBe(false)
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('SERVICE_DB_PASSWORD=')
+                    )
+                ).toBe(false)
+                expect(envOf(name)).not.toContain(
+                    'SERVICE_DB_PASSWORD=project-pw'
+                )
+            }
+        })
+    })
+
+    describe('platform database forwarding (dedicated platform_db, mandatory)', () => {
+        const PLATFORM_KEYS = [
+            'PLATFORM_DB_URL=',
+            'PLATFORM_DB_PASSWORD=',
+        ] as const
+
+        const platformEntries = (env: string[]): string[] =>
+            env.filter((entry) =>
+                PLATFORM_KEYS.some((prefix) => entry.startsWith(prefix))
+            )
+
+        it('forwards the resolved URL and password to every database-backed app and worker; stateless BFF gets none', async () => {
+            const { apps, envOf } = await withProcessEnv(
+                {
+                    PLATFORM_DB_URL: undefined,
+                    PLATFORM_DB_PASSWORD: 'platform-pw',
+                },
+                () => schedule({ MANAGED_GLOBAL_DB_HOST: 'db.internal' })
+            )
+
+            for (const app of apps) {
+                expect(platformEntries(envOf(app.name))).toEqual(
+                    app.name === 'svc-bff'
+                        ? []
+                        : [
+                              'PLATFORM_DB_URL=postgresql://platform:platform-pw@db.internal:5432/platform_db',
+                              'PLATFORM_DB_PASSWORD=platform-pw',
+                          ]
+                )
+            }
         })
 
-        it('keeps the BFF on the shared database: no split keys at all', async () => {
+        it('lets an explicit PLATFORM_DB_URL win without a password', async () => {
             const { envOf } = await withProcessEnv(
                 {
-                    SERVICE_DB_MODE: 'split',
-                    SERVICE_DB_HEALTH_MODE: undefined,
-                    SERVICE_DB_IDENTITY_MODE: undefined,
-                    SERVICE_DB_PROJECT_MODE: undefined,
-                    SERVICE_DB_FLEET_MODE: undefined,
-                    SERVICE_DB_RUNTIME_MODE: undefined,
+                    PLATFORM_DB_URL:
+                        'postgresql://platform@db.internal/platform_db',
+                    PLATFORM_DB_PASSWORD: undefined,
+                },
+                () => schedule({})
+            )
+
+            expect(platformEntries(envOf('svc-health'))).toEqual([
+                'PLATFORM_DB_URL=postgresql://platform@db.internal/platform_db',
+            ])
+            expect(platformEntries(envOf('svc-bff'))).toEqual([])
+            expect(platformEntries(envOf('svc-execution-worker'))).toEqual([
+                'PLATFORM_DB_URL=postgresql://platform@db.internal/platform_db',
+            ])
+        })
+
+        it('omits URL and password when the password is missing with no explicit URL', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    PLATFORM_DB_URL: undefined,
+                    PLATFORM_DB_PASSWORD: undefined,
+                },
+                () => schedule({})
+            )
+
+            expect(platformEntries(envOf('svc-health'))).toEqual([])
+            expect(platformEntries(envOf('svc-bff'))).toEqual([])
+            expect(platformEntries(envOf('svc-execution-worker'))).toEqual([])
+        })
+    })
+
+    describe('auth mode (local on identity, remote everywhere else, mandatory)', () => {
+        const AUTH_KEYS = ['AUTH_PROVIDER=', 'AUTH_SERVICE_URL='] as const
+
+        const authEntries = (env: string[]): string[] =>
+            env.filter((entry) =>
+                AUTH_KEYS.some((prefix) => entry.startsWith(prefix))
+            )
+
+        it('sends every non-identity app remote auth, including the stateless BFF and workers; identity stays local', async () => {
+            const { apps, envOf } = await withProcessEnv(
+                {
                     SERVICE_DB_IDENTITY_PASSWORD: 'identity-pw',
                 },
                 () => schedule({})
             )
 
-            expect(dbEntries(envOf('svc-bff'))).toEqual([])
+            expect(authEntries(envOf('svc-identity'))).toEqual([
+                'AUTH_PROVIDER=local',
+            ])
+            // delivery-worker inherits identity's local auth, unlike the other workers.
+            expect(authEntries(envOf('svc-delivery-worker'))).toEqual([
+                'AUTH_PROVIDER=local',
+            ])
+            for (const app of apps) {
+                if (app.bareName === 'identity') continue
+                expect(authEntries(envOf(app.name))).toEqual([
+                    'AUTH_PROVIDER=remote',
+                    'AUTH_SERVICE_URL=http://svc-identity:3102',
+                ])
+            }
+
+            // The stateless BFF and its maintenance worker use remote auth and carry no DB contract.
+            for (const name of ['svc-bff', 'svc-maintenance-worker']) {
+                expect(authEntries(envOf(name))).toEqual([
+                    'AUTH_PROVIDER=remote',
+                    'AUTH_SERVICE_URL=http://svc-identity:3102',
+                ])
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('DB_SERVICE=')
+                    )
+                ).toBe(false)
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('SERVICE_DB_PASSWORD=')
+                    )
+                ).toBe(false)
+                expect(envOf(name)).not.toContain(
+                    'SERVICE_DB_PASSWORD=identity-pw'
+                )
+            }
+            for (const app of apps) {
+                if (app.bareName === 'identity') continue
+                expect(
+                    envOf(app.name).some((entry) =>
+                        entry.includes('identity-pw')
+                    )
+                ).toBe(false)
+            }
+            expect(
+                apps
+                    .filter((app) =>
+                        envOf(app.name).some((entry) =>
+                            entry.includes('identity-pw')
+                        )
+                    )
+                    .map((app) => app.name)
+                    .sort()
+            ).toEqual(['svc-delivery-worker', 'svc-identity'])
+        })
+
+        it('points every non-identity app at the prefixed identity service when a prefix is set', async () => {
+            const { apps, envOf } = await withProcessEnv({}, () =>
+                schedule({ DEPLOYER_PREFIX: 'acme' })
+            )
+
+            for (const app of apps) {
+                if (app.bareName === 'identity') {
+                    expect(authEntries(envOf(app.name))).toEqual([
+                        'AUTH_PROVIDER=local',
+                    ])
+                    continue
+                }
+                expect(authEntries(envOf(app.name))).toEqual([
+                    'AUTH_PROVIDER=remote',
+                    'AUTH_SERVICE_URL=http://svc-identity-acme:3102',
+                ])
+            }
+            expect(envOf('svc-identity-acme')).toContain('AUTH_PROVIDER=local')
+            expect(envOf('svc-bff-acme')).toContain('AUTH_PROVIDER=remote')
+            expect(envOf('svc-bff-acme')).toContain(
+                'AUTH_SERVICE_URL=http://svc-identity-acme:3102'
+            )
+        })
+
+        it('is a pure decision: local only for identity, remote for every other app', () => {
+            expect(tierAuthEnvironment('identity')).toEqual([
+                'AUTH_PROVIDER=local',
+            ])
+            for (const name of [
+                'bff',
+                'health',
+                'project',
+                'fleet',
+                'runtime',
+                'jobs',
+                'agent',
+            ] as const) {
+                expect(tierAuthEnvironment(name)).toEqual([
+                    'AUTH_PROVIDER=remote',
+                    'AUTH_SERVICE_URL=http://svc-identity:3102',
+                ])
+                expect(tierAuthEnvironment(name, null)).toEqual([
+                    'AUTH_PROVIDER=remote',
+                    'AUTH_SERVICE_URL=http://svc-identity:3102',
+                ])
+                expect(tierAuthEnvironment(name, '')).toEqual([
+                    'AUTH_PROVIDER=remote',
+                    'AUTH_SERVICE_URL=http://svc-identity:3102',
+                ])
+                expect(tierAuthEnvironment(name, 'acme')).toEqual([
+                    'AUTH_PROVIDER=remote',
+                    'AUTH_SERVICE_URL=http://svc-identity-acme:3102',
+                ])
+            }
+            expect(tierAuthEnvironment('identity', 'acme')).toEqual([
+                'AUTH_PROVIDER=local',
+            ])
+        })
+    })
+
+    describe('background credential and backup policy', () => {
+        it('gives the BFF and maintenance worker the background key, and no other app', async () => {
+            const { envOf } = await withProcessEnv(
+                { OBSERVABILITY_BACKGROUND_API_KEY: 'bg-key' },
+                () => schedule({})
+            )
+
+            for (const name of ['svc-bff', 'svc-maintenance-worker']) {
+                expect(envOf(name)).toContain(
+                    'OBSERVABILITY_BACKGROUND_API_KEY=bg-key'
+                )
+            }
+            for (const name of [
+                'svc-runtime',
+                'svc-execution-worker',
+                'svc-delivery-worker',
+                'svc-reconciliation-worker',
+                'svc-health',
+                'svc-jobs',
+            ]) {
+                expect(
+                    envOf(name).some((entry) =>
+                        entry.startsWith('OBSERVABILITY_BACKGROUND_API_KEY=')
+                    )
+                ).toBe(false)
+            }
+        })
+
+        it('gives runtime and execution-worker the backup policy, never another app', async () => {
+            const { envOf } = await withProcessEnv(
+                {
+                    BACKUP_S3_ENDPOINT: 'https://s3.example',
+                    BACKUP_S3_BUCKET: 'backups',
+                    BACKUP_ENCRYPTION_KEY: 'enc',
+                    PLATFORM_DB_BACKUP_KEEP: '7',
+                },
+                () => schedule({})
+            )
+
+            for (const name of ['svc-runtime', 'svc-execution-worker']) {
+                const env = envOf(name)
+                expect(env).toEqual(
+                    expect.arrayContaining([
+                        'BACKUP_S3_ENDPOINT=https://s3.example',
+                        'BACKUP_S3_BUCKET=backups',
+                        'BACKUP_ENCRYPTION_KEY=enc',
+                        'PLATFORM_DB_BACKUP_KEEP=7',
+                        'PLATFORM_DB_BACKUP_NETWORK=deployer-platform-overlay',
+                        'PLATFORM_DB_BACKUP_INTERVAL_SECONDS=0',
+                        'PLATFORM_DB_BACKUP_DRILL_AFTER=false',
+                    ])
+                )
+            }
+            for (const name of [
+                'svc-delivery-worker',
+                'svc-maintenance-worker',
+                'svc-reconciliation-worker',
+                'svc-bff',
+                'svc-agent',
+            ]) {
+                const env = envOf(name)
+                expect(
+                    env.some(
+                        (entry) =>
+                            entry.startsWith('BACKUP_') ||
+                            entry.startsWith('PLATFORM_DB_BACKUP_')
+                    )
+                ).toBe(false)
+            }
         })
     })
 
@@ -971,6 +1810,62 @@ describe('ServicesTierProvisioner', () => {
                 'svc-health:next'
             )
             expect(process.env.DEPLOYER_SVC_HEALTH_IMAGE).toBe(ambient)
+        })
+
+        it('keeps a base app override off its worker, and overrides a worker by its own key', async () => {
+            const { apps, created } = await schedule({}, null, null, {
+                runtime: 'svc-runtime:next',
+                bff: 'svc-bff:next',
+            })
+
+            expect(imageOf(created, 'svc-runtime')).toBe('svc-runtime:next')
+            expect(imageOf(created, 'svc-execution-worker')).toBe(
+                'worker-execution:t'
+            )
+            expect(imageOf(created, 'svc-delivery-worker')).toBe(
+                'worker-delivery:t'
+            )
+            expect(imageOf(created, 'svc-reconciliation-worker')).toBe(
+                'worker-reconciliation:t'
+            )
+            expect(imageOf(created, 'svc-bff')).toBe('svc-bff:next')
+            expect(imageOf(created, 'svc-maintenance-worker')).toBe(
+                'worker-maintenance:t'
+            )
+            expect(
+                apps.find((app) => app.name === 'svc-maintenance-worker')?.image
+            ).toBe('worker-maintenance:t')
+
+            const workers = await schedule({}, null, null, {
+                'execution-worker': 'worker-execution:next',
+                'delivery-worker': 'worker-delivery:next',
+                'maintenance-worker': 'worker-maintenance:next',
+                'reconciliation-worker': 'worker-reconciliation:next',
+            })
+            expect(imageOf(workers.created, 'svc-execution-worker')).toBe(
+                'worker-execution:next'
+            )
+            expect(imageOf(workers.created, 'svc-delivery-worker')).toBe(
+                'worker-delivery:next'
+            )
+            expect(imageOf(workers.created, 'svc-maintenance-worker')).toBe(
+                'worker-maintenance:next'
+            )
+            expect(imageOf(workers.created, 'svc-reconciliation-worker')).toBe(
+                'worker-reconciliation:next'
+            )
+            expect(imageOf(workers.created, 'svc-runtime')).toBe(
+                'svc-runtime:t'
+            )
+            expect(imageOf(workers.created, 'svc-identity')).toBe(
+                'svc-identity:t'
+            )
+            expect(imageOf(workers.created, 'svc-fleet')).toBe('svc-fleet:t')
+            expect(imageOf(workers.created, 'svc-bff')).toBe('svc-bff:t')
+            expect(
+                workers.apps.find((app) => app.name === 'svc-execution-worker')
+                    ?.image
+            ).toBe('worker-execution:next')
         })
 
         it('overrides the BFF when it is the named app', async () => {

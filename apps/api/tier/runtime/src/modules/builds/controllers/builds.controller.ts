@@ -1,7 +1,7 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { buildsContract } from '@deployer/runtime-contracts/modules/builds'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
@@ -17,7 +17,7 @@ import {
 /**
  * Capabilities carry no project scope (builder/SBOM/provenance/registry
  * availability is a node fact) and no secret, so there is no project
- * membership to prove beside the data: the decision deferred to the handler
+ * membership to prove beside the data: the decision delegated to the handler
  * is "authenticated caller only", which `requireAuth()` + this declaration
  * state explicitly for the access audit.
  */
@@ -68,7 +68,7 @@ export class BuildsController {
     attempts() {
         return procedure(buildsContract.attempts)
             .use(requireAuth())
-            .use(accessDeferred(BUILDS_READ_SCOPE_REASON))
+            .use(accessDelegated(BUILDS_READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const builds = yield* BuildsService
                 return yield* builds.listAttempts({
@@ -82,7 +82,7 @@ export class BuildsController {
     attempt() {
         return procedure(buildsContract.attempt)
             .use(requireAuth())
-            .use(accessDeferred(BUILDS_READ_SCOPE_REASON))
+            .use(accessDelegated(BUILDS_READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const builds = yield* BuildsService
                 return yield* builds.getAttempt({
@@ -96,7 +96,7 @@ export class BuildsController {
     logs() {
         return procedure(buildsContract.logs)
             .use(requireAuth())
-            .use(accessDeferred(BUILDS_READ_SCOPE_REASON))
+            .use(accessDelegated(BUILDS_READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const builds = yield* BuildsService
                 return yield* builds.getLogs({
@@ -112,7 +112,7 @@ export class BuildsController {
     logStream() {
         return procedure(buildsContract.logStream)
             .use(requireAuth())
-            .use(accessDeferred(BUILDS_READ_SCOPE_REASON))
+            .use(accessDelegated(BUILDS_READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const builds = yield* BuildsService
                 return yield* builds.streamLogs({
@@ -127,7 +127,7 @@ export class BuildsController {
     artifacts() {
         return procedure(buildsContract.artifacts)
             .use(requireAuth())
-            .use(accessDeferred(BUILDS_READ_SCOPE_REASON))
+            .use(accessDelegated(BUILDS_READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const builds = yield* BuildsService
                 return yield* builds.listArtifacts({
@@ -141,7 +141,7 @@ export class BuildsController {
     artifact() {
         return procedure(buildsContract.artifact)
             .use(requireAuth())
-            .use(accessDeferred(BUILDS_READ_SCOPE_REASON))
+            .use(accessDelegated(BUILDS_READ_SCOPE_REASON))
             .effect(function* ({ input, context }) {
                 const builds = yield* BuildsService
                 return yield* builds.getArtifact({
@@ -155,7 +155,7 @@ export class BuildsController {
     capabilities() {
         return procedure(buildsContract.capabilities)
             .use(requireAuth())
-            .use(accessDeferred(BUILDS_CAPABILITIES_SCOPE_REASON))
+            .use(accessDelegated(BUILDS_CAPABILITIES_SCOPE_REASON))
             .effect(function* () {
                 const capabilities = yield* BuildCapabilitiesService
                 return yield* capabilities.probe()

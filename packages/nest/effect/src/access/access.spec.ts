@@ -81,8 +81,8 @@ type Ctx = AuthenticatedContext & {
 /** The policy every case runs under; a case sets it before it calls, and the next case starts from `off` again. */
 const OFF: AuthzOptions = {
     store: {
-        capabilities: () => Promise.resolve({ permissions: [], sources: [] }),
-        snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
+        capabilities: () => Effect.succeed({ permissions: [], sources: [] }),
+        snapshot: () => Effect.succeed({ epoch: 0, roles: [] }),
     },
     mode: 'off',
 }
@@ -107,12 +107,12 @@ const caller = (id: string, extra?: Context.Context<never>): Ctx => {
 const storeOf = (
     grants: Readonly<Record<string, readonly Permission[]>>
 ): PermissionStore => ({
-    capabilities: (_actor: Actor, scope): Promise<CapabilitySet> =>
-        Promise.resolve({
+    capabilities: (_actor: Actor, scope): Effect.Effect<CapabilitySet> =>
+        Effect.succeed({
             permissions: grants[`${scope.kind}:${scope.id ?? ''}`] ?? [],
             sources: [`grant ${scope.kind}:${scope.id ?? ''}`],
         }),
-    snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
+    snapshot: () => Effect.succeed({ epoch: 0, roles: [] }),
 })
 
 /** `service -> project` for a known id, `ScopeNotFound` otherwise. */
@@ -213,7 +213,9 @@ describe('accessRequired', () => {
     })
 
     it('records `off` instead of hiding it, and does no lookup', async () => {
-        const capabilities = vi.fn()
+        const capabilities = vi.fn(() =>
+            Effect.succeed({ permissions: [], sources: [] })
+        )
         setPolicy({ store: { capabilities }, mode: 'off' })
         await expect(run(caller('u1'))).resolves.toMatchObject({ via: 'off' })
         expect(capabilities).not.toHaveBeenCalled()

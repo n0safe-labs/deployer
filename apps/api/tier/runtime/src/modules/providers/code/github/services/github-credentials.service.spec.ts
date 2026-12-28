@@ -1,39 +1,44 @@
 import { Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { DbShape } from '@deployer/effect-infra'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import {
     GitHubService,
     type GitHubServiceShape,
 } from '@deployer/shared/core/modules/git/github/services/github.service'
 
-import {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../../../../core/database/runtime-db'
-
 import { GithubCredentials } from './github-credentials.service'
 
 /**
- * The fake statement runner answers with the queued result of each successive query; the service
- * yields `RuntimeDb` and `GitHubService`, so the spec provides both in place of the real ones.
+ * The fake query builder answers with the queued result of each successive query; the service
+ * yields `DatabasePort` and `GitHubService`, so the spec provides both in place of the real ones.
  */
 const service = (
     results: unknown[][],
     github: Partial<GitHubServiceShape> = {}
 ) => {
     const database = {
-        use: () => Effect.succeed(results.shift() ?? []),
-    } as unknown as DbShape<GlobalDatabase>
+        db: {
+            select: () => ({
+                from: () => ({
+                    where: () => ({
+                        limit: () =>
+                            Effect.succeed(results.shift() ?? []),
+                    }),
+                }),
+            }),
+        },
+    } as unknown as DatabaseShape
     const credentials = new GithubCredentials.live()
     return {
         forService: (serviceId: string) =>
             credentials
                 .forService(serviceId)
                 .pipe(
-                    Effect.provideService(RuntimeDb, database as never),
-                    Effect.provideService(RuntimeDatabasePort, {} as never),
+                    Effect.provideService(DatabasePort, database),
                     Effect.provideService(GitHubService, github as never)
                 ),
     }

@@ -14,9 +14,11 @@ import {
 } from '@deployer/schema/global/project/group'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 
-import { attempt } from '@/modules/project/project-effects'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    projectStorage,
+    projectTransaction,
+} from '@project/core/database/project-db'
 
 /** One stored service value, as the resolver needs it. */
 export type ServiceSettingValueRow = {
@@ -104,10 +106,9 @@ export class ServiceSettingsRepository extends Context.Service<
             serviceId: string,
             envKind: string | null
         ): ReturnType<ServiceSettingsRepositoryShape['read']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [service] = await db
+            return projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [service] = yield* db
                         .select({
                             id: services.id,
                             builderId: services.builderId,
@@ -140,7 +141,7 @@ export class ServiceSettingsRepository extends Context.Service<
                         lineage.length < 32
                     ) {
                         seen.add(current)
-                        const [row] = await db
+                        const [row] = yield* db
                             .select({
                                 id: groups.id,
                                 name: groups.name,
@@ -167,7 +168,7 @@ export class ServiceSettingsRepository extends Context.Service<
                     const settingsRows =
                         groupIds.length === 0
                             ? []
-                            : await db
+                            : yield* db
                                   .select({
                                       key: groupSettings.key,
                                       value: groupSettings.value,
@@ -183,7 +184,7 @@ export class ServiceSettingsRepository extends Context.Service<
                     const allowRows =
                         groupIds.length === 0
                             ? []
-                            : await db
+                            : yield* db
                                   .select({
                                       key: groupSettingAllows.key,
                                       allow: groupSettingAllows.allow,
@@ -198,10 +199,10 @@ export class ServiceSettingsRepository extends Context.Service<
                                       )
                                   )
 
-                    const [blueprint] =
+                    const blueprintRows =
                         service.groupId === null
                             ? []
-                            : await db
+                            : yield* db
                                   .select({
                                       stack: groupBlueprints.stack,
                                       primitive: groupBlueprints.primitive,
@@ -215,8 +216,9 @@ export class ServiceSettingsRepository extends Context.Service<
                                       )
                                   )
                                   .limit(1)
+                    const [blueprint] = blueprintRows
 
-                    const valueRows = await db
+                    const valueRows = yield* db
                         .select({
                             key: serviceSettings.key,
                             envKind: serviceSettings.envKind,
@@ -266,17 +268,16 @@ export class ServiceSettingsRepository extends Context.Service<
                         ),
                     } satisfies ServiceSettingsContext
                 })
-            })
+            )
         }
 
         roleOf(
             projectId: string,
             userId: string
         ): ReturnType<ServiceSettingsRepositoryShape['roleOf']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                return yield* attempt(async () => {
-                    const [project] = await db
+            return projectStorage((db) =>
+                Effect.gen(function* () {
+                    const [project] = yield* db
                         .select({ ownerId: projects.ownerId })
                         .from(projects)
                         .where(eq(projects.id, projectId))
@@ -284,7 +285,7 @@ export class ServiceSettingsRepository extends Context.Service<
                     if (project?.ownerId === userId) {
                         return 'owner'
                     }
-                    const [collaborator] = await db
+                    const [collaborator] = yield* db
                         .select({ role: projectCollaborators.role })
                         .from(projectCollaborators)
                         .where(
@@ -296,7 +297,7 @@ export class ServiceSettingsRepository extends Context.Service<
                         .limit(1)
                     return collaborator === undefined ? null : collaborator.role
                 })
-            })
+            )
         }
 
         apply(
@@ -304,74 +305,59 @@ export class ServiceSettingsRepository extends Context.Service<
             envKind: string | null,
             patch: ServiceSettingsPatch
         ): ReturnType<ServiceSettingsRepositoryShape['apply']> {
-            return Effect.gen(function* () {
-                const { db } = yield* DatabasePort
-                yield* attempt(async () => {
-                    await db.transaction(async (tx) => {
-                        for (const [key, value] of Object.entries(patch.set)) {
-                            const [existing] = await tx
-                                .select({
-                                    id: serviceSettings.id,
-                                    version: serviceSettings.version,
-                                })
-                                .from(serviceSettings)
-                                .where(
-                                    and(
-                                        eq(
-                                            serviceSettings.serviceId,
-                                            serviceId
-                                        ),
-                                        eq(serviceSettings.key, key),
-                                        envKind === null
-                                            ? isNull(serviceSettings.envKind)
-                                            : eq(
-                                                  serviceSettings.envKind,
-                                                  envKind
-                                              )
-                                    )
+            return projectTransaction((tx) =>
+                Effect.gen(function* () {
+                    for (const [key, value] of Object.entries(patch.set)) {
+                        const [existing] = yield* tx
+                            .select({
+                                id: serviceSettings.id,
+                                version: serviceSettings.version,
+                            })
+                            .from(serviceSettings)
+                            .where(
+                                and(
+                                    eq(serviceSettings.serviceId, serviceId),
+                                    eq(serviceSettings.key, key),
+                                    envKind === null
+                                        ? isNull(serviceSettings.envKind)
+                                        : eq(serviceSettings.envKind, envKind)
                                 )
-                                .limit(1)
-                            if (existing === undefined) {
-                                await tx.insert(serviceSettings).values({
-                                    serviceId,
-                                    key,
-                                    envKind,
-                                    value,
-                                    version: 1,
-                                })
-                                continue
-                            }
-                            await tx
-                                .update(serviceSettings)
-                                .set({
-                                    value,
-                                    version: existing.version + 1,
-                                    updatedAt: new Date(),
-                                })
-                                .where(eq(serviceSettings.id, existing.id))
+                            )
+                            .limit(1)
+                        if (existing === undefined) {
+                            yield* tx.insert(serviceSettings).values({
+                                serviceId,
+                                key,
+                                envKind,
+                                value,
+                                version: 1,
+                            })
+                            continue
                         }
-                        for (const key of patch.unset) {
-                            await tx
-                                .delete(serviceSettings)
-                                .where(
-                                    and(
-                                        eq(
-                                            serviceSettings.serviceId,
-                                            serviceId
-                                        ),
-                                        eq(serviceSettings.key, key),
-                                        envKind === null
-                                            ? isNull(serviceSettings.envKind)
-                                            : eq(
-                                                  serviceSettings.envKind,
-                                                  envKind
-                                              )
-                                    )
+                        yield* tx
+                            .update(serviceSettings)
+                            .set({
+                                value,
+                                version: existing.version + 1,
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(serviceSettings.id, existing.id))
+                    }
+                    for (const key of patch.unset) {
+                        yield* tx
+                            .delete(serviceSettings)
+                            .where(
+                                and(
+                                    eq(serviceSettings.serviceId, serviceId),
+                                    eq(serviceSettings.key, key),
+                                    envKind === null
+                                        ? isNull(serviceSettings.envKind)
+                                        : eq(serviceSettings.envKind, envKind)
                                 )
-                        }
-                    })
+                            )
+                    }
                 })
-            })
+            )
         }
     }
 }

@@ -10,7 +10,7 @@ import { DeploymentProbePort } from '../../ports/deployment.ports'
 import { DeploymentProbeService } from './deployment-probe.service'
 
 type ProbePort = Context.Service.Shape<typeof DeploymentProbePort>
-type Row = NonNullable<Awaited<ReturnType<ProbePort['findById']>>>
+type Row = NonNullable<Effect.Success<ReturnType<ProbePort['findById']>>>
 
 const DEPLOYMENT_ID = '11111111-1111-4111-8111-111111111111'
 
@@ -50,10 +50,10 @@ const row = (overrides: Partial<Row> = {}): Row => ({
 
 /** The probe calls exactly these two methods, so the fake IS the port, typed. */
 const repository = (deployment: Row | null, stored: unknown[]): ProbePort => ({
-    findById: () => Promise.resolve(deployment),
+    findById: () => Effect.succeed(deployment),
     recordHealthProbe: (_id, probe) => {
         stored.push(probe)
-        return Promise.resolve(deployment)
+        return Effect.succeed(deployment)
     },
 })
 

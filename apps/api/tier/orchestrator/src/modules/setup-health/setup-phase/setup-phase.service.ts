@@ -205,12 +205,12 @@ export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
          * the DB provisioner skips work already done, so resetting the PHASE is all that is needed.
          */
         reset(): void {
+            this.logger.log('Setup phase reset — ready to re-run')
             this.publish(
                 'awaiting',
                 'Setup was reset and is waiting to start again',
                 { apiReady: false }
             )
-            this.logger.log('Setup phase reset — ready to re-run')
         }
 
         /**
@@ -229,11 +229,13 @@ export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
         }
 
         /**
-         * Publish one transition: update state, then notify.
+         * Publish one transition: log intent, update state, then notify.
          *
          * The transition event is emitted AFTER the state subject so a subscriber
          * that reads `current()` inside its `events$` handler sees the new value, not
-         * the one it just replaced.
+         * the one it just replaced. Logging happens BEFORE either notification so a
+         * synchronous subscriber cannot log first; same-phase records only update
+         * the snapshot and detail, never emit an edge.
          */
         private publish(
             phase: SetupPhaseName,
@@ -242,7 +244,20 @@ export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
             isFailure = false
         ): void {
             const previous = this.state$.value
+            const phaseChanged = previous.phase !== phase
             if (GATE_OPEN_PHASES.has(phase)) this.gateLatched = true
+
+            if (isFailure) {
+                // ERROR, not WARN: a failed setup blocks the whole platform.
+                this.logger.error(`Setup FAILED: ${detail}`)
+            } else if (phaseChanged) {
+                this.logger.log(
+                    `Setup phase ${previous.phase} → ${phase}: ${detail}`
+                )
+            } else {
+                this.logger.log(`Setup phase ${phase} detail: ${detail}`)
+            }
+
             const snapshot: SetupPhaseSnapshot = {
                 phase,
                 detail,
@@ -257,20 +272,13 @@ export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
             }
 
             this.state$.next(snapshot)
-            this.transitions$.next({
-                from: previous.phase,
-                to: phase,
-                snapshot,
-                at: snapshot.updatedAt,
-            })
-
-            if (isFailure) {
-                // ERROR, not WARN: a failed setup blocks the whole platform.
-                this.logger.error(`Setup FAILED: ${detail}`)
-            } else {
-                this.logger.log(
-                    `Setup phase ${previous.phase} → ${phase}: ${detail}`
-                )
+            if (phaseChanged) {
+                this.transitions$.next({
+                    from: previous.phase,
+                    to: phase,
+                    snapshot,
+                    at: snapshot.updatedAt,
+                })
             }
         }
     }

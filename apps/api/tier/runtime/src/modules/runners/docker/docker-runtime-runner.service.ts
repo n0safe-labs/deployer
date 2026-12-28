@@ -1,7 +1,5 @@
 import { Context, Duration, Effect } from 'effect'
 
-import type { RequirementsOf } from '@n0safe-labs/effect-core'
-
 import type { ServiceProcess } from '@deployer/contracts-entities'
 import {
     DockerEngine,
@@ -10,13 +8,15 @@ import {
     imageDigestOf,
     platformOverlayForPrefix,
 } from '@deployer/docker'
-import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
+import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 import {
-    TraefikService,
-    type TraefikServiceShape,
-} from '@deployer/shared/core/modules/traefik/services/traefik.service'
+    type PeerReads,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { fleetPeerWritesContract } from '../../deployment/peer-reads/deployment-peer-contracts'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
@@ -307,21 +307,26 @@ function buildProcessContainerPlans(
 }
 
 /**
- * What this runner reads from the Effect context while a run is in flight: the engine it talks to,
- * the Traefik surface it converges the route through, and — because those Traefik methods reach
- * further — the repository behind them. Written as the tag plus its own open requirements, so it
- * cannot drift from the methods it calls.
+ * What this runner reads from the Effect context while a run is in flight: the engine it talks to
+ * and the collaborators it resolves its route through.
  */
 export type DockerRuntimeRunnerRequirements =
     | DockerEngine
     | DeploymentRepositoryPort
-    | TraefikService
     | RunnerEnvPort
     | RegistryCredentials
     | RegistryCredentialsRequirements
-    | RequirementsOf<TraefikServiceShape>
     | WorkloadEgress
     | WorkloadEgressServices
+
+const isConfigNotFoundError = (error: unknown): boolean => {
+    if (error instanceof ConfigNotFoundError) return true
+    return (
+        error instanceof StorageFailure &&
+        (error as { readonly cause?: unknown }).cause instanceof
+            ConfigNotFoundError
+    )
+}
 
 /**
  * Runs a deployment as a plain container: replaces the deployment's previous containers, starts
@@ -342,6 +347,8 @@ export class DockerRuntimeRunner extends Context.Service<
     static readonly live = class DockerRuntimeRunnerImpl implements DeploymentRuntimeRunner<DockerRuntimeRunnerRequirements> {
         readonly runnerType = RUNNER_TYPE
 
+        constructor(private readonly peer?: PeerReads) {}
+
         /** Traefik's config for this service, created on first use so a retry has something to sync. */
         private bootstrapDefaultTraefikConfiguration(
             serviceId: string
@@ -350,24 +357,28 @@ export class DockerRuntimeRunner extends Context.Service<
             RuntimeInvalid,
             DockerRuntimeRunnerRequirements
         > {
-            return Effect.gen(function* () {
-                const traefik = yield* TraefikService
-                yield* traefik
-                    .createServiceConfiguration(serviceId, {
-                        domain: 'localhost',
-                        subdomain: buildFallbackSubdomain(serviceId),
-                        port: 80,
-                        sslEnabled: false,
-                        pathPrefix: '/',
-                        isActive: true,
-                    })
-                    .pipe(
-                        Effect.mapError(
-                            (error) =>
-                                new RuntimeInvalid({ reason: error.message })
-                        )
-                    )
-            })
+            return Effect.gen({ self: this }, function* () {
+                const peer = yield* requirePeerReads(this.peer)
+                yield* peer.call(
+                    'fleet',
+                    fleetPeerWritesContract,
+                    (client) =>
+                        client.ingressCreateServiceConfiguration({
+                            serviceId,
+                            domain: 'localhost',
+                            subdomain: buildFallbackSubdomain(serviceId),
+                            port: 80,
+                            sslEnabled: false,
+                            pathPrefix: '/',
+                            isActive: true,
+                        })
+                )
+            }).pipe(
+                Effect.asVoid,
+                Effect.mapError(
+                    (error) => new RuntimeInvalid({ reason: error.message })
+                )
+            )
         }
 
         /**
@@ -376,16 +387,31 @@ export class DockerRuntimeRunner extends Context.Service<
          * carry different fields the caller narrows through `success`.
          */
         private syncRoute(serviceId: string) {
-            return Effect.gen(function* () {
-                const traefik = yield* TraefikService
-                const syncResult =
-                    yield* traefik.syncServiceConfiguration(serviceId)
-                if (!syncResult.success) {
+            return Effect.gen({ self: this }, function* () {
+                const peer = yield* requirePeerReads(this.peer)
+                const result = yield* peer.call(
+                    'fleet',
+                    fleetPeerWritesContract,
+                    (client) =>
+                        client.ingressSyncServiceConfiguration({ serviceId })
+                )
+                if (!result.success) {
                     return yield* Effect.fail(
-                        new RuntimeInvalid({ reason: syncResult.message })
+                        new RuntimeInvalid({ reason: result.message })
                     )
                 }
-                const healthSummary = yield* traefik.getHealthStatus()
+                const syncResult = {
+                    success: result.success,
+                    configId: result.configId ?? serviceId,
+                    configName: result.configName ?? serviceId,
+                    action: result.action ?? 'synced',
+                    message: result.message,
+                }
+                const { rows: healthSummary } = yield* peer.call(
+                    'fleet',
+                    fleetPeerWritesContract,
+                    (client) => client.ingressHealthStatus({})
+                )
                 return { syncResult, healthSummary }
             })
         }
@@ -458,7 +484,7 @@ export class DockerRuntimeRunner extends Context.Service<
 
                     if (
                         !attemptedAutoBootstrap &&
-                        outcome.error instanceof ConfigNotFoundError
+                        isConfigNotFoundError(outcome.error)
                     ) {
                         yield* this.bootstrapDefaultTraefikConfiguration(
                             serviceId
@@ -647,37 +673,37 @@ export class DockerRuntimeRunner extends Context.Service<
                         steps: input.steps,
                         startedAt,
                     })
-                    yield* Effect.tryPromise(() =>
-                        repository.mergeMetadata(input.deploymentId, {
+                    yield* repository
+                        .mergeMetadata(input.deploymentId, {
                             canary: window,
                         })
-                    ).pipe(Effect.ignore)
+                        .pipe(Effect.ignore)
                     yield* Effect.logInfo(
                         `Canary step ${String(index + 1)}/${String(input.steps.length)}: sending ${String(step.weight)}% to ${input.newContainerName}`
                     )
                     const stepStarted = Date.now()
                     for (;;) {
-                        const record = yield* Effect.tryPromise(() =>
-                            repository.findById(input.deploymentId)
-                        ).pipe(
-                            Effect.catch(() =>
-                                Effect.succeed(
-                                    null as {
-                                        metadata?: Record<
-                                            string,
-                                            unknown
-                                        > | null
-                                    } | null
+                        const record = yield* repository
+                            .findById(input.deploymentId)
+                            .pipe(
+                                Effect.catch(() =>
+                                    Effect.succeed(
+                                        null as {
+                                            metadata?: Record<
+                                                string,
+                                                unknown
+                                            > | null
+                                        } | null
+                                    )
                                 )
                             )
-                        )
                         const control = canaryControlAction(record?.metadata)
                         if (control !== null) {
-                            yield* Effect.tryPromise(() =>
-                                repository.mergeMetadata(input.deploymentId, {
+                            yield* repository
+                                .mergeMetadata(input.deploymentId, {
                                     canaryControl: null,
                                 })
-                            ).pipe(Effect.ignore)
+                                .pipe(Effect.ignore)
                             if (control === 'abort') {
                                 return {
                                     outcome: 'aborted' as const,
@@ -1450,12 +1476,12 @@ export class DockerRuntimeRunner extends Context.Service<
                                 containerId
                             ),
                         })
-                        yield* Effect.tryPromise(() =>
-                            repository.removeMetadataKey(
+                        yield* repository
+                            .removeMetadataKey(
                                 deployment.deploymentId,
                                 'canary'
                             )
-                        ).pipe(Effect.ignore)
+                            .pipe(Effect.ignore)
                         if (ramp.outcome !== 'promoted') {
                             return yield* Effect.fail(
                                 new RuntimeInvalid({

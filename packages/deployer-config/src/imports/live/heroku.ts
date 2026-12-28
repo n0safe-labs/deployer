@@ -55,23 +55,23 @@ export async function fetchHerokuLiveImport(
         )
     }
 
-    const [formation, configVars, addons] = await Promise.all([
-        requestJson(
+    const { formation, configVars, addons } = await Promise.allKeyed({
+        formation: requestJson(
             ctx,
             `${API}/apps/${encodeURIComponent(name)}/formation`,
             ACCEPT
         ),
-        requestJson(
+        configVars: requestJson(
             ctx,
             `${API}/apps/${encodeURIComponent(name)}/config-vars`,
             ACCEPT
         ),
-        requestJson(
+        addons: requestJson(
             ctx,
             `${API}/apps/${encodeURIComponent(name)}/addons`,
             ACCEPT
         ),
-    ])
+    })
 
     const formationEntries = records(formation, 'formation').map((entry) => ({
         process: typeof entry.type === 'string' ? entry.type : 'web',

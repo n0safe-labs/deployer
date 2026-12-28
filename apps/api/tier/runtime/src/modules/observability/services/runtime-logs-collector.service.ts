@@ -114,17 +114,13 @@ export class RuntimeLogsCollector extends Context.Service<
                     )
                 const managed = containers.filter(isManagedRuntimeContainer)
                 if (managed.length === 0) {
-                    yield* Effect.promise(() =>
-                        repository.prune(now, retention)
-                    )
+                    yield* repository.prune(now, retention)
                     return { containers: 0, stored: 0, parsed: 0 }
                 }
 
                 if (this.cursors.size === 0) {
-                    const latest = yield* Effect.promise(() =>
-                        repository.latestByContainer(
-                            managed.map((container) => container.Id)
-                        )
+                    const latest = yield* repository.latestByContainer(
+                        managed.map((container) => container.Id)
                     )
                     for (const container of managed) {
                         this.cursors.set(
@@ -142,10 +138,8 @@ export class RuntimeLogsCollector extends Context.Service<
                     { concurrency: 4 }
                 )
                 const lines = batches.flat()
-                const stored: number = yield* Effect.promise(() =>
-                    repository.insertLogs(lines)
-                )
-                yield* Effect.promise(() => repository.prune(now, retention))
+                const stored: number = yield* repository.insertLogs(lines)
+                yield* repository.prune(now, retention)
                 for (const container of managed) {
                     this.cursors.set(container.Id, new Date(nowMs - OVERLAP_MS))
                 }

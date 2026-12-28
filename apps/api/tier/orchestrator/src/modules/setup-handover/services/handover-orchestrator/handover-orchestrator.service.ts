@@ -20,9 +20,14 @@ import { isDomainError, runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
 import { apiServiceName } from '@deployer/env'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
+import {
+    ensureDefaultAdmin,
+    type EnsureDefaultAdminResult,
+} from '@deployer/shared/core/admin-bootstrap/default-admin.bootstrap'
 
 import type { OrchestratorShape } from '@/modules/orchestrator/orchestrator.service'
 import type { SetupCompletionShape } from '@/modules/orchestrator/setup-completion.service'
+import type { ServiceDatabaseProvisioner } from '@/modules/service-release/service-database'
 import type { SetupPhase } from '@/modules/setup-health/setup-phase/setup-phase.service'
 import type { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
 import {
@@ -124,10 +129,21 @@ class HandoverOrchestratorServiceImpl {
         private readonly orchestrator: OrchestratorShape,
         private readonly completion: SetupCompletionShape,
         /**
-         * The one-shot install job. Optional: absent (or `ORCHESTRATOR_RUNS_INSTALL`
-         * off) means the trigger is delivered to the API exactly as before.
+         * The in-process install service. Absent only where the pipeline has no
+         * local payload to install (remote join, restart).
          */
-        private readonly installJob?: InstallJobService['Service']
+        private readonly installJob?: InstallJobService['Service'],
+        /** Split-database provisioner used by the in-process local install path. */
+        private readonly provisioner?: ServiceDatabaseProvisioner['Service'],
+        /** Test seam for seeding the identity admin; defaults to the shared bootstrap. */
+        private readonly seedAdmin: (
+            databaseUrl: string,
+            options?: {
+                readonly email?: string
+                readonly password?: string
+                readonly name?: string
+            }
+        ) => Promise<EnsureDefaultAdminResult> = ensureDefaultAdmin
     ) {
         this.results$ = this.attempts$.pipe(
             // Serialised: see the class note. A retry clicked mid-handover QUEUES.
@@ -287,10 +303,12 @@ class HandoverOrchestratorServiceImpl {
             // Telling the boot authority "the tier is scheduled" marks the node configured and
             // releases identity, project, runtime and the rest. Each of them reads the schema as soon
             // as it starts (roles, the template catalogue, deployments), so releasing them before the
-            // job has created it made them crash once and restart. It also meant a failed job left the
-            // node ALREADY marked configured, with a half-built database, which only the wizard's
-            // retry could recover. Run the job first: the tier then starts against a migrated
-            // database, and a failure leaves the node unconfigured, ready to try again.
+            // local install has created it made them crash once and restart. It also meant a failed
+            // install left the node ALREADY marked configured, with a half-built database, which only
+            // the wizard's retry could recover. Run the local install first: the tier then starts
+            // against a migrated database, and a failure leaves the node unconfigured, ready to try
+            // again. Remote joins and restarts have no local install payload and still deliver their
+            // trigger to the API.
             const installPayload = this.installPayload()
             const installResult =
                 installPayload === null
@@ -335,9 +353,10 @@ class HandoverOrchestratorServiceImpl {
             //    makes the provisioning progress visible from its first event; doing it
             //    after would miss the beginning of the run.
             //
-            //    ── ORCHESTRATOR_RUNS_INSTALL ───────────────────────────────────────
-            //    When on, the job already ran (before the tier was released, above), so
-            //    there is no trigger to deliver and no API stream to attach.
+            //    ── LOCAL INSTALLS ARE IN-PROCESS ─────────────────────────────────────
+            //    A local install already ran before the tier was released, above, so
+            //    there is no trigger to deliver and no API stream to attach. A remote
+            //    join or a restart still delivers its trigger to the API.
             if (installPayload === null) {
                 this.orchestration.log(
                     'await_api_boot',
@@ -514,10 +533,10 @@ class HandoverOrchestratorServiceImpl {
                 { id: 'promote_ingress', status: 'completed' },
             ])
 
-            // The terminal comes LAST: the job's `completed` used to be emitted
-            // inside `run()`, before the node was marked configured and before
-            // the ingress swap — so the operator was told setup finished while
-            // `api.<host>` could still be served by the old ingress.
+            // The terminal comes LAST: the install's `completed` used to be emitted
+            // before the node was marked configured and before the ingress swap — so
+            // the operator was told setup finished while `api.<host>` could still be
+            // served by the old ingress.
             if (installResult !== null) {
                 this.installJob?.complete(installResult)
             }
@@ -706,22 +725,22 @@ class HandoverOrchestratorServiceImpl {
     }
 
     /**
-     * The admin and database choice to install, or `null` when the API still
-     * does the install: the flag is off, or the trigger is not a local install (a
-     * restart holds no payload; a remote join has no database to build).
+     * The admin and database choice to install locally, or `null` when the API
+     * still does the install: the trigger is not a local install (a restart holds
+     * no payload; a remote join has no database to build).
      */
     private installPayload(): LocalInstallPayload | null {
-        if (!this.installJob?.enabled()) return null
         return localInstallPayloadOf(this.gate.triggerPayload())
     }
 
     /**
-     * Install the platform with the one-shot job, on this node's timeline.
+     * Provision the split platform databases and first admin for a local
+     * install, on this node's timeline.
      *
-     * A failure throws with the job's own reason, which `execute()` turns into
-     * the handover's failure — the same path a rejected trigger takes — so the
-     * wizard offers its existing retry. Nothing is torn down: the job's steps
-     * are resumable and the gate keeps the payload in memory for the retry.
+     * A failure throws with the reason, which `execute()` turns into the
+     * handover's failure — the same path a rejected trigger takes — so the
+     * wizard offers its existing retry. Nothing is torn down: the steps are
+     * resumable and the gate keeps the payload in memory for the retry.
      */
     private async runInstallJob(
         payload: LocalInstallPayload
@@ -730,13 +749,17 @@ class HandoverOrchestratorServiceImpl {
         if (installJob === undefined) {
             throw new Error('The install job is not available')
         }
+        const provisioner = this.provisioner
+        if (provisioner === undefined) {
+            throw new Error('The service database provisioner is not available')
+        }
 
         // ── WHERE THE DATABASE COMES FROM ────────────────────────────────────
         // An operator URL or a deployment-managed one is used as given. Neither
-        // is present when the operator answered "provision a database": then the
-        // boot authority creates it (it holds the engine), records the URL in
-        // `node_config` FIRST so the tier and a retry both read the same string,
-        // and only then migrates it. Without this, that answer failed at
+        // is present when the operator answered "provision a database": then setup
+        // creates it (it holds the engine), records the URL in `node_config` FIRST
+        // so the tier and a retry both read the same string, and only then migrates
+        // it. Without this, that answer failed at
         //
         //   No database to install into
         //
@@ -760,19 +783,72 @@ class HandoverOrchestratorServiceImpl {
 
         this.phase.record(
             'provisioning',
-            'Running the install job (migrations and the first administrator)…'
+            'Provisioning split service databases and the first administrator…'
         )
         this.orchestration.log(
             'await_api_boot',
-            'Running the install job (migrations and the first administrator)…'
+            'Provisioning split service databases and the first administrator…'
         )
-        const result = await installJob.run({
-            databaseUrl,
-            adminName: payload.adminName,
-            adminEmail: payload.adminEmail,
-            adminPassword: payload.adminPassword,
-        })
-        this.logger.log('Install job finished — the database is provisioned')
+        const result = await installJob.runLocalProvisioning(
+            {
+                databaseUrl,
+                adminName: payload.adminName,
+                adminEmail: payload.adminEmail,
+                adminPassword: payload.adminPassword,
+            },
+            {
+                migrate: async () => {
+                    const bootstrapped = await runPromiseUnwrapped(
+                        provisioner.bootstrap()
+                    )
+                    if (bootstrapped.skipped) {
+                        throw new Error(
+                            'Could not provision split service databases: no node configuration row is persisted'
+                        )
+                    }
+                    const migrateGlobalOpsBaseline =
+                        provisioner.migrateGlobalOpsBaseline
+                    if (migrateGlobalOpsBaseline === undefined) {
+                        throw new Error(
+                            'The service database provisioner does not support global ops migrations'
+                        )
+                    }
+                    await runPromiseUnwrapped(
+                        migrateGlobalOpsBaseline(databaseUrl)
+                    )
+                },
+                seed: async () => {
+                    const serviceDatabaseUrl =
+                        provisioner.serviceDatabaseUrl
+                    if (serviceDatabaseUrl === undefined) {
+                        throw new Error(
+                            'The service database provisioner cannot resolve the identity database URL'
+                        )
+                    }
+                    const identityUrl = await runPromiseUnwrapped(
+                        serviceDatabaseUrl('identity')
+                    )
+                    const outcome = await this.seedAdmin(identityUrl, {
+                        email: payload.adminEmail,
+                        password: payload.adminPassword,
+                        name: payload.adminName,
+                    })
+                    if (outcome.outcome === 'failed') {
+                        throw new Error(
+                            `Could not create the first administrator: ${outcome.error}`
+                        )
+                    }
+                    this.logger.log(
+                        outcome.outcome === 'created'
+                            ? `Admin created in identity_db (id=${outcome.userId})`
+                            : `Admin already exists in identity_db (id=${outcome.userId})`
+                    )
+                },
+            }
+        )
+        this.logger.log(
+            'Install finished — split databases, global ops baseline and identity admin are ready'
+        )
         return result
     }
 

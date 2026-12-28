@@ -5,10 +5,7 @@ import type {
     DsarRequestRow,
     DsarSourceRecord,
 } from '@deployer/schema/global/platform/compliance'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
 
 import { ComplianceInvalidPeriodError } from '../compliance.invalid-period.error'
 import {
@@ -191,7 +188,7 @@ export type ComplianceServiceShape = {
     ) => Effect.Effect<
         EvidenceBundleResult,
         ComplianceInvalidPeriodError | StorageFailure,
-        ComplianceRepository | AuditRecorderPort | DatabasePort
+        ComplianceRepository | AuditRecorderPort
     >
 
     readonly listEvidenceBundles: (
@@ -199,7 +196,7 @@ export type ComplianceServiceShape = {
     ) => Effect.Effect<
         ComplianceEvidencePageView,
         StorageFailure,
-        ComplianceRepository | DatabasePort
+        ComplianceRepository
     >
 
     readonly getEvidenceBundle: (
@@ -207,7 +204,7 @@ export type ComplianceServiceShape = {
     ) => Effect.Effect<
         StoredComplianceBundle | null,
         StorageFailure,
-        ComplianceRepository | DatabasePort
+        ComplianceRepository
     >
 
     readonly verifyEvidenceBundle: (
@@ -215,7 +212,7 @@ export type ComplianceServiceShape = {
     ) => Effect.Effect<
         EvidenceBundleResult | null,
         StorageFailure,
-        ComplianceRepository | DatabasePort
+        ComplianceRepository
     >
 
     readonly exportDsar: (
@@ -226,7 +223,6 @@ export type ComplianceServiceShape = {
         | ComplianceRepository
         | DsarSubjectReadPort
         | AuditRecorderPort
-        | DatabasePort
     >
 
     readonly requestDsarErasure: (
@@ -234,7 +230,7 @@ export type ComplianceServiceShape = {
     ) => Effect.Effect<
         DsarErasureResult,
         StorageFailure,
-        ComplianceRepository | AuditRecorderPort | DatabasePort
+        ComplianceRepository | AuditRecorderPort
     >
 
     readonly listDsarRequests: (
@@ -242,7 +238,7 @@ export type ComplianceServiceShape = {
     ) => Effect.Effect<
         DsarPageView,
         StorageFailure,
-        ComplianceRepository | DatabasePort
+        ComplianceRepository
     >
 
     readonly getDsarRequest: (
@@ -250,7 +246,7 @@ export type ComplianceServiceShape = {
     ) => Effect.Effect<
         DsarRequestView | null,
         StorageFailure,
-        ComplianceRepository | DatabasePort
+        ComplianceRepository
     >
 }
 
@@ -374,7 +370,7 @@ class ComplianceServiceImpl implements ComplianceServiceShape {
     ): Effect.Effect<
         ResolvedControlEvidence,
         StorageFailure,
-        ComplianceRepository | DatabasePort
+        ComplianceRepository
     > {
         return Effect.gen(function* () {
             const repository = yield* ComplianceRepository
@@ -835,7 +831,7 @@ class ComplianceServiceImpl implements ComplianceServiceShape {
             ): Effect.Effect<
                 DsarErasureResult,
                 StorageFailure,
-                ComplianceRepository | DatabasePort
+                ComplianceRepository
             > =>
                 Effect.gen(function* () {
                     yield* Effect.logWarning(

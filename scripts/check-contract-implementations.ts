@@ -32,6 +32,8 @@ const OWNERS = new Set([
     'project',
     'runtime',
     'fleet',
+    'jobs',
+    'agent',
     'node-agent',
     'bff',
 ])

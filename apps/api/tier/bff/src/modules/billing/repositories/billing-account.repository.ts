@@ -1,47 +1,30 @@
-import { and, asc, desc, eq, ne } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    billingAccount,
-    type BillingAccountRow,
-    type BillingCheckoutSessionRow,
-    type BillingCheckoutStatus,
-    type BillingPaymentMethodRow,
-    type BillingPaymentMethodType,
-    type BillingProvider,
-    type BillingSubscriptionRow,
-    type BillingSubscriptionStatus,
-    type BillingWebhookEventRow,
-    type BillingWebhookStatus,
-    billingCheckoutSession,
-    billingPaymentMethod,
-    billingSubscription,
-    billingWebhookEvent,
-} from '@deployer/schema/global/billing/account'
-import {
-    DatabasePort,
-    storage,
-    type StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type {
+    IdentityBillingAccountRow,
+    IdentityBillingCheckoutSessionRow,
+    IdentityBillingPaymentMethodRow,
+    IdentityBillingSubscriptionRow,
+    IdentityBillingWebhookEventRow,
+} from '@deployer/identity-contracts'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
+import type { ServiceClients } from '@deployer/shared/server'
 
-/**
- * The commercial account store: the account, its payment methods, the current
- * subscription, checkout hand-offs and the provider webhook ledger.
- *
- * ── WHY PROVIDER-ID LOOKUPS ARE NOT TENANT-SCOPED ──────────────────────────
- * A provider webhook has no browser session and no tenant cookie: the only
- * identity it carries is the provider's own object id. The webhook path
- * therefore looks a row up by `provider_customer_id`,
- * `provider_subscription_id`, `provider_session_id` or `provider_invoice_id`,
- * and the row itself supplies the organization every later write is attributed
- * to. Every read that starts from a tenant request stays scoped here.
- *
- * ── WHY NOTHING CARD-SHAPED IS WRITTEN ─────────────────────────────────────
- * The payment-method row is a pointer plus display fields: the provider's pm_
- * id, brand, last4 and expiry. A PAN or CVC never reaches this repository, so
- * no bug here can persist one.
- */
+import { callIdentityInternal } from '../../platform-audit/repositories/platform-internal.client'
+
+export type BillingAccountRow = IdentityBillingAccountRow
+export type BillingPaymentMethodRow = IdentityBillingPaymentMethodRow
+export type BillingSubscriptionRow = IdentityBillingSubscriptionRow
+export type BillingCheckoutSessionRow = IdentityBillingCheckoutSessionRow
+export type BillingWebhookEventRow = IdentityBillingWebhookEventRow
+export type BillingAccountStatus = BillingAccountRow['status']
+export type BillingProvider = BillingAccountRow['provider']
+export type BillingPaymentMethodType = BillingPaymentMethodRow['type']
+export type BillingSubscriptionStatus = BillingSubscriptionRow['status']
+export type BillingCheckoutStatus = BillingCheckoutSessionRow['status']
+export type BillingWebhookStatus = BillingWebhookEventRow['status']
 
 export type NewBillingAccount = {
     readonly displayName: string
@@ -59,7 +42,7 @@ export type BillingAccountPatch = {
     readonly displayName?: string
     readonly billingEmail?: string | null
     readonly currency?: string
-    readonly status?: BillingAccountRow['status']
+    readonly status?: BillingAccountStatus
     readonly providerCustomerId?: string | null
     readonly taxId?: string | null
     readonly taxRateBps?: number
@@ -156,40 +139,52 @@ export type BillingAccountRepositoryShape = {
     readonly findAccount: () => Effect.Effect<
         BillingAccountRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findAccountById: (
         id: string
-    ) => Effect.Effect<BillingAccountRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BillingAccountRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findAccountByProviderCustomerId: (
         provider: BillingProvider,
         customerId: string
-    ) => Effect.Effect<BillingAccountRow | null, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BillingAccountRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly insertAccount: (
         input: NewBillingAccount
-    ) => Effect.Effect<BillingAccountRow, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BillingAccountRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updateAccount: (
         id: string,
         patch: BillingAccountPatch
-    ) => Effect.Effect<BillingAccountRow | null, StorageFailure, DatabasePort>
-    /**
-     * Update by id only, for the webhook path.
-     *
-     * The webhook has no tenant session; it resolved this account through the
-     * provider's customer id, which is the evidence that the row is the right
-     * one. Tenant callers use `updateAccount`, which is organization-scoped.
-     */
+    ) => Effect.Effect<
+        BillingAccountRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updateAccountById: (
         id: string,
         patch: BillingAccountPatch
-    ) => Effect.Effect<BillingAccountRow | null, StorageFailure, DatabasePort>
-
+    ) => Effect.Effect<
+        BillingAccountRow | null,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly listPaymentMethods: (
         billingAccountId: string
     ) => Effect.Effect<
         readonly BillingPaymentMethodRow[],
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findPaymentMethodByProviderRef: (
         provider: BillingProvider,
@@ -197,41 +192,43 @@ export type BillingAccountRepositoryShape = {
     ) => Effect.Effect<
         BillingPaymentMethodRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly insertPaymentMethod: (
         input: NewPaymentMethod
-    ) => Effect.Effect<BillingPaymentMethodRow, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BillingPaymentMethodRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updatePaymentMethod: (
         id: string,
         patch: PaymentMethodPatch
     ) => Effect.Effect<
         BillingPaymentMethodRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly deletePaymentMethodByProviderRef: (
         provider: BillingProvider,
         providerPaymentMethodId: string
-    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
-
+    ) => Effect.Effect<boolean, StorageFailure, ServiceClients | PlatformSecret>
     readonly findCurrentSubscription: () => Effect.Effect<
         BillingSubscriptionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
-    /** The newest row in ANY state, including canceled, for the resume guard. */
     readonly findLatestSubscription: () => Effect.Effect<
         BillingSubscriptionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findCurrentSubscriptionForAccount: (
         billingAccountId: string
     ) => Effect.Effect<
         BillingSubscriptionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findSubscriptionByProviderId: (
         provider: BillingProvider,
@@ -239,33 +236,36 @@ export type BillingAccountRepositoryShape = {
     ) => Effect.Effect<
         BillingSubscriptionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly insertSubscription: (
         input: NewSubscription
-    ) => Effect.Effect<BillingSubscriptionRow, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BillingSubscriptionRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updateSubscription: (
         id: string,
         patch: SubscriptionPatch
     ) => Effect.Effect<
         BillingSubscriptionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
-
     readonly findCheckoutById: (
         id: string
     ) => Effect.Effect<
         BillingCheckoutSessionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findCheckoutByIdempotencyKey: (
         idempotencyKey: string
     ) => Effect.Effect<
         BillingCheckoutSessionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly findCheckoutByProviderSessionId: (
         provider: BillingProvider,
@@ -273,645 +273,414 @@ export type BillingAccountRepositoryShape = {
     ) => Effect.Effect<
         BillingCheckoutSessionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly insertCheckout: (
         input: NewCheckout
-    ) => Effect.Effect<BillingCheckoutSessionRow, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        BillingCheckoutSessionRow,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly updateCheckout: (
         id: string,
         patch: CheckoutPatch
     ) => Effect.Effect<
         BillingCheckoutSessionRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
-
     readonly insertWebhookEvent: (
         input: NewWebhookEvent
-    ) => Effect.Effect<RecordedWebhookEvent, StorageFailure, DatabasePort>
+    ) => Effect.Effect<
+        RecordedWebhookEvent,
+        StorageFailure,
+        ServiceClients | PlatformSecret
+    >
     readonly findWebhookEvent: (
         provider: 'stripe',
         providerEventId: string
     ) => Effect.Effect<
         BillingWebhookEventRow | null,
         StorageFailure,
-        DatabasePort
+        ServiceClients | PlatformSecret
     >
     readonly markWebhookEvent: (
         id: string,
         status: BillingWebhookStatus,
         error: string | null
-    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    ) => Effect.Effect<void, StorageFailure, ServiceClients | PlatformSecret>
 }
 
-const findAccount: BillingAccountRepositoryShape['findAccount'] = () =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(billingAccount)
-                .where(
-                    eq(billingAccount.organizationId, currentOrganizationId())
-                )
-                .limit(1)
-            return row ?? null
-        })
-    })
+const accountPatchInput = (patch: BillingAccountPatch) => ({
+    ...(patch.displayName === undefined
+        ? {}
+        : { displayName: patch.displayName }),
+    ...(patch.billingEmail === undefined
+        ? {}
+        : { billingEmail: patch.billingEmail }),
+    ...(patch.currency === undefined ? {} : { currency: patch.currency }),
+    ...(patch.status === undefined ? {} : { status: patch.status }),
+    ...(patch.providerCustomerId === undefined
+        ? {}
+        : { providerCustomerId: patch.providerCustomerId }),
+    ...(patch.taxId === undefined ? {} : { taxId: patch.taxId }),
+    ...(patch.taxRateBps === undefined ? {} : { taxRateBps: patch.taxRateBps }),
+    ...(patch.taxExempt === undefined ? {} : { taxExempt: patch.taxExempt }),
+    ...(patch.address === undefined ? {} : { address: { ...patch.address } }),
+    ...(patch.metadata === undefined
+        ? {}
+        : { metadata: { ...patch.metadata } }),
+})
 
-const findAccountById: BillingAccountRepositoryShape['findAccountById'] = (
-    id
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(billingAccount)
-                .where(eq(billingAccount.id, id))
-                .limit(1)
-            return row ?? null
-        })
-    })
+const subscriptionPatchInput = (patch: SubscriptionPatch) => ({
+    ...(patch.planId === undefined ? {} : { planId: patch.planId }),
+    ...(patch.status === undefined ? {} : { status: patch.status }),
+    ...(patch.provider === undefined ? {} : { provider: patch.provider }),
+    ...(patch.providerSubscriptionId === undefined
+        ? {}
+        : { providerSubscriptionId: patch.providerSubscriptionId }),
+    ...(patch.quantity === undefined ? {} : { quantity: patch.quantity }),
+    ...(patch.currentPeriodStart === undefined
+        ? {}
+        : { currentPeriodStart: patch.currentPeriodStart }),
+    ...(patch.currentPeriodEnd === undefined
+        ? {}
+        : { currentPeriodEnd: patch.currentPeriodEnd }),
+    ...(patch.cancelAtPeriodEnd === undefined
+        ? {}
+        : { cancelAtPeriodEnd: patch.cancelAtPeriodEnd }),
+    ...(patch.canceledAt === undefined ? {} : { canceledAt: patch.canceledAt }),
+    ...(patch.trialEndsAt === undefined
+        ? {}
+        : { trialEndsAt: patch.trialEndsAt }),
+})
 
-const findAccountByProviderCustomerId: BillingAccountRepositoryShape['findAccountByProviderCustomerId'] =
-    (provider, customerId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(billingAccount)
-                    .where(
-                        and(
-                            eq(billingAccount.provider, provider),
-                            eq(billingAccount.providerCustomerId, customerId)
-                        )
-                    )
-                    .limit(1)
-                return row ?? null
-            })
-        })
+const checkoutPatchInput = (patch: CheckoutPatch) => ({
+    ...(patch.providerSessionId === undefined
+        ? {}
+        : { providerSessionId: patch.providerSessionId }),
+    ...(patch.status === undefined ? {} : { status: patch.status }),
+    ...(patch.url === undefined ? {} : { url: patch.url }),
+    ...(patch.amountMinor === undefined
+        ? {}
+        : { amountMinor: patch.amountMinor }),
+    ...(patch.expiresAt === undefined ? {} : { expiresAt: patch.expiresAt }),
+    ...(patch.completedAt === undefined
+        ? {}
+        : { completedAt: patch.completedAt }),
+    ...(patch.metadata === undefined
+        ? {}
+        : { metadata: { ...patch.metadata } }),
+})
 
-const insertAccount: BillingAccountRepositoryShape['insertAccount'] = (input) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .insert(billingAccount)
-                .values({
-                    organizationId: currentOrganizationId(),
-                    displayName: input.displayName,
-                    billingEmail: input.billingEmail,
-                    currency: input.currency,
-                    provider: input.provider,
-                    taxId: input.taxId,
-                    taxRateBps: input.taxRateBps,
-                    taxExempt: input.taxExempt,
-                    address: { ...input.address },
-                    metadata: { ...input.metadata },
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error('insert billing account returned no row')
-            }
-            return row
-        })
-    })
+const paymentMethodPatchInput = (patch: PaymentMethodPatch) => ({
+    ...(patch.brand === undefined ? {} : { brand: patch.brand }),
+    ...(patch.last4 === undefined ? {} : { last4: patch.last4 }),
+    ...(patch.expMonth === undefined ? {} : { expMonth: patch.expMonth }),
+    ...(patch.expYear === undefined ? {} : { expYear: patch.expYear }),
+    ...(patch.isDefault === undefined ? {} : { isDefault: patch.isDefault }),
+})
 
-const updateAccount: BillingAccountRepositoryShape['updateAccount'] = (
-    id,
-    patch
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .update(billingAccount)
-                .set({
-                    ...patch,
-                    ...(patch.address === undefined
-                        ? {}
-                        : { address: { ...patch.address } }),
-                    ...(patch.metadata === undefined
-                        ? {}
-                        : { metadata: { ...patch.metadata } }),
-                    updatedAt: new Date(),
-                })
-                .where(
-                    and(
-                        eq(billingAccount.id, id),
-                        eq(
-                            billingAccount.organizationId,
-                            currentOrganizationId()
-                        )
-                    )
-                )
-                .returning()
-            return row ?? null
-        })
-    })
-
-const updateAccountById: BillingAccountRepositoryShape['updateAccountById'] = (
-    id,
-    patch
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .update(billingAccount)
-                .set({
-                    ...patch,
-                    ...(patch.address === undefined
-                        ? {}
-                        : { address: { ...patch.address } }),
-                    ...(patch.metadata === undefined
-                        ? {}
-                        : { metadata: { ...patch.metadata } }),
-                    updatedAt: new Date(),
-                })
-                .where(eq(billingAccount.id, id))
-                .returning()
-            return row ?? null
-        })
-    })
-
-const listPaymentMethods: BillingAccountRepositoryShape['listPaymentMethods'] =
-    (billingAccountId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) =>
-                db
-                    .select()
-                    .from(billingPaymentMethod)
-                    .where(
-                        eq(
-                            billingPaymentMethod.billingAccountId,
-                            billingAccountId
-                        )
-                    )
-                    .orderBy(
-                        desc(billingPaymentMethod.isDefault),
-                        asc(billingPaymentMethod.createdAt)
-                    )
-            )
-        })
-
-const findPaymentMethodByProviderRef: BillingAccountRepositoryShape['findPaymentMethodByProviderRef'] =
-    (provider, providerPaymentMethodId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(billingPaymentMethod)
-                    .where(
-                        and(
-                            eq(billingPaymentMethod.provider, provider),
-                            eq(
-                                billingPaymentMethod.providerPaymentMethodId,
-                                providerPaymentMethodId
-                            )
-                        )
-                    )
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const insertPaymentMethod: BillingAccountRepositoryShape['insertPaymentMethod'] =
-    (input) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .insert(billingPaymentMethod)
-                    .values({
-                        billingAccountId: input.billingAccountId,
-                        provider: input.provider,
-                        providerPaymentMethodId: input.providerPaymentMethodId,
-                        type: input.type,
-                        brand: input.brand,
-                        last4: input.last4,
-                        expMonth: input.expMonth,
-                        expYear: input.expYear,
-                        isDefault: input.isDefault,
-                    })
-                    .returning()
-                if (row === undefined) {
-                    throw new Error('insert payment method returned no row')
-                }
-                return row
-            })
-        })
-
-const updatePaymentMethod: BillingAccountRepositoryShape['updatePaymentMethod'] =
-    (id, patch) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .update(billingPaymentMethod)
-                    .set({ ...patch, updatedAt: new Date() })
-                    .where(eq(billingPaymentMethod.id, id))
-                    .returning()
-                return row ?? null
-            })
-        })
-
-const deletePaymentMethodByProviderRef: BillingAccountRepositoryShape['deletePaymentMethodByProviderRef'] =
-    (provider, providerPaymentMethodId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const rows = await db
-                    .delete(billingPaymentMethod)
-                    .where(
-                        and(
-                            eq(billingPaymentMethod.provider, provider),
-                            eq(
-                                billingPaymentMethod.providerPaymentMethodId,
-                                providerPaymentMethodId
-                            )
-                        )
-                    )
-                    .returning({ id: billingPaymentMethod.id })
-                return rows.length > 0
-            })
-        })
-
-const findCurrentSubscription: BillingAccountRepositoryShape['findCurrentSubscription'] =
-    () =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(billingSubscription)
-                    .where(
-                        and(
-                            eq(
-                                billingSubscription.organizationId,
-                                currentOrganizationId()
-                            ),
-                            ne(billingSubscription.status, 'canceled')
-                        )
-                    )
-                    .orderBy(desc(billingSubscription.createdAt))
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const findLatestSubscription: BillingAccountRepositoryShape['findLatestSubscription'] =
-    () =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(billingSubscription)
-                    .where(
-                        eq(
-                            billingSubscription.organizationId,
-                            currentOrganizationId()
-                        )
-                    )
-                    .orderBy(desc(billingSubscription.createdAt))
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const findCurrentSubscriptionForAccount: BillingAccountRepositoryShape['findCurrentSubscriptionForAccount'] =
-    (billingAccountId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(billingSubscription)
-                    .where(
-                        and(
-                            eq(
-                                billingSubscription.billingAccountId,
-                                billingAccountId
-                            ),
-                            ne(billingSubscription.status, 'canceled')
-                        )
-                    )
-                    .orderBy(desc(billingSubscription.createdAt))
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const findSubscriptionByProviderId: BillingAccountRepositoryShape['findSubscriptionByProviderId'] =
-    (provider, providerSubscriptionId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(billingSubscription)
-                    .where(
-                        and(
-                            eq(billingSubscription.provider, provider),
-                            eq(
-                                billingSubscription.providerSubscriptionId,
-                                providerSubscriptionId
-                            )
-                        )
-                    )
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const insertSubscription: BillingAccountRepositoryShape['insertSubscription'] =
-    (input) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .insert(billingSubscription)
-                    .values({
-                        billingAccountId: input.billingAccountId,
-                        organizationId: input.organizationId,
-                        planId: input.planId,
-                        status: input.status,
-                        provider: input.provider,
-                        providerSubscriptionId: input.providerSubscriptionId,
-                        quantity: input.quantity,
-                        currentPeriodStart: input.currentPeriodStart,
-                        currentPeriodEnd: input.currentPeriodEnd,
-                        cancelAtPeriodEnd: input.cancelAtPeriodEnd,
-                        canceledAt: input.canceledAt,
-                        trialEndsAt: input.trialEndsAt,
-                    })
-                    .returning()
-                if (row === undefined) {
-                    throw new Error('insert subscription returned no row')
-                }
-                return row
-            })
-        })
-
-const updateSubscription: BillingAccountRepositoryShape['updateSubscription'] =
-    (id, patch) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .update(billingSubscription)
-                    .set({ ...patch, updatedAt: new Date() })
-                    .where(eq(billingSubscription.id, id))
-                    .returning()
-                return row ?? null
-            })
-        })
-
-const findCheckoutById: BillingAccountRepositoryShape['findCheckoutById'] = (
-    id
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(billingCheckoutSession)
-                .where(
-                    and(
-                        eq(billingCheckoutSession.id, id),
-                        eq(
-                            billingCheckoutSession.organizationId,
-                            currentOrganizationId()
-                        )
-                    )
-                )
-                .limit(1)
-            return row ?? null
-        })
-    })
-
-const findCheckoutByIdempotencyKey: BillingAccountRepositoryShape['findCheckoutByIdempotencyKey'] =
-    (idempotencyKey) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(billingCheckoutSession)
-                    .where(
-                        and(
-                            eq(
-                                billingCheckoutSession.organizationId,
-                                currentOrganizationId()
-                            ),
-                            eq(
-                                billingCheckoutSession.idempotencyKey,
-                                idempotencyKey
-                            )
-                        )
-                    )
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const findCheckoutByProviderSessionId: BillingAccountRepositoryShape['findCheckoutByProviderSessionId'] =
-    (provider, providerSessionId) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(billingCheckoutSession)
-                    .where(
-                        and(
-                            eq(billingCheckoutSession.provider, provider),
-                            eq(
-                                billingCheckoutSession.providerSessionId,
-                                providerSessionId
-                            )
-                        )
-                    )
-                    .limit(1)
-                return row ?? null
-            })
-        })
-
-const insertCheckout: BillingAccountRepositoryShape['insertCheckout'] = (
-    input
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .insert(billingCheckoutSession)
-                .values({
-                    billingAccountId: input.billingAccountId,
-                    organizationId: currentOrganizationId(),
-                    planId: input.planId,
-                    provider: input.provider,
-                    providerSessionId: input.providerSessionId,
-                    status: input.status,
-                    url: input.url,
-                    amountMinor: input.amountMinor,
-                    currency: input.currency,
-                    idempotencyKey: input.idempotencyKey,
-                    expiresAt: input.expiresAt,
-                    metadata: { ...input.metadata },
-                })
-                .returning()
-            if (row === undefined) {
-                throw new Error('insert checkout session returned no row')
-            }
-            return row
-        })
-    })
-
-const updateCheckout: BillingAccountRepositoryShape['updateCheckout'] = (
-    id,
-    patch
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .update(billingCheckoutSession)
-                .set({
-                    ...patch,
-                    ...(patch.metadata === undefined
-                        ? {}
-                        : { metadata: { ...patch.metadata } }),
-                    updatedAt: new Date(),
-                })
-                .where(eq(billingCheckoutSession.id, id))
-                .returning()
-            return row ?? null
-        })
-    })
-
-const insertWebhookEvent: BillingAccountRepositoryShape['insertWebhookEvent'] =
-    (input) =>
-        Effect.gen(function* () {
-            const database = yield* DatabasePort
-            return yield* storage(database, async (db) => {
-                const [inserted] = await db
-                    .insert(billingWebhookEvent)
-                    .values({
-                        provider: input.provider,
-                        providerEventId: input.providerEventId,
-                        eventType: input.eventType,
-                        payload: { ...input.payload },
-                        signatureVerified: true,
-                        status: 'received',
-                    })
-                    .onConflictDoNothing({
-                        target: [
-                            billingWebhookEvent.provider,
-                            billingWebhookEvent.providerEventId,
-                        ],
-                    })
-                    .returning()
-                if (inserted !== undefined) {
-                    return { row: inserted, inserted: true }
-                }
-                const [existing] = await db
-                    .select()
-                    .from(billingWebhookEvent)
-                    .where(
-                        and(
-                            eq(billingWebhookEvent.provider, input.provider),
-                            eq(
-                                billingWebhookEvent.providerEventId,
-                                input.providerEventId
-                            )
-                        )
-                    )
-                    .limit(1)
-                if (existing === undefined) {
-                    throw new Error('webhook event conflict returned no row')
-                }
-                return { row: existing, inserted: false }
-            })
-        })
-
-const findWebhookEvent: BillingAccountRepositoryShape['findWebhookEvent'] = (
-    provider,
-    providerEventId
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        return yield* storage(database, async (db) => {
-            const [row] = await db
-                .select()
-                .from(billingWebhookEvent)
-                .where(
-                    and(
-                        eq(billingWebhookEvent.provider, provider),
-                        eq(billingWebhookEvent.providerEventId, providerEventId)
-                    )
-                )
-                .limit(1)
-            return row ?? null
-        })
-    })
-
-const markWebhookEvent: BillingAccountRepositoryShape['markWebhookEvent'] = (
-    id,
-    status,
-    error
-) =>
-    Effect.gen(function* () {
-        const database = yield* DatabasePort
-        yield* storage(database, async (db) => {
-            await db
-                .update(billingWebhookEvent)
-                .set({
-                    status,
-                    error,
-                    processedAt:
-                        status === 'processed' || status === 'ignored'
-                            ? new Date()
-                            : null,
-                })
-                .where(eq(billingWebhookEvent.id, id))
-        })
-    })
-
+/** The billing-account store adapter over identity's peer-only internal contract. */
 export class BillingAccountRepository extends Context.Service<
     BillingAccountRepository,
     BillingAccountRepositoryShape
 >()('bff/BillingAccountRepository') {
     static readonly live = class BillingAccountRepositoryImpl implements BillingAccountRepositoryShape {
-        findAccount = findAccount
-        findAccountById = findAccountById
-        findAccountByProviderCustomerId = findAccountByProviderCustomerId
-        insertAccount = insertAccount
-        updateAccount = updateAccount
-        updateAccountById = updateAccountById
-        listPaymentMethods = listPaymentMethods
-        findPaymentMethodByProviderRef = findPaymentMethodByProviderRef
-        insertPaymentMethod = insertPaymentMethod
-        updatePaymentMethod = updatePaymentMethod
-        deletePaymentMethodByProviderRef = deletePaymentMethodByProviderRef
-        findCurrentSubscription = findCurrentSubscription
-        findLatestSubscription = findLatestSubscription
-        findCurrentSubscriptionForAccount = findCurrentSubscriptionForAccount
-        findSubscriptionByProviderId = findSubscriptionByProviderId
-        insertSubscription = insertSubscription
-        updateSubscription = updateSubscription
-        findCheckoutById = findCheckoutById
-        findCheckoutByIdempotencyKey = findCheckoutByIdempotencyKey
-        findCheckoutByProviderSessionId = findCheckoutByProviderSessionId
-        insertCheckout = insertCheckout
-        updateCheckout = updateCheckout
-        insertWebhookEvent = insertWebhookEvent
-        findWebhookEvent = findWebhookEvent
-        markWebhookEvent = markWebhookEvent
+        findAccount(): ReturnType<
+            BillingAccountRepositoryShape['findAccount']
+        > {
+            return callIdentityInternal((client) =>
+                client.findBillingAccount({
+                    organizationId: currentOrganizationId(),
+                })
+            )
+        }
+
+        findAccountById(
+            id: string
+        ): ReturnType<BillingAccountRepositoryShape['findAccountById']> {
+            return callIdentityInternal((client) =>
+                client.findBillingAccountById({ id })
+            )
+        }
+
+        findAccountByProviderCustomerId(
+            provider: BillingProvider,
+            customerId: string
+        ): ReturnType<
+            BillingAccountRepositoryShape['findAccountByProviderCustomerId']
+        > {
+            return callIdentityInternal((client) =>
+                client.findBillingAccountByProviderCustomerId({
+                    provider,
+                    customerId,
+                })
+            )
+        }
+
+        insertAccount(
+            input: NewBillingAccount
+        ): ReturnType<BillingAccountRepositoryShape['insertAccount']> {
+            return callIdentityInternal((client) =>
+                client.insertBillingAccount({
+                    organizationId: currentOrganizationId(),
+                    input: {
+                        ...input,
+                        address: { ...input.address },
+                        metadata: { ...input.metadata },
+                    },
+                })
+            )
+        }
+
+        updateAccount(
+            id: string,
+            patch: BillingAccountPatch
+        ): ReturnType<BillingAccountRepositoryShape['updateAccount']> {
+            return callIdentityInternal((client) =>
+                client.updateBillingAccount({
+                    id,
+                    organizationId: currentOrganizationId(),
+                    patch: accountPatchInput(patch),
+                })
+            )
+        }
+
+        updateAccountById(
+            id: string,
+            patch: BillingAccountPatch
+        ): ReturnType<BillingAccountRepositoryShape['updateAccountById']> {
+            return callIdentityInternal((client) =>
+                client.updateBillingAccountById({
+                    id,
+                    patch: accountPatchInput(patch),
+                })
+            )
+        }
+
+        listPaymentMethods(
+            billingAccountId: string
+        ): ReturnType<BillingAccountRepositoryShape['listPaymentMethods']> {
+            return callIdentityInternal((client) =>
+                client
+                    .listBillingPaymentMethods({ billingAccountId })
+                    .pipe(Effect.map((result) => result.methods))
+            )
+        }
+
+        findPaymentMethodByProviderRef(
+            provider: BillingProvider,
+            providerPaymentMethodId: string
+        ): ReturnType<
+            BillingAccountRepositoryShape['findPaymentMethodByProviderRef']
+        > {
+            return callIdentityInternal((client) =>
+                client.findBillingPaymentMethodByProviderRef({
+                    provider,
+                    providerPaymentMethodId,
+                })
+            )
+        }
+
+        insertPaymentMethod(
+            input: NewPaymentMethod
+        ): ReturnType<BillingAccountRepositoryShape['insertPaymentMethod']> {
+            return callIdentityInternal((client) =>
+                client.insertBillingPaymentMethod({ ...input })
+            )
+        }
+
+        updatePaymentMethod(
+            id: string,
+            patch: PaymentMethodPatch
+        ): ReturnType<BillingAccountRepositoryShape['updatePaymentMethod']> {
+            return callIdentityInternal((client) =>
+                client.updateBillingPaymentMethod({
+                    id,
+                    patch: paymentMethodPatchInput(patch),
+                })
+            )
+        }
+
+        deletePaymentMethodByProviderRef(
+            provider: BillingProvider,
+            providerPaymentMethodId: string
+        ): ReturnType<
+            BillingAccountRepositoryShape['deletePaymentMethodByProviderRef']
+        > {
+            return callIdentityInternal((client) =>
+                client
+                    .deleteBillingPaymentMethodByProviderRef({
+                        provider,
+                        providerPaymentMethodId,
+                    })
+                    .pipe(Effect.map((result) => result.deleted))
+            )
+        }
+
+        findCurrentSubscription(): ReturnType<
+            BillingAccountRepositoryShape['findCurrentSubscription']
+        > {
+            return callIdentityInternal((client) =>
+                client.findCurrentBillingSubscription({
+                    organizationId: currentOrganizationId(),
+                })
+            )
+        }
+
+        findLatestSubscription(): ReturnType<
+            BillingAccountRepositoryShape['findLatestSubscription']
+        > {
+            return callIdentityInternal((client) =>
+                client.findLatestBillingSubscription({
+                    organizationId: currentOrganizationId(),
+                })
+            )
+        }
+
+        findCurrentSubscriptionForAccount(
+            billingAccountId: string
+        ): ReturnType<
+            BillingAccountRepositoryShape['findCurrentSubscriptionForAccount']
+        > {
+            return callIdentityInternal((client) =>
+                client.findBillingSubscriptionForAccount({ billingAccountId })
+            )
+        }
+
+        findSubscriptionByProviderId(
+            provider: BillingProvider,
+            providerSubscriptionId: string
+        ): ReturnType<
+            BillingAccountRepositoryShape['findSubscriptionByProviderId']
+        > {
+            return callIdentityInternal((client) =>
+                client.findBillingSubscriptionByProviderId({
+                    provider,
+                    providerSubscriptionId,
+                })
+            )
+        }
+
+        insertSubscription(
+            input: NewSubscription
+        ): ReturnType<BillingAccountRepositoryShape['insertSubscription']> {
+            return callIdentityInternal((client) =>
+                client.insertBillingSubscription({ ...input })
+            )
+        }
+
+        updateSubscription(
+            id: string,
+            patch: SubscriptionPatch
+        ): ReturnType<BillingAccountRepositoryShape['updateSubscription']> {
+            return callIdentityInternal((client) =>
+                client.updateBillingSubscription({
+                    id,
+                    patch: subscriptionPatchInput(patch),
+                })
+            )
+        }
+
+        findCheckoutById(
+            id: string
+        ): ReturnType<BillingAccountRepositoryShape['findCheckoutById']> {
+            return callIdentityInternal((client) =>
+                client.findBillingCheckoutById({
+                    id,
+                    organizationId: currentOrganizationId(),
+                })
+            )
+        }
+
+        findCheckoutByIdempotencyKey(
+            idempotencyKey: string
+        ): ReturnType<
+            BillingAccountRepositoryShape['findCheckoutByIdempotencyKey']
+        > {
+            return callIdentityInternal((client) =>
+                client.findBillingCheckoutByIdempotencyKey({
+                    idempotencyKey,
+                    organizationId: currentOrganizationId(),
+                })
+            )
+        }
+
+        findCheckoutByProviderSessionId(
+            provider: BillingProvider,
+            providerSessionId: string
+        ): ReturnType<
+            BillingAccountRepositoryShape['findCheckoutByProviderSessionId']
+        > {
+            return callIdentityInternal((client) =>
+                client.findBillingCheckoutByProviderSessionId({
+                    provider,
+                    providerSessionId,
+                })
+            )
+        }
+
+        insertCheckout(
+            input: NewCheckout
+        ): ReturnType<BillingAccountRepositoryShape['insertCheckout']> {
+            return callIdentityInternal((client) =>
+                client.insertBillingCheckout({
+                    organizationId: currentOrganizationId(),
+                    input: {
+                        ...input,
+                        metadata: { ...input.metadata },
+                    },
+                })
+            )
+        }
+
+        updateCheckout(
+            id: string,
+            patch: CheckoutPatch
+        ): ReturnType<BillingAccountRepositoryShape['updateCheckout']> {
+            return callIdentityInternal((client) =>
+                client.updateBillingCheckout({
+                    id,
+                    patch: checkoutPatchInput(patch),
+                })
+            )
+        }
+
+        insertWebhookEvent(
+            input: NewWebhookEvent
+        ): ReturnType<BillingAccountRepositoryShape['insertWebhookEvent']> {
+            return callIdentityInternal((client) =>
+                client.insertBillingWebhookEvent({
+                    ...input,
+                    payload: { ...input.payload },
+                })
+            )
+        }
+
+        findWebhookEvent(
+            provider: 'stripe',
+            providerEventId: string
+        ): ReturnType<BillingAccountRepositoryShape['findWebhookEvent']> {
+            return callIdentityInternal((client) =>
+                client.findBillingWebhookEvent({
+                    provider,
+                    providerEventId,
+                })
+            )
+        }
+
+        markWebhookEvent(
+            id: string,
+            status: BillingWebhookStatus,
+            error: string | null
+        ): ReturnType<BillingAccountRepositoryShape['markWebhookEvent']> {
+            return callIdentityInternal((client) =>
+                client
+                    .markBillingWebhookEvent({ id, status, error })
+                    .pipe(Effect.asVoid)
+            )
+        }
     }
 }

@@ -4,11 +4,12 @@ import { Implement } from '@orpc/nest'
 import {
     accessRequired,
     accessSelf,
-    defineResource,
     procedure,
 } from '@deployer/nest-effect'
 import { templateContract } from '@deployer/project-contracts/modules/template/index'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+
+import { Settings } from '@project/core/access/project.resources'
 
 import { ProjectForbidden } from '@/modules/project/domain/project/project.errors'
 
@@ -42,8 +43,6 @@ const SESSION_REASON =
 
 const INSTALL_REASON =
     'the service checks project membership on the install target, or creates the project for the caller'
-
-const Settings = defineResource('settings', { scope: 'platform' })
 
 /**
  * `accessRequired` types the platform requirement's input as an object, while an

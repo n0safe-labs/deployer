@@ -4,10 +4,13 @@ import type { ApiEnv } from '@deployer/env'
 import { createGlobalModule } from '@deployer/nest-effect'
 
 import { EnvModule, EnvService } from '../../../config/env/env.module'
+import { ServiceClients } from '../../../server/service-client/service-client'
+import { PlatformSecret } from '../auth/orpc/secrets'
 import { DatabaseModule } from '../database/database.module'
 import { DatabasePort } from '../database/storage'
 import { EventConsumerRegistry } from '../events/consumers/event-consumer-registry'
 import { EventsModule } from '../events/events.module'
+import { PeerReads } from '../peer-reads/peer-reads'
 
 import {
     AlertRuleRepository,
@@ -18,20 +21,16 @@ import { createEmailChannelAdapter } from './channels/email-adapter/email-adapte
 import { ChannelAdapterRegistry } from './channels/registry'
 import { NotificationChannelsService } from './channels-service/channels-service'
 import { NotificationControlRepository } from './control.repository'
-import {
-    NotificationDigest,
-    notificationDigestLifecycle,
-} from './digest/digest.service'
+import { NotificationDigest } from './digest/digest.service'
 import { NotificationDispatcher } from './dispatcher/dispatcher'
-import {
-    NotificationEscalation,
-    notificationEscalationLifecycle,
-} from './on-call/escalation.service'
+import { NotificationEscalation } from './on-call/escalation.service'
 import { OnCallRepository } from './on-call/on-call.repository'
 import { NotificationRepository } from './repository'
 
 import type { NotificationControlRepositoryShape } from './control.repository'
 import type { NotificationRepositoryShape } from './repository'
+import type { PlatformSecretShape } from '../auth/orpc/secrets'
+import type { ServiceClientRegistry } from '../../../server/service-client/service-client'
 import type { Context } from 'effect'
 
 /** The consumer name a stuck notification pipeline is identified by in logs and lag. */
@@ -59,9 +58,15 @@ export const NotificationsModule = createGlobalModule({
         {
             provide: NotificationRepository,
             useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
-            ) => new NotificationRepository.live(database),
-            inject: [DatabasePort],
+                database: Context.Service.Shape<typeof DatabasePort>,
+                services: ServiceClientRegistry,
+                secrets: PlatformSecretShape
+            ) =>
+                new NotificationRepository.live(
+                    database,
+                    new PeerReads(services, secrets, 'svc-identity')
+                ),
+            inject: [DatabasePort, ServiceClients, PlatformSecret],
         },
         {
             provide: NotificationControlRepository,
@@ -137,9 +142,10 @@ export const NotificationsModule = createGlobalModule({
             inject: [DatabasePort],
         },
         {
-            // The escalation worker pages through the same dispatcher and adapters as
-            // regular notifications. It lives beside the consumer so a deployment has
-            // exactly one place that can page people.
+            // The escalation path pages through the same dispatcher and adapters
+            // as regular notifications. Its periodic lifecycle runs as the
+            // standalone identity worker queue job
+            // `identity.notifications.escalation`, not a module loop.
             provide: NotificationEscalation,
             useFactory: (
                 repository: Context.Service.Shape<typeof OnCallRepository>,
@@ -159,11 +165,10 @@ export const NotificationsModule = createGlobalModule({
                 ChannelAdapterRegistry,
             ],
         },
-        notificationEscalationLifecycle(),
         {
-            // Digests are a second lease on the same adapters/ledger. The worker runs
-            // beside the outbox consumer so every install that can deliver an alert can
-            // also deliver the email a person asked for.
+            // Digests are a second lease on the same adapters/ledger. Their
+            // periodic lifecycle runs as the standalone identity worker queue job
+            // `identity.notifications.digest`, not a module loop.
             provide: NotificationDigest,
             useFactory: (
                 control: NotificationControlRepositoryShape,
@@ -171,7 +176,6 @@ export const NotificationsModule = createGlobalModule({
             ) => new NotificationDigest.live(control, dispatcher),
             inject: [NotificationControlRepository, NotificationDispatcher],
         },
-        notificationDigestLifecycle(),
         {
             // Binds the dispatcher to the outbox: every dispatched envelope reaches it. A
             // delivery failure rethrows, so the outbox row retries with its own backoff.

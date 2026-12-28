@@ -2,8 +2,8 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import {
-    accessDeferred,
     accessRequired,
+    accessSelf,
     procedure,
 } from '@deployer/nest-effect'
 import { domainContract } from '@deployer/project-contracts'
@@ -23,8 +23,9 @@ export class ServiceDomainController {
         return procedure(domainContract.checkSubdomainAvailability)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    'the project is known only after loading the project domain'
+                accessSelf(
+                    'the project is known only after loading the project domain; the handler requires read membership on the loaded domain project when the domain exists',
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input }) {

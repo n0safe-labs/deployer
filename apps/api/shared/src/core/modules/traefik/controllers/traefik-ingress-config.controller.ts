@@ -15,9 +15,9 @@ import { domainError } from '@n0safe-labs/effect-core'
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
 import {
-    PlatformSecret,
-    type PlatformSecretShape,
-} from '../../auth/orpc/secrets'
+    PurposeSecrets,
+    type PurposeSecretsShape,
+} from '../../node-state/purpose-secrets'
 import {
     INGRESS_TOKEN_HEADER,
     ingressTokenMatches,
@@ -47,7 +47,7 @@ export class TraefikIngressConfigController {
     constructor(
         @Inject(TraefikIngressConfigService)
         private readonly config: TraefikIngressConfigServiceShape,
-        @Inject(PlatformSecret) private readonly secrets: PlatformSecretShape,
+        @Inject(PurposeSecrets) private readonly secrets: PurposeSecretsShape,
         @Inject(EffectHost) private readonly host: EffectHostShape
     ) {}
 
@@ -63,9 +63,9 @@ export class TraefikIngressConfigController {
     ): Promise<LaneTraefikConfig | { error: string }> {
         const { config, secrets } = this
         const program = Effect.gen(function* () {
-            // A node with no platform secret fails loudly: an ingress poll must never be accepted against an empty key.
-            const accepted = (yield* secrets.accepted()).map((secret) =>
-                requireIngressSecret(secret)
+            // A node with no ingress purpose secret fails loudly: an ingress poll must never be accepted against an empty key.
+            const accepted = (yield* secrets.accepted('ingress')).map(
+                (secret) => requireIngressSecret(secret)
             )
             if (accepted.length === 0) requireIngressSecret(null)
             // Traefik sends the token of the generation it was last configured with: any accepted one is good.

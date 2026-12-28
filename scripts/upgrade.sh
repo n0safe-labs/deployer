@@ -18,8 +18,9 @@
 #     from the verified manifest/channel index resolved by
 #     scripts/resolve-release.ts; otherwise they come from `.env`, exactly the
 #     ones the installer pulled;
-#   - no migration dry-run of its own: the BFF applies the global migrations on
-#     boot inside the rollout, and the verified backup is the recovery point;
+#   - no migration dry-run of its own: the orchestrator applies pending global
+#     ops and service/platform migrations on boot inside the rollout, and the
+#     verified backup is the recovery point;
 #   - no mesh-agent replacement: it is a host container the orchestrator owns.
 #
 # Usage: scripts/upgrade.sh [--project NAME] [--env-file PATH] [--dry-run] [--yes]
@@ -31,7 +32,7 @@ PRODUCT_DIR=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 COMPOSE_FILE="${PRODUCT_DIR}/infra/docker/compose/docker-compose.prod.yml"
 ENV_FILE="${PRODUCT_DIR}/.env"
 BACKUP_DIR="${PRODUCT_DIR}/backups"
-MIGRATIONS_DIR="${PRODUCT_DIR}/packages/nest/schema/migrations/global"
+MIGRATIONS_DIR="${PRODUCT_DIR}/packages/schema/migrations/global"
 
 PROJECT_NAME=""
 DRY_RUN=0
@@ -169,18 +170,13 @@ run() {
 }
 
 compose() {
-    # The prod stack names the console image `MANAGED_WEB_APP_IMAGE` and defaults
-    # the install job to a local identity tag; the release variables are
-    # `DEPLOYER_WEB_IMAGE` and `DEPLOYER_SVC_IDENTITY_IMAGE`. Bridge them so a
-    # Compose-owned recreate cannot fall back to a local tag that no release
-    # pulled.
-    local web_image install_image
+    # The prod stack names the console image `MANAGED_WEB_APP_IMAGE` and the
+    # release variable is `DEPLOYER_WEB_IMAGE`. Bridge them so a Compose-owned
+    # recreate cannot fall back to a local tag that no release pulled.
+    local web_image
     web_image=$(image_ref MANAGED_WEB_APP_IMAGE)
     [ -n "$web_image" ] || web_image=$(image_ref DEPLOYER_WEB_IMAGE)
-    install_image=$(image_ref DEPLOYER_INSTALL_IMAGE)
-    [ -n "$install_image" ] || install_image=$(image_ref DEPLOYER_SVC_IDENTITY_IMAGE)
     MANAGED_WEB_APP_IMAGE="$web_image" \
-        DEPLOYER_INSTALL_IMAGE="$install_image" \
         docker compose \
         --project-name "$PROJECT_NAME" \
         --env-file "$ENV_FILE" \
@@ -237,6 +233,12 @@ TARGETS=(
     "project:DEPLOYER_SVC_PROJECT_IMAGE"
     "fleet:DEPLOYER_SVC_FLEET_IMAGE"
     "runtime:DEPLOYER_SVC_RUNTIME_IMAGE"
+    "jobs:DEPLOYER_SVC_JOBS_IMAGE"
+    "agent:DEPLOYER_SVC_AGENT_IMAGE"
+    "execution-worker:DEPLOYER_WORKER_EXECUTION_IMAGE"
+    "delivery-worker:DEPLOYER_WORKER_DELIVERY_IMAGE"
+    "maintenance-worker:DEPLOYER_WORKER_MAINTENANCE_IMAGE"
+    "reconciliation-worker:DEPLOYER_WORKER_RECONCILIATION_IMAGE"
     "bff:DEPLOYER_BFF_IMAGE"
     "web:DEPLOYER_WEB_IMAGE"
 )
@@ -307,12 +309,13 @@ take_verified_backup() {
 # ── migration visibility (read-only) ───────────────────────────────────────
 report_pending_migrations() {
     [ -d "$MIGRATIONS_DIR" ] || return 0
-    # The global layout is `<timestamp>_<tag>/migration.sql` and has no journal
-    # (ARCH-040), so the folder listing IS the ordered plan. This reports what
-    # the new BFF will apply; it performs no write.
+    # The global ops layout is `<timestamp>_<tag>/migration.sql` and has no
+    # journal (ARCH-040), so the folder listing IS the ordered plan. This reports
+    # the global ops migration set the orchestrator will apply alongside pending
+    # service/platform migrations on boot; it performs no write.
     local count
     count=$(find "$MIGRATIONS_DIR" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
-    log "Migration set in this checkout: ${count} global migration(s); the BFF applies any pending one on boot (recovery point: the snapshot above)"
+    log "Migration set in this checkout: ${count} global ops migration(s); the orchestrator applies pending global ops and service/platform migrations on boot (recovery point: the snapshot above)"
 }
 
 # ── rollout ────────────────────────────────────────────────────────────────

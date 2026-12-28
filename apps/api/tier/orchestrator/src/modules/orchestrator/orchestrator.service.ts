@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
 import type {
@@ -36,6 +37,31 @@ export type OrchestratorShape = {
     readonly reconcile: () => Effect.Effect<OrchestratorStatus>
 }
 
+const MAX_CAUSE_LENGTH = 300
+
+/** One bounded, readable line with DSN userinfo and credential assignments stripped. */
+function sanitizeCause(error: unknown): string {
+    const raw = error instanceof Error ? error.message : String(error)
+    const text = raw
+        .replace(/\s+/g, ' ')
+        .replace(
+            /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s/@]+(?::[^\s/@]*)?@)/g,
+            '$1***@'
+        )
+        .replace(
+            /\b(authorization)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+(?:\s+[^\s,;]+)?)/gi,
+            '$1=***'
+        )
+        .replace(
+            /\b([a-zA-Z0-9_.-]*(?:password|passwd|token|secret|api[_-]?key))\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi,
+            '$1=***'
+        )
+        .trim()
+    return text.length <= MAX_CAUSE_LENGTH
+        ? text
+        : `${text.slice(0, MAX_CAUSE_LENGTH - 3)}...`
+}
+
 const NEXT: Partial<Record<Phase, readonly Phase[]>> = {
     inactive: ['collecting', 'failed'],
     collecting: ['clustering', 'failed'],
@@ -61,7 +87,10 @@ export class OrchestratorService extends Context.Service<
     OrchestratorShape
 >()('orchestrator/Service') {
     static readonly live = class implements OrchestratorShape {
+        private readonly logger = new Logger('OrchestratorService')
         private state: PersistedState
+        private lastLoadFailure: string | null = null
+        private lastPersistFailure: string | null = null
 
         constructor(
             private readonly stateFile: string,
@@ -167,12 +196,18 @@ export class OrchestratorService extends Context.Service<
         }
 
         private transition(phase: Phase, detail: string | null): void {
+            const previous = this.state.phase
             this.state = {
                 ...this.state,
                 phase,
                 detail: detail ?? this.state.detail,
             }
             this.persist()
+            if (previous !== phase) {
+                this.logger.log(
+                    `Phase ${previous} -> ${phase}${detail === null ? '' : ` (${detail})`}`
+                )
+            }
         }
 
         private load(): PersistedState {
@@ -181,14 +216,21 @@ export class OrchestratorService extends Context.Service<
                     const parsed = JSON.parse(
                         readFileSync(this.stateFile, 'utf8')
                     ) as Partial<PersistedState>
+                    this.lastLoadFailure = null
                     return {
                         phase: parsed.phase ?? 'inactive',
                         setupState: parsed.setupState ?? 'not_started',
                         detail: parsed.detail ?? null,
                     }
                 }
-            } catch {
+                this.lastLoadFailure = null
+            } catch (error) {
                 // A corrupt state file means "unconfigured", never a crash loop.
+                const message = `load failed: ${sanitizeCause(error)}`
+                if (message !== this.lastLoadFailure) {
+                    this.logger.warn(`Orchestrator state ${message}`)
+                    this.lastLoadFailure = message
+                }
             }
             return {
                 phase: 'inactive',
@@ -203,8 +245,14 @@ export class OrchestratorService extends Context.Service<
                 writeFileSync(this.stateFile, JSON.stringify(this.state), {
                     mode: 0o600,
                 })
-            } catch {
+                this.lastPersistFailure = null
+            } catch (error) {
                 // Persistence is best-effort; the phase still lives in memory.
+                const message = `persist failed: ${sanitizeCause(error)}`
+                if (message !== this.lastPersistFailure) {
+                    this.logger.warn(`Orchestrator state ${message}`)
+                    this.lastPersistFailure = message
+                }
             }
         }
     }

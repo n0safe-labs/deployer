@@ -7,7 +7,8 @@ import type {
     ChatopsInvocation,
     ChatopsProvider,
 } from '@deployer/bff-contracts/modules/chatops'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { ServiceClients } from '@deployer/shared/server'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
@@ -185,12 +186,13 @@ export type ChatopsServiceShape = {
         | ChatopsJwksPort
         | ChatopsReleasesPort
         | PlatformAuditRepository
-        | DatabasePort
+        | ServiceClients
+        | PlatformSecret
     >
     readonly listConnections: () => Effect.Effect<
         { items: ChatopsConnection[] },
         unknown,
-        ChatopsStorePort | DatabasePort
+        ChatopsStorePort | ServiceClients | PlatformSecret
     >
     readonly createConnection: (
         input: ChatopsConnectionCreateInput,
@@ -198,7 +200,7 @@ export type ChatopsServiceShape = {
     ) => Effect.Effect<
         ChatopsConnection,
         unknown,
-        ChatopsStorePort | DatabasePort
+        ChatopsStorePort | ServiceClients | PlatformSecret
     >
     readonly updateConnection: (
         id: string,
@@ -207,7 +209,7 @@ export type ChatopsServiceShape = {
     ) => Effect.Effect<
         ChatopsConnection,
         unknown,
-        ChatopsStorePort | DatabasePort
+        ChatopsStorePort | ServiceClients | PlatformSecret
     >
     readonly disableConnection: (
         id: string,
@@ -215,7 +217,7 @@ export type ChatopsServiceShape = {
     ) => Effect.Effect<
         ChatopsConnection,
         unknown,
-        ChatopsStorePort | DatabasePort
+        ChatopsStorePort | ServiceClients | PlatformSecret
     >
     readonly listInvocations: (
         connectionId: string | undefined,
@@ -223,7 +225,7 @@ export type ChatopsServiceShape = {
     ) => Effect.Effect<
         { items: ChatopsInvocation[] },
         unknown,
-        ChatopsStorePort | DatabasePort
+        ChatopsStorePort | ServiceClients | PlatformSecret
     >
 }
 

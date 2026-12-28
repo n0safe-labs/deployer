@@ -9,10 +9,8 @@ import type {
     PlatformOperationalSummary,
 } from '@deployer/bff-contracts'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
 import {
     evaluateMetricConditions,
     type MetricCondition,
@@ -22,19 +20,21 @@ import {
 } from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import type {
     AlertRuleMatch,
-    AlertRuleRow,
     AlertSignal,
-} from '@deployer/shared/core/modules/notifications/index'
+} from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
 import {
-    AlertRuleRepository,
-    NotificationDispatcher,
     alertRuleChannelIds,
-    alertRuleDefinitionOfRow,
-    alertRuleStateOfRow,
     evaluateAlertRules,
     selectAlertRule,
-} from '@deployer/shared/core/modules/notifications/index'
+} from '@deployer/shared/core/modules/notifications/alert-rules/alert-rules'
+import type { ServiceClients } from '@deployer/shared/server'
 
+import { NotificationDispatcher } from '../../notifications/remote/dispatcher'
+import {
+    alertRuleDefinitionOfRow,
+    alertRuleStateOfRow,
+} from '../../notifications/remote/mappers'
+import { MetricStoreRepository } from '../../platform-metrics/repositories/metric-store.repository'
 import { PlatformMetricsService } from '../../platform-metrics/services/platform-metrics/platform-metrics.service'
 import {
     PLATFORM_ALERT_RESOURCE_PREFIX,
@@ -47,6 +47,8 @@ import {
     platformAlertSource,
     toAlertRuleMatchView,
 } from '../alerts.model'
+import { AlertRuleRepository } from '../remote/alert-rule.repository'
+import type { AlertRuleRow } from '../remote/types'
 import {
     AlertEvaluatorRepository,
     type AlertEvaluatorRunResult,
@@ -86,12 +88,15 @@ export type AlertEvaluationServiceOptions = {
 
 type AlertEvaluationRequirements =
     | PlatformMetricsService
+    | PlatformSecret
+    | ServiceClients
     | AlertRuleRepository
     | AlertEvaluatorRepository
     | NotificationDispatcher
     | PlatformMetricsClientsPort
     | PlatformMetricsRepository
-    | DatabasePort
+    | MetricStoreRepository
+// The platform snapshot reads health's SLO rows through a signed call.
 
 /** One derived platform alert and the rule-engine view of it. */
 type DerivedAlert = {
@@ -171,10 +176,18 @@ export type AlertEvaluationServiceShape =
             StorageFailure,
             AlertEvaluationRequirements
         >
+        /** The leased background tick: claim, evaluate, write the heartbeat, release. */
+        readonly evaluateOnce: (
+            at?: Date
+        ) => Effect.Effect<
+            readonly AlertRuleMatch[],
+            StorageFailure,
+            AlertEvaluationRequirements
+        >
         readonly status: () => Effect.Effect<
             AlertEvaluatorStatus,
             never,
-            AlertEvaluatorRepository | DatabasePort
+            AlertEvaluatorRepository | ServiceClients | PlatformSecret
         >
     }
 
@@ -221,7 +234,8 @@ export class AlertEvaluationService extends Context.Service<
         }
 
         /**
-         * The background loop.
+         * The legacy background loop; the standalone platform worker schedules
+         * `evaluateOnce()` via `platform.alerts.evaluate`.
          *
          * A failed tick is logged and the loop continues; the failure is also
          * persisted as `last_error` by `evaluateOnce`, so the screen names the
@@ -256,11 +270,7 @@ export class AlertEvaluationService extends Context.Service<
          */
         evaluateOnce(
             at: Date = this.now()
-        ): Effect.Effect<
-            readonly AlertRuleMatch[],
-            StorageFailure,
-            AlertEvaluationRequirements
-        > {
+        ): ReturnType<AlertEvaluationServiceShape['evaluateOnce']> {
             const startedAt = at
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* AlertEvaluatorRepository
@@ -683,7 +693,7 @@ export class AlertEvaluationService extends Context.Service<
         ): Effect.Effect<
             void,
             StorageFailure,
-            AlertEvaluatorRepository | DatabasePort
+            AlertEvaluatorRepository | ServiceClients | PlatformSecret
         > {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* AlertEvaluatorRepository

@@ -15,7 +15,7 @@ import { FeatureFlagService } from '../services/feature-flag.service'
 const FLAG_ROLES = ['superAdmin', 'admin'] as const
 
 const DELEGATED =
-    'the BFF owns the flag rows and the audit trail; the platform role is re-checked here before any write, and the tenant comes from the request context'
+    'the runtime owns the flag rows and the audit trail; the platform role is re-checked here before any write, and the tenant and actor come from the forwarded request credentials and x-organization-id'
 
 /**
  * `/settings/flags`.
@@ -57,12 +57,9 @@ export class FeatureFlagController {
             .use(requireAuth())
             .use(requirePlatformRole([...FLAG_ROLES]))
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ context, input }) {
+            .effect(function* ({ input }) {
                 const flags = yield* FeatureFlagService
-                return yield* flags.create(
-                    context.auth.requireAuth().user.id,
-                    input
-                )
+                return yield* flags.create(input)
             })
     }
 
@@ -72,13 +69,9 @@ export class FeatureFlagController {
             .use(requireAuth())
             .use(requirePlatformRole([...FLAG_ROLES]))
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ context, input }) {
+            .effect(function* ({ input }) {
                 const flags = yield* FeatureFlagService
-                return yield* flags.update(
-                    context.auth.requireAuth().user.id,
-                    input.params.id,
-                    input.body
-                )
+                return yield* flags.update(input.params.id, input.body)
             })
     }
 
@@ -88,18 +81,9 @@ export class FeatureFlagController {
             .use(requireAuth())
             .use(requirePlatformRole([...FLAG_ROLES]))
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ context, input }) {
+            .effect(function* ({ input }) {
                 const flags = yield* FeatureFlagService
-                return yield* flags.remove(
-                    context.auth.requireAuth().user.id,
-                    input.params.id,
-                    {
-                        rowVersion: input.query.rowVersion,
-                        ...(input.query.note === undefined
-                            ? {}
-                            : { note: input.query.note }),
-                    }
-                )
+                return yield* flags.remove(input.params.id, input.query)
             })
     }
 
@@ -111,11 +95,7 @@ export class FeatureFlagController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const flags = yield* FeatureFlagService
-                return yield* flags.evaluate(
-                    input.key,
-                    input.context,
-                    input.fallback
-                )
+                return yield* flags.evaluate(input)
             })
     }
 

@@ -360,7 +360,7 @@ export const orchestratorUpgradePlanContract = z.object({
     targetVersion: z.string(),
     imageSource: z.enum(['registry', 'local-build']),
     images: z.array(orchestratorUpgradeImageSchema),
-    services: z.array(orchestratorUpgradeServiceSchema),
+    services: z.array(orchestratorUpgradeServiceSchema).default([]),
 })
 const upgradePlanOps = standard.zod(
     orchestratorUpgradePlanContract,

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -6,8 +6,13 @@ import {
     bitbucketWebhookEvents,
 } from '@deployer/schema/global/fleet/bitbucket-provider'
 import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
-import { services } from '@deployer/schema/global/project/deployment'
-import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { storage } from '@deployer/shared/core/modules/database/storage'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+    runtimeInternalReadsContract,
+} from '@deployer/shared/core/modules/peer-reads/index'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
@@ -65,11 +70,13 @@ export function isUnderBitbucketWorkspace(
  * constructor DI, every method yields `FleetDb` when it runs.
  */
 export class BitbucketAppsStoreImpl {
+    constructor(private readonly peer?: PeerReads) {}
+
     /** List all accounts, oldest first. The secret itself never leaves the store. */
     list() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) =>
+            return yield* storage(database, (db) =>
                 db
                     .select({
                         id: bitbucketApps.id,
@@ -94,14 +101,16 @@ export class BitbucketAppsStoreImpl {
     findByName(name: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({ id: bitbucketApps.id })
-                    .from(bitbucketApps)
-                    .where(eq(bitbucketApps.name, name))
-                    .limit(1)
-                return rows[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({ id: bitbucketApps.id })
+                        .from(bitbucketApps)
+                        .where(eq(bitbucketApps.name, name))
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
@@ -109,22 +118,24 @@ export class BitbucketAppsStoreImpl {
     findByWorkspace(workspace: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        id: bitbucketApps.id,
-                        workspace: bitbucketApps.workspace,
-                    })
-                    .from(bitbucketApps)
-                    .where(
-                        eq(
-                            bitbucketApps.workspace,
-                            normalizeBitbucketWorkspace(workspace)
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
+                        .select({
+                            id: bitbucketApps.id,
+                            workspace: bitbucketApps.workspace,
+                        })
+                        .from(bitbucketApps)
+                        .where(
+                            eq(
+                                bitbucketApps.workspace,
+                                normalizeBitbucketWorkspace(workspace)
+                            )
                         )
-                    )
-                    .limit(1)
-                return rows[0] ?? null
-            })
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            )
         })
     }
 
@@ -132,14 +143,16 @@ export class BitbucketAppsStoreImpl {
     findById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(bitbucketApps)
-                    .where(eq(bitbucketApps.id, id))
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(bitbucketApps)
+                        .where(eq(bitbucketApps.id, id))
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -151,9 +164,9 @@ export class BitbucketAppsStoreImpl {
     findAccountForRepositoryUrl(repositoryUrl: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<BitbucketPreviewAccount | null> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select({
                             id: bitbucketApps.id,
                             workspace: bitbucketApps.workspace,
@@ -172,7 +185,7 @@ export class BitbucketAppsStoreImpl {
                             bitbucketAccountUrl(a.workspace).length
                     )
                     return matches[0] ?? null
-                }
+                })
             )
         })
     }
@@ -181,15 +194,17 @@ export class BitbucketAppsStoreImpl {
     findFirstActive() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select()
-                    .from(bitbucketApps)
-                    .where(eq(bitbucketApps.isActive, true))
-                    .orderBy(bitbucketApps.createdAt)
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select()
+                        .from(bitbucketApps)
+                        .where(eq(bitbucketApps.isActive, true))
+                        .orderBy(bitbucketApps.createdAt)
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -201,9 +216,9 @@ export class BitbucketAppsStoreImpl {
     findActiveWebhookAccounts() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<BitbucketWebhookAccount[]> => {
-                    const rows = await db
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const rows = yield* db
                         .select({
                             id: bitbucketApps.id,
                             workspace: bitbucketApps.workspace,
@@ -231,7 +246,7 @@ export class BitbucketAppsStoreImpl {
                                   },
                               ]
                     )
-                }
+                })
             )
         })
     }
@@ -248,21 +263,25 @@ export class BitbucketAppsStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .insert(bitbucketApps)
-                    .values({
-                        name: input.name,
-                        workspace: normalizeBitbucketWorkspace(input.workspace),
-                        username: input.username ?? null,
-                        authType: input.authType ?? 'app_password',
-                        accessToken: input.accessToken,
-                        webhookSecret: input.webhookSecret ?? null,
-                        isActive: input.isActive ?? true,
-                    })
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .insert(bitbucketApps)
+                        .values({
+                            name: input.name,
+                            workspace: normalizeBitbucketWorkspace(
+                                input.workspace
+                            ),
+                            username: input.username ?? null,
+                            authType: input.authType ?? 'app_password',
+                            accessToken: input.accessToken,
+                            webhookSecret: input.webhookSecret ?? null,
+                            isActive: input.isActive ?? true,
+                        })
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -270,14 +289,16 @@ export class BitbucketAppsStoreImpl {
     updateById(id: string, values: Partial<BitbucketAppInsert>) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .update(bitbucketApps)
-                    .set({ ...values, updatedAt: new Date() })
-                    .where(eq(bitbucketApps.id, id))
-                    .returning()
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .update(bitbucketApps)
+                        .set({ ...values, updatedAt: new Date() })
+                        .where(eq(bitbucketApps.id, id))
+                        .returning()
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -285,13 +306,15 @@ export class BitbucketAppsStoreImpl {
     deleteById(id: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const removed = await db
-                    .delete(bitbucketApps)
-                    .where(eq(bitbucketApps.id, id))
-                    .returning({ id: bitbucketApps.id })
-                return removed[0] ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const removed = yield* db
+                        .delete(bitbucketApps)
+                        .where(eq(bitbucketApps.id, id))
+                        .returning({ id: bitbucketApps.id })
+                    return removed[0] ?? null
+                })
+            )
         })
     }
 
@@ -305,30 +328,33 @@ export class BitbucketAppsStoreImpl {
      * monorepo), so every match is returned.
      */
     findServicesBySourceUrl(sourceUrl: string, projectId?: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const normalized = sourceUrl
-                    .trim()
-                    .toLowerCase()
-                    .replace(/\/+$/, '')
-                const rows = projectId
-                    ? await db
-                          .select()
-                          .from(services)
-                          .where(eq(services.projectId, projectId))
-                    : await db.select().from(services)
-                return rows.filter((row) => {
-                    const source = (
-                        row.providerConfig as { sourceUrl?: string } | null
-                    )?.sourceUrl
-                    return (
-                        source !== undefined &&
-                        typeof source === 'string' &&
-                        source.trim().toLowerCase().replace(/\/+$/, '') ===
-                            normalized
-                    )
-                })
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({
+                        providerId: 'bitbucket',
+                        ...(projectId === undefined ? {} : { projectId }),
+                        limit: 500,
+                    })
+            )
+            const normalized = sourceUrl
+                .trim()
+                .toLowerCase()
+                .replace(/\/+$/, '')
+            return services.filter((row) => {
+                const source = (
+                    row.providerConfig as { sourceUrl?: string } | null
+                )?.sourceUrl
+                return (
+                    source !== undefined &&
+                    typeof source === 'string' &&
+                    source.trim().toLowerCase().replace(/\/+$/, '') ===
+                        normalized
+                )
             })
         })
     }
@@ -347,22 +373,24 @@ export class BitbucketAppsStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db): Promise<boolean> => {
-                const [row] = await db
-                    .insert(bitbucketWebhookEvents)
-                    .values({
-                        bitbucketAppId: input.appId,
-                        event: input.event,
-                        deliveryId: input.deliveryId,
-                        payload: input.payload,
-                        processed: false,
-                    })
-                    .onConflictDoNothing({
-                        target: bitbucketWebhookEvents.deliveryId,
-                    })
-                    .returning({ id: bitbucketWebhookEvents.id })
-                return row !== undefined
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .insert(bitbucketWebhookEvents)
+                        .values({
+                            bitbucketAppId: input.appId,
+                            event: input.event,
+                            deliveryId: input.deliveryId,
+                            payload: input.payload,
+                            processed: false,
+                        })
+                        .onConflictDoNothing({
+                            target: bitbucketWebhookEvents.deliveryId,
+                        })
+                        .returning({ id: bitbucketWebhookEvents.id })
+                    return row !== undefined
+                })
+            )
         })
     }
 
@@ -370,19 +398,21 @@ export class BitbucketAppsStoreImpl {
     findLastDelivery(appId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const [row] = await db
-                    .select({
-                        deliveryId: bitbucketWebhookEvents.deliveryId,
-                        event: bitbucketWebhookEvents.event,
-                        receivedAt: bitbucketWebhookEvents.createdAt,
-                    })
-                    .from(bitbucketWebhookEvents)
-                    .where(eq(bitbucketWebhookEvents.bitbucketAppId, appId))
-                    .orderBy(desc(bitbucketWebhookEvents.createdAt))
-                    .limit(1)
-                return row ?? null
-            })
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
+                        .select({
+                            deliveryId: bitbucketWebhookEvents.deliveryId,
+                            event: bitbucketWebhookEvents.event,
+                            receivedAt: bitbucketWebhookEvents.createdAt,
+                        })
+                        .from(bitbucketWebhookEvents)
+                        .where(eq(bitbucketWebhookEvents.bitbucketAppId, appId))
+                        .orderBy(desc(bitbucketWebhookEvents.createdAt))
+                        .limit(1)
+                    return row ?? null
+                })
+            )
         })
     }
 
@@ -392,51 +422,76 @@ export class BitbucketAppsStoreImpl {
      * account is the workspace prefix. Null when no linked service has one.
      */
     findLastPreviewUrl(workspace: string) {
+        const peerReads = this.peer
         return Effect.gen(function* () {
-            const database = yield* FleetDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        id: services.id,
-                        providerId: services.providerId,
-                        providerConfig: services.providerConfig,
+            const peer = yield* requirePeerReads(peerReads)
+            const { services } = yield* peer.call(
+                'project',
+                projectInternalReadsContract,
+                (client) =>
+                    client.serviceRefs({
+                        providerId: 'bitbucket',
+                        limit: 500,
                     })
-                    .from(services)
-                const serviceIds = rows
-                    .filter((row) => {
-                        if (row.providerId !== 'bitbucket') return false
-                        const source = (
-                            row.providerConfig as { sourceUrl?: unknown } | null
-                        )?.sourceUrl
-                        return (
-                            typeof source === 'string' &&
-                            source.trim() !== '' &&
-                            isUnderBitbucketWorkspace(source, workspace)
-                        )
-                    })
-                    .map((row) => row.id)
-                if (serviceIds.length === 0) return null
+            )
+            const serviceIds = services
+                .filter((row) => {
+                    if (row.providerId !== 'bitbucket') return false
+                    const source = (
+                        row.providerConfig as {
+                            sourceUrl?: unknown
+                        } | null
+                    )?.sourceUrl
+                    return (
+                        typeof source === 'string' &&
+                        source.trim() !== '' &&
+                        isUnderBitbucketWorkspace(source, workspace)
+                    )
+                })
+                .map((row) => row.id)
+            if (serviceIds.length === 0) return null
 
-                const [preview] = await db
-                    .select({ fullDomain: previewEnvironments.fullDomain })
+            const database = yield* FleetDb
+            const previews = yield* storage(database, (db) =>
+                db
+                    .select({
+                        fullDomain: previewEnvironments.fullDomain,
+                        deploymentId: previewEnvironments.deploymentId,
+                    })
                     .from(previewEnvironments)
-                    .innerJoin(
-                        deployments,
-                        eq(deployments.id, previewEnvironments.deploymentId)
-                    )
-                    .where(
-                        and(
-                            eq(previewEnvironments.isActive, true),
-                            inArray(deployments.serviceId, serviceIds)
-                        )
-                    )
+                    .where(eq(previewEnvironments.isActive, true))
                     .orderBy(desc(previewEnvironments.createdAt))
-                    .limit(1)
-                if (!preview) return null
-                return /^https?:\/\//.test(preview.fullDomain)
-                    ? preview.fullDomain
-                    : `https://${preview.fullDomain}`
+            )
+            if (previews.length === 0) return null
+
+            const deploymentServiceIds = new Map<string, string>()
+            const deploymentIds = [
+                ...new Set(previews.map((preview) => preview.deploymentId)),
+            ]
+            for (let index = 0; index < deploymentIds.length; index += 500) {
+                const { rows } = yield* peer.call(
+                    'runtime',
+                    runtimeInternalReadsContract,
+                    (client) =>
+                        client.deploymentsByIds({
+                            ids: deploymentIds.slice(index, index + 500),
+                        })
+                )
+                for (const row of rows) {
+                    deploymentServiceIds.set(row.id, row.serviceId)
+                }
+            }
+            const wanted = new Set(serviceIds)
+            const preview = previews.find((candidate) => {
+                const serviceId = deploymentServiceIds.get(
+                    candidate.deploymentId
+                )
+                return serviceId !== undefined && wanted.has(serviceId)
             })
+            if (preview === undefined) return null
+            return /^https?:\/\//.test(preview.fullDomain)
+                ? preview.fullDomain
+                : `https://${preview.fullDomain}`
         })
     }
 }

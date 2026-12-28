@@ -1,8 +1,6 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
 import { PlatformAuditRepository } from '../repositories/platform-audit.repository'
 
 import {
@@ -95,14 +93,13 @@ describe('recording a promotion-policy change', () => {
             effect: Effect.Effect<
                 void,
                 never,
-                PlatformAuditService | PlatformAuditRepository | DatabasePort
+                PlatformAuditService | PlatformAuditRepository
             >
         ) =>
             Effect.runPromise(
                 effect.pipe(
                     Effect.provideService(PlatformAuditService, audit as never),
-                    Effect.provideService(PlatformAuditRepository, {} as never),
-                    Effect.provideService(DatabasePort, { db: null as never })
+                    Effect.provideService(PlatformAuditRepository, {} as never)
                 )
             )
         return { recorded, run }

@@ -2,8 +2,11 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { databaseBranches } from '@deployer/schema/global/runtime/database-branch'
+import {
+    DatabasePort,
+    storage,
+} from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 
 export type DatabaseDependencyStoreShape = DatabaseDependencyStoreImpl
@@ -20,10 +23,10 @@ export type DatabaseDependencyStoreShape = DatabaseDependencyStoreImpl
 export class DatabaseDependencyStoreImpl {
     countActiveBranches(databaseId: string) {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database
-                .use(async (db) => {
-                    const [row] = await db
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                Effect.gen(function* () {
+                    const [row] = yield* db
                         .select({
                             count: sql<number>`count(*)::int`,
                         })
@@ -39,19 +42,19 @@ export class DatabaseDependencyStoreImpl {
                         )
                     return row?.count ?? 0
                 })
-                .pipe(
-                    Effect.catch((cause) =>
-                        Effect.fail(
-                            new RuntimeConflict({
-                                reason: `Failed to count active database branches: ${
-                                    cause instanceof Error
-                                        ? cause.message
-                                        : String(cause)
-                                }`,
-                            })
-                        )
+            ).pipe(
+                Effect.catch((cause) =>
+                    Effect.fail(
+                        new RuntimeConflict({
+                            reason: `Failed to count active database branches: ${
+                                cause instanceof Error
+                                    ? cause.message
+                                    : String(cause)
+                            }`,
+                        })
                     )
                 )
+            )
         })
     }
 }

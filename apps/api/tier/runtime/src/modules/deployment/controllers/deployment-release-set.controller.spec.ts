@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { assertAccessDeclared, auditController } from '@deployer/nest-effect'
 
-import { DeploymentReleaseSetService } from '../services/deployment-release-set.service'
+import { DeploymentReleaseSetService } from '../services/deployment-release-set/deployment-release-set.service'
 
 import { DeploymentReleaseSetController } from './deployment-release-set.controller'
 

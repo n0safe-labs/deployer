@@ -23,6 +23,7 @@ import {
 } from '@deployer/nest-effect'
 import {
     LocalDatabase,
+    LocalDatabaseError,
     migrateLocalDatabase,
     openLocalDatabase,
     type LocalDatabaseOptions,
@@ -51,19 +52,58 @@ const runUnwrapped = <A, E>(effect: Effect.Effect<A, E>): A => {
  * the Drizzle handle; the schema is migrated at `onModuleInit`, after the graph resolves and before any consumer's own init hook,
  * and closed at `onModuleDestroy`, so no repository can still be using it.
  */
-export type LocalDatabaseHost = ServiceLifecycleShape & {
+export type LocalDatabaseHost = Omit<
+    ServiceLifecycleShape,
+    'onModuleInit' | 'onModuleDestroy'
+> & {
+    readonly enabled?: boolean
     readonly database: LocalDatabaseShape
+    readonly onModuleInit: () => Effect.Effect<void, unknown>
+    readonly onModuleDestroy: () => Effect.Effect<void, unknown>
+}
+
+type LocalDatabaseHostOptions = LocalDatabaseOptions & {
+    readonly enabled: boolean
+}
+
+const DISABLED_MESSAGE =
+    'Local database is disabled (NODE_LOCAL_DB_ENABLED=false)'
+
+const disabledLocalDatabase: LocalDatabaseShape = {
+    get db(): LocalDatabaseShape['db'] {
+        throw new Error(DISABLED_MESSAGE)
+    },
+    get client(): LocalDatabaseShape['client'] {
+        throw new Error(DISABLED_MESSAGE)
+    },
+    use: <A>(operation: string): Effect.Effect<A, LocalDatabaseError> =>
+        Effect.fail(
+            new LocalDatabaseError({
+                operation,
+                reason: 'local database is disabled',
+            })
+        ),
 }
 
 export function makeLocalDatabaseHost(
-    options: LocalDatabaseOptions
+    options: LocalDatabaseOptions & { readonly enabled?: boolean }
 ): LocalDatabaseHost {
+    if (options.enabled === false) {
+        return {
+            enabled: false,
+            database: disabledLocalDatabase,
+            onModuleInit: () => Effect.void,
+            onModuleDestroy: () => Effect.void,
+        }
+    }
+
     const scope = Effect.runSync(Scope.make())
     const database = runUnwrapped(
         openLocalDatabase(options).pipe(Scope.provide(scope))
     )
 
     return {
+        enabled: true,
         database,
         onModuleInit: () =>
             migrateLocalDatabase(database, options.migrationsDir),
@@ -86,7 +126,10 @@ export const LocalDatabaseModule = createGlobalModule({
     providers: [
         {
             provide: LOCAL_DATABASE_OPTIONS,
-            useFactory: (env: EnvService): LocalDatabaseOptions => ({
+            useFactory: (env: EnvService): LocalDatabaseHostOptions => ({
+                enabled:
+                    env.get('NODE_LOCAL_DB_ENABLED') &&
+                    env.get('NODE_CONFIG_SOURCE') !== 'projection',
                 databasePath: env.get('NODE_LOCAL_DB_PATH'),
                 migrationsDir: LOCAL_MIGRATIONS_DIR,
             }),
@@ -95,7 +138,7 @@ export const LocalDatabaseModule = createGlobalModule({
         effectHostProvider(),
         {
             provide: LOCAL_DATABASE_HOST,
-            useFactory: (options: LocalDatabaseOptions) =>
+            useFactory: (options: LocalDatabaseHostOptions) =>
                 makeLocalDatabaseHost(options),
             inject: [LOCAL_DATABASE_OPTIONS],
         },
@@ -114,12 +157,14 @@ export const LocalDatabaseModule = createGlobalModule({
         },
         {
             provide: LOCAL_DATABASE_CLIENT,
-            useFactory: (host: LocalDatabaseHost) => host.database.client,
+            useFactory: (host: LocalDatabaseHost) =>
+                host.enabled === false ? null : host.database.client,
             inject: [LOCAL_DATABASE_HOST],
         },
         {
             provide: LOCAL_DATABASE_CONNECTION,
-            useFactory: (host: LocalDatabaseHost) => host.database.db,
+            useFactory: (host: LocalDatabaseHost) =>
+                host.enabled === false ? null : host.database.db,
             inject: [LOCAL_DATABASE_HOST],
         },
     ],

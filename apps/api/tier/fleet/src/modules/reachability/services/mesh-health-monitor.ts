@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
 import { Logger } from '@nestjs/common'
-import { Effect, Schedule } from 'effect'
+import { Cause, Context, Effect } from 'effect'
 
-import type { EffectHostShape } from '@deployer/nest-effect'
 import { LocalEventOutboxDispatcherService } from '@deployer/shared/core/modules/events/outbox/local-event-outbox-dispatcher.service'
 
-import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
+import { describeFailure } from '@deployer/shared/core/utils/effects'
 
 import { IngressEdgeService } from './ingress-edge/ingress-edge.service'
 import {
@@ -14,14 +13,6 @@ import {
     type MeshHealthTransition,
     type MeshLinkHealth,
 } from './mesh-health-plan/mesh-health-plan'
-
-export const MESH_HEALTH_MONITOR = Symbol('fleet:mesh-health-monitor')
-
-/** One look a minute: the handshake window is minutes wide, so more often would only add noise. */
-export const MESH_HEALTH_INTERVAL_MS = 60_000
-
-/** The context's ports are not populated while the module is being built; let the app start first. */
-const STARTUP_DELAY_MS = 15_000
 
 /** The facts a notification may render; no secrets and no invented liveness. */
 const payloadOf = (
@@ -35,88 +26,104 @@ const payloadOf = (
     link: '/dashboard/network/mesh',
 })
 
+export type MeshHealthMonitorServiceShape = {
+    /**
+     * One observation of the mesh link state. Never fails: a read or enqueue failure is
+     * logged and the next tick retries. State (baseline, last failure) lives on the
+     * instance so successive one-shot ticks advance the same diff.
+     */
+    readonly tick: () => Effect.Effect<
+        void,
+        never,
+        IngressEdgeService | LocalEventOutboxDispatcherService
+    >
+}
+
 /**
  * Turns mesh link transitions into outbox events (`NET-064`).
  *
- * The previous state lives in this closure, so the first observation of a member is a baseline.
- * Everything the decision needs is `planMeshHealth` (pure, spec'd); this loop only reads the
- * ingress state, keeps the map and enqueues. It is a module registration rather than a service
- * because it needs the Effect context of the module (the ingress service and the outbox) while
- * it runs, and the app host is what owns that fiber's lifetime.
+ * The previous state lives on the service instance, so the first observation of a member
+ * is a baseline. Everything the decision needs is `planMeshHealth` (pure, spec'd); this
+ * service only reads the ingress state, keeps the map and enqueues. The worker task calls
+ * `tick()` once per run; there is no loop or host lifetime here.
  */
-export function startMeshHealthMonitor(
-    host: EffectHostShape,
-    intervalMs: number = MESH_HEALTH_INTERVAL_MS,
-    initialDelayMs: number = STARTUP_DELAY_MS
-) {
-    const logger = new Logger('MeshHealthMonitor')
-    let previous = new Map<string, MeshLinkHealth>()
+export class MeshHealthMonitorService extends Context.Service<
+    MeshHealthMonitorService,
+    MeshHealthMonitorServiceShape
+>()('fleet/MeshHealthMonitorService') {
+    static readonly live = class MeshHealthMonitorServiceImpl implements MeshHealthMonitorServiceShape {
+        private readonly logger = new Logger('MeshHealthMonitor')
+        private previous = new Map<string, MeshLinkHealth>()
+        private lastFailure: string | null = null
 
-    const stop = host.fork(
-        'fleet/mesh-health-monitor',
-        Effect.sleep(initialDelayMs).pipe(
-            Effect.andThen(
-                Effect.repeat(
-                    recover(
-                        Effect.gen(function* () {
-                            const ingress = yield* IngressEdgeService
-                            const publisher =
-                                yield* LocalEventOutboxDispatcherService
+        tick(): ReturnType<MeshHealthMonitorServiceShape['tick']> {
+            const { logger } = this
+            return Effect.gen({ self: this }, function* () {
+                const ingress = yield* IngressEdgeService
+                const publisher = yield* LocalEventOutboxDispatcherService
 
-                            const state = yield* ingress.mesh()
-                            const now = new Date()
-                            const plan = planMeshHealth({
-                                previous,
-                                available: state.available,
-                                interfaceUp: state.interfaceUp,
-                                members: state.members,
-                                now,
+                const state = yield* ingress.mesh()
+                const now = new Date()
+                const plan = planMeshHealth({
+                    previous: this.previous,
+                    available: state.available,
+                    interfaceUp: state.interfaceUp,
+                    members: state.members,
+                    now,
+                })
+                this.previous = new Map(plan.next)
+                this.lastFailure = null
+                if (plan.transitions.length > 0) {
+                    logger.log(
+                        `Mesh health transitions: ${plan.transitions.map((transition) => `${transition.eventType}:${transition.memberId}`).join(', ')}`
+                    )
+                }
+
+                yield* Effect.forEach(
+                    plan.transitions,
+                    (transition) =>
+                        publisher
+                            .enqueue({
+                                topic: transition.eventType,
+                                payload: {
+                                    eventId: randomUUID(),
+                                    aggregateType: 'mesh-link',
+                                    aggregateId: transition.memberId,
+                                    eventType: transition.eventType,
+                                    version: '1',
+                                    occurredAt: now.toISOString(),
+                                    payload: payloadOf(transition),
+                                },
                             })
-                            previous = new Map(plan.next)
-
-                            yield* Effect.forEach(
-                                plan.transitions,
-                                (transition) =>
-                                    publisher
-                                        .enqueue({
-                                            topic: transition.eventType,
-                                            payload: {
-                                                eventId: randomUUID(),
-                                                aggregateType: 'mesh-link',
-                                                aggregateId:
-                                                    transition.memberId,
-                                                eventType: transition.eventType,
-                                                version: '1',
-                                                occurredAt: now.toISOString(),
-                                                payload: payloadOf(transition),
-                                            },
-                                        })
-                                        .pipe(
-                                            Effect.catchCause((cause) =>
-                                                Effect.logWarning(
-                                                    `Mesh link alert for ${transition.memberId} could not be queued: ${String(cause)}`
-                                                )
-                                            )
-                                        ),
-                                { discard: true }
-                            )
-                        }),
-                        (error) =>
-                            Effect.sync(() => {
-                                logger.warn(
-                                    `Mesh health check failed: ${describeFailure(error)}`
+                            .pipe(
+                                Effect.catchCause((cause) =>
+                                    Effect.sync(() => {
+                                        logger.warn(
+                                            `Mesh link alert for ${transition.memberId} could not be queued: ${describeFailure(Cause.squash(cause))}`
+                                        )
+                                    })
                                 )
-                            })
-                    ),
-                    Schedule.spaced(intervalMs)
+                            ),
+                    { discard: true }
                 )
-            )
-        )
-    )
-
-    return {
-        async onApplicationShutdown(): Promise<void> {
-            await stop()
-        },
+            }).pipe(
+                Effect.catch((error) =>
+                    Effect.sync(() => {
+                        const message = describeFailure(error)
+                        if (message !== this.lastFailure) {
+                            logger.warn(`Mesh health check failed: ${message}`)
+                            this.lastFailure = message
+                        }
+                    })
+                ),
+                // The ingress service's own methods declare their port collaborators in `R`;
+                // the worker module's context provides them at runtime.
+                Effect.asVoid
+            ) as Effect.Effect<
+                void,
+                never,
+                IngressEdgeService | LocalEventOutboxDispatcherService
+            >
+        }
     }
 }

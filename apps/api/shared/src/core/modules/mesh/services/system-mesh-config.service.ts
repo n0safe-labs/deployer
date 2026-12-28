@@ -94,8 +94,10 @@ export type SystemMeshConfigOptions = {
     }
     /** This node's agent record; both calls resolve null (never throw) when the agent is absent or too old. */
     readonly agent?: {
-        readonly read: () => Promise<NodeRecord | null>
-        readonly write: (patch: Partial<NodeRecordConfig>) => Promise<unknown>
+        readonly read: () => Effect.Effect<NodeRecord | null, unknown>
+        readonly write: (
+            patch: Partial<NodeRecordConfig>
+        ) => Effect.Effect<unknown, unknown>
     }
 }
 
@@ -156,10 +158,10 @@ export class SystemMeshConfigService extends Context.Service<
             readonly bootstrapPeers: () => string | undefined
         }
         private readonly agent: {
-            readonly read: () => Promise<NodeRecord | null>
+            readonly read: () => Effect.Effect<NodeRecord | null, unknown>
             readonly write: (
                 patch: Partial<NodeRecordConfig>
-            ) => Promise<unknown>
+            ) => Effect.Effect<unknown, unknown>
         }
 
         constructor(options: SystemMeshConfigOptions) {
@@ -181,17 +183,20 @@ export class SystemMeshConfigService extends Context.Service<
 
         /** Best-effort: an absent agent leaves the local row as the only copy, which is where today's readers look. */
         private mirrorToAgent(row: NodeMeshConfigRow): Effect.Effect<void> {
-            return Effect.tryPromise(() =>
-                this.agent.write(meshConfigPatch(row))
-            ).pipe(
-                Effect.flatMap((taken) =>
-                    taken === null
-                        ? Effect.logDebug(
-                              'The node agent did not take the mesh configuration — the local row stays the source'
-                          )
-                        : Effect.void
-                ),
+            return Effect.gen({ self: this }, function* () {
+                const taken = yield* this.agent.write(meshConfigPatch(row))
+                if (taken === null) {
+                    yield* Effect.logDebug(
+                        'The node agent did not take the mesh configuration — the local row stays the source'
+                    )
+                }
+            }).pipe(
                 Effect.catch((err: unknown) =>
+                    Effect.logWarning(
+                        `Failed to mirror the mesh configuration to the node agent: ${err instanceof Error ? err.message : String(err)}`
+                    )
+                ),
+                Effect.catchDefect((err) =>
                     Effect.logWarning(
                         `Failed to mirror the mesh configuration to the node agent: ${err instanceof Error ? err.message : String(err)}`
                     )
@@ -234,7 +239,10 @@ export class SystemMeshConfigService extends Context.Service<
                 }
 
                 const existing = yield* this.meshConfigs.find()
-                if (existing) return existing
+                if (existing) {
+                    yield* this.mirrorToAgent(existing)
+                    return existing
+                }
 
                 // APP_URL is the canonical public URL of this node.
                 const appUrl = this.env.appUrl()?.trim()
@@ -242,10 +250,12 @@ export class SystemMeshConfigService extends Context.Service<
 
                 // Prefer the setup snapshot on the node config, then fall back to MESH_BOOTSTRAP_PEERS.
                 const node = yield* this.nodeConfig.find()
+                const agentPeers =
+                    this.agentRecord?.config?.meshUrlsSnapshot ?? []
                 const snapshotPeers =
-                    this.agentRecord?.config?.meshUrlsSnapshot ??
-                    node?.meshUrlsSnapshot ??
-                    []
+                    agentPeers.length > 0
+                        ? agentPeers
+                        : (node?.meshUrlsSnapshot ?? [])
 
                 const envBootstrapPeers = this.env.bootstrapPeers()?.trim()
                 const bootstrapPeersEncrypted =
@@ -264,8 +274,8 @@ export class SystemMeshConfigService extends Context.Service<
                         `🔗 Bootstrap peers resolved from MESH_BOOTSTRAP_PEERS env var`
                     )
                 } else {
-                    yield* Effect.logWarning(
-                        '⚠️  No bootstrap peers configured — this node will start isolated.'
+                    yield* Effect.logInfo(
+                        'No bootstrap peers configured — starting as a single node (isolated).'
                     )
                 }
 
@@ -295,7 +305,12 @@ export class SystemMeshConfigService extends Context.Service<
                     return persisted
                 }
 
-                return defaultRow({ nodeServerUrl, bootstrapPeersEncrypted })
+                const resolved = defaultRow({
+                    nodeServerUrl,
+                    bootstrapPeersEncrypted,
+                })
+                yield* this.mirrorToAgent(resolved)
+                return resolved
             })
         }
 
@@ -318,9 +333,16 @@ export class SystemMeshConfigService extends Context.Service<
         // The agent owns the node's local database, so it is the first source of the node's identity. Absent (or too
         // old to know the record), the local row stays the source — never the environment.
         onModuleInit(): Effect.Effect<void> {
-            return Effect.promise(() => this.agent.read()).pipe(
-                Effect.flatMap((record) => this.applyAgentRecord(record)),
+            return Effect.gen({ self: this }, function* () {
+                const record = yield* this.agent.read()
+                yield* this.applyAgentRecord(record)
+            }).pipe(
                 Effect.catch((err) =>
+                    Effect.logError(
+                        `Failed to initialize mesh defaults: ${err instanceof Error ? err.message : String(err)}`
+                    )
+                ),
+                Effect.catchDefect((err) =>
                     Effect.logError(
                         `Failed to initialize mesh defaults: ${err instanceof Error ? err.message : String(err)}`
                     )

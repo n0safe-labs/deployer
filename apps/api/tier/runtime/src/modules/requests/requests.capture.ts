@@ -25,11 +25,23 @@ export const REQUEST_CAPTURE_MAX_HEADERS = 50
 /** A single header name + value is cut at this length. */
 export const REQUEST_CAPTURE_MAX_HEADER_VALUE = 1024
 
+/**
+ * Header names that are credentials by definition. Matching is case-insensitive
+ * and deliberately broad (`api[-_]?key`, `*token*`, `*session*`, `*secret*`) so
+ * vendor spellings such as `X-Goog-Api-Key` or `X-Custom-Token` never persist.
+ */
 const SENSITIVE_HEADER =
-    /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-access-token|x-csrf-token|x-xsrf-token|x-session-id|x-secret.*|.*-secret.*|.*-token.*)$/i
+    /^(?:(?:proxy-)?authorization|cookie|set-cookie|.*(?:api[-_]?key|auth|session|csrf|xsrf|token|secret|credential|passw(?:or)?d).*)$/i
 
 const SENSITIVE_BODY_KEY =
     /(pass(word|phrase)?|secret|token|authorization|cookie|api[-_]?key|credential|private[-_]?key|session)/i
+
+/**
+ * Query/form pair keys: the body key rule plus standalone credential keys like
+ * `?key=`, `?auth=`, or `?signature=` that are not prefixed by a vendor name.
+ */
+const SENSITIVE_FORM_KEY =
+    /(?:pass(?:word|phrase)?|secret|token|authorization|cookie|api[-_]?key|credential|private[-_]?key|session|csrf|xsrf|(?:^|[-_])(?:key|auth|sig|signature|pwd)(?:$|[-_]))/i
 
 const JWT = /\b[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
@@ -68,12 +80,17 @@ const SECRET_SHAPES: readonly {
     { pattern: GOOGLE_API_KEY, replacement: '[redacted]' },
 ]
 
-/** `key=value` pairs in a form-encoded body (or a URL query inside a string). */
-const FORM_PAIR = /(^|[&;])([^=&\s;]+)=([^&;\s]*)/g
+/**
+ * `key=value` pairs in a form-encoded body or a URL inside a string, including
+ * the first query pair after `?` and fragment pairs after `#`.
+ */
+const FORM_PAIR = /(^|[?&#;])([^=&\s;?#]+)=([^&;?#\s]*)/g
 
 function redactFormPairs(text: string): string {
     return text.replace(FORM_PAIR, (match, separator: string, key: string) =>
-        SENSITIVE_BODY_KEY.test(key) ? `${separator}${key}=[redacted]` : match
+        SENSITIVE_FORM_KEY.test(key)
+            ? `${separator}${key}=[redacted]`
+            : match
     )
 }
 
@@ -104,9 +121,15 @@ export type RequestCapture = {
     readonly truncated: boolean
 }
 
-/** A header value that carries a credential is replaced, whatever its length. */
+/**
+ * A credential header name is replaced whole, whatever its casing or length.
+ * Other headers still have credential shapes and sensitive URL/form pairs
+ * removed: legacy or malicious records can place tokens in `Referer`,
+ * `Location`, or an arbitrary header name. Redaction happens before the cap.
+ */
 export function redactHeaderValue(name: string, value: string): string {
-    return SENSITIVE_HEADER.test(name.trim()) ? '[redacted]' : value
+    if (SENSITIVE_HEADER.test(name.trim())) return '[redacted]'
+    return redactSecretShapes(value)
 }
 
 function headerEntries(value: unknown): [string, string][] {

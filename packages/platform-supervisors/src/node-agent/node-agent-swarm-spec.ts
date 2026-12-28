@@ -28,6 +28,10 @@ import {
     NODE_AGENT_ROLE_LABEL,
     NODE_AGENT_RUN_DIR,
     NODE_AGENT_RUN_VOLUME,
+    NODE_AGENT_RUNTIME_DIR,
+    NODE_AGENT_RUNTIME_VOLUME,
+    NODE_AGENT_SECRETS_DIR,
+    NODE_AGENT_SECRETS_VOLUME,
     NODE_AGENT_TMPFS_DIR,
     NODE_AGENT_TMPFS_MODE,
     NODE_AGENT_TMPFS_SIZE_BYTES,
@@ -36,6 +40,9 @@ import {
     nodeAgentCapabilitiesAdd,
     nodeAgentContainerEnv,
     nodeAgentHealthcheck,
+    PROJECTION_APP_NAMES,
+    projectionAppSecretsDir,
+    projectionAppSecretsVolume,
 } from '@deployer/node-agent-container'
 
 /** The swarm service's name: not the container's, so `docker ps` and `docker service ls` never read alike. */
@@ -106,6 +113,18 @@ export function nodeAgentSwarmSpec(
             },
             {
                 type: 'volume',
+                source: NODE_AGENT_SECRETS_VOLUME,
+                target: NODE_AGENT_SECRETS_DIR,
+                readOnly: false,
+            },
+            ...PROJECTION_APP_NAMES.map((app) => ({
+                type: 'volume' as const,
+                source: projectionAppSecretsVolume(app),
+                target: projectionAppSecretsDir(app),
+                readOnly: false,
+            })),
+            {
+                type: 'volume',
                 source: NODE_AGENT_RUN_VOLUME,
                 target: NODE_AGENT_RUN_DIR,
                 readOnly: false,
@@ -114,6 +133,12 @@ export function nodeAgentSwarmSpec(
                 type: 'volume',
                 source: NODE_AGENT_ADMIN_VOLUME,
                 target: NODE_AGENT_ADMIN_RUN_DIR,
+                readOnly: false,
+            },
+            {
+                type: 'volume',
+                source: NODE_AGENT_RUNTIME_VOLUME,
+                target: NODE_AGENT_RUNTIME_DIR,
                 readOnly: false,
             },
             {

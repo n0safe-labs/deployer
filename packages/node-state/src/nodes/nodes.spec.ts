@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ClusterSnapshot } from '@deployer/contracts-entities'
 import { LOCAL_MIGRATIONS_DIR } from '@deployer/schema/migrations'
 
+import { LocalDatabaseError } from '../database/errors'
 import {
     migrateLocalDatabase,
     openLocalDatabase,
@@ -220,6 +221,31 @@ describe('AgentFirstNodeConfigRepository', () => {
             ).nodeId
         ).toBe('file-2')
         expect((await run(repository.find()))?.nodeId).toBe('file-2')
+    })
+
+    it('does not fall back to the local file when the record store fails closed', async () => {
+        await run(
+            new NodeConfigRepository.live(database).upsert({
+                nodeId: 'file-node',
+                strategy: 'local',
+                updatedAt: '2026-10-30T10:00:00.000Z',
+            })
+        )
+        const repository = new NodeConfigRepository.live(database, {
+            read: () =>
+                Effect.fail(
+                    new LocalDatabaseError({
+                        operation: 'read projection',
+                        reason: 'invalid projection',
+                    })
+                ),
+            write: () => Effect.succeed(null),
+        })
+
+        await expect(run(repository.find())).rejects.toMatchObject({
+            _tag: 'LocalDatabaseError',
+            operation: 'read projection',
+        })
     })
 
     it('merges mesh peers through the record store, deduplicated', async () => {

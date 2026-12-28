@@ -8,7 +8,6 @@ import { EnvironmentVariableStore } from '@/modules/project/repositories/environ
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import { EnvironmentPaused } from '../domain/declarative.errors'
 import { EnvironmentMatrixRepository } from '../repositories/environment-matrix.repository'
@@ -86,7 +85,6 @@ describe('DeclarativeMatrixService', () => {
             | EnvironmentMatrixRepository
             | EnvironmentVariableStore
             | SecretReferenceRepository
-            | ProjectDb
             | DatabasePort
         >
     ) =>
@@ -119,11 +117,16 @@ describe('DeclarativeMatrixService', () => {
                         ])
                     ),
                 } as unknown as typeof SecretReferenceRepository.live),
-                Effect.provideService(ProjectDb, {
-                    transaction: (effect: Effect.Effect<unknown>) => effect,
-                } as unknown as typeof ProjectDb.live),
                 // Named only by the repositories' shapes; the stores are faked here.
-                Effect.provideService(DatabasePort, { db: {} as never })
+                Effect.provideService(DatabasePort, {
+                    db: {
+                        transaction: (
+                            cb: (
+                                tx: never
+                            ) => Effect.Effect<unknown, unknown, unknown>
+                        ) => cb({} as never),
+                    } as never,
+                })
             )
         )
 

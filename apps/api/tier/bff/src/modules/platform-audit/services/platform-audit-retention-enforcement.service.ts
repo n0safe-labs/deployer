@@ -6,10 +6,7 @@ import type {
 } from '@deployer/bff-contracts'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { RetentionEnforcementRunRow } from '@deployer/schema/global/platform/retention'
-import type {
-    DatabasePort,
-    StorageFailure,
-} from '@deployer/shared/core/modules/database/storage'
+import type { StorageFailure } from '@deployer/shared/core/modules/database/storage-failure'
 
 import { PlatformAuditEnforcementFailedError } from '../platform-audit.enforcement-failed.error'
 import { PlatformAuditRetentionRepository } from '../repositories/platform-audit-retention.repository'
@@ -40,7 +37,6 @@ export type PlatformAuditRetentionEnforcementRequirements =
     | PlatformAuditRepository
     | PlatformAuditRetentionRepository
     | PlatformAuditService
-    | DatabasePort
 
 export type PlatformAuditRetentionEnforcementShape =
     ServiceLifecycleShape<PlatformAuditRetentionEnforcementRequirements> & {
@@ -57,6 +53,12 @@ export type PlatformAuditRetentionEnforcementShape =
         }) => Effect.Effect<
             RetentionEnforcementRun | null,
             PlatformAuditEnforcementFailedError | StorageFailure,
+            PlatformAuditRetentionEnforcementRequirements
+        >
+        /** One scheduled tick with the system actor; failures are logged, never thrown. */
+        readonly enforceOnce: () => Effect.Effect<
+            void,
+            never,
             PlatformAuditRetentionEnforcementRequirements
         >
     }
@@ -136,9 +138,10 @@ function enforcedSummary(result: PlatformAuditPruneResult): string {
  *
  * ── WHY A FAILURE IS RETURNED, NOT SWALLOWED ────────────────────────────────
  * The manual endpoint gets a typed error after the failed row and the audit
- * row are written; the scheduled loop logs the same error and sleeps, so one
- * bad tick cannot stop the worker. A failure that only lived in a log line
- * would be invisible to the next operator.
+ * row are written; the scheduled tick (`enforceOnce`, run by the standalone
+ * platform worker) logs the same error and swallows it, so one bad tick cannot
+ * stop the worker. A failure that only lived in a log line would be invisible
+ * to the next operator.
  *
  * ── WHY THE LOCK IS A TRY-LOCK ──────────────────────────────────────────────
  * Two BFF replicas both tick. The prune transaction takes a PostgreSQL
@@ -161,22 +164,30 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
             PlatformAuditRetentionEnforcementRequirements
         > {
             return Effect.forever(
-                this.enforce({ trigger: 'scheduled', actor: SYSTEM_ACTOR })
-                    .pipe(
-                        Effect.catchCause((cause) =>
-                            Effect.logWarning(
-                                `Platform audit retention enforcement failed: ${String(cause)}`
-                            )
+                this.enforceOnce().pipe(
+                    Effect.andThen(
+                        Effect.sleep(
+                            this.options.intervalMs ??
+                                readPlatformAuditEnforcementIntervalMs()
                         )
                     )
-                    .pipe(
-                        Effect.andThen(
-                            Effect.sleep(
-                                this.options.intervalMs ??
-                                    readPlatformAuditEnforcementIntervalMs()
-                            )
-                        )
+                )
+            )
+        }
+
+        enforceOnce(): ReturnType<
+            PlatformAuditRetentionEnforcementShape['enforceOnce']
+        > {
+            return this.enforce({
+                trigger: 'scheduled',
+                actor: SYSTEM_ACTOR,
+            }).pipe(
+                Effect.asVoid,
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `Platform audit retention enforcement failed: ${String(cause)}`
                     )
+                )
             )
         }
 

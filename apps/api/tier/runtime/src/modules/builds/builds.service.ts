@@ -11,10 +11,20 @@ import type {
     BuildLogLine,
     BuildLogs,
 } from '@deployer/runtime-contracts/modules/builds'
-import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import {
+    PeerReads,
+    projectInternalReadsContract,
+    requirePeerReads,
+} from '@deployer/shared/core/modules/peer-reads/index'
+import {
+    ProjectAccessQueryFailed,
+} from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import {
+    ProjectAccessDenied,
+    ProjectNotFound,
+} from '@deployer/shared/core/modules/project/services/project-access.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeForbidden, RuntimeNotFound } from '../../core/runtime.errors'
 
 import { buildLogHub } from './build-log-hub/build-log-hub'
@@ -32,6 +42,50 @@ import {
 } from './builds.repository'
 
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const
+
+function toProjectAccessQueryFailed(
+    cause: unknown
+): ProjectAccessQueryFailed {
+    const message =
+        cause instanceof Error
+            ? cause.message
+            : typeof cause === 'object' && cause !== null && '_tag' in cause
+              ? String(cause._tag)
+              : String(cause)
+    return new ProjectAccessQueryFailed({ message, cause })
+}
+
+function assertProjectAccess(
+    peerReads: PeerReads | undefined,
+    projectId: string,
+    requesterId: string,
+    allowedRoles: readonly string[]
+): Effect.Effect<
+    void,
+    ProjectAccessQueryFailed | ProjectNotFound | ProjectAccessDenied
+> {
+    return Effect.gen(function* () {
+        const peer = yield* requirePeerReads(peerReads).pipe(
+            Effect.mapError(toProjectAccessQueryFailed)
+        )
+        const { access } = yield* peer
+            .call('project', projectInternalReadsContract, (client) =>
+                client.projectAccess({ projectId, actorId: requesterId })
+            )
+            .pipe(Effect.mapError(toProjectAccessQueryFailed))
+        if (access === null) {
+            return yield* new ProjectNotFound({ projectId })
+        }
+        const role =
+            access.ownerId === requesterId ? 'owner' : access.collaboratorRole
+        if (role === null || !allowedRoles.includes(role)) {
+            return yield* new ProjectAccessDenied({
+                message: 'You do not have permission to perform this action',
+                projectId,
+            })
+        }
+    })
+}
 
 /** The scope reason the auth middleware prints; membership is proved beside the data. */
 export const BUILDS_READ_SCOPE_REASON =
@@ -66,10 +120,7 @@ export type BuildsServiceShape = {
     }) => Effect.Effect<
         BuildAttemptList,
         unknown,
-        | RuntimeDb
-        | RuntimeDatabasePort
-        | ProjectAccessService
-        | ProjectAccessRepository
+        DatabasePort
     >
     readonly getAttempt: (input: {
         readonly id: string
@@ -77,10 +128,7 @@ export type BuildsServiceShape = {
     }) => Effect.Effect<
         BuildAttempt,
         unknown,
-        | RuntimeDb
-        | RuntimeDatabasePort
-        | ProjectAccessService
-        | ProjectAccessRepository
+        DatabasePort
     >
     readonly getLogs: (input: {
         readonly id: string
@@ -90,10 +138,7 @@ export type BuildsServiceShape = {
     }) => Effect.Effect<
         BuildLogs,
         unknown,
-        | RuntimeDb
-        | RuntimeDatabasePort
-        | ProjectAccessService
-        | ProjectAccessRepository
+        DatabasePort
     >
     readonly streamLogs: (input: {
         readonly id: string
@@ -102,10 +147,7 @@ export type BuildsServiceShape = {
     }) => Effect.Effect<
         Stream.Stream<BuildLogLine, never>,
         unknown,
-        | RuntimeDb
-        | RuntimeDatabasePort
-        | ProjectAccessService
-        | ProjectAccessRepository
+        DatabasePort
     >
     readonly listArtifacts: (input: {
         readonly query: BuildArtifactListQuery
@@ -113,10 +155,7 @@ export type BuildsServiceShape = {
     }) => Effect.Effect<
         BuildArtifactList,
         unknown,
-        | RuntimeDb
-        | RuntimeDatabasePort
-        | ProjectAccessService
-        | ProjectAccessRepository
+        DatabasePort
     >
     readonly getArtifact: (input: {
         readonly id: string
@@ -124,10 +163,7 @@ export type BuildsServiceShape = {
     }) => Effect.Effect<
         BuildArtifact,
         unknown,
-        | RuntimeDb
-        | RuntimeDatabasePort
-        | ProjectAccessService
-        | ProjectAccessRepository
+        DatabasePort
     >
 }
 
@@ -136,16 +172,17 @@ export class BuildsService extends Context.Service<
     BuildsServiceShape
 >()('runtime/BuildsService') {
     static readonly live = class BuildsServiceImpl implements BuildsServiceShape {
+        constructor(private readonly peer?: PeerReads) {}
+
         listAttempts(
             input: Parameters<BuildsServiceShape['listAttempts']>[0]
         ): ReturnType<BuildsServiceShape['listAttempts']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const query = input.query
-                yield* assertListAccess(query, input.access)
-                const page = yield* database.use((db) =>
-                    listBuildAttempts(db, query)
-                )
+                yield* assertListAccess(query, input.access, peerReads)
+                const page = yield* listBuildAttempts(database.db, query)
                 return {
                     ...page,
                     generatedAt: new Date().toISOString(),
@@ -156,17 +193,20 @@ export class BuildsService extends Context.Service<
         getAttempt(
             input: Parameters<BuildsServiceShape['getAttempt']>[0]
         ): ReturnType<BuildsServiceShape['getAttempt']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use((db) =>
-                    findBuildAttempt(db, input.id)
-                )
+                const database = yield* DatabasePort
+                const row = yield* findBuildAttempt(database.db, input.id)
                 if (row === null) {
                     return yield* new RuntimeNotFound({
                         reason: `Build attempt "${input.id}" was not found`,
                     })
                 }
-                yield* assertProjectRead(row.projectId, input.access)
+                yield* assertProjectRead(
+                    row.projectId,
+                    input.access,
+                    peerReads
+                )
                 return buildAttemptRecord(row)
             })
         }
@@ -174,19 +214,23 @@ export class BuildsService extends Context.Service<
         getLogs(
             input: Parameters<BuildsServiceShape['getLogs']>[0]
         ): ReturnType<BuildsServiceShape['getLogs']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use((db) =>
-                    findBuildAttempt(db, input.id)
-                )
+                const database = yield* DatabasePort
+                const row = yield* findBuildAttempt(database.db, input.id)
                 if (row === null) {
                     return yield* new RuntimeNotFound({
                         reason: `Build attempt "${input.id}" was not found`,
                     })
                 }
-                yield* assertProjectRead(row.projectId, input.access)
-                const chunks = yield* database.use((db) =>
-                    listBuildLogChunks(db, input.id)
+                yield* assertProjectRead(
+                    row.projectId,
+                    input.access,
+                    peerReads
+                )
+                const chunks = yield* listBuildLogChunks(
+                    database.db,
+                    input.id
                 )
                 return buildLogsOf(row, flattenLogRows(chunks), input)
             })
@@ -195,19 +239,23 @@ export class BuildsService extends Context.Service<
         streamLogs(
             input: Parameters<BuildsServiceShape['streamLogs']>[0]
         ): ReturnType<BuildsServiceShape['streamLogs']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use((db) =>
-                    findBuildAttempt(db, input.id)
-                )
+                const database = yield* DatabasePort
+                const row = yield* findBuildAttempt(database.db, input.id)
                 if (row === null) {
                     return yield* new RuntimeNotFound({
                         reason: `Build attempt "${input.id}" was not found`,
                     })
                 }
-                yield* assertProjectRead(row.projectId, input.access)
-                const chunks = yield* database.use((db) =>
-                    listBuildLogChunks(db, input.id)
+                yield* assertProjectRead(
+                    row.projectId,
+                    input.access,
+                    peerReads
+                )
+                const chunks = yield* listBuildLogChunks(
+                    database.db,
+                    input.id
                 )
                 const persisted = flattenLogRows(chunks)
                     .filter((line) => line.seq > (input.afterSeq ?? -1))
@@ -229,13 +277,12 @@ export class BuildsService extends Context.Service<
         listArtifacts(
             input: Parameters<BuildsServiceShape['listArtifacts']>[0]
         ): ReturnType<BuildsServiceShape['listArtifacts']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
+                const database = yield* DatabasePort
                 const query = input.query
-                yield* assertListAccess(query, input.access)
-                const page = yield* database.use((db) =>
-                    listBuildArtifacts(db, query)
-                )
+                yield* assertListAccess(query, input.access, peerReads)
+                const page = yield* listBuildArtifacts(database.db, query)
                 return {
                     ...page,
                     generatedAt: new Date().toISOString(),
@@ -246,17 +293,20 @@ export class BuildsService extends Context.Service<
         getArtifact(
             input: Parameters<BuildsServiceShape['getArtifact']>[0]
         ): ReturnType<BuildsServiceShape['getArtifact']> {
+            const peerReads = this.peer
             return Effect.gen(function* () {
-                const database = yield* RuntimeDb
-                const row = yield* database.use((db) =>
-                    findBuildArtifact(db, input.id)
-                )
+                const database = yield* DatabasePort
+                const row = yield* findBuildArtifact(database.db, input.id)
                 if (row === null) {
                     return yield* new RuntimeNotFound({
                         reason: `Build artifact "${input.id}" was not found`,
                     })
                 }
-                yield* assertProjectRead(row.projectId, input.access)
+                yield* assertProjectRead(
+                    row.projectId,
+                    input.access,
+                    peerReads
+                )
                 return buildArtifactRecord(row)
             })
         }
@@ -311,12 +361,9 @@ function isTerminal(row: BuildAttemptRow): boolean {
 
 function assertProjectRead(
     projectId: string | null,
-    access: BuildsAccess
-): Effect.Effect<
-    void,
-    unknown,
-    ProjectAccessService | ProjectAccessRepository
-> {
+    access: BuildsAccess,
+    peerReads?: PeerReads
+): Effect.Effect<void, unknown> {
     if (projectId === null) {
         return access.platformOperator
             ? Effect.void
@@ -327,14 +374,12 @@ function assertProjectRead(
               )
     }
     if (access.platformOperator) return Effect.void
-    return Effect.gen(function* () {
-        const projectAccess = yield* ProjectAccessService
-        yield* projectAccess.assertProjectAccess(
-            projectId,
-            access.requesterId,
-            [...READ_ROLES]
-        )
-    })
+    return assertProjectAccess(
+        peerReads,
+        projectId,
+        access.requesterId,
+        READ_ROLES
+    )
 }
 
 /**
@@ -347,44 +392,42 @@ function assertListAccess(
         readonly serviceId?: string | undefined
         readonly deploymentId?: string | undefined
     },
-    access: BuildsAccess
-): Effect.Effect<
-    void,
-    unknown,
-    | RuntimeDb
-    | RuntimeDatabasePort
-    | ProjectAccessService
-    | ProjectAccessRepository
-> {
+    access: BuildsAccess,
+    peerReads?: PeerReads
+): Effect.Effect<void, unknown, DatabasePort> {
     if (query.projectId !== undefined) {
-        return assertProjectRead(query.projectId, access)
+        return assertProjectRead(query.projectId, access, peerReads)
     }
     if (query.serviceId !== undefined) {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            const projectId = yield* database.use((db) =>
-                projectIdForService(db, query.serviceId ?? '')
+            const database = yield* DatabasePort
+            const projectId = yield* projectIdForService(
+                database.db,
+                query.serviceId ?? '',
+                peerReads
             )
             if (projectId === null) {
                 return yield* new RuntimeNotFound({
                     reason: `Service "${query.serviceId ?? ''}" was not found`,
                 })
             }
-            yield* assertProjectRead(projectId, access)
+            yield* assertProjectRead(projectId, access, peerReads)
         })
     }
     if (query.deploymentId !== undefined) {
         return Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            const projectId = yield* database.use((db) =>
-                projectIdForDeployment(db, query.deploymentId ?? '')
+            const database = yield* DatabasePort
+            const projectId = yield* projectIdForDeployment(
+                database.db,
+                query.deploymentId ?? '',
+                peerReads
             )
             if (projectId === null) {
                 return yield* new RuntimeNotFound({
                     reason: `Deployment "${query.deploymentId ?? ''}" was not found`,
                 })
             }
-            yield* assertProjectRead(projectId, access)
+            yield* assertProjectRead(projectId, access, peerReads)
         })
     }
     return access.platformOperator

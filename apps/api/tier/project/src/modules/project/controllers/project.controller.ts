@@ -2,9 +2,9 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import {
-    accessDeferred,
     accessDelegated,
     accessRequired,
+    accessSelf,
     procedure,
 } from '@deployer/nest-effect'
 import { projectContract } from '@deployer/project-contracts'
@@ -54,8 +54,9 @@ export class ProjectController {
         return procedure(projectContract.list)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    "the list is narrowed to the caller's projects in SQL; every returned project is read-checked"
+                accessSelf(
+                    "the list is narrowed to the caller's projects in SQL; every returned project is read-checked",
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input, context }) {
@@ -1301,8 +1302,9 @@ export class ProjectController {
         return procedure(projectContract.streamQuery)
             .use(requireAuth())
             .use(
-                accessDeferred(
-                    "the stream is narrowed to the caller's projects; every project it can emit is read-checked"
+                accessSelf(
+                    "the stream is narrowed to the caller's projects; every project it can emit is read-checked",
+                    ({ context }) => context.auth.user.id
                 )
             )
             .effect(function* ({ input, context }) {

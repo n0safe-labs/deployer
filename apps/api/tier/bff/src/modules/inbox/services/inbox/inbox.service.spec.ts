@@ -9,7 +9,9 @@ import type {
     InboxList,
     InboxSource,
 } from '@deployer/bff-contracts'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import { ServiceClients } from '@deployer/shared/server'
 
 import { ATTENTION_SOURCES } from '../../../attention/attention-sources'
 import { AttentionInboxService } from '../../../attention/services/attention-inbox/attention-inbox.service'
@@ -59,7 +61,12 @@ function makeService(
     return provideTo(new InboxService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(AttentionInboxService, attentionInbox),
-            Effect.provideService(AttentionService, attention)
+            Effect.provideService(AttentionService, attention),
+            Effect.provideService(ServiceClients, {} as never),
+            Effect.provideService(PlatformSecret, {
+                get: () => Effect.succeed('platform-secret'),
+                accepted: () => Effect.succeed([]),
+            } as never)
         )
     ) as unknown as {
         list: (

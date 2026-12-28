@@ -1,6 +1,6 @@
-import { apiServiceUrl } from '@deployer/env'
-
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
+
+import { serviceOrigin } from './service-origin'
 
 /**
  * The preview wake page.
@@ -32,7 +32,7 @@ export function isPlatformHost(host: string): boolean {
 }
 
 function runtimeUrl(): string {
-    return apiServiceUrl('runtime').replace(/\/+$/, '')
+    return serviceOrigin('runtime').replace(/\/+$/, '')
 }
 
 type GatewayState = {

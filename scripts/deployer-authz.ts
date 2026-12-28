@@ -11,9 +11,10 @@
  * It promotes an EXISTING account; it never creates a user. The change and its audit row commit in one transaction, and
  * the epoch bump makes every running process reload its policy snapshot.
  */
+import { layer as pgClientLayer } from '@effect/sql-pg/PgClient'
+import * as PgDrizzle from 'drizzle-orm/effect-postgres'
 import { eq, sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { Pool } from 'pg'
+import { Effect, Redacted } from 'effect'
 
 import {
     authAuditEvents,
@@ -35,76 +36,87 @@ async function main(): Promise<void> {
         )
     }
 
-    const pool = new Pool({ connectionString: url })
-    const db = drizzle({ client: pool })
-    try {
-        const [account] = await db
-            .select({
-                id: user.id,
-                email: user.email,
-                role: user.role,
-                banned: user.banned,
-            })
-            .from(user)
-            .where(eq(user.email, args.email))
-            .limit(1)
-
-        const plan = planOwnerRecovery(
-            account === undefined
-                ? null
-                : {
-                      id: account.id,
-                      email: account.email,
-                      role: account.role,
-                      banned: account.banned ?? false,
-                  }
-        )
-
-        if (plan.kind === 'missing') {
-            console.error(
-                `no account with email ${args.email}; create it through setup or an invitation first`
-            )
-            process.exitCode = 1
-            return
-        }
-        if (plan.kind === 'already-owner') {
-            console.log(`${args.email} already holds superAdmin; nothing to do`)
-            return
-        }
-
-        await db.transaction(async (tx) => {
-            await tx
-                .update(user)
-                .set({ role: 'superAdmin', banned: false, banReason: null })
-                .where(eq(user.id, plan.id))
-            await tx
-                .insert(authzEpoch)
-                .values({ id: 'global', value: 2 })
-                .onConflictDoUpdate({
-                    target: authzEpoch.id,
-                    set: {
-                        value: sql`${authzEpoch.value} + 1`,
-                        updatedAt: new Date(),
-                    },
+    const outcome = await Effect.scoped(
+        Effect.gen(function* () {
+            const db = yield* PgDrizzle.makeWithDefaults()
+            const [account] = yield* db
+                .select({
+                    id: user.id,
+                    email: user.email,
+                    role: user.role,
+                    banned: user.banned,
                 })
-            await tx.insert(authAuditEvents).values({
-                action: 'role-change',
-                actorId: null,
-                targetId: plan.id,
-                detail: {
-                    source: 'deployer authz recover',
-                    to: 'superAdmin',
-                    unban: plan.unban,
-                },
-            })
-        })
+                .from(user)
+                .where(eq(user.email, args.email))
+                .limit(1)
 
-        console.log(
-            `granted superAdmin to ${args.email}${plan.unban ? ' (unbanned)' : ''}; audit row written, epoch bumped`
+            const plan = planOwnerRecovery(
+                account === undefined
+                    ? null
+                    : {
+                          id: account.id,
+                          email: account.email,
+                          role: account.role,
+                          banned: account.banned ?? false,
+                      }
+            )
+
+            if (plan.kind === 'missing') return 'missing' as const
+            if (plan.kind === 'already-owner') return 'already-owner' as const
+
+            yield* db.transaction((tx) =>
+                Effect.gen(function* () {
+                    yield* tx
+                        .update(user)
+                        .set({
+                            role: 'superAdmin',
+                            banned: false,
+                            banReason: null,
+                        })
+                        .where(eq(user.id, plan.id))
+                    yield* tx
+                        .insert(authzEpoch)
+                        .values({ id: 'global', value: 2 })
+                        .onConflictDoUpdate({
+                            target: authzEpoch.id,
+                            set: {
+                                value: sql`${authzEpoch.value} + 1`,
+                                updatedAt: new Date(),
+                            },
+                        })
+                    yield* tx.insert(authAuditEvents).values({
+                        action: 'role-change',
+                        actorId: null,
+                        targetId: plan.id,
+                        detail: {
+                            source: 'deployer authz recover',
+                            to: 'superAdmin',
+                            unban: plan.unban,
+                        },
+                    })
+                })
+            )
+            return { kind: 'granted' as const, unban: plan.unban }
+        })
+    ).pipe(
+        Effect.provide(pgClientLayer({ url: Redacted.make(url) })),
+        Effect.runPromise
+    )
+
+    if (outcome === 'missing') {
+        console.error(
+            `no account with email ${args.email}; create it through setup or an invitation first`
         )
-    } finally {
-        await pool.end()
+        process.exitCode = 1
+        return
     }
+    if (outcome === 'already-owner') {
+        console.log(`${args.email} already holds superAdmin; nothing to do`)
+        return
+    }
+    console.log(
+        `granted superAdmin to ${args.email}${outcome.unban ? ' (unbanned)' : ''}; audit row written, epoch bumped`
+    )
 }
 
 main().catch((error: unknown) => {

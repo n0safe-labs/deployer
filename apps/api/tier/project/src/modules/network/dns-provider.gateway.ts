@@ -1,8 +1,10 @@
 // `providersContract` from the package root: the wildcard subpath (`./*` → `./*.ts`)
 // does not resolve a directory's `index.ts`, so `modules/providers` is not importable
 // even though the file exists.
+import { Effect } from 'effect'
+
 import { providersContract } from '@deployer/fleet-contracts'
-import type { ServiceClientShape } from '@deployer/shared/server'
+import type { ServiceClientRegistry } from '@deployer/shared/server'
 
 import type { ForwardedAuthHeaders } from './forwarded-auth'
 
@@ -28,63 +30,69 @@ import type { ForwardedAuthHeaders } from './forwarded-auth'
  * client that sends nothing is an anonymous 401 — which is what this gateway used to
  * be. The caller's headers are a REQUIRED argument (not optional, not defaulted): the
  * gateway cannot be used to build an anonymous leg, and a future call site cannot
- * forget one without a type error. `ServiceClient.clientForWithHeaders` is the only
- * client this class holds for that reason.
+ * forget one without a type error. `ServiceClientRegistry.bindEffectWithHeaders` is
+ * the only client this class holds for that reason.
  */
 /** The fleet DNS calls project needs. A class over the service client: nothing here needs a lifecycle. */
 export class DnsProviderGateway {
     constructor(
         private readonly clients: Pick<
-            ServiceClientShape,
-            'clientForWithHeaders'
+            ServiceClientRegistry,
+            'bindEffectWithHeaders'
         >
     ) {}
 
     /** The provider apps an operator can pin a project to, with their live state. */
-    async listProviders(auth: ForwardedAuthHeaders) {
-        const client = this.clients.clientForWithHeaders(
-            'fleet',
-            providersContract,
-            () => auth
-        )
-        const result = await client.dns.list({})
-        return result.providers
+    listProviders(auth: ForwardedAuthHeaders) {
+        return Effect.gen({ self: this }, function* () {
+            const client = this.clients.bindEffectWithHeaders(
+                'fleet',
+                providersContract,
+                () => auth
+            )
+            const result = yield* client.dns.list({})
+            return result.providers
+        })
     }
 
     /** The zones a provider account exposes. */
-    async listZones(providerId: string, auth: ForwardedAuthHeaders) {
-        const client = this.clients.clientForWithHeaders(
-            'fleet',
-            providersContract,
-            () => auth
-        )
-        const result = await client.dns.cloudflare.listZones({
-            params: { providerId },
+    listZones(providerId: string, auth: ForwardedAuthHeaders) {
+        return Effect.gen({ self: this }, function* () {
+            const client = this.clients.bindEffectWithHeaders(
+                'fleet',
+                providersContract,
+                () => auth
+            )
+            const result = yield* client.dns.cloudflare.listZones({
+                params: { providerId },
+            })
+            return result.zones
         })
-        return result.zones
     }
 
     /** The DNS records in a zone, optionally narrowed to one name. */
-    async listRecords(
+    listRecords(
         providerId: string,
         zoneId: string,
         auth: ForwardedAuthHeaders,
         filter?: { name?: string; pageSize?: number }
     ) {
-        const client = this.clients.clientForWithHeaders(
-            'fleet',
-            providersContract,
-            () => auth
-        )
-        const result = await client.dns.cloudflare.listRecords({
-            params: { providerId, zoneId },
-            ...(filter ? { query: filter } : {}),
+        return Effect.gen({ self: this }, function* () {
+            const client = this.clients.bindEffectWithHeaders(
+                'fleet',
+                providersContract,
+                () => auth
+            )
+            const result = yield* client.dns.cloudflare.listRecords({
+                params: { providerId, zoneId },
+                ...(filter ? { query: filter } : {}),
+            })
+            return result.records
         })
-        return result.records
     }
 
     /** Create a record in a zone. */
-    async createRecord(
+    createRecord(
         providerId: string,
         zoneId: string,
         input: {
@@ -96,14 +104,16 @@ export class DnsProviderGateway {
         },
         auth: ForwardedAuthHeaders
     ) {
-        const client = this.clients.clientForWithHeaders(
-            'fleet',
-            providersContract,
-            () => auth
-        )
-        return await client.dns.cloudflare.createRecord({
-            params: { providerId, zoneId },
-            body: input,
+        return Effect.gen({ self: this }, function* () {
+            const client = this.clients.bindEffectWithHeaders(
+                'fleet',
+                providersContract,
+                () => auth
+            )
+            return yield* client.dns.cloudflare.createRecord({
+                params: { providerId, zoneId },
+                body: input,
+            })
         })
     }
 
@@ -114,19 +124,21 @@ export class DnsProviderGateway {
      * caller verifies that with `listRecords` (the provider's own 404 is not distinguishable
      * through the contract).
      */
-    async deleteRecord(
+    deleteRecord(
         providerId: string,
         zoneId: string,
         recordId: string,
         auth: ForwardedAuthHeaders
     ) {
-        const client = this.clients.clientForWithHeaders(
-            'fleet',
-            providersContract,
-            () => auth
-        )
-        return await client.dns.cloudflare.deleteRecord({
-            params: { providerId, zoneId, id: recordId },
+        return Effect.gen({ self: this }, function* () {
+            const client = this.clients.bindEffectWithHeaders(
+                'fleet',
+                providersContract,
+                () => auth
+            )
+            return yield* client.dns.cloudflare.deleteRecord({
+                params: { providerId, zoneId, id: recordId },
+            })
         })
     }
 
@@ -137,12 +149,14 @@ export class DnsProviderGateway {
      * lets a transport failure propagate — the two cases mean different things and
      * collapsing them would hide a broken fleet behind "zone not found".
      */
-    async findZoneName(
+    findZoneName(
         providerId: string,
         zoneId: string,
         auth: ForwardedAuthHeaders
-    ): Promise<string | undefined> {
-        const zones = await this.listZones(providerId, auth)
-        return zones.find((z) => z.id === zoneId)?.name
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const zones = yield* this.listZones(providerId, auth)
+            return zones.find((z) => z.id === zoneId)?.name
+        })
     }
 }
