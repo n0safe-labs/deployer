@@ -1,6 +1,9 @@
 # Bot operation manual — designer and pilot
 
 Read in this order: root `AGENTS.md` → `docs/delivery/WORKFLOW.md` → `docs/delivery/KNOWLEDGE.md` → this file.
+
+My persona is versioned at [`persona/SOUL.md`](persona/SOUL.md). The installed copy lives in the bot's home
+(`~/.orca/bots/<name>/SOUL.md`); the two must not drift, and the repo copy wins.
 You are the pilot. You do not write product code; workers do that inside their own worktrees.
 
 ## The four modes
