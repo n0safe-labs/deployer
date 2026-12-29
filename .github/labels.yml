@@ -1,0 +1,45 @@
+- name: epic
+  color: 4C1D95
+  description: Bundle of tickets shipped behind one RFD; progress is verified tickets over total.
+- name: ticket
+  color: 0075CA
+  description: One shippable unit with numbered acceptance criteria and exact verification commands.
+- name: rfd
+  color: 7C3AED
+  description: Request for discussion. The RFD owns the design; humans apply this label.
+- name: spec-ready
+  color: 1A7F37
+  description: Human-approved spec. The bot may dispatch a worker.
+- name: in-progress
+  color: FBCA04
+  description: A worker owns this ticket in its own worktree.
+- name: needs-review
+  color: 1D76DB
+  description: A PR is open and the bot is reviewing it.
+- name: needs-work
+  color: D93F0B
+  description: Review found gaps. Fix round, maximum two.
+- name: verified
+  color: 0E8A16
+  description: Verifier re-ran the commands and every acceptance line has evidence.
+- name: blocked
+  color: 000000
+  description: Cannot proceed. The comment names the blocker and what clears it.
+- name: needs-you
+  color: B60205
+  description: A human decision is required. Automation stops here.
+- name: ux
+  color: D876E3
+  description: Touches apps/dashboard or packages/ui.
+- name: dx
+  color: 00B8D9
+  description: Touches apps/cli, packages/cli, packages/setup, packages/deployer-config, configurator-protocol.
+- name: reorg
+  color: FB8500
+  description: Moves modules or seams. No behaviour change.
+- name: no-ci
+  color: 6A737D
+  description: Skip CI for this issue or PR. Docs-only or deliberate.
+- name: auto-merge
+  color: 0E8A16
+  description: Owner consent for the merge gate to squash-merge this PR once every check passes.

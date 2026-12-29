@@ -1,0 +1,91 @@
+name: Ticket
+description: One shippable unit of work with checkable acceptance and exact verification commands.
+labels:
+    - ticket
+body:
+    - type: markdown
+      attributes:
+          value: |
+              A ticket is the worker's whole brief: it reads this issue and the RFD it cites, and nothing else.
+              Read `docs/delivery/WORKFLOW.md` first. One ticket, one worktree.
+    - type: input
+      id: parent_epic
+      attributes:
+          label: Parent epic
+          description: Issue number of the parent epic, e.g. #42. The automation links the sub-issue and rejects tickets without one.
+          placeholder: "#42"
+      validations:
+          required: true
+    - type: input
+      id: rfd_path
+      attributes:
+          label: RFD path
+          description: Path to the merged RFD this ticket implements. The automation checks the file exists on the base branch.
+          placeholder: "docs/architecture-design/RFD-deploy-failure-detail.md"
+      validations:
+          required: true
+    - type: input
+      id: rfd_version
+      attributes:
+          label: RFD version
+          description: Date and status from the RFD header, e.g. "2026-12-28 / accepted". If the RFD changes, this ticket is stale and needs-you.
+          placeholder: "2026-12-28 / accepted"
+      validations:
+          required: true
+    - type: textarea
+      id: context
+      attributes:
+          label: Context (why now)
+          description: What breaks today, who hit it, and why this ticket is the next step. Link the epic and any incident or issue.
+          placeholder: "Deploy #4812 failed at the build step; the operator reran the whole deploy instead of the failing step. Epic #40, ticket 1 of 3."
+      validations:
+          required: true
+    - type: textarea
+      id: scope
+      attributes:
+          label: Scope
+          description: Files or modules likely touched, one path or workspace per line. A worker that must touch an unlisted file stops and asks.
+          placeholder: |
+              apps/dashboard/src/app/dashboard/deploys/[id]/
+              packages/ui/src/components/status-panel.tsx
+      validations:
+          required: true
+    - type: textarea
+      id: acceptance
+      attributes:
+          label: Acceptance criteria
+          description: Numbered. Each line is one observable result a verifier can answer with a command or file:line. "Works well" is not a criterion.
+          placeholder: |
+              1. The deploy detail page renders the failing step name and the retry command for a failed deploy.
+              2. The retry command is copied verbatim from the deploy step record, not reconstructed from the UI.
+      validations:
+          required: true
+    - type: input
+      id: verification
+      attributes:
+          label: Verification commands
+          description: Exact copy-paste commands, one per line, run from the repo root. The verifier runs these verbatim on the merged commit. No prose.
+          placeholder: "bun --cwd apps/dashboard run test deploy-detail"
+      validations:
+          required: true
+    - type: dropdown
+      id: surface
+      attributes:
+          label: Surface
+          description: The surface this ticket changes. The bot applies the matching label; the verifier applies the matching gate.
+          options:
+              - ux
+              - dx
+              - backend
+              - infra
+              - reorg
+      validations:
+          required: true
+    - type: textarea
+      id: out_of_scope
+      attributes:
+          label: Out of scope
+          description: What this ticket deliberately does not do, so the reviewer does not ask for it. Leave empty only when the boundary is obvious.
+          placeholder: "Retry scheduling and backoff; deploy engine behaviour."
+      validations:
+          required: false
