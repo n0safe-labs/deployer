@@ -36,6 +36,7 @@ jobs:
             check:contract-errors
             check:contract-implementations
             check:repo-scope
+            check:delivery
             check:service-surface-parity
             check:swarm:cli-lock
             check:effect-runtime
@@ -146,6 +147,7 @@ jobs:
             check:contract-errors
             check:contract-implementations
             check:repo-scope
+            check:delivery
             check:service-surface-parity
             check:swarm:cli-lock
             check:effect-runtime
