@@ -33,6 +33,7 @@ jobs:
     name: Compose and scripts
     runs-on: blacksmith-2vcpu-ubuntu-2604
     timeout-minutes: 15
+    continue-on-error: true
     outputs:
       execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}

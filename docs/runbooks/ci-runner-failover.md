@@ -20,6 +20,11 @@ Every runner-backed job calls a composite action that writes `execution_started=
 primary job's outputs, runs the fallback when the primary never started, and fails when neither path produced a success.
 When the fallback runs, its step names start with `Fallback /` so the log says which runner did the work.
 
+The primary jobs carry `continue-on-error: true` on purpose. A job refused by the runner concludes `failure`, and a failed
+job fails the reusable workflow that contains it — so without that flag a fully successful fallback would still leave the
+run red. The refusal is visible in the step log and in the finalize job's message (`Blacksmith started=false …
+fallback=failure`), never hidden: the flag moves the verdict to the finalize job, it does not suppress evidence.
+
 ## Boundary
 
 A job that is provisioned but never picks up work stays queued; no workflow can time out a queue it is not running in.
