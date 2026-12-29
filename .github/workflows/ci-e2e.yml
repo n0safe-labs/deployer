@@ -3,7 +3,7 @@ on:
   workflow_call:
     secrets:
       PACKAGES_TOKEN:
-        required: false
+        required: true
       TURBO_TOKEN:
         required: false
       TURBO_TEAM:

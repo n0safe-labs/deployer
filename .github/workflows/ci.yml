@@ -28,11 +28,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Every @n0safe-labs dependency must be a *public* GitHub package: public
-  # packages are free to download, private ones consume the org's 1 GB/month
-  # transfer allowance and bill once it is gone. This job is also the checklist:
-  # it names each package that is still private and links its settings page.
-  registry:
+  # Public org packages are free to download; private ones count against 500 MB
+  # of storage and 1 GB/month of transfer, then bill. This job asserts the
+  # visibility of every package bun.lock pulls and names any that drifted back.
+  # It cannot rely on anonymous reads: npm.pkg.github.com always requires a token.
+  packages:
     name: Public packages
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -42,33 +42,37 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Registry / Verify every org package downloads anonymously
+      - name: Registry / Verify every org package is public
+        env:
+          GH_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: |
           set -euo pipefail
           urls=$(grep -oE 'https://npm\.pkg\.github\.com/download/@n0safe-labs/[a-zA-Z0-9._-]+/[^"]+' bun.lock | sort -u)
           [ -n "$urls" ] || { echo "::error::no @n0safe-labs tarball URLs found in bun.lock"; exit 1; }
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::warning::PACKAGES_TOKEN is not set, so package visibility cannot be checked; a private package would bill per GB of transfer."
+            exit 0
+          fi
           failed=0
           count=0
           for url in $urls; do
             count=$((count + 1))
             # https://npm.pkg.github.com/download/@n0safe-labs/<name>/<version>/<sha>
             rest=${url#*/download/}
-            scope=${rest%%/*}
             rest=${rest#*/}
             name=${rest%%/*}
-            package="$scope/$name"
-            status=$(curl -sS -o /dev/null -w '%{http_code}' "$url" || true)
-            if [ "$status" = "200" ]; then
+            visibility=$(gh api "/orgs/n0safe-labs/packages/npm/${name}" --jq .visibility 2>/dev/null || echo unknown)
+            if [ "$visibility" = "public" ]; then
               continue
             fi
             failed=$((failed + 1))
-            echo "::error::${package} is not anonymously readable (HTTP ${status}). Open https://github.com/orgs/n0safe-labs/packages/npm/${name}/settings and set Change package visibility -> Public."
+            echo "::error::@n0safe-labs/${name} is ${visibility}. Open https://github.com/orgs/n0safe-labs/packages/npm/${name}/settings and set Change package visibility -> Public. Public packages are free; private ones bill after 1 GB/month."
           done
           if [ "$failed" -ne 0 ]; then
-            echo "::error::${failed} of ${count} org packages are still private; private packages bill per GB of transfer and private package access is per repository."
+            echo "::error::${failed} of ${count} org packages are not public."
             exit 1
           fi
-          echo "ok: ${count} org packages download anonymously"
+          echo "ok: ${count} org packages are public"
 
   verification:
     name: Verification

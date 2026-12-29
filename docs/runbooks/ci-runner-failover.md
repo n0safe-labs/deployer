@@ -47,19 +47,19 @@ the fallback (see the boundary above). Revert the probe afterwards; never merge 
 
 ## Org packages
 
-Every job installs `@n0safe-labs/*` from GitHub Packages. They are **public packages**, so reads are anonymous:
-`.npmrc` carries the scope registry and no `_authToken`, and no `PACKAGES_TOKEN` is needed to install.
+Every job installs `@n0safe-labs/*` from GitHub Packages through `NODE_AUTH_TOKEN` (`PACKAGES_TOKEN`, a classic PAT with
+`read:packages`). The npm registry there **always requires a token**, even for public packages — an anonymous request
+returns `401 authentication token not provided`.
 
-Why public: GitHub Free includes only 500 MB storage and **1 GB/month transfer** for private packages. Private packages
-therefore bill, and a `$0` spending limit turns the overage into a hard `403 billing limit` on `/download/` — while
-metadata reads still answer `200`, which makes it look like a token problem. Public packages are free and unlimited. The
-one-way door is deliberate: public → private is impossible, so treat a new package's visibility as a design decision.
+The packages are **public**, and that is what makes CI free. GitHub Free includes only 500 MB storage and 1 GB/month
+transfer for private packages; past that, a `$0` spending limit turns downloads into `403 billing limit` on
+`/download/`, while metadata reads still answer `200`. That combination is why a billing block looks like a token
+problem. Public packages have no transfer cost. Public → private is impossible, so visibility is a one-way design
+decision.
 
-The `Public packages` job downloads every `@n0safe-labs` tarball named in `bun.lock` **anonymously** before anything else
-and names each package that is still private with its settings link. That is the checklist; there is nothing to guess.
-
-If one package must stay private, add a classic PAT with `read:packages` as `PACKAGES_TOKEN`, re-add
-`//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}` to `.npmrc`, and accept that its downloads bill again.
+The `Public packages` job asserts visibility through the API for every package `bun.lock` pulls and names any that
+drifted, with its settings link. It skips with a warning when `PACKAGES_TOKEN` is missing, because the REST package
+endpoint needs `read:packages`.
 
 Both runner families restore `~/.bun/install/cache` through `actions/cache@v4` with a lockfile-derived key, so one
 successful install anywhere populates the cache the other family reads. A cold cache is therefore a first-install
