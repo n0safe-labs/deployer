@@ -50,7 +50,6 @@ at runtime.
 
 See `apps/doc/content/docs/guides/cli.mdx` for the full walkthrough.
 
-
 ## Typed Effect command definitions
 
 New command groups are regular Effect services. The service exposes a declarative
