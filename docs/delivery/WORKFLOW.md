@@ -34,7 +34,7 @@ creates or updates them from `.github/labels.yml`.
 
 `epic` and `ticket` are issue kinds. `rfd`, `ux`, `dx`, `reorg`, `no-ci` and `auto-merge` are descriptors. The six state
 labels are `spec-ready`, `in-progress`, `needs-review`, `needs-work`, `verified`, plus the two overlays `blocked` and
-`needs-you`. Exactly one state label is present on a ticket; overlays sit on top without replacing it.
+`needs-you`. After `spec-ready`, exactly one state label is present on a ticket; overlays sit on top without replacing it. A freshly filed ticket carries none until the owner applies `spec-ready`, which is why the drift audit only reports a zero-state ticket older than 7 days.
 
 `auto-merge` is the one descriptor with teeth: it is the only way a PR is merged without the owner pressing merge, it is
 applied by a human only, and the merge gate re-checks every condition itself rather than trusting the label (WORKFLOW §4).
