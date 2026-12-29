@@ -18,7 +18,9 @@ import {
     CommandUsageError,
 } from '../output-errors/errors'
 import { CLI_VERSION } from '../version'
+
 import { CliSignals } from './cli-signals'
+
 import type { CliCommandNode } from './typed-command'
 
 const globalOptionsSchema = Schema.Struct({
@@ -27,8 +29,8 @@ const globalOptionsSchema = Schema.Struct({
     verbose: Schema.optional(Schema.Boolean),
     yes: Schema.optional(Schema.Boolean),
     color: Schema.optional(Schema.Boolean),
-    env: Schema.optional(Schema.Literal('production', 'local')),
-    imageSource: Schema.optional(Schema.Literal('registry', 'local-build')),
+    env: Schema.optional(Schema.Literals(['production', 'local'])),
+    imageSource: Schema.optional(Schema.Literals(['registry', 'local-build'])),
     api: Schema.optional(Schema.String),
     orchestrator: Schema.optional(Schema.String),
     setupUrl: Schema.optional(Schema.String),
@@ -51,7 +53,7 @@ export async function runTypedEffectCommand<Error, Requirements>(
     commandPath: string,
     rawOptions: unknown,
     effect: Effect.Effect<
-        CommandResult<unknown>,
+        CommandResult,
         Error | CommandUsageError,
         Requirements
     >
@@ -60,7 +62,7 @@ export async function runTypedEffectCommand<Error, Requirements>(
         process.exitCode = await host.run(
             Effect.gen(function* () {
                 const mode = yield* DeploymentMode
-                const decodedOptions = yield* Schema.decodeUnknown(
+                const decodedOptions = yield* Schema.decodeUnknownEffect(
                     globalOptionsSchema
                 )(rawOptions).pipe(
                     Effect.mapError(
@@ -85,9 +87,7 @@ export async function runTypedEffectCommand<Error, Requirements>(
                         version: CLI_VERSION,
                         color: raw.color !== false,
                     })
-                    const failure = Cause.findErrorOption(
-                        decodedOptions.cause
-                    )
+                    const failure = Cause.findErrorOption(decodedOptions.cause)
                     yield* output.failure(
                         failure._tag === 'Some'
                             ? toCliFailure(failure.value)
@@ -170,7 +170,10 @@ export async function runTypedCommandTree(options: {
         .option('--verbose', 'Verbose diagnostics on stderr')
         .option('--yes', 'Skip confirmation prompts (non-interactive)')
         .option('--no-color', 'Disable ANSI colour')
-        .option('--env <environment>', 'Delivery environment: production | local')
+        .option(
+            '--env <environment>',
+            'Delivery environment: production | local'
+        )
         .option(
             '--image-source <source>',
             'Artifact source: registry | local-build'
@@ -257,7 +260,7 @@ function modeOverrides(options: GlobalOptions) {
 }
 
 async function outcomeOf(
-    exit: Exit.Exit<CommandResult<unknown>, unknown>,
+    exit: Exit.Exit<CommandResult, unknown>,
     output: ReturnType<typeof createCliOutput>,
     signals: CliSignals
 ): Promise<number> {

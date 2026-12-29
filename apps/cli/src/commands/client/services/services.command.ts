@@ -1,6 +1,5 @@
 import { Context, Effect, Schema } from 'effect'
 
-import { CommandUsageError } from '../../../runtime/output-errors/errors'
 import {
     argument,
     defaultOption,
@@ -10,6 +9,7 @@ import {
     requiredOption,
     schemaDecoder,
 } from '../../../runtime/command/typed-command'
+import { CommandUsageError } from '../../../runtime/output-errors/errors'
 
 import { ServicesCommandService } from './services.service'
 
@@ -18,28 +18,32 @@ import type { CliCommandGroup } from '../../../runtime/command/typed-command'
 const string = schemaDecoder(Schema.String)
 const nonNegativeInteger = schemaDecoder(
     Schema.NumberFromString.pipe(
-        Schema.int(),
-        Schema.greaterThanOrEqualTo(0)
+        Schema.decodeTo(Schema.Int),
+        Schema.check(Schema.isGreaterThanOrEqualTo(0))
     )
 )
 const pageSize = schemaDecoder(
     Schema.NumberFromString.pipe(
-        Schema.int(),
-        Schema.greaterThanOrEqualTo(1),
-        Schema.lessThanOrEqualTo(100)
+        Schema.decodeTo(Schema.Int),
+        Schema.check(
+            Schema.isGreaterThanOrEqualTo(1),
+            Schema.isLessThanOrEqualTo(100)
+        )
     )
 )
 const servicePort = schemaDecoder(
     Schema.NumberFromString.pipe(
-        Schema.int(),
-        Schema.greaterThanOrEqualTo(1),
-        Schema.lessThanOrEqualTo(65535)
+        Schema.decodeTo(Schema.Int),
+        Schema.check(
+            Schema.isGreaterThanOrEqualTo(1),
+            Schema.isLessThanOrEqualTo(65535)
+        )
     )
 )
 const serviceKind = schemaDecoder(
-    Schema.Literal('application', 'worker', 'database')
+    Schema.Literals(['application', 'worker', 'database'])
 )
-const serviceSource = schemaDecoder(Schema.Literal('git', 'image'))
+const serviceSource = schemaDecoder(Schema.Literals(['git', 'image']))
 
 const servicesCommandTree = defineCommandGroup({
     name: 'services',
@@ -83,9 +87,7 @@ const servicesCommandTree = defineCommandGroup({
         defineCommand({
             name: 'create',
             description: 'Create a service in a group',
-            args: [
-                argument('name', 'Service name', string),
-            ] as const,
+            args: [argument('name', 'Service name', string)] as const,
             options: {
                 group: requiredOption(
                     '--group <id>',
@@ -177,9 +179,7 @@ const servicesCommandTree = defineCommandGroup({
         defineCommand({
             name: 'redeploy',
             description: 'Start a new release of one service',
-            args: [
-                argument('serviceId', 'Service id', string),
-            ] as const,
+            args: [argument('serviceId', 'Service id', string)] as const,
             options: {
                 environment: optionalOption(
                     '--environment <name>',

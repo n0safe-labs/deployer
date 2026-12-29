@@ -3,7 +3,6 @@ import { Cause, Effect, Exit, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { CommandUsageError } from '../output-errors/errors'
-import type { CommandResult } from '../output-errors/cli-output'
 
 import {
     argument,
@@ -13,17 +12,19 @@ import {
     type CliEffectRunner,
 } from './typed-command'
 
+import type { CommandResult } from '../output-errors/cli-output'
+
 const string = schemaDecoder(Schema.String)
 const positiveInteger = schemaDecoder(
     Schema.NumberFromString.pipe(
-        Schema.int(),
-        Schema.greaterThanOrEqualTo(1)
+        Schema.decodeTo(Schema.Int),
+        Schema.check(Schema.isGreaterThanOrEqualTo(1))
     )
 )
 
 function register(
     command: ReturnType<typeof defineCommand>,
-    exits: Exit.Exit<CommandResult<unknown>, unknown>[],
+    exits: Exit.Exit<CommandResult, unknown>[],
     paths: string[]
 ): CommanderCommand {
     const program = new CommanderCommand('deployer')
@@ -31,11 +32,7 @@ function register(
         paths.push(commandPath)
         exits.push(
             await Effect.runPromiseExit(
-                effect as Effect.Effect<
-                    CommandResult<unknown>,
-                    unknown,
-                    never
-                >
+                effect as Effect.Effect<CommandResult, unknown>
             )
         )
     }
@@ -46,7 +43,7 @@ function register(
 
 describe('typed CLI command definitions', () => {
     it('decodes positional arguments, defaults and option values before executing', async () => {
-        const exits: Exit.Exit<CommandResult<unknown>, unknown>[] = []
+        const exits: Exit.Exit<CommandResult, unknown>[] = []
         const paths: string[] = []
         const command = defineCommand({
             name: 'show',
@@ -91,7 +88,7 @@ describe('typed CLI command definitions', () => {
     })
 
     it('returns a typed usage failure for invalid option values', async () => {
-        const exits: Exit.Exit<CommandResult<unknown>, unknown>[] = []
+        const exits: Exit.Exit<CommandResult, unknown>[] = []
         const paths: string[] = []
         const command = defineCommand({
             name: 'show',

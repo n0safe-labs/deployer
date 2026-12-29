@@ -5,6 +5,7 @@ import {
 import { Effect, Schema } from 'effect'
 
 import { CommandUsageError } from '../output-errors/errors'
+
 import type { CommandResult } from '../output-errors/cli-output'
 
 export type CliDecoder<A> = {
@@ -12,12 +13,15 @@ export type CliDecoder<A> = {
 }
 
 /** Decode untrusted Commander input through Effect Schema. */
-export function schemaDecoder<A, I>(
-    schema: Schema.Schema<A, I, never>
+export function schemaDecoder<A>(
+    schema: Schema.Constraint & {
+        readonly Type: A
+        readonly DecodingServices: never
+    }
 ): CliDecoder<A> {
     return {
         decode: (value) =>
-            Schema.decodeUnknown(schema)(value).pipe(
+            Schema.decodeUnknownEffect(schema)(value).pipe(
                 Effect.mapError(
                     (error) =>
                         new CommandUsageError([
@@ -141,7 +145,7 @@ type OptionsOf<Options extends Record<string, AnyOption>> = {
 export type CliEffectRunner = <Error, Requirements>(
     commandPath: string,
     globalOptions: unknown,
-    effect: Effect.Effect<CommandResult<unknown>, Error, Requirements>
+    effect: Effect.Effect<CommandResult, Error, Requirements>
 ) => Promise<void>
 
 export type CliCommandNode = {
@@ -171,7 +175,7 @@ export function defineCommand<
     readonly execute: (input: {
         readonly args: ArgumentsOf<Arguments>
         readonly options: OptionsOf<Options>
-    }) => Effect.Effect<CommandResult<unknown>, Error, Requirements>
+    }) => Effect.Effect<CommandResult, Error, Requirements>
 }): CliCommandNode {
     return {
         name: definition.name,
@@ -221,16 +225,10 @@ export function defineCommand<
                     )
                     return yield* definition.execute({ args, options })
                 }).pipe(
-                    Effect.withSpan(
-                        'cli.' + commandPath.split(' ').join('.')
-                    )
+                    Effect.withSpan('cli.' + commandPath.split(' ').join('.'))
                 )
 
-                await run(
-                    commandPath,
-                    parsedCommand.optsWithGlobals(),
-                    effect
-                )
+                await run(commandPath, parsedCommand.optsWithGlobals(), effect)
             })
         },
     }
@@ -279,18 +277,19 @@ function decodeArguments<Arguments extends readonly AnyArgument[]>(
                 new CommandUsageError([
                     {
                         path: ['args', index],
-                        message:
-                            'argument ' + definition.name + ' is required',
+                        message: 'argument ' + definition.name + ' is required',
                     },
                 ])
             )
         }
 
-        return definition.decode(value).pipe(
-            Effect.mapError((error) =>
-                rebaseUsageError(error, ['args', index])
+        return definition.decode
+            .decode(value)
+            .pipe(
+                Effect.mapError((error) =>
+                    rebaseUsageError(error, ['args', index])
+                )
             )
-        )
     }).pipe(Effect.map((values) => values as ArgumentsOf<Arguments>))
 }
 
@@ -317,18 +316,19 @@ function decodeOptions<Options extends Record<string, AnyOption>>(
                 new CommandUsageError([
                     {
                         path: ['options', key],
-                        message:
-                            'option ' + definition.flags + ' is required',
+                        message: 'option ' + definition.flags + ' is required',
                     },
                 ])
             )
         }
 
-        return definition.decode(value).pipe(
-            Effect.mapError((error) =>
-                rebaseUsageError(error, ['options', key])
+        return definition.decode
+            .decode(value)
+            .pipe(
+                Effect.mapError((error) =>
+                    rebaseUsageError(error, ['options', key])
+                )
             )
-        )
     }).pipe(
         Effect.map(
             (values) =>

@@ -8,9 +8,13 @@ import {
     assertRequirementsMet,
     configureBoundary,
 } from '@deployer/nest-effect'
+import type { EffectHostShape } from '@deployer/nest-effect'
 
 import { cliModule } from './cli.module'
-import { ServicesCommands } from './commands/client/services/services.command'
+import {
+    ServicesCommands,
+    type ServicesCommandsShape,
+} from './commands/client/services/services.command'
 import { CommandFactory } from './runtime/command/effect-command'
 import { runTypedCommandTree } from './runtime/command/typed-command-runtime'
 import { initialDeployerConfig } from './runtime/config/config'
@@ -37,8 +41,9 @@ async function bootstrap(): Promise<void> {
                 logger: false,
             })
             try {
-                const commands = app.get(ServicesCommands)
-                const host = app.get(EffectHost)
+                const commands =
+                    app.get<ServicesCommandsShape>(ServicesCommands)
+                const host = app.get<EffectHostShape>(EffectHost)
                 await runTypedCommandTree({
                     commands: [commands.definition],
                     host,
