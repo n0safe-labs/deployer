@@ -39,10 +39,7 @@ export abstract class EffectCommandRunner<
         options: Record<string, unknown>
     ): Effect.Effect<number, unknown, Requirements>
 
-    async run(
-        args: string[],
-        options: Record<string, unknown>
-    ): Promise<void> {
+    async run(args: string[], options: Record<string, unknown>): Promise<void> {
         const host = EffectCommandRunner.host
         if (host === undefined) {
             process.exitCode = 1

@@ -40,7 +40,6 @@ describe('doctor check scheduler', () => {
         ])
     })
 
-
     it('keeps the integration gates on their original distinct base refs', () => {
         const tasks = integrationTasks('pull-request-base-sha')
         expect(tasks.map((task) => task.script)).toEqual([
@@ -52,11 +51,7 @@ describe('doctor check scheduler', () => {
             'check:migrations-expand-contract',
             'check:docs-same-change',
         ])
-        expect(tasks[5]?.args).toEqual([
-            '--',
-            '--base',
-            'origin/rewrite-v3',
-        ])
+        expect(tasks[5]?.args).toEqual(['--', '--base', 'origin/rewrite-v3'])
         expect(tasks[6]?.args).toEqual([
             '--',
             '--base',

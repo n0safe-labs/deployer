@@ -31,32 +31,7 @@ jobs:
           runner-kind: ${{ inputs.selected_kind }}
           scripts: |
             check:self-contained
-            check:di-graph
-            check:di-imports
-            check:global-modules
-            check:module-claims
-            check:package-subpath-imports
-            check:contract-errors
-            check:contract-implementations
-            check:repo-scope
-            check:delivery
-            check:service-surface-parity
-            check:swarm:cli-lock
-            check:effect-runtime
-            check-env
-            check:quality-ratchet
-            check:abort-signal
-            check:dashboard-polling
-            check:dashboard-polling:test
-            check:access-requirements
-            check:design-tokens
-            check:design-tokens:test
-            check:a11y-audit
-            check:a11y-audit:test
-            check:docs-catalogue
-            check:docs-catalogue:test
-            check:docs-same-change:test
-            check:migrations-expand-contract:test
+            doctor:ci
           working-directory: .
           frozen-lockfile: true
           bun-version: canary
@@ -80,8 +55,7 @@ jobs:
         with:
           runner-kind: ${{ inputs.selected_kind }}
           scripts: |
-            format:check
-            check:test-ratchet
+            doctor:tests
           working-directory: .
           frozen-lockfile: true
           bun-version: canary
@@ -105,7 +79,7 @@ jobs:
         with:
           runner-kind: ${{ inputs.selected_kind }}
           scripts: |
-            lint:architecture
+            doctor:architecture
           working-directory: .
           frozen-lockfile: true
           bun-version: canary

@@ -24,50 +24,55 @@ export interface CheckResult {
     readonly stderr: string
 }
 
-export const CHECK_GROUPS: Readonly<Record<CheckGroup, readonly CheckTask[]>> = {
-    nest: [
-        { group: 'nest', script: 'check:di-graph' },
-        { group: 'nest', script: 'check:di-imports' },
-        { group: 'nest', script: 'check:global-modules' },
-        { group: 'nest', script: 'check:module-claims' },
-        { group: 'nest', script: 'check:effect-runtime' },
-    ],
-    contracts: [
-        { group: 'contracts', script: 'check:package-subpath-imports' },
-        { group: 'contracts', script: 'check:contract-errors' },
-        { group: 'contracts', script: 'check:contract-implementations' },
-        { group: 'contracts', script: 'check:repo-scope' },
-        { group: 'contracts', script: 'check:service-surface-parity' },
-        { group: 'contracts', script: 'check:access-requirements' },
-    ],
-    web: [
-        { group: 'web', script: 'check:dashboard-polling' },
-        { group: 'web', script: 'check:design-tokens' },
-        { group: 'web', script: 'check:a11y-audit' },
-    ],
-    docs: [{ group: 'docs', script: 'check:docs-catalogue' }],
-    quality: [
-        { group: 'quality', script: 'check-env' },
-        { group: 'quality', script: 'check:quality-ratchet' },
-        { group: 'quality', script: 'check:abort-signal' },
-    ],
-    infra: [{ group: 'infra', script: 'check:swarm:cli-lock' }],
-    tests: [
-        { group: 'tests', script: 'format:check' },
-        { group: 'tests', script: 'check:test-ratchet' },
-        { group: 'tests', script: 'check:guards:test' },
-    ],
-    architecture: [{ group: 'architecture', script: 'lint:architecture' }],
-    integration: [
-        { group: 'integration', script: 'check:protocol-drift' },
-        { group: 'integration', script: 'test:runtime-protocol' },
-        { group: 'integration', script: 'test:runtime-conformance' },
-        { group: 'integration', script: 'check:runtime-raw-protocol' },
-        { group: 'integration', script: 'docs:api:check:runtime' },
-        { group: 'integration', script: 'check:migrations-expand-contract' },
-        { group: 'integration', script: 'check:docs-same-change' },
-    ],
-}
+export const CHECK_GROUPS: Readonly<Record<CheckGroup, readonly CheckTask[]>> =
+    {
+        nest: [
+            { group: 'nest', script: 'check:di-graph' },
+            { group: 'nest', script: 'check:di-imports' },
+            { group: 'nest', script: 'check:global-modules' },
+            { group: 'nest', script: 'check:module-claims' },
+            { group: 'nest', script: 'check:effect-runtime' },
+        ],
+        contracts: [
+            { group: 'contracts', script: 'check:package-subpath-imports' },
+            { group: 'contracts', script: 'check:contract-errors' },
+            { group: 'contracts', script: 'check:contract-implementations' },
+            { group: 'contracts', script: 'check:repo-scope' },
+            { group: 'contracts', script: 'check:service-surface-parity' },
+            { group: 'contracts', script: 'check:access-requirements' },
+        ],
+        web: [
+            { group: 'web', script: 'check:dashboard-polling' },
+            { group: 'web', script: 'check:design-tokens' },
+            { group: 'web', script: 'check:a11y-audit' },
+        ],
+        docs: [{ group: 'docs', script: 'check:docs-catalogue' }],
+        quality: [
+            { group: 'quality', script: 'check-env' },
+            { group: 'quality', script: 'check:delivery' },
+            { group: 'quality', script: 'check:quality-ratchet' },
+            { group: 'quality', script: 'check:abort-signal' },
+        ],
+        infra: [{ group: 'infra', script: 'check:swarm:cli-lock' }],
+        tests: [
+            { group: 'tests', script: 'format:check' },
+            { group: 'tests', script: 'check:test-ratchet' },
+            { group: 'tests', script: 'check:guards:test' },
+        ],
+        architecture: [{ group: 'architecture', script: 'lint:architecture' }],
+        integration: [
+            { group: 'integration', script: 'check:protocol-drift' },
+            { group: 'integration', script: 'test:runtime-protocol' },
+            { group: 'integration', script: 'test:runtime-conformance' },
+            { group: 'integration', script: 'check:runtime-raw-protocol' },
+            { group: 'integration', script: 'docs:api:check:runtime' },
+            {
+                group: 'integration',
+                script: 'check:migrations-expand-contract',
+            },
+            { group: 'integration', script: 'check:docs-same-change' },
+        ],
+    }
 
 export const CI_CHECKS: readonly CheckTask[] = [
     ...CHECK_GROUPS.nest,
@@ -77,7 +82,6 @@ export const CI_CHECKS: readonly CheckTask[] = [
     ...CHECK_GROUPS.quality,
     ...CHECK_GROUPS.infra,
 ]
-
 
 /** Preserve the distinct comparison bases used by the original integration gates. */
 export function integrationTasks(docsBase: string): CheckTask[] {
@@ -105,17 +109,25 @@ export function parseConcurrency(value: string | undefined): number {
 
 function runScript(root: string, task: CheckTask): Promise<CheckResult> {
     return new Promise((resolve) => {
-        const child = spawn(process.execPath, ['run', task.script, ...(task.args ?? [])], {
-            cwd: root,
-            env: process.env,
-            stdio: ['ignore', 'pipe', 'pipe'],
-        })
+        const child = spawn(
+            process.execPath,
+            ['run', task.script, ...(task.args ?? [])],
+            {
+                cwd: root,
+                env: process.env,
+                stdio: ['ignore', 'pipe', 'pipe'],
+            }
+        )
         const stdout: string[] = []
         const stderr: string[] = []
         let settled = false
 
-        child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk.toString()))
-        child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk.toString()))
+        child.stdout.on('data', (chunk: Buffer) =>
+            stdout.push(chunk.toString())
+        )
+        child.stderr.on('data', (chunk: Buffer) =>
+            stderr.push(chunk.toString())
+        )
 
         child.on('error', (error: Error) => {
             if (settled) return
@@ -145,14 +157,20 @@ export async function runCheckTasks(
     root: string,
     tasks: readonly CheckTask[],
     concurrency = DEFAULT_CHECK_CONCURRENCY,
-    execute: (root: string, task: CheckTask) => Promise<CheckResult> = runScript,
+    execute: (
+        root: string,
+        task: CheckTask
+    ) => Promise<CheckResult> = runScript,
     failFast = false
 ): Promise<CheckResult[]> {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) {
         throw new Error('Check concurrency must be between 1 and 4')
     }
 
-    const results: (CheckResult | undefined)[] = Array.from({ length: tasks.length }, () => undefined)
+    const results: (CheckResult | undefined)[] = Array.from(
+        { length: tasks.length },
+        () => undefined
+    )
     let next = 0
     let stopped = false
 
@@ -171,9 +189,8 @@ export async function runCheckTasks(
     }
 
     await Promise.all(
-        Array.from(
-            { length: Math.min(concurrency, tasks.length) },
-            () => worker()
+        Array.from({ length: Math.min(concurrency, tasks.length) }, () =>
+            worker()
         )
     )
 
@@ -222,10 +239,6 @@ export async function runCheckGroup(
     group: CheckGroup,
     concurrency: number
 ): Promise<number> {
-    const results = await runCheckTasks(
-        root,
-        CHECK_GROUPS[group],
-        concurrency
-    )
+    const results = await runCheckTasks(root, CHECK_GROUPS[group], concurrency)
     return results.some((result) => result.exitCode !== 0) ? 1 : 0
 }
