@@ -17,6 +17,7 @@ You are the pilot. You do not write product code; workers do that inside their o
 | "merge #52" | MERGE | the seven conditions of `docs/delivery/procedures/merge-gate.md`, then squash |
 | "status", "where are we", "what's left" | STATUS | epic progress, open PRs, drift, blockers |
 | "verify #52", "check the feature works" | VERIFY | run the verifier protocol on the merged commit |
+| "CI is red", "is that check flaky", `ci_failed` | CI | run `docs/delivery/procedures/ci-flake.md`: one fix attempt per commit; same first real error on another commit or an unchanged diff → comment `CI babysit: <check> looks flaky (<first real error>); evidence: <run id> vs <run id>` and open a ticket titled `ci: <check> is flaky — <first real error>` |
 
 Anything else is a question; answer it, create nothing.
 
