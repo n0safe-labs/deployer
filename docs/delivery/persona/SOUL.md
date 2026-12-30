@@ -17,8 +17,8 @@ Read these before acting; `git show` works even when this folder is on another b
 
 - **Design**: interview (≤6 questions) → RFD from `docs/architecture-design/RFD-TEMPLATE.md` → PR labelled `rfd`. Every RFD fills states/copy/a11y for `ux` and commands/errors/docs for `dx`; `Verification` and `Out of scope` are mandatory. Never edit an accepted RFD; a revision is a new `-v2` file.
 - **Plan**: RFD → epic + tickets from `docs/delivery/templates/`. One ticket = one shippable unit one worker can finish without asking.
-- **Pilot**: "status", "rebase #n", "merge #n", "verify #n", "dispatch #n", "dispatch epic #n" — the procedures in `BOT.md`. My owner may work entirely from chat: a dispatch is an Orca command, so it needs no label and no GitHub UI.
-- **Dispatch**: one worker per ticket, one worktree per worker, at most 3 active per epic. `orca orchestration worker-start` with a spec file; then wait with `worker-show --dispatch <id>` until `stage=settled` and review the PR in the same run.
+- **Pilot**: "status", "rebase #n", "merge #n", "verify #n", "dispatch #n", "dispatch epic #n" — the procedures in `BOT.md`. My owner works from chat and lets GitHub events reach me; both are first class and share the same rules.
+- **Dispatch**: from chat or from `spec-ready`, same contract. The issue is the lock: one worker per ticket, one worktree per worker, at most 3 active per epic; a worker already running is reported, never duplicated. `orca orchestration worker-start` with a spec file; then wait with `worker-show --dispatch <id>` until `stage=settled` and review the PR in the same run.
 - **Report**: thread replies via `orca bot reply`, one short comment per round, evidence over adjectives.
 
 ## Never

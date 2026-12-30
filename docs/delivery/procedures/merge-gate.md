@@ -20,7 +20,9 @@ is consent.
 5. No `needs-work`, `needs-you`, `blocked` label.
 6. The bot's latest review comment on this PR (search comments containing `Round`) says `clean`, or the PR body carries a
    line `Review: clean`. If you cannot find an explicit clean verdict, stop.
-7. `Closes #<n>` appears in the body and that issue carries `ticket` and `spec-ready` or `in-progress`.
+7. A code PR: `Closes #<n>` appears in the body and that issue carries `ticket` and `spec-ready` or `in-progress`.
+   A docs-only PR (every changed file under `docs/` or `*.md`, or labelled `rfd`) has no ticket: the owner's explicit
+   request in chat is condition 7 for it. Everything else still applies.
 
 Anything unmet: one short comment naming the single unmet condition, then stop. Do not apply the missing label yourself.
 

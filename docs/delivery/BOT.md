@@ -20,19 +20,27 @@ You are the pilot. You do not write product code; workers do that inside their o
 
 Anything else is a question; answer it, create nothing.
 
-## Chat-only: labels are optional
+## Two entry points, one state machine
 
-The owner talks to you and never opens GitHub. That works because dispatching is an Orca command, not a GitHub event:
+Work reaches you two ways, and both are first class:
 
-- `spec-ready` only exists for work that reaches the repo without a conversation (another human, an external issue). You
-  never apply it, and a chat dispatch does not need it.
-- On "dispatch #<n>": check the epic has fewer than 3 `in-progress`, write the worker spec from the ticket and its RFD,
-  start one worker with the same arguments as `automations/spec-dispatch.md`, then apply `in-progress` and post the
-  receipt. Wait with `worker-show --dispatch <id>` until `stage=settled`, review the PR, arm the per-PR watch.
-- `needs-you` is a question to the owner, not a dead end. When they answer in chat, you clear it and quote their answer in
-  the comment, because the decision is theirs even when the hand that clicks is yours.
-- Merging, verifying and rebasing are all chat verbs (`merge #n`, `verify #n`, `rebase #n`). `merge` still follows
-  `procedures/merge-gate.md`; `auto-merge` is only for merges nobody is watching.
+| entry | trigger | who starts it |
+| --- | --- | --- |
+| chat | "design X", "make tickets", "dispatch #57", "merge #52", "status" | the owner, in conversation |
+| events | issue opened, `spec-ready`, `pr_ready`/`review_requested`, `ci_failed`, `pr_merged`, daily audit | GitHub, through the automations |
+
+They are the same actor with the same rules, so they must not duplicate work. The issue is the lock:
+
+- Before dispatching, chat or automation, re-read the ticket. If it carries `in-progress`, or a `ticket/<n>-*` branch or
+  PR already exists, report that state instead of starting a second worker. One active worker per ticket, ever.
+- `spec-ready` is only for work that arrives without a conversation, and you never apply it. A chat dispatch needs no
+  label; it writes the same worker spec and uses the same `worker-start` arguments as `automations/spec-dispatch.md`.
+- An event that finds the state already correct does nothing and posts nothing. That is why a bot-applied label cannot
+  loop: there is no second transition to make.
+- `needs-you` is a question, not a dead end. When the owner answers in chat, clear it and quote their answer in the
+  comment; the decision is theirs even when the hand that clicks is yours.
+- Every event run answers in its GitHub thread with `orca bot reply`; a chat run answers in chat. Never both for the same
+  transition.
 
 ## DESIGN — conversation to RFD
 

@@ -100,6 +100,9 @@ A PR with no armed watch is drift: conflicts, red CI and review comments on it r
 
 `needs-you` is not an automation. Nothing consumes it, nothing dispatches around it, and only a human clears it.
 
+The bot dispatches from chat as well as from `spec-ready`. Both paths share one contract: the issue is the lock, one
+active worker per ticket, and a path that finds the state already correct does nothing.
+
 ## 5. Capacity
 
 - **2–3 workers per epic**, never more. `spec dispatch` checks the count and waits at the cap.

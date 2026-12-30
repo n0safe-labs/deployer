@@ -45,7 +45,10 @@ does not carry it yet.
 
 ## Ticket path
 
-0. **Fix round**: if the ticket carries `needs-work`, find its open PR, start the worker with
+0. **Already running?** If the ticket carries `in-progress`, or a `ticket/<n>-*` branch or PR exists, one comment saying
+   where it is and stop. The chat may have dispatched it first; two workers on one ticket is the one thing this loop never
+   does.
+0b. **Fix round**: if the ticket carries `needs-work`, find its open PR, start the worker with
    `--base-branch ticket/<n>-<slug>`, and make the review findings the first section of the spec. If that PR already has two
    `Round N of 2` comments, apply `needs-you` and stop — round 3 does not exist.
 1. **Capacity**: count open issues in the parent epic carrying `in-progress`. At 3 or more, comment
