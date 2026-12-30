@@ -1,5 +1,11 @@
 # 23 — Plugin platform and marketplace
 
+> **Shipped layer:** group Modules ([group-modules.md](./group-modules.md)) is the shipped
+> first-party, group-scoped capability/settings layer. `packages/extensions` now ships the pure
+> extension-platform foundation (manifest schema, canonical digest/Ed25519 trust verification,
+> platform/protocol compatibility and contribution resolution); install registry, node
+> convergence, worker sandbox and marketplace UI described here remain future.
+
 > **Status:** design accepted for Phase 1; Phases 2–3 are specified, not built.
 > **Answers:** how an extension is declared, where its code runs, what it may do, how it
 > contributes a builder / runner / deploy hook / notification channel / middleware kind /
