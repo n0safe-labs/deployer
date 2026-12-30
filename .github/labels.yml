@@ -43,3 +43,6 @@
 - name: auto-merge
   color: 0E8A16
   description: Owner consent for the merge gate to squash-merge this PR once every check passes.
+- name: trivial
+  color: E4E669
+  description: One-line edit the owner named; the bot opens the PR directly, the owner merges.
