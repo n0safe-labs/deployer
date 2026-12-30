@@ -11,7 +11,7 @@ tracker.
 
 ## 1. Labels
 
-The label table is the single taxonomy: `15` labels, no aliases, no free-form state labels. `scripts/delivery/sync-labels.sh`
+The label table is the single taxonomy: `16` labels, no aliases, no free-form state labels. `scripts/delivery/sync-labels.sh`
 creates or updates them from `.github/labels.yml`.
 
 | Label | Color | Meaning |
@@ -31,8 +31,9 @@ creates or updates them from `.github/labels.yml`.
 | `reorg` | `#FB8500` | Moves modules or seams. No behaviour change. |
 | `no-ci` | `#6A737D` | Skip CI for this issue or PR. Docs-only or deliberate. |
 | `auto-merge` | `#0E8A16` | Owner consent for the merge gate to squash-merge this PR once every check passes. |
+| `trivial` | `#E4E669` | One-line edit the owner named; the bot opens the PR directly, the owner merges. |
 
-`epic` and `ticket` are issue kinds. `rfd`, `ux`, `dx`, `reorg`, `no-ci` and `auto-merge` are descriptors. The six state
+`epic` and `ticket` are issue kinds. `rfd`, `ux`, `dx`, `reorg`, `no-ci`, `auto-merge` and `trivial` are descriptors. The six state
 labels are `spec-ready`, `in-progress`, `needs-review`, `needs-work`, `verified`, plus the two overlays `blocked` and
 `needs-you`. After `spec-ready`, exactly one state label is present on a ticket; overlays sit on top without replacing it. A freshly filed ticket carries none until the owner applies `spec-ready`, which is why the drift audit only reports a zero-state ticket older than 7 days.
 
@@ -187,3 +188,7 @@ feature becomes work only through an RFD.
 the CLI bodies in `docs/delivery/templates/`, and the automations named in `docs/delivery/automations/` still agree.
 `scripts/delivery/self-check.sh --live` additionally compares them against the real GitHub labels and the wired Orca
 automations. Drift in the definition of the system is a failing check, not a matter of memory.
+
+## 13. Lanes
+
+Not every request deserves a feature pipeline. The bot infers a lane from the request itself — feature/bug/refactor, docs-only, chore, question, trivial — says which one in one line, and the lane decides what exists: an RFD, a ticket, both, or one PR. The rules are in [`LANES.md`](LANES.md); `RFD path: none: chore|docs` is how a ticket without an RFD passes the intake gate.

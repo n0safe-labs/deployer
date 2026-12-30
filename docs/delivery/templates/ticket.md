@@ -9,11 +9,12 @@ fails intake and lands in `needs-you`. Copy this file, fill every line, pass it 
 
 ### RFD path
 
-`docs/architecture-design/RFD-<slug>.md` — must exist on `rewrite-v3`.
+`docs/architecture-design/RFD-<slug>.md` — must exist on `rewrite-v3`. `none: chore` for a `chore` ticket, `none: docs`
+for a `docs` ticket (see `WORKFLOW.md` §13).
 
 ### RFD version
 
-`<date> / <status>` copied from the RFD header. A ticket whose RFD moved after this line was written is stale.
+`<date> / <status>` copied from the RFD header, or `n/a` when the RFD path is `none: …`.
 
 ### Context (why now)
 
