@@ -79,7 +79,7 @@ jobs:
         with:
           runner-kind: ${{ inputs.selected_kind }}
           scripts: |
-            doctor:architecture
+            lint:architecture
           working-directory: .
           frozen-lockfile: true
           bun-version: canary

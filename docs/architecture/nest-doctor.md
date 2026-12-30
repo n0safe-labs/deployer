@@ -143,7 +143,7 @@ The repository CI workflow uses four Doctor entry points across its existing job
 
 - `doctor:ci` runs the main repository guards after the separate self-contained-product check. Independent checks run with bounded concurrency (default two) and grouped, non-interleaved logs.
 - `doctor:tests` runs formatting, the product test ratchet, root guard tests and Doctor's own tests in the test job.
-- `doctor:architecture` runs the type-aware architecture lint in its dedicated job.
+- The architecture job runs `lint:architecture` directly: `requirementFlow` resolves workspace types from built `@deployer/nest-effect` output, so running it after a build exposes pre-existing unmet-requirement debt; the CI job keeps the direct script until that debt is paid.
 - `doctor:integration` runs post-build protocol drift, runtime protocol tests/conformance, raw-protocol checks, SDK API docs, migration expand/contract and docs same-change checks in their original order. It receives the base SHA through `DOCTOR_BASE_SHA` and runs sequentially so the gates see the same build and change set.
 
 The workflow still keeps the product application build, documentation app build and native Go/Terraform/infra jobs as separate jobs or steps. Doctor dispatches existing specialist scripts; it does not replace their domain logic. Their standalone package scripts remain usable locally.

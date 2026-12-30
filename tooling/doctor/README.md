@@ -20,8 +20,7 @@ The product test ratchet also executes the `@deployer/doctor` workspace `test`
 script, so Doctor unit tests are not dispatched a second time. The root guard
 Vitest suite runs separately through `check:guards:test`. The focused checks
 remain independently runnable through their existing package scripts. The dispatcher groups them by domain and runs independent
-checks with bounded concurrency. The CI jobs use `doctor:ci`, `doctor:tests`,
-`doctor:architecture`, and (after the application build) `doctor:integration`.
+checks with bounded concurrency. The CI jobs use `doctor:ci`, `doctor:tests`, `lint:architecture` (directly, not through Doctor), and (after the application build) `doctor:integration`.
 The integration group stays sequential because later gates consume the build
 artifacts produced earlier in that same job. The test group is serial by default;
 its product test ratchet runs its own two-worker Turbo batch.
