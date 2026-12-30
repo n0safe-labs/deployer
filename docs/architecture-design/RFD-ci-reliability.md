@@ -1,7 +1,7 @@
 # RFD-002 — CI reliability: a red check means a real regression
 
 > **Date:** 2026-12-29
-> **Status:** In review
+> **Status:** Accepted
 > **Scope:** `apps/cli` installer preflight test isolation, the CI babysit procedure, and the flake-to-ticket handoff
 > **Branch:** n/a (docs only)
 

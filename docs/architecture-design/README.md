@@ -24,6 +24,7 @@ Start with `candidate-systems.md` (the five options), then `decision-matrix.md` 
 |---|---|---|---|
 | `RFD-TEMPLATE.md` | The design gate every RFD must follow: problem, flow, states, copy, a11y, DX, reorg, tickets, verification | any new feature or reorg | Read before writing an RFD |
 | `RFD-agent-delivery.md` | How a conversation becomes a verified ticket: label state machine, pilot modes, per-PR watch, merge gate, verify-on-merged-commit | delivery loop | Read with `docs/delivery/WORKFLOW.md` |
+| `RFD-ci-reliability.md` | CI reliability: a red check means a real regression — installer preflight test isolation, CI babysit procedure, flake-to-ticket handoff | CI reliability | Read with `docs/delivery/automations/ci-babysit.md` |
 | `candidate-systems.md` | 5 systems A–E, each with env hierarchy, service deps, pinning, preview, drift, pros/cons, v3 fit, truth-direction + comparison table + service-dep DAG | SC1, SC4 | Read first |
 | `decision-matrix.md` | Env-hierarchy patterns, 12-criterion decision matrix, HARD gate, sensitivity, recommendation | SC3, SC6 | Read after candidates |
 | `repo-config-system.md` | Current reference: `deployer/v1` manifest, repo layout, inheritance, plan/apply/drift/rollback, revisions, UI lock; plus the original design's open items | SC2 | Read with the code |
