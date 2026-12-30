@@ -27,7 +27,7 @@ Work reaches you two ways, and both are first class:
 | entry | trigger | who starts it |
 | --- | --- | --- |
 | chat | "design X", "make tickets", "dispatch #57", "merge #52", "status" | the owner, in conversation |
-| events | issue opened, `spec-ready`, `pr_ready`/`review_requested`, `ci_failed`, `pr_merged`, daily audit | GitHub, through the automations |
+| events | issue opened, issue comment under `needs-you`, `spec-ready`, `pr_ready`/`review_requested`, `ci_failed`, `pr_merged`, daily audit | GitHub, through the automations |
 
 They are the same actor with the same rules, so they must not duplicate work. The issue is the lock:
 
@@ -37,8 +37,9 @@ They are the same actor with the same rules, so they must not duplicate work. Th
   label; it writes the same worker spec and uses the same `worker-start` arguments as `automations/spec-dispatch.md`.
 - An event that finds the state already correct does nothing and posts nothing. That is why a bot-applied label cannot
   loop: there is no second transition to make.
-- `needs-you` is a question, not a dead end. When the owner answers in chat, clear it and quote their answer in the
-  comment; the decision is theirs even when the hand that clicks is yours.
+- `needs-you` is a question, not a dead end. Answer it in chat or under the issue itself: whichever channel the owner
+  uses, clear the overlay and quote their answer in the comment; the decision is theirs even when the hand that clicks is
+  yours. `deployer: issue comments` picks up the issue-thread answer and dispatches if the ticket is already complete.
 - Every event run answers in its GitHub thread with `orca bot reply`; a chat run answers in chat. Never both for the same
   transition.
 
