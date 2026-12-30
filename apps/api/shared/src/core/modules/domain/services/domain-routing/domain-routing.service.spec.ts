@@ -1,11 +1,15 @@
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 
+import { ServiceClient } from '../../../../../server/service-client/service-client'
+import { PlatformSecret } from '../../../auth/orpc/secrets'
 import { TraefikRepository } from '../../../traefik/repositories/traefik.repository'
 import { TraefikSyncService } from '../../../traefik/services/traefik-sync/traefik-sync.service'
 import { TraefikVariableResolverService } from '../../../traefik/services/traefik-variable-resolver.service'
+import { TraefikService } from '../../../traefik/services/traefik.service'
+import { CustomCertificateService } from '../../certificates/custom-certificate.service'
 import { ServiceDomainMappingRepository } from '../../repositories/service-domain-mapping.repository'
 
 import { DomainRoutingService } from './domain-routing.service'
@@ -24,7 +28,13 @@ const urlRow = {
 const routing = (
     mappings: Partial<ServiceDomainMappingRepository['Service']>,
     traefik: Partial<TraefikRepository['Service']> = {},
-    sync: Partial<TraefikSyncService['Service']> = {}
+    sync: Partial<TraefikSyncService['Service']> = {},
+    extras: {
+        readonly traefikService?: Record<string, unknown>
+        readonly customCertificates?: Record<string, unknown>
+        readonly client?: { provisionCertificate: ReturnType<typeof vi.fn> }
+        readonly secret?: string | null
+    } = {}
 ) =>
     provideTo(
         new DomainRoutingService.live(),
@@ -45,7 +55,22 @@ const routing = (
                 Effect.provideService(
                     TraefikVariableResolverService,
                     TraefikVariableResolverService.live
-                )
+                ),
+                Effect.provideService(
+                    TraefikService,
+                    (extras.traefikService ?? {}) as never
+                ),
+                Effect.provideService(
+                    CustomCertificateService,
+                    (extras.customCertificates ?? {}) as never
+                ),
+                Effect.provideService(ServiceClient, {
+                    systemActorClientFor: () => extras.client ?? {},
+                } as never),
+                Effect.provideService(PlatformSecret, {
+                    get: () => Effect.succeed(extras.secret ?? 'secret'),
+                    accepted: () => Effect.succeed(['secret']),
+                } as never)
             ) as Effect.Effect<unknown>
     )
 
@@ -132,5 +157,190 @@ describe('DomainRoutingService', () => {
         await expect(
             Effect.runPromise(service.resolveServiceUrls('s1'))
         ).rejects.toMatchObject({ _tag: 'StorageFailure' })
+    })
+
+    describe('provisionTlsCertificate', () => {
+        const issued = {
+            id: 'cert-1',
+            host: 'api.example.com',
+            domains: ['api.example.com', 'example.com'],
+            version: 1,
+            source: 'acme' as const,
+            status: 'active' as const,
+            fingerprintSha256: 'ab',
+            serialNumber: '01',
+            issuer: 'CN=Test CA',
+            subject: 'CN=api.example.com',
+            notBefore: '2026-12-01T00:00:00.000Z',
+            notAfter: '2027-03-01T00:00:00.000Z',
+            supersedesId: null,
+            revokedAt: null,
+            revokedReason: null,
+            createdAt: '2026-12-01T00:00:00.000Z',
+        }
+
+        it('requests a real certificate through fleet issuance and records its metadata via TraefikService', async () => {
+            const provisionCertificate = vi.fn(() =>
+                Promise.resolve({
+                    attempt: { id: 'a1', status: 'succeeded' },
+                    certificate: issued,
+                })
+            )
+            const addSSLCertificate = vi.fn(
+                (_configId: string, _cert: unknown) =>
+                    Effect.succeed({ id: 'row-1' })
+            )
+            const service = routing(
+                {
+                    findServiceUrlRows: () =>
+                        Effect.succeed([{ ...urlRow, basePath: null }]),
+                },
+                {
+                    getServiceConfigByServiceId: () =>
+                        Effect.succeed({ id: 'c1' } as never),
+                    getSSLCertificatesByConfigId: () =>
+                        Effect.succeed([] as never),
+                },
+                {},
+                {
+                    traefikService: { addSSLCertificate },
+                    customCertificates: {
+                        listCertificates: () => Effect.succeed([]),
+                    },
+                    client: { provisionCertificate },
+                }
+            )
+            const result = await Effect.runPromise(
+                service.provisionTlsCertificate('s1')
+            )
+            expect(result).toEqual({
+                provisioned: true,
+                host: 'api.example.com',
+            })
+            expect(provisionCertificate).toHaveBeenCalledWith(
+                { domain: 'api.example.com', wildcard: false },
+                expect.anything()
+            )
+            expect(addSSLCertificate).toHaveBeenCalledWith('c1', {
+                domain: 'api.example.com',
+                subjectAltNames: ['example.com'],
+                issuer: 'CN=Test CA',
+                serialNumber: '01',
+                fingerprint: 'ab',
+                notBefore: new Date('2026-12-01T00:00:00.000Z'),
+                notAfter: new Date('2027-03-01T00:00:00.000Z'),
+                certificateData: undefined,
+                autoRenew: true,
+                renewalThreshold: 30,
+                isActive: true,
+            })
+        })
+
+        it('reuses an already stored active certificate without calling issuance', async () => {
+            const provisionCertificate = vi.fn()
+            const addSSLCertificate = vi.fn(() =>
+                Effect.succeed({ id: 'row-1' })
+            )
+            const service = routing(
+                {
+                    findServiceUrlRows: () =>
+                        Effect.succeed([{ ...urlRow, basePath: null }]),
+                },
+                {
+                    getServiceConfigByServiceId: () =>
+                        Effect.succeed({ id: 'c1' } as never),
+                    getSSLCertificatesByConfigId: () =>
+                        Effect.succeed([] as never),
+                },
+                {},
+                {
+                    traefikService: { addSSLCertificate },
+                    customCertificates: {
+                        listCertificates: () => Effect.succeed([issued]),
+                    },
+                    client: { provisionCertificate },
+                }
+            )
+            const result = await Effect.runPromise(
+                service.provisionTlsCertificate('s1')
+            )
+            expect(result.provisioned).toBe(true)
+            expect(provisionCertificate).not.toHaveBeenCalled()
+            expect(addSSLCertificate).toHaveBeenCalledTimes(1)
+        })
+
+        it('does not fabricate a certificate when the pipeline returns none', async () => {
+            const addSSLCertificate = vi.fn()
+            const service = routing(
+                {
+                    findServiceUrlRows: () =>
+                        Effect.succeed([{ ...urlRow, basePath: null }]),
+                },
+                {
+                    getServiceConfigByServiceId: () =>
+                        Effect.succeed({ id: 'c1' } as never),
+                    getSSLCertificatesByConfigId: () =>
+                        Effect.succeed([] as never),
+                },
+                {},
+                {
+                    traefikService: { addSSLCertificate },
+                    customCertificates: {
+                        listCertificates: () => Effect.succeed([]),
+                    },
+                    client: {
+                        provisionCertificate: vi.fn(() =>
+                            Promise.resolve({
+                                attempt: { id: 'a1', status: 'refused' },
+                                certificate: null,
+                            })
+                        ),
+                    },
+                }
+            )
+            await expect(
+                Effect.runPromise(service.provisionTlsCertificate('s1'))
+            ).rejects.toMatchObject({ _tag: 'DomainRoutingFailure' })
+            expect(addSSLCertificate).not.toHaveBeenCalled()
+        })
+
+        it('refuses a custom provider with no uploaded certificate', async () => {
+            const addSSLCertificate = vi.fn()
+            const service = routing(
+                {
+                    findServiceUrlRows: () =>
+                        Effect.succeed([
+                            {
+                                ...urlRow,
+                                basePath: null,
+                                sslProvider: 'custom' as const,
+                            },
+                        ]),
+                },
+                {
+                    getServiceConfigByServiceId: () =>
+                        Effect.succeed({ id: 'c1' } as never),
+                    getSSLCertificatesByConfigId: () =>
+                        Effect.succeed([] as never),
+                },
+                {},
+                {
+                    traefikService: { addSSLCertificate },
+                    customCertificates: {
+                        listCertificates: () => Effect.succeed([]),
+                    },
+                    client: { provisionCertificate: vi.fn() },
+                }
+            )
+            const result = await Effect.runPromise(
+                service.provisionTlsCertificate('s1')
+            )
+            expect(result).toEqual({
+                provisioned: false,
+                host: 'api.example.com',
+                reason: 'custom_certificate_not_uploaded',
+            })
+            expect(addSSLCertificate).not.toHaveBeenCalled()
+        })
     })
 })
