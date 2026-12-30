@@ -32,7 +32,6 @@ never treat a `fail` block as real without the run's conclusion.
 ## Decide
 
 - Cancelled, timed out, or a runner/infrastructure failure with no code error: report and stop. Do not rerun blindly.
-- The same check failed earlier with the same first real error on a different commit or a re-run of an unchanged diff: the check is flaky — open or update one ticket as below instead of fixing.
 - Failure in a test that touches the PR's own diff: fixable, continue.
 - Failure on `rewrite-v3` itself, unrelated to this PR: report which commit broke it and stop. Do not fix someone else's branch.
 - The commit already has your earlier fix attempt for the same check: stop, apply `needs-you`, name what is still failing. Keep the one fix attempt per commit rule: never a second push for the same check on the same commit.
