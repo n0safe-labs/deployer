@@ -215,6 +215,8 @@ export type InstallPreflightOptions = {
     readonly arch?: string
     readonly now?: () => Date
     readonly dnsLookup?: (host: string) => Promise<readonly string[]>
+    /** Host kernel fact when known; unset reads `/sys/module/wireguard`. */
+    readonly wireguardModule?: boolean | null
 }
 
 export type InstallPreflightInput = {
@@ -436,6 +438,9 @@ class InstallPreflightImpl implements InstallPreflightShape {
                 dataPath: this.options.productRoot,
                 now,
                 selfContainerId: this.options.env.HOSTNAME,
+                ...(this.options.wireguardModule === undefined
+                    ? {}
+                    : { wireguardModule: this.options.wireguardModule }),
             })
             const shared = runSetupPreflight(probe)
             const checks: InstallPreflightCheck[] = shared.checks.map(

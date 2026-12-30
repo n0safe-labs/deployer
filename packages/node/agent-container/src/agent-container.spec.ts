@@ -464,7 +464,8 @@ describe('NODE_AGENT_ADVERTISE_URL (what the creating process stamps on the agen
 })
 
 describe('ensureNodeAgentContainer: a healthy agent is left alone', () => {
-    const options = { image: 'agent:1' }
+    // No `/run/deployer-runtime` mount in unit tests; the door's provisioning is covered by its own suite.
+    const options = { image: 'agent:1', runtimeEnabled: false }
     /** The env a container created from this spec really has: the spec's own, not a second computation of it. */
     const createdEnv = () => nodeAgentContainerSpec(options).Env as string[]
     const original = process.env.NODE_AGENT_ADVERTISE_URL

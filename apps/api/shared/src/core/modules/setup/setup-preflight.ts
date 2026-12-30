@@ -339,6 +339,8 @@ export function setupPreflightProbeFrom(input: {
      * as strangers holding a port.
      */
     readonly selfContainerId?: string | undefined
+    /** Host kernel fact when the caller already knows it; unset reads `/sys/module/wireguard`. */
+    readonly wireguardModule?: boolean | null | undefined
 }): SetupPreflightProbe {
     const ownProject = ownComposeProject(
         input.containers,
@@ -380,6 +382,9 @@ export function setupPreflightProbeFrom(input: {
         alreadyInstalled: input.alreadyInstalled,
         now: input.now,
         ...readSetupHostFacts(input.dataPath),
+        ...(input.wireguardModule === undefined
+            ? {}
+            : { wireguardModule: input.wireguardModule }),
     }
 }
 

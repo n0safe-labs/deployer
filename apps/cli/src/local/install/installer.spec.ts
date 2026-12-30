@@ -708,6 +708,8 @@ describe('install preflight', () => {
             runner,
             platform: options.platform ?? 'linux',
             arch: options.arch ?? 'x64',
+            // The kernel module is a host fact: a CI runner may lack it, so the spec states it.
+            wireguardModule: true,
             ...(options.dnsLookup === undefined
                 ? {}
                 : { dnsLookup: options.dnsLookup }),
