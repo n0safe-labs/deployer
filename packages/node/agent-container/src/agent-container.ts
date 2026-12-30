@@ -44,7 +44,7 @@ export const NODE_AGENT_RUNTIME_VOLUME = 'deployer-node-runtime'
 export const NODE_AGENT_RUNTIME_DIR = '/run/deployer-runtime'
 /** The workload runtime door inside its dedicated volume. */
 export const NODE_AGENT_RUNTIME_SOCKET_PATH = `${NODE_AGENT_RUNTIME_DIR}/runtime.sock`
-/** The explicit switch: only `true` / `1` enables the workload runtime door; unset/typo stays off. */
+/** The switch: the workload runtime door is on by default; only `false` / `0` disables it. */
 export const NODE_AGENT_RUNTIME_ENABLED_ENV = 'NODE_AGENT_RUNTIME_ENABLED'
 /** The socket path the agent's runtime transport binds. */
 export const NODE_AGENT_RUNTIME_SOCKET_ENV = 'NODE_AGENT_RUNTIME_SOCKET'
@@ -321,7 +321,7 @@ export type NodeAgentContainerOptions = {
     dockerSocket?: string
     /** Where the agent keeps its store. Defaults to `/var/lib/deployer/node-agent`. */
     dataDir?: string
-    /** Whether the workload runtime door is enabled. Explicit: defaults to off. */
+    /** Whether the workload runtime door is enabled. Defaults to on; pass `false` to opt out. */
     runtimeEnabled?: boolean
     /** Where the runtime door binds inside its dedicated volume. Defaults to `/run/deployer-runtime/runtime.sock`. */
     runtimeSocketPath?: string
@@ -388,7 +388,7 @@ export type NodeAgentContainerOptions = {
 export function nodeAgentContainerEnv(options: {
     advertiseUrl?: string | null
     dataDir?: string
-    /** Explicit workload runtime door switch. Absent or any value other than boolean true keeps the door off. */
+    /** Workload runtime door switch. Defaults to on; an explicit `false` (or a non-boolean) keeps the door off. */
     runtimeEnabled?: boolean
     /** Runtime socket path inside the dedicated volume. */
     runtimeSocketPath?: string
@@ -445,9 +445,9 @@ export function nodeAgentContainerEnv(options: {
         `NODE_AGENT_DATA_DIR=${options.dataDir ?? NODE_AGENT_DATA_DIR}`,
         `NODE_AGENT_SOCKET=${options.socketPath ?? NODE_AGENT_SOCKET_PATH}`,
         `NODE_AGENT_ADMIN_SOCKET=${options.adminSocketPath ?? NODE_AGENT_ADMIN_SOCKET_PATH}`,
-        // The workload runtime door is explicitly off unless the deployment enables it. Emitting both the switch and
-        // socket path makes a stale container visibly differ and keeps the default fail-closed.
-        `${NODE_AGENT_RUNTIME_ENABLED_ENV}=${options.runtimeEnabled === true ? 'true' : 'false'}`,
+        // The workload runtime door is on by default; only an explicit `false` opts out. Emitting both the switch and
+        // socket path makes a stale container visibly differ from the desired default.
+        `${NODE_AGENT_RUNTIME_ENABLED_ENV}=${options.runtimeEnabled === undefined || options.runtimeEnabled === true ? 'true' : 'false'}`,
         `${NODE_AGENT_RUNTIME_SOCKET_ENV}=${options.runtimeSocketPath ?? NODE_AGENT_RUNTIME_SOCKET_PATH}`,
         // The socket's owner is the tier's user, not the agent's: a socket only root can open is a door the services
         // cannot reach, and one only the agent can open is the same file with the wrong trust boundary.
@@ -711,9 +711,9 @@ function prepareAgentVolumes(options: NodeAgentContainerOptions): void {
     try {
         chownTree(NODE_AGENT_RUNTIME_DIR, uid, gid)
     } catch (error) {
-        // The runtime door is explicitly enabled: a missing volume or an ownership failure must refuse, not produce a
+        // The runtime door is enabled by default: a missing volume or an ownership failure must refuse, not produce a
         // silent unreachable door.
-        if (options.runtimeEnabled === true) {
+        if (options.runtimeEnabled !== false) {
             throw new NodeAgentRuntimeProvisioningError(
                 `The runtime door is enabled but its volume directory ${NODE_AGENT_RUNTIME_DIR} could not be provisioned: ${error instanceof Error ? error.message : String(error)}`
             )

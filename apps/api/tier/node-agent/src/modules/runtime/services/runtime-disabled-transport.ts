@@ -22,12 +22,12 @@ function socketPathFromEnv(): string {
 /**
  * The workload runtime door, disabled.
  *
- * The door is disabled by default (`NODE_AGENT_RUNTIME_ENABLED` unset or not
- * `true`/`1`): enabling it is a deployment decision stated explicitly, never
- * inherited from a typo. This stand-in keeps the `UnixTransport` token
- * resolvable whatever the deployment chose, and its lifecycle members are
- * no-ops so Nest boot — `serviceLifecycle(UnixTransport)` included — proceeds
- * without binding any socket. Remove or replace it when enabling changes.
+ * The door is enabled by default; only an explicit
+ * `NODE_AGENT_RUNTIME_ENABLED=false`/`0` (or an unknown value) disables it.
+ * This stand-in keeps the `UnixTransport` token resolvable whatever the
+ * deployment chose, and its lifecycle members are no-ops so Nest boot —
+ * `serviceLifecycle(UnixTransport)` included — proceeds without binding any
+ * socket.
  */
 export class DisabledRuntimeTransport implements UnixTransportShape {
     constructor(readonly socketPath: string = socketPathFromEnv()) {}

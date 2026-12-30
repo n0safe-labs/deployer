@@ -58,12 +58,13 @@ function makeInput(): RuntimeExecutionInput {
 }
 
 function serviceWith(values: Record<string, string>) {
+    const env = { NODE_AGENT_RUNTIME_ENABLED: 'false', ...values }
     return provideTo(
         new KubernetesRuntimeRunner.live(),
         (effect) =>
             effect.pipe(
                 Effect.provideService(RunnerEnvPort, {
-                    get: (key: string) => values[key],
+                    get: (key: string) => env[key],
                 } as never)
             ) as Effect.Effect<unknown>
     )

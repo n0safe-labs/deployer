@@ -212,11 +212,11 @@ function stringOrUndefined(value: unknown): string | undefined {
     return undefined
 }
 
-function truthySwitch(value: unknown): boolean {
-    if (value === true) return true
+function enabledByDefault(value: unknown): boolean {
+    if (value === true || value === undefined || value === null) return true
     if (typeof value !== 'string') return false
     const normalized = value.trim().toLowerCase()
-    return normalized === 'true' || normalized === '1'
+    return normalized === '' || normalized === 'true' || normalized === '1'
 }
 
 function resolveRuntimeDoorOwnership(env: EnvService) {
@@ -230,8 +230,8 @@ function resolveRuntimeDoorOwnership(env: EnvService) {
 }
 
 /**
- * Resolve and validate the explicit workload runtime door config. Only `NODE_AGENT_RUNTIME_ENABLED=true|1` enables
- * it; every other value (including typos) stays off. When enabled:
+ * Resolve and validate the workload runtime door config. The door is enabled by default; only an explicit
+ * `NODE_AGENT_RUNTIME_ENABLED=false|0` (or unknown value) disables it. When enabled:
  *  - the socket must be inside the dedicated runtime directory, never the node/admin socket or a host path;
  *  - the volume must be a safe named volume, never the agent run/admin/data volumes or the local DB volume;
  *  - socket owner UID/GID values, when configured, must be non-negative integer ids.
@@ -239,7 +239,7 @@ function resolveRuntimeDoorOwnership(env: EnvService) {
 export function resolveWorkloadRuntimeProvisioning(
     env: EnvService
 ): WorkloadRuntimeProvisioning {
-    if (!truthySwitch(envValue(env, 'NODE_AGENT_RUNTIME_ENABLED'))) {
+    if (!enabledByDefault(envValue(env, 'NODE_AGENT_RUNTIME_ENABLED'))) {
         return { enabled: false }
     }
 

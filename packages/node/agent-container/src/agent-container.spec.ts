@@ -189,9 +189,9 @@ it("owns the socket as the tier's user, so its services can open the door", () =
 })
 
 describe('workload runtime door provisioning', () => {
-    it('keeps the door explicitly disabled by default and names the dedicated socket', () => {
+    it('enables the door by default and names the dedicated socket', () => {
         const env = nodeAgentContainerEnv({})
-        expect(env).toContain('NODE_AGENT_RUNTIME_ENABLED=false')
+        expect(env).toContain('NODE_AGENT_RUNTIME_ENABLED=true')
         expect(env).toContain(
             `NODE_AGENT_RUNTIME_SOCKET=${NODE_AGENT_RUNTIME_SOCKET_PATH}`
         )
@@ -200,7 +200,7 @@ describe('workload runtime door provisioning', () => {
         )
     })
 
-    it('enables the door only from an explicit true boolean and allows a dedicated socket/volume', () => {
+    it('opts out only from an explicit false boolean and allows a dedicated socket/volume', () => {
         const env = nodeAgentContainerEnv({
             runtimeEnabled: true,
             runtimeSocketPath: '/run/deployer-runtime/door.sock',
@@ -210,7 +210,10 @@ describe('workload runtime door provisioning', () => {
         expect(env).toContain(
             'NODE_AGENT_RUNTIME_SOCKET=/run/deployer-runtime/door.sock'
         )
-        // A string is not the explicit boolean option.
+        expect(nodeAgentContainerEnv({ runtimeEnabled: false })).toContain(
+            'NODE_AGENT_RUNTIME_ENABLED=false'
+        )
+        // A string is not the boolean option.
         expect(
             nodeAgentContainerEnv({
                 runtimeEnabled: 'true' as unknown as boolean,

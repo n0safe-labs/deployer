@@ -246,7 +246,9 @@ describe('ComposeRuntimeRunner runtime door + hardening', () => {
     it('filters DEPLOYER_RUNTIME_* from pod mode env when the door is disabled', async () => {
         const { docker } = makeDocker()
         const { realizer, parsedModels } = makeRealizer()
-        const service = makeService(docker, realizer, {})
+        const service = makeService(docker, realizer, {
+            NODE_AGENT_RUNTIME_ENABLED: 'false',
+        })
         await run(
             service.executeRuntime({
                 ...input,

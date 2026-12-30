@@ -22,24 +22,47 @@ function envOf(values: Record<string, string | undefined>): EnvService {
 }
 
 describe('workload runtime door provisioning', () => {
-    it('is disabled by default and keeps runtime env filtered', () => {
+    it('is enabled by default with the default runtime socket and volume', () => {
         const provisioning = resolveWorkloadRuntimeProvisioning(envOf({}))
-        expect(provisioning).toEqual({ enabled: false })
+        expect(provisioning).toMatchObject({
+            enabled: true,
+            socketPath: '/run/deployer-runtime/runtime.sock',
+            volumeName: 'deployer-node-runtime',
+        })
         expect(
             workloadRuntimeEnvironment(provisioning, {
                 NODE_ENV: 'production',
-                DEPLOYER_RUNTIME_TOKEN: 'secret',
                 DEPLOYER_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
-                DEPLOYER_PLATFORM: 'x',
             })
-        ).toEqual({ NODE_ENV: 'production' })
-        expect(
-            workloadRuntimeEnvEntries(provisioning, [
-                'NODE_ENV=production',
-                'DEPLOYER_RUNTIME_TOKEN=secret',
-                'DEPLOYER_RUNTIME_SOCKET=/run/deployer-runtime/runtime.sock',
-            ])
-        ).toEqual(['NODE_ENV=production'])
+        ).toEqual({
+            NODE_ENV: 'production',
+            DEPLOYER_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+        })
+    })
+
+    it('is disabled only by an explicit false/0 and filters runtime env', () => {
+        for (const value of ['false', '0']) {
+            const provisioning = resolveWorkloadRuntimeProvisioning(
+                envOf({ NODE_AGENT_RUNTIME_ENABLED: value })
+            )
+            expect(provisioning).toEqual({ enabled: false })
+            expect(
+                workloadRuntimeEnvironment(provisioning, {
+                    NODE_ENV: 'production',
+                    DEPLOYER_RUNTIME_TOKEN: 'secret',
+                    DEPLOYER_RUNTIME_SOCKET:
+                        '/run/deployer-runtime/runtime.sock',
+                    DEPLOYER_PLATFORM: 'x',
+                })
+            ).toEqual({ NODE_ENV: 'production' })
+            expect(
+                workloadRuntimeEnvEntries(provisioning, [
+                    'NODE_ENV=production',
+                    'DEPLOYER_RUNTIME_TOKEN=secret',
+                    'DEPLOYER_RUNTIME_SOCKET=/run/deployer-runtime/runtime.sock',
+                ])
+            ).toEqual(['NODE_ENV=production'])
+        }
     })
 
     it('enables with non-root 1001:1001 ownership and token path defaults', () => {

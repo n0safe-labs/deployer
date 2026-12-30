@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
 import type { NodeDoorClient } from '@deployer/mesh-client'
@@ -147,6 +147,14 @@ function harness(
 }
 
 describe('AgentRollout', () => {
+    // The rollout's container spec now enables the runtime door; these specs have no `/run/deployer-runtime` mount.
+    beforeEach(() => {
+        vi.stubEnv('NODE_AGENT_RUNTIME_ENABLED', 'false')
+    })
+    afterEach(() => {
+        vi.unstubAllEnvs()
+    })
+
     it('drains, replaces this node then publishes the new build', async () => {
         const { rollout, state, labelCalls } = harness()
 

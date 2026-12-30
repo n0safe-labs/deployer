@@ -144,6 +144,7 @@ export async function bootAgent(
         'MESH_DNS_PORT',
         'MESH_SWARM_CIDR',
         'NODE_AGENT_DRAIN_TIMEOUT_MS',
+        'NODE_AGENT_RUNTIME_SOCKET',
     ]) {
         Reflect.deleteProperty(process.env, name)
     }
@@ -156,6 +157,8 @@ export async function bootAgent(
             MESH_DOORS_INTERVAL_MS: '100',
             // A spec that leaves a call open must not pay the production drain deadline at teardown.
             NODE_AGENT_DRAIN_TIMEOUT_MS: '200',
+            // The runtime door binds `/run/deployer-runtime/runtime.sock`, which a test host does not mount.
+            NODE_AGENT_RUNTIME_ENABLED: 'false',
         },
         options.env ?? {}
     )
