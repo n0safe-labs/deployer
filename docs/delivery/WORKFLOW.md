@@ -65,8 +65,8 @@ These are the only edges. Anything else is drift — the daily audit names it, n
 
 | Actor | May | May not |
 | --- | --- | --- |
-| **Human** | write RFDs and ADRs; apply `rfd`, `spec-ready` and `auto-merge`; clear `blocked` and `needs-you`; edit scope when the decision changes it; review PRs; merge | move tickets through the bot's edges by hand; hand-edit epic progress |
-| **Bot** (Orca automations) | apply every label except `rfd`, `spec-ready` and `auto-merge`; create worktrees and branches; dispatch workers; post review comments; merge only when `auto-merge` is present and the merge gate's seven conditions hold; write the epic progress line | apply `rfd`, `spec-ready` or `auto-merge`; invent scope; edit an RFD; merge outside the gate |
+| **Human** | write RFDs and ADRs; apply `rfd`, `spec-ready` and `auto-merge`; clear `blocked` and `needs-you`, in GitHub or by answering the bot in chat; edit scope when the decision changes it; review PRs; merge | move tickets through the bot's edges by hand; hand-edit epic progress |
+| **Bot** (chat and automations) | apply every label except `rfd`, `spec-ready` and `auto-merge`; create worktrees and branches; dispatch workers on a chat request as well as on `spec-ready`; clear `needs-you`/`blocked` only on the owner's explicit chat answer, quoting it; post review comments; merge only when `auto-merge` is present or the owner asked in chat, and the merge gate's seven conditions hold; write the epic progress line | apply `rfd`, `spec-ready` or `auto-merge`; invent scope; edit an RFD; merge outside the gate |
 | **Worker** (one ticket) | read its ticket and RFD; write only inside its own worktree; run commands; commit and push its own branch; open one PR | apply or remove labels; edit issues; close or reopen; approve; merge; change PR state after opening it; write outside its worktree; push to a base branch; force-push without `--force-with-lease` |
 
 A worker that cannot finish inside its ticket stops and reports. It does not widen scope, touch the main checkout, or
