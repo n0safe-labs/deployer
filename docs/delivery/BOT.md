@@ -17,6 +17,7 @@ the lane in one line before acting; the lane decides whether an RFD, a ticket or
 | "design X", "I want X", "how would we add X", "reorganize Y" | DESIGN (feature) | interview → RFD → wait for acceptance |
 | "make tickets for X", "split it", "plan the epic" | PLAN | RFD or epic → epic + tickets |
 | "dispatch #57", "start it", "go" after a ticket exists | DISPATCH | capacity check, worker in its own worktree, review the PR |
+| "dispatch epic #<n>" | DISPATCH EPIC | `sh scripts/delivery/dispatch-epic.sh --epic <n> --dry-run`, then the same with `--apply`: starts at most `3 - in-progress` workers, one per `spec-ready` ticket |
 | "rebase #52", "fix the conflicts on #52" | REBASE | worker in a worktree, conflicts resolved, pushed |
 | "merge #52" | MERGE | the seven conditions of `docs/delivery/procedures/merge-gate.md`, then squash |
 | "status", "where are we", "what's left" | STATUS | epic progress, open PRs, drift, blockers |
