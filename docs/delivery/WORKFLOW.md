@@ -122,6 +122,12 @@ active worker per ticket, and a path that finds the state already correct does n
 4. Every line evidenced → `verified`. Any gap → `needs-you` naming the missing line and what was observed.
 5. Post-merge gaps do not reopen the fix-round cycle; the cycle ended at merge.
 6. **A merged PR is not a done ticket.** Only `verified` counts as done.
+7. `verified` is re-checked weekly: `.github/workflows/reverify-tickets.yml` (Mondays, and on `workflow_dispatch`)
+   runs `scripts/delivery/reverify-tickets.sh`, which re-executes the Verification commands of each `verified` ticket
+   not updated in 30+ days, at most 5 per run. All pass → one comment `re-verified <date>`, the label stays. A command
+   fails → `needs-you` plus one comment naming that command and its first error line. No `Verification commands` →
+   `skipped: no commands`. `scripts/delivery/reverify-tickets.sh --dry-run` lists the candidates and starts nothing;
+   `--limit <k>` changes the cap. This re-checks the commands only, not the acceptance evidence.
 
 ## 7. Epic progress
 
