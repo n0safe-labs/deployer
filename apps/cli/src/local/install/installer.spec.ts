@@ -808,7 +808,14 @@ describe('install preflight', () => {
             forced.checks.find((check) => check.id === 'already-installed')
                 ?.outcome
         ).toBe('ok')
-        expect(forced.ready).toBe(true)
+        // The host-fact rows read the runner's real disk/memory/kernel;
+        // --force only lifts the installed refusal, so ready follows them.
+        const hostFactsFailed = forced.checks.some(
+            (check) =>
+                ['disk', 'memory', 'wireguard'].includes(check.id) &&
+                check.outcome === 'failed'
+        )
+        expect(forced.ready).toBe(!hostFactsFailed)
     })
 
     it('reports a stranger holding port 80 through the shared ports check', async () => {
