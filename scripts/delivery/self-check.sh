@@ -87,10 +87,11 @@ for file in docs/delivery/automations/*.md; do
     grep -q "\`$name\`" docs/delivery/WORKFLOW.md && ok || bad "automation '$name' is not in WORKFLOW §4"
     # Events that follow one pull request are refused repo-wide; they belong in
     # docs/delivery/procedures/pr-watch.md, armed per PR.
-    if printf '%s' "$trigger" | grep -qE 'github\.(pr_conflicted|pr_closed|review|review_comment|comment|pr_pushed)( |$)'; then
+    # Verified against the running Orca: these four refuse a repo-wide rule.
+    if printf '%s' "$trigger" | grep -qE 'github\.(pr_conflicted|ci_passed|ci_finished|workflow_finished)( |$)'; then
         case $trigger in
             *subject=*) ok ;;
-            *) bad "$file: '$trigger' needs subject=<owner/repo#n>; use the per-PR watch instead" ;;
+            *) bad "$file: '$trigger' needs subject=<owner/repo#n> or run=<link>; use the per-PR watch instead" ;;
         esac
     fi
 done

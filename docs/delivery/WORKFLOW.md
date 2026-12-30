@@ -74,11 +74,12 @@ fix another worktree.
 
 ## 4. Dispatch
 
-Six automations, each one file in `docs/delivery/automations/`. `scripts/delivery/wire-automations.sh` creates or
+Seven automations, each one file in `docs/delivery/automations/`. `scripts/delivery/wire-automations.sh` creates or
 updates them by name, so the prompt text lives in this repo and never only in Orca state.
 
 | GitHub event | Automation | Effect |
 | --- | --- | --- |
+| issue comment | `deployer: issue comments` | only issues, only the owner's comment, only under `needs-you` or `blocked`: quote the answer, clear the overlay, dispatch if the ticket is complete, otherwise say what happens next. PR comments belong to the per-PR watch. |
 | issue opened | `deployer: issue triage` | intake gate: form complete and the RFD exists on `rewrite-v3`; missing fields → one comment + `needs-you`. A bug report without a reproduction gets the four questions. No label changes beyond `ticket` on an obvious ticket. |
 | `spec-ready` applied | `deployer: spec dispatch` | epic → one sub-issue per ticket-plan line, each `ticket`, never `spec-ready`. Ticket → capacity check (3 active per epic), one worker in a new top-level worktree on `ticket/<n>-<slug>`, `in-progress`, receipt comment. Then the run **waits for the worker, reviews the PR itself and arms the per-PR watch** (§9). |
 | `pr_ready`, `review_requested` | `deployer: PR review` | round counting against `Round N of 2`; findings → `needs-work`, clean → `needs-review`, round 3 → `needs-you`; `ux` / `dx` / `reorg` gate checklists are blocking. |
@@ -89,9 +90,10 @@ updates them by name, so the prompt text lives in this repo and never only in Or
 Two things are procedures rather than automations, because Orca refuses to watch them repo-wide:
 
 - **`docs/delivery/procedures/pr-watch.md`** — armed per pull request by `spec dispatch` and re-armed by every babysitter run.
-  `pr_conflicted`, `pr_closed`, `review`, `review_comment` and `comment` can only be watched with `subject=<owner/repo#n>`,
-  so a repository-wide rule is impossible. The watch is the only actor that sees a conflict or a review comment on a
-  worker's PR.
+  `pr_conflicted` and `ci_passed` are per-pull-request events: Orca refuses them without `subject=<owner/repo#n>`, and
+  `ci_finished` / `workflow_finished` need a specific PR or run. So the watch is the only actor that sees a conflict or a
+  green-CI transition on a worker's PR. (`comment`, `review`, `review_comment`, `pr_closed` and `pr_pushed` do work
+  repo-wide — `deployer: issue comments` uses that, and deliberately ignores PRs so these two never both answer.)
 - **`docs/delivery/procedures/merge-gate.md`** — the seven conditions, run by that watch when `auto-merge` is present, or by the bot when
   the owner says "merge #n". `ci_passed` is also per-PR only, which is why the merge decision rides on the watch instead of
   an event.
