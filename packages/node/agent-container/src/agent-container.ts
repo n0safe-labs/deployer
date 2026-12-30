@@ -440,6 +440,8 @@ export function nodeAgentContainerEnv(options: {
         options.advertiseUrl === undefined
             ? defaultAdvertiseUrl()
             : options.advertiseUrl
+    // Non-boolean callers (a string from a parsed manifest) must keep the door off, so the value is narrowed at runtime.
+    const runtimeEnabled: unknown = options.runtimeEnabled
     return [
         `NODE_ENV=${options.nodeEnv ?? process.env.NODE_ENV ?? 'development'}`,
         `NODE_AGENT_DATA_DIR=${options.dataDir ?? NODE_AGENT_DATA_DIR}`,
@@ -447,7 +449,7 @@ export function nodeAgentContainerEnv(options: {
         `NODE_AGENT_ADMIN_SOCKET=${options.adminSocketPath ?? NODE_AGENT_ADMIN_SOCKET_PATH}`,
         // The workload runtime door is on by default; only an explicit `false` opts out. Emitting both the switch and
         // socket path makes a stale container visibly differ from the desired default.
-        `${NODE_AGENT_RUNTIME_ENABLED_ENV}=${String((options.runtimeEnabled as unknown) === undefined || options.runtimeEnabled === true)}`,
+        `${NODE_AGENT_RUNTIME_ENABLED_ENV}=${String(runtimeEnabled === undefined || runtimeEnabled === true)}`,
         `${NODE_AGENT_RUNTIME_SOCKET_ENV}=${options.runtimeSocketPath ?? NODE_AGENT_RUNTIME_SOCKET_PATH}`,
         // The socket's owner is the tier's user, not the agent's: a socket only root can open is a door the services
         // cannot reach, and one only the agent can open is the same file with the wrong trust boundary.
