@@ -122,6 +122,10 @@ active worker per ticket, and a path that finds the state already correct does n
 4. Every line evidenced → `verified`. Any gap → `needs-you` naming the missing line and what was observed.
 5. Post-merge gaps do not reopen the fix-round cycle; the cycle ended at merge.
 6. **A merged PR is not a done ticket.** Only `verified` counts as done.
+7. **Proof runs.** The ticket's `Proof` commands (`PROOF.md`) are re-run on the merged commit; `Proof: not run` without a
+   `static only: <why>` is a gap. `ux` proof includes the dashboard e2e/component suite and no axe violation.
+8. **Freshness is checked by an independent pass.** `FRESHNESS.md`: spec drift, `verified` tickets whose proof no longer
+   reproduces, PRs whose surface label contradicts their paths, and lane mismatches — reported, never repaired.
 
 ## 7. Epic progress
 

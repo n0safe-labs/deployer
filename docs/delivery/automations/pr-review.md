@@ -29,6 +29,13 @@ Gate checklists (`docs/delivery/WORKFLOW.md` §8) apply when the PR has the labe
 
 A missing gate item is blocking, not a nit.
 
+## Proof
+
+The PR must carry a `Proof:` block, copied from what the worker actually ran, with the first line of real output, or
+`Proof: not run — <why>`. No block, or a `not run` on a ticket whose surface can be exercised: blocking. A claimed output
+that does not match the command's documented shape is blocking. `ux` proof names the e2e/component command and any axe
+result; `dx` proof runs the command and its failure path.
+
 ## Outcome
 
 Count earlier comments of yours containing `Round N of 2` on this PR. This round is N+1.

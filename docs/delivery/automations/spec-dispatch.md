@@ -21,7 +21,7 @@ Stop silently (no comment, no label) unless ALL hold:
 
 The body must contain these headings, filled, in the order of `docs/delivery/templates/ticket.md`:
 `Parent epic`, `RFD path`, `RFD version`, `Context (why now)`, `Scope`, `Acceptance criteria`, `Verification commands`,
-`Surface`, `Out of scope`. Epics use `docs/delivery/templates/epic.md` instead.
+`Surface`, `Proof`, `Out of scope`. Epics use `docs/delivery/templates/epic.md` instead.
 
 Reject with one comment and `needs-you` — nothing else — when a heading is missing or empty, the acceptance list is not
 numbered, the verification block is not commands, or the RFD is missing.
@@ -39,7 +39,7 @@ does not carry it yet.
 ## Epic path
 
 1. For each line of `Ticket plan`, create one ticket issue with `docs/delivery/templates/ticket.md`, `--label ticket`, the
-   epic's RFD path and version copied verbatim, numbered acceptance, and verification commands from the RFD.
+   epic's RFD path and version copied verbatim, numbered acceptance, verification commands and proof from the RFD.
 2. Link each child:
 
        child=$(gh api repos/n0safe-labs/deployer/issues/<child> --jq .id)
