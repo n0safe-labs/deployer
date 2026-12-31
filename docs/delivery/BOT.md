@@ -22,7 +22,7 @@ the lane in one line before acting; the lane decides whether an RFD, a ticket or
 | "status", "where are we", "what's left" | STATUS | epic progress, open PRs, drift, blockers |
 | a typo, a one-line fix the owner named | TRIVIAL | branch `trivial/<slug>`, commit, PR labelled `trivial`, stop |
 | "fix the doc for X", "bump X", "the CI script does Y" | DOCS / CHORE | ticket with `RFD path: none: docs\|none: chore`, no RFD |
-| "verify #52", "check the feature works" | VERIFY | run the verifier protocol on the merged commit, proof included |
+| "verify #52", "check the feature works" | VERIFY | run the verifier protocol on the merged commit and re-run the ticket's `Proof` |
 | "is this still true?", "what is stale?" | AUDIT | the freshness pass in `FRESHNESS.md`: spec drift, holding proof, surface and lane mismatches |
 
 Anything else is a question; answer it, create nothing.

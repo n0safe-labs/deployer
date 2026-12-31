@@ -43,5 +43,6 @@ The gates from `WORKFLOW.md` §8 stay. Proof adds a requirement, never removes o
 ## The rule that keeps it honest
 
 A proof that was not run is `Proof: not run`, and it blocks `verified`. A proof that passes only after a retry, with a
-flake, is recorded with the attempt count. A `verified` ticket whose proof fails at the next audit becomes `needs-you`, not
+flake, is recorded with the attempt count. When a `verified` ticket's proof fails at the next audit, the audit reports
+`drifted: <command> failed: <first error line>` and never labels; a human or chat turn applies `needs-you`, not
 `needs-work` — the fix-round cycle ends at merge.

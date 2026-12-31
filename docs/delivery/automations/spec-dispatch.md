@@ -26,6 +26,9 @@ The body must contain these headings, filled, in the order of `docs/delivery/tem
 Reject with one comment and `needs-you` — nothing else — when a heading is missing or empty, the acceptance list is not
 numbered, the verification block is not commands, or the RFD is missing.
 
+Grandfather: a ticket created before 2026-12-31 without a `Proof` heading is accepted; its proof defaults to its
+`Verification commands`. Only tickets created on or after 2026-12-31 must carry a filled `Proof`.
+
 Lanes (`docs/delivery/LANES.md`): `RFD path: none: chore` or `none: docs` means there is no RFD to check — skip the file
 test and the status/version check, accept `RFD version: n/a`, and say in the receipt comment that this ticket ran without
 one. Anything else needs the real file:

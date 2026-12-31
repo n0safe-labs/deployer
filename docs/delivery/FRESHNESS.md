@@ -1,7 +1,7 @@
 # Freshness and challenge — the workflow questions its own work
 
-Nothing stays true because it was true once. Once a day the audit asks four questions the rest of the loop cannot ask
-itself, and reports; it never repairs.
+Nothing stays true because it was true once. The daily audit asks four questions the rest of the loop cannot ask itself,
+and reports; it never repairs.
 
 ## 1. Is the spec still the spec?
 
@@ -12,7 +12,8 @@ is stale: report `#<n> stale: RFD moved (<old> → <new>)`. Lane tickets (`RFD p
 
 Every `verified` ticket older than 30 days gets its `### Proof` and `Verification commands` re-run on a fresh checkout of
 `rewrite-v3` — one at a time, capped, read-only. The report says `#<n> holds` or `#<n> drifted: <command> failed: <first
-error line>`. A drifted ticket is not retried or fixed by the audit; the owner decides (another ticket, or `needs-you`).
+error line>`. A drifted ticket is not retried, fixed or labelled by the audit; it only reports the drift. A human or a
+chat turn then applies `needs-you` (never `needs-work` — the fix-round cycle ended at merge).
 
 ## 3. Is the task touching what it says it touches?
 
@@ -25,15 +26,21 @@ For every open ticket whose label matches no surface, say so; the bot should hav
 
 ## 4. Which lane did we pick, and was it right?
 
-For every open ticket without an RFD (`RFD path: none: …`) whose diff (once merged) touches non-docs, non-script code, the
-lane was wrong: report `#<n> re-lane: chore ticket touched <path>`. A ticket with an RFD that changed no behaviour and
-moved no module is the opposite: `#<n> over-laned: RFD for a chore`.
+Only tickets with a merged PR (state `verified`, or closed with a merged PR) whose `gh pr view <n> --json files` list is
+readable are checked — an open ticket has no merged diff and nothing to compare.
+
+- A ticket with `RFD path: none: chore|docs` whose merged PR touched any path outside docs (`docs/`, `*.md`, docs config)
+  and scripts (`scripts/`, `*.sh`): report `#<n> re-lane: chore ticket touched <path>`.
+- A ticket with a real `RFD path` whose merged PR touched docs only (every path under `docs/`, `*.md` or docs config):
+  report `#<n> over-laned: RFD for a docs-only change`.
+
+Both are path rules over the merged file list, not judgements about behaviour.
 
 ## The report
 
 One comment on the owner's chat, not on each issue (that is notification spam). Nothing drifted says `nothing drifted`;
 each finding is one line with the ticket or PR, the fact, and the one decision it needs. The audit never applies, removes
-or edits a label, never re-runs a worker, and never closes anything.
+or edits a label (including `needs-you`), never re-runs a worker, and never closes anything.
 
 ## Why the audit questions the loop instead of the loop questioning itself
 
