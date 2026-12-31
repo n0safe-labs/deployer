@@ -48,8 +48,6 @@ describe('node-agent service boot e2e', () => {
         process.env.NODE_AGENT_DATA_DIR = mkdtempSync(
             join(tmpdir(), 'node-agent-boot-')
         )
-        // The runtime door binds `/run/deployer-runtime/runtime.sock`, absent on a test host.
-        process.env.NODE_AGENT_RUNTIME_ENABLED = 'false'
         const { NodeAgentServiceModule } = await import('@/app.module')
         const { MeshTransportService } =
             await import('@/transport/mesh-transport.service')

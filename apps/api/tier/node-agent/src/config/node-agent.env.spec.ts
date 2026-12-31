@@ -81,23 +81,18 @@ describe('resolveAdvertisedAddress', () => {
 })
 
 describe('workload runtime door env (F01.2)', () => {
-    it('is enabled by default and disabled only by an explicit false/0', () => {
-        expect(runtimeEnabled({})).toBe(true)
-        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: undefined })).toBe(
-            true
+    it('is disabled by default and accepts only an explicit true/1', () => {
+        expect(runtimeEnabled({})).toBe(false)
+        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: 'false' })).toBe(
+            false
         )
-        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: '' })).toBe(true)
+        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: 'yes' })).toBe(
+            false
+        )
         expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: 'true' })).toBe(
             true
         )
         expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: '1' })).toBe(true)
-        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: 'false' })).toBe(
-            false
-        )
-        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: '0' })).toBe(false)
-        expect(runtimeEnabled({ NODE_AGENT_RUNTIME_ENABLED: 'yes' })).toBe(
-            false
-        )
     })
 
     it('defaults to the dedicated runtime socket and validates a deployment override', () => {

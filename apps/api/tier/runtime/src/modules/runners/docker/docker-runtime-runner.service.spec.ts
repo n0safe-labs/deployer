@@ -62,8 +62,7 @@ describe('DockerRuntimeRunner', () => {
     }
 
     beforeEach(() => {
-        // The workload runtime door is on by default; these specs test the door-off baseline.
-        runnerEnv = { NODE_AGENT_RUNTIME_ENABLED: 'false' }
+        runnerEnv = {}
         egress = {
             plan: vi.fn(() =>
                 Effect.succeed({
@@ -485,8 +484,7 @@ describe('DockerRuntimeRunner', () => {
         )
     })
 
-    it('disables the workload runtime door only when explicitly false: no runtime volume and no runtime token/socket env', async () => {
-        runnerEnv = { NODE_AGENT_RUNTIME_ENABLED: 'false' }
+    it('keeps the workload runtime door off by default: no runtime volume and no runtime token/socket env', async () => {
         await run(
             service.executeRuntime({
                 deployment: {
@@ -708,7 +706,6 @@ describe('DockerRuntimeRunner', () => {
     })
 
     it('drops the trusted token mount and token env while the runtime door is disabled', async () => {
-        runnerEnv = { NODE_AGENT_RUNTIME_ENABLED: 'false' }
         const tokenSource =
             '/var/lib/deployer/runtime-tokens/deployment-runtime-1/service-runtime-1'
         await run(

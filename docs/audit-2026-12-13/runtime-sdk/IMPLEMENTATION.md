@@ -3,12 +3,14 @@
 > **Date:** 2026-12-13. **Scope:** the first working slice of the Runtime API:
 > contract, NestJS Unix transport, TypeScript SDK, and an SDK-less example.
 >
-> This is the reusable foundation the app door mounts. It is now wired into
-> the node agent (`RuntimeTransportModule`, enabled by default), with
-> deploy-time workload token minting, token-file + socket volume/env injection
-> into workloads and the node-local credential verifier in place. See
-> [06-security-and-tenancy](./06-security-and-tenancy.md) for the remaining P0
-> status.
+> This is the reusable foundation the app door mounts. The app door is wired
+> into the node agent (`RuntimeTransportModule`) and remains **opt-in**
+> (`NODE_AGENT_RUNTIME_ENABLED=true`): the five P0 security findings in
+> [06-security-and-tenancy](./06-security-and-tenancy.md) still say no-go for
+> the app socket (P0-3, P0-4, P0-5 remain open), so the door is not enabled by
+> default. The workload-token verifier checks HS256 against the platform secret
+> ring and the node-local credential projection synced over the admin socket
+> (the retired registry-file verifier is gone).
 
 ## What was built
 
@@ -110,9 +112,9 @@ Repo guards passing: `check:contract-errors` (1,587 procedures),
 
 ## Integration milestone (same day, after the foundation slice)
 
-The app door is wired into the node agent, **enabled by default** (opt out with
-`NODE_AGENT_RUNTIME_ENABLED=false`), and the bounded door-security fixes that
-must precede any exposure are in:
+The app door is wired into the node agent, **disabled by default** (explicit
+opt-in with `NODE_AGENT_RUNTIME_ENABLED=true`), and the bounded door-security
+fixes that must precede any exposure are in:
 
 - **P0-1 (bounded):** `node.state`/`node.settings`/`roster.setting` removed from
   the service-door allowlist; new redacted `node.statePublic`
@@ -129,8 +131,9 @@ must precede any exposure are in:
   discovery-scope enforcement, and a workload-token verifier that checks the
   HS256 signature against the node's platform secret ring and the
   credential against the node-local projection synced from the runtime over
-  the admin socket (retired registry-file verifier). Enabled by default; only
-  `NODE_AGENT_RUNTIME_ENABLED=false` swaps in the no-op disabled transport.
+  the admin socket (retired registry-file verifier). Opt-in: enable with
+  `NODE_AGENT_RUNTIME_ENABLED=true`; otherwise a no-op disabled transport
+  binds nothing.
 - **Example:** `apps/examples/nest-runtime` demonstrates the same binding in
   a standalone Nest app (7 e2e tests against the real SDK).
 
@@ -153,7 +156,9 @@ remain open, as do the remaining domain contracts
 - **Domain features beyond identity/discovery.** Config, flags, logs,
   metrics, jobs, schedules, processes and storage are contract/catalogue
   items, not implemented procedures yet.
-- **Security P0-3/P0-4/P0-5.** See 06 for the current status.
+- **Security P0-3/P0-4/P0-5.** Unchanged (see 06). Do not expose this socket
+  to workloads beyond the disabled-by-default door until they are fixed; the
+  door stays opt-in (`NODE_AGENT_RUNTIME_ENABLED=true`).
 - **Publishing.** Both new packages are `private` at `0.0.0`. The TS SDK is
   consumed as a workspace dependency until the release workflow is set up.
 - **Docs site.** The published `apps/doc/content/docs/runtime/**` pages are not

@@ -43,8 +43,8 @@ export const nodeAgentEnvSchema = z.object({
     NODE_AGENT_ADMIN_SOCKET: z.string().min(1).optional(),
     /**
      * DEPLOYMENT: whether the workload runtime door (the Unix socket workloads mount to reach this agent's runtime
-     * surface) is served at all. Enabled by default; only an explicit `false` or `0` disables it, so opting out is a
-     * deployment decision and a typo on `true` never inherits a different value.
+     * surface) is served at all. Only `true` and `1` count, and it is off by default: enabling it is a deployment
+     * decision stated explicitly, never inherited from a typo.
      */
     NODE_AGENT_RUNTIME_ENABLED: z.string().optional(),
     /**
@@ -456,12 +456,14 @@ export function allowFloatingImages(
     )
 }
 
-/** The runtime door is enabled by default; only an explicit `false`/`0` (or unknown value) disables it. */
+/** Only `true` and `1` enable the runtime door: a typo must not enable the door. */
 export function runtimeEnabled(
     env: Pick<NodeAgentEnv, 'NODE_AGENT_RUNTIME_ENABLED'>
 ): boolean {
-    const raw = env.NODE_AGENT_RUNTIME_ENABLED?.trim().toLowerCase()
-    return raw === undefined || raw === '' || raw === 'true' || raw === '1'
+    return (
+        env.NODE_AGENT_RUNTIME_ENABLED === 'true' ||
+        env.NODE_AGENT_RUNTIME_ENABLED === '1'
+    )
 }
 
 /** The socket the workload runtime door binds: the deployment's mount point, or the default runtime socket. */

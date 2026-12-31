@@ -51,7 +51,7 @@ import {
 const ADMIN_DOOR_APPS: ReadonlySet<string> = new Set(['fleet', 'runtime'])
 
 /**
- * The workload runtime door is on unless the deployment explicitly disables it. The same env block is passed
+ * The workload runtime door is off unless the deployment states the switch explicitly. The same env block is passed
  * to the runtime tier (which creates workloads) and to the node-agent container (which serves the door) when enabled.
  */
 export type TierRuntimeDoorProvisioning =
@@ -642,7 +642,7 @@ class ServicesTierProvisionerImpl {
             )
         }
 
-        // ── THE WORKLOAD RUNTIME DOOR (ON BY DEFAULT) ──────────────────────
+        // ── THE WORKLOAD RUNTIME DOOR (OFF BY DEFAULT) ─────────────────────
         // Only the runtime service creates workloads. It learns the dedicated
         // runtime socket/volume only when the deployment explicitly enables the
         // door; the node-agent container receives the same switch and socket so

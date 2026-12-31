@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
 import type { NodeDoorClient } from '@deployer/mesh-client'
@@ -88,14 +88,6 @@ describe('NodeAgentBootstrap', () => {
  * Without it a public-IP node advertises its LAN address and a STUN guess — the roadmap's exact finding.
  */
 describe('declared public address (NET-057)', () => {
-    // The container spec now enables the runtime door; these specs have no `/run/deployer-runtime` mount.
-    beforeEach(() => {
-        vi.stubEnv('NODE_AGENT_RUNTIME_ENABLED', 'false')
-    })
-    afterEach(() => {
-        vi.unstubAllEnvs()
-    })
-
     function bootstrap(options: {
         readonly row: {
             readonly publicAddress: string | null

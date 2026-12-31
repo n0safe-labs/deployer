@@ -147,8 +147,7 @@ describe('SwarmRuntimeRunner', () => {
     beforeEach(() => {
         registryAuth = null
         fleetAdmissionBundle = null
-        // The workload runtime door is on by default; these specs test the door-off baseline.
-        runnerEnv = { NODE_AGENT_RUNTIME_ENABLED: 'false' }
+        runnerEnv = {}
         swarmServices = {
             inspect: vi.fn(() =>
                 Effect.fail(
@@ -968,8 +967,7 @@ describe('SwarmRuntimeRunner', () => {
         ])
     })
 
-    it('disables the workload runtime door only when explicitly false: no runtime volume and no runtime token/socket env', async () => {
-        runnerEnv = { NODE_AGENT_RUNTIME_ENABLED: 'false' }
+    it('keeps the workload runtime door off by default: no runtime volume and no runtime token/socket env', async () => {
         await run(
             service.executeRuntime({
                 ...baseInput,

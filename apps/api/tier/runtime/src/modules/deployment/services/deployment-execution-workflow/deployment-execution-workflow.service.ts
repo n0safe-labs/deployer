@@ -3508,9 +3508,9 @@ export class DeploymentExecutionWorkflowImpl {
         })
 
         // ALWAYS mint, even when the workload configured no env/command/secret
-        // refs of its own: the node-agent door is enabled by default, so a
-        // workload that later has the door enabled must already hold its
-        // scoped identity.
+        // refs of its own: the node-agent door is disabled by default, so an
+        // unused scoped token is low-risk, while skipping the mint would leave
+        // a workload that later enables the door holding no identity.
         //
         // Precedence: the injected DEPLOYER_* vars spread LAST over a COPY of
         // the user's env map, so they win over any user-supplied values for

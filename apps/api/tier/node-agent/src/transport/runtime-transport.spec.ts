@@ -854,7 +854,7 @@ describe('runtime transport', () => {
         let disabledApp: INestApplication | undefined
 
         beforeAll(async () => {
-            setEnv('NODE_AGENT_RUNTIME_ENABLED', 'false')
+            Reflect.deleteProperty(process.env, 'NODE_AGENT_RUNTIME_ENABLED')
             // The same data dir as the enabled boot: the identity and the
             // seeded platform secret are already there. Nothing on the
             // disabled door verifies a token, so it needs no other setup.

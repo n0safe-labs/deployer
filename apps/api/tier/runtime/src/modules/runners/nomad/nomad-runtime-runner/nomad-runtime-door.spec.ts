@@ -55,13 +55,12 @@ function makeInput(): RuntimeExecutionInput {
 }
 
 function serviceWith(values: Record<string, string>) {
-    const env = { NODE_AGENT_RUNTIME_ENABLED: 'false', ...values }
     return provideTo(
         new NomadRuntimeRunner.live(),
         (effect) =>
             effect.pipe(
                 Effect.provideService(RunnerEnvPort, {
-                    get: (key: string) => env[key],
+                    get: (key: string) => values[key],
                 } as never)
             ) as Effect.Effect<unknown>
     )
@@ -242,7 +241,6 @@ describe('Nomad runtime socket door', () => {
         await run(
             serviceWith({
                 ...configuredEnv,
-                NODE_AGENT_RUNTIME_ENABLED: 'false',
                 DEPLOYER_RUNTIME_TOKEN_DIR: '/var/lib/deployer/runtime-tokens',
             }).executeRuntime(input)
         )

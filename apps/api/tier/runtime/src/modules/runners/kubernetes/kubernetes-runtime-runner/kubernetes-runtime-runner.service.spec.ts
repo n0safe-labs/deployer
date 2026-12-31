@@ -83,10 +83,7 @@ function serviceWith(values: Record<string, string>) {
         new KubernetesRuntimeRunner.live(),
         (effect) =>
             effect.pipe(
-                Effect.provideService(
-                    RunnerEnvPort,
-                    envOf({ NODE_AGENT_RUNTIME_ENABLED: 'false', ...values })
-                )
+                Effect.provideService(RunnerEnvPort, envOf(values))
             ) as Effect.Effect<unknown>
     )
 }
@@ -99,10 +96,7 @@ function serviceWithRegistry(
         new KubernetesRuntimeRunner.live(),
         (effect) =>
             effect.pipe(
-                Effect.provideService(
-                    RunnerEnvPort,
-                    envOf({ NODE_AGENT_RUNTIME_ENABLED: 'false', ...values })
-                ),
+                Effect.provideService(RunnerEnvPort, envOf(values)),
                 Effect.provideService(
                     KubernetesClusterRegistry,
                     registry as never

@@ -219,12 +219,12 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
  * `listen()` for this door, and `serviceLifecycle(UnixTransport)` makes Nest
  * init/destroy bind and drain the socket.
  *
- * WHY enabled by default, and why always imported: the door serves unless the
- * deployment sets `NODE_AGENT_RUNTIME_ENABLED=false` (or `0`). The factory
- * below swaps in `DisabledRuntimeTransport` in that case, whose lifecycle is a
- * no-op, so this module is imported unconditionally — there is no
- * conditional-import precedent in `app.module.ts`, and the switch lives where
- * the socket path is already resolved.
+ * WHY disabled by default, and why always imported: the door serves only
+ * when the deployment sets `NODE_AGENT_RUNTIME_ENABLED=true` (or `1`). The
+ * factory below swaps in `DisabledRuntimeTransport` otherwise, whose
+ * lifecycle is a no-op, so this module is imported unconditionally — there
+ * is no conditional-import precedent in `app.module.ts`, and the switch
+ * lives where the socket path is already resolved.
  *
  * WHY plain `@Module` + `declareModule`, static (not a `forRoot` dynamic
  * module): the root imports this module bare and configuration comes from

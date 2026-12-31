@@ -70,10 +70,7 @@ function serviceWith(values: Record<string, string>) {
         new NomadRuntimeRunner.live(),
         (effect) =>
             effect.pipe(
-                Effect.provideService(
-                    RunnerEnvPort,
-                    envOf({ NODE_AGENT_RUNTIME_ENABLED: 'false', ...values })
-                )
+                Effect.provideService(RunnerEnvPort, envOf(values))
             ) as Effect.Effect<unknown>
     )
 }

@@ -189,9 +189,9 @@ it("owns the socket as the tier's user, so its services can open the door", () =
 })
 
 describe('workload runtime door provisioning', () => {
-    it('enables the door by default and names the dedicated socket', () => {
+    it('keeps the door explicitly disabled by default and names the dedicated socket', () => {
         const env = nodeAgentContainerEnv({})
-        expect(env).toContain('NODE_AGENT_RUNTIME_ENABLED=true')
+        expect(env).toContain('NODE_AGENT_RUNTIME_ENABLED=false')
         expect(env).toContain(
             `NODE_AGENT_RUNTIME_SOCKET=${NODE_AGENT_RUNTIME_SOCKET_PATH}`
         )
@@ -200,7 +200,7 @@ describe('workload runtime door provisioning', () => {
         )
     })
 
-    it('opts out only from an explicit false boolean and allows a dedicated socket/volume', () => {
+    it('enables the door only from an explicit true boolean and allows a dedicated socket/volume', () => {
         const env = nodeAgentContainerEnv({
             runtimeEnabled: true,
             runtimeSocketPath: '/run/deployer-runtime/door.sock',
@@ -210,10 +210,7 @@ describe('workload runtime door provisioning', () => {
         expect(env).toContain(
             'NODE_AGENT_RUNTIME_SOCKET=/run/deployer-runtime/door.sock'
         )
-        expect(nodeAgentContainerEnv({ runtimeEnabled: false })).toContain(
-            'NODE_AGENT_RUNTIME_ENABLED=false'
-        )
-        // A string is not the boolean option.
+        // A string is not the explicit boolean option.
         expect(
             nodeAgentContainerEnv({
                 runtimeEnabled: 'true' as unknown as boolean,
@@ -464,8 +461,7 @@ describe('NODE_AGENT_ADVERTISE_URL (what the creating process stamps on the agen
 })
 
 describe('ensureNodeAgentContainer: a healthy agent is left alone', () => {
-    // No `/run/deployer-runtime` mount in unit tests; the door's provisioning is covered by its own suite.
-    const options = { image: 'agent:1', runtimeEnabled: false }
+    const options = { image: 'agent:1' }
     /** The env a container created from this spec really has: the spec's own, not a second computation of it. */
     const createdEnv = () => nodeAgentContainerSpec(options).Env as string[]
     const original = process.env.NODE_AGENT_ADVERTISE_URL
