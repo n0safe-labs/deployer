@@ -46,7 +46,7 @@ function storedKey(overrides: Record<string, unknown> = {}) {
         rotatedFromId: null,
         rotatedToId: null,
         rotationEndsAt: null,
-        expiresAt: new Date('2027-01-01T00:00:00Z'),
+        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         createdAt: new Date('2026-11-18T00:00:00Z'),
         lastUsedAt: null,
         enabled: true,
@@ -459,6 +459,20 @@ describe('ApiKeyService rotation and lifecycle', () => {
         expect(audit.record).toHaveBeenCalledWith(
             expect.objectContaining({ action: 'api-key-rotated' })
         )
+    })
+
+    it('caps the overlap at the old key expiry when it expires sooner', async () => {
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000)
+        repo.findById.mockReturnValue(Effect.succeed(storedKey({ expiresAt })))
+        const result = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (keys) =>
+                keys.rotate('k1', { overlapHours: 12 })
+            )
+        )
+        expect(result.rotated.rotationEndsAt?.getTime()).toBe(
+            expiresAt.getTime()
+        )
+        expect(result.rotated.expiresAt?.getTime()).toBe(expiresAt.getTime())
     })
 
     it('keeps the project/environment scope on the replacement', async () => {
