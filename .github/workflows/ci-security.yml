@@ -8,10 +8,24 @@ on:
         required: false
       TURBO_TEAM:
         required: false
+      CI_ROUTER_CF_ACCESS_CLIENT_ID:
+        required: false
+      CI_ROUTER_CF_ACCESS_CLIENT_SECRET:
+        required: false
 permissions:
   contents: read
   packages: read
+  id-token: write
 jobs:
+  route:
+    name: Runner / Select organization provider
+    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@8399377119d11b92c07bed650a41d3fb24c83aa0
+    with:
+      profile: linux-2cpu
+    secrets:
+      CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
+      CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
@@ -28,7 +42,8 @@ jobs:
 
   audit:
     name: Dependency audit
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    needs: route
+    runs-on: ${{ needs.route.outputs.primary_runner }}
     timeout-minutes: 10
     continue-on-error: true
     outputs:
@@ -39,7 +54,7 @@ jobs:
         id: task
         uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
-          runner-kind: blacksmith
+          runner-kind: ${{ needs.route.outputs.primary_kind }}
           command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
           working-directory: .
           fetch-depth: 1
@@ -52,9 +67,9 @@ jobs:
 
   runner_finalize:
     name: Runner / Startup fallback and advisory result
-    needs: [secrets, audit]
+    needs: [route, secrets, audit]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.route.outputs.fallback_runner }}
     timeout-minutes: 15
     steps:
       - name: Fallback / Dependency audit on GitHub-hosted
@@ -62,7 +77,7 @@ jobs:
         if: ${{ needs.audit.outputs.execution_started != 'true' }}
         uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
-          runner-kind: github
+          runner-kind: ${{ needs.route.outputs.fallback_kind }}
           command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
           working-directory: .
           fetch-depth: 1
