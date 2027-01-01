@@ -123,9 +123,31 @@ jobs:
           COMPOSE_STARTED: ${{ needs.compose.outputs.execution_started || 'false' }}
           COMPOSE_RESULT: ${{ needs.compose.outputs.execution_result || 'unknown' }}
           COMPOSE_FALLBACK: ${{ steps.fallback_compose.outputs.result || 'not-run' }}
+          FALLBACK_KIND: ${{ needs.route.outputs.fallback_kind }}
         run: |
           set -euo pipefail
-          if [ "$COMPOSE_STARTED" = "true" ] && [ "$COMPOSE_RESULT" = "success" ]; then exit 0; fi
-          if [ "$COMPOSE_STARTED" != "true" ] && [ "$COMPOSE_FALLBACK" = "success" ]; then exit 0; fi
+          if [ "$COMPOSE_STARTED" = "true" ] && [ "$COMPOSE_RESULT" = "success" ]; then
+            {
+              echo "## Runner selection"
+              echo "- **Result:** passed on the primary provider (${{ needs.route.outputs.primary_kind }})"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$COMPOSE_STARTED" != "true" ] && [ "$COMPOSE_FALLBACK" = "success" ]; then
+            echo "::warning title=Runner startup fallback::Blacksmith did not start the Compose job; it passed on $FALLBACK_KIND."
+            {
+              echo "## ⚠️ Runner startup fallback"
+              echo "- **Task:** Infrastructure Compose and scripts"
+              echo "- **Primary:** Blacksmith did not start the job"
+              echo "- **Actual execution:** $FALLBACK_KIND"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo "::error::Infrastructure / Compose and scripts did not complete successfully"
+          {
+            echo "## ❌ Infrastructure execution failed"
+            echo "- Primary started: $COMPOSE_STARTED"
+            echo "- Primary result: $COMPOSE_RESULT"
+            echo "- Fallback result: $COMPOSE_FALLBACK"
+          } >> "$GITHUB_STEP_SUMMARY"
           exit 1
