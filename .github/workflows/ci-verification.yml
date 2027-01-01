@@ -85,7 +85,7 @@ jobs:
   tests:
     name: Tests and formatting
     needs: [route, checks]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.route.result == 'success' }}
     runs-on: ${{ needs.route.outputs.primary_runner }}
     timeout-minutes: 45
     continue-on-error: true
@@ -115,7 +115,7 @@ jobs:
   architecture:
     name: Architecture boundaries
     needs: [route, checks]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.route.result == 'success' }}
     runs-on: ${{ needs.route.outputs.primary_runner }}
     timeout-minutes: 30
     continue-on-error: true
@@ -144,8 +144,8 @@ jobs:
   runner_finalize:
     name: Runner / Startup fallback and final status
     needs: [route, checks, tests, architecture]
-    if: ${{ !cancelled() }}
-    runs-on: ${{ needs.route.outputs.fallback_runner }}
+    if: ${{ !cancelled() && needs.route.result == 'success' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - name: Fallback / Static checks on GitHub-hosted
