@@ -38,6 +38,7 @@ export {
     updateTlsSettingsContract,
     checkCertificateReachabilityContract,
     issueCertificateContract,
+    provisionCertificateContract,
     listCertificateRenewalAttemptsContract,
     tlsCertificateSchema,
     tlsCertificateAssignmentSchema,

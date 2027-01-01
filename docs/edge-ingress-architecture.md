@@ -116,8 +116,11 @@ Let's Encrypt. A tunnel edge terminates TLS at Cloudflare.
   record.
 - **`basePath` and non-primary mappings.** The lane router routes one primary
   host per deployment; `ruleSuffix` PathPrefix is not generated from mappings.
-- **Per-mapping TLS.** `provisionTlsCertificate` only inserts a row; nothing
-  requests, uploads or renews a per-domain certificate.
+- **Per-mapping TLS.** `provisionTlsCertificate` requests the primary host's certificate
+  through fleet's ACME DNS-01 issuance pipeline (or reuses an uploaded/issued active
+  certificate), records its metadata as the Traefik SSL certificate row; fleet's renewal
+  sweep renews active ACME certificates. Non-primary mappings and per-host `sslEnabled`
+  on non-primary hosts remain uncovered.
 - **Legacy compose profile.** `infra/docker/compose/common/traefik/docker-compose.config.yml`
   (`MANAGED_TRAEFIK_ENABLED=true`) still runs a single-entrypoint Traefik with the
   docker provider. It is used by `docker-compose.dev.yml` and

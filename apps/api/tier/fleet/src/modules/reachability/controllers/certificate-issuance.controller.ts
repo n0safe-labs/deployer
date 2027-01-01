@@ -6,10 +6,15 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { reachabilityContract } from '@deployer/fleet-contracts'
-import { accessRequired, procedure } from '@deployer/nest-effect'
+import {
+    accessDelegated,
+    accessRequired,
+    procedure,
+} from '@deployer/nest-effect'
 import {
     requireAuth,
     requirePlatformRole,
+    requireSystemActor,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Edge } from '@/core/access/fleet.resources'
@@ -18,6 +23,16 @@ import { CertificateIssuanceService } from '../services/certificate-issuance/cer
 
 const EDGE_ADMIN_ROLES = ['superAdmin', 'admin']
 const PROBE_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator']
+
+/**
+ * `provisionCertificate` is a service-to-service door: the runtime's deployment
+ * workflow (and the route sync that precedes it) requests the certificate when a
+ * service's domain mapping asks for TLS. The calling service is authenticated by
+ * its signed system-actor claim; the domain module itself decides `sslEnabled`
+ * and only calls when the primary mapping wants TLS.
+ */
+const PROVISION_DELEGATION =
+    'runtime requests per-domain TLS provisioning as the system; the signed system-actor claim is verified here and the certificate pipeline owns every rule and refusal'
 
 type AttemptsQuery = {
     readonly host?: string
@@ -59,6 +74,24 @@ export class CertificateIssuanceController {
                         trigger: 'manual',
                         createdBy: context.auth.user.id,
                     }
+                )
+            })
+    }
+
+    @Implement(reachabilityContract.provisionCertificate)
+    provisionCertificate() {
+        return procedure(reachabilityContract.provisionCertificate)
+            .use(requireSystemActor('fleet'))
+            .use(accessDelegated(PROVISION_DELEGATION))
+            .effect(function* ({ input }) {
+                const issuance = yield* CertificateIssuanceService
+                return yield* issuance.issue(
+                    {
+                        domain: input.domain,
+                        wildcard: input.wildcard,
+                        dnsProviderId: input.dnsProviderId ?? null,
+                    },
+                    { trigger: 'auto', createdBy: null }
                 )
             })
     }

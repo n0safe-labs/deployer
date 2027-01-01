@@ -12,15 +12,25 @@
  */
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
+import { reachabilityContract } from '@deployer/fleet-contracts'
+
+import { ServiceClient } from '../../../../../server/service-client/service-client'
+import { PlatformSecret } from '../../../auth/orpc/secrets'
+import { signSystemActorClaim } from '../../../auth/system-actor/system-actor'
 import { TraefikRepository } from '../../../traefik/repositories/traefik.repository'
 import { TraefikSyncService } from '../../../traefik/services/traefik-sync/traefik-sync.service'
 import { TraefikVariableResolverService } from '../../../traefik/services/traefik-variable-resolver.service'
 import { TraefikService } from '../../../traefik/services/traefik.service'
+import { certificateCoversHost } from '../../certificates/certificate-pem'
+import { CustomCertificateService } from '../../certificates/custom-certificate.service'
 import { DomainRoutingFailure } from '../../errors'
 import { ServiceDomainMappingRepository } from '../../repositories/service-domain-mapping.repository'
 
 import type { DatabasePort, StorageFailure } from '../../../database/storage'
 import type { TraefikFileSystemService } from '../../../traefik/services/traefik-file-system/traefik-file-system.service'
+import type { TlsCertificateView } from '../../certificates/custom-certificate.service'
 
 export type ResolvedServiceUrl = {
     mappingId: string
@@ -93,7 +103,11 @@ export type DomainRoutingServiceShape = {
         | TraefikFileSystemService
         | DatabasePort
     >
-    /** Register an SSL certificate for the primary host when its mapping has SSL on. Idempotent. */
+    /**
+     * Provision TLS for the primary host when its mapping has SSL on: request a real
+     * certificate through the fleet ACME pipeline (or reuse an active stored one) and
+     * register its metadata as the Traefik SSL certificate record. Idempotent.
+     */
     readonly provisionTlsCertificate: (
         serviceId: string
     ) => Effect.Effect<
@@ -102,6 +116,9 @@ export type DomainRoutingServiceShape = {
         | ServiceDomainMappingRepository
         | TraefikRepository
         | TraefikService
+        | CustomCertificateService
+        | ServiceClient
+        | PlatformSecret
         | DatabasePort
     >
     /** Add a temporary preview route without touching the stable ones. `null` when there is nowhere to put it. */
@@ -156,6 +173,70 @@ const extractHostFromRule = (hostRule: string): string | null =>
 const pickPrimary = (
     urls: ResolvedServiceUrl[]
 ): ResolvedServiceUrl | undefined => urls.find((u) => u.isPrimary) ?? urls[0]
+
+/**
+ * Ask fleet's ACME issuance pipeline for a certificate covering `host`, as the
+ * system: the deployment workflow runs with no user session, so the claim is
+ * signed with the node's platform secret and addressed to fleet. The pipeline
+ * persists an attempt row, stores/assigns the issued certificate and writes it
+ * to Traefik's certificate lane; its typed refusal is a routing failure here.
+ */
+const describeError = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error)
+
+const requestIssuedCertificate = (
+    serviceId: string,
+    host: string
+): Effect.Effect<
+    TlsCertificateView,
+    DomainRoutingFailure,
+    ServiceClient | PlatformSecret
+> =>
+    Effect.gen(function* () {
+        const secrets = yield* PlatformSecret
+        const secret = yield* secrets
+            .get()
+            .pipe(Effect.catch(() => Effect.succeed(null as string | null)))
+        if (secret === null || secret === '') {
+            return yield* new DomainRoutingFailure({
+                operation: `request TLS certificate for ${host}: platform secret unavailable`,
+            })
+        }
+        const token = yield* Effect.try({
+            try: () =>
+                signSystemActorClaim(
+                    {
+                        source: 'runtime-tls-provision',
+                        deliveryId: serviceId,
+                        aud: 'fleet',
+                    },
+                    secret
+                ),
+            catch: (cause) =>
+                new DomainRoutingFailure({ operation: describeError(cause) }),
+        })
+        const client = yield* ServiceClient
+        const result = yield* fromAbortable(
+            (signal) =>
+                client
+                    .systemActorClientFor('fleet', reachabilityContract, token)
+                    .provisionCertificate(
+                        { domain: host, wildcard: false },
+                        { signal }
+                    ),
+            (cause) =>
+                new DomainRoutingFailure({
+                    operation: `request TLS certificate for ${host}: ${describeError(cause)}`,
+                })
+        )
+        const certificate = result.certificate
+        if (certificate === null) {
+            return yield* new DomainRoutingFailure({
+                operation: `request TLS certificate for ${host}: issuance returned no certificate (${result.attempt.status})`,
+            })
+        }
+        return certificate
+    })
 
 /**
  * Tag and implementation together: the tag is the contract, `live` the one implementation.
@@ -412,7 +493,8 @@ export class DomainRoutingService extends Context.Service<
         ): ReturnType<DomainRoutingServiceShape['provisionTlsCertificate']> {
             return Effect.gen({ self: this }, function* () {
                 const traefikRepository = yield* TraefikRepository
-                const certificates = yield* TraefikService
+                const traefik = yield* TraefikService
+                const storedCertificates = yield* CustomCertificateService
 
                 const primary = pickPrimary(
                     yield* this.resolveServiceUrls(serviceId)
@@ -454,21 +536,62 @@ export class DomainRoutingService extends Context.Service<
                         reason: 'already_provisioned',
                     }
 
-                yield* certificates.addSSLCertificate(config.id, {
+                // A stored active certificate for this host is the real material
+                // (uploaded for `custom`, or already issued by ACME): register its
+                // metadata instead of requesting a duplicate.
+                const stored =
+                    (yield* storedCertificates.listCertificates()).find(
+                        (certificate): certificate is TlsCertificateView =>
+                            certificate.status === 'active' &&
+                            certificateCoversHost(
+                                certificate.domains,
+                                primary.host
+                            )
+                    )
+
+                let certificate: TlsCertificateView
+                if (stored !== undefined) {
+                    if (
+                        primary.sslProvider === 'custom' &&
+                        stored.source !== 'uploaded'
+                    ) {
+                        return {
+                            provisioned: false,
+                            host: primary.host,
+                            reason: 'custom_certificate_not_uploaded',
+                        }
+                    }
+                    certificate = stored
+                } else if (primary.sslProvider === 'custom') {
+                    return {
+                        provisioned: false,
+                        host: primary.host,
+                        reason: 'custom_certificate_not_uploaded',
+                    }
+                } else {
+                    certificate = yield* requestIssuedCertificate(
+                        serviceId,
+                        primary.host
+                    )
+                }
+
+                yield* traefik.addSSLCertificate(config.id, {
                     domain: primary.host,
                     subjectAltNames: primary.subdomain
                         ? [primary.domain]
                         : undefined,
-                    issuer:
-                        primary.sslProvider === 'custom'
-                            ? 'custom'
-                            : 'letsencrypt',
+                    issuer: certificate.issuer ?? undefined,
+                    serialNumber: certificate.serialNumber,
+                    fingerprint: certificate.fingerprintSha256,
+                    notBefore: new Date(certificate.notBefore),
+                    notAfter: new Date(certificate.notAfter),
+                    certificateData: undefined,
                     autoRenew: primary.sslProvider !== 'custom',
                     renewalThreshold: 30,
                     isActive: true,
                 })
                 yield* Effect.logInfo(
-                    `TLS certificate provisioned for ${primary.host} (provider=${primary.sslProvider})`
+                    `TLS certificate provisioned for ${primary.host} (provider=${primary.sslProvider}, source=${certificate.source})`
                 )
                 return { provisioned: true, host: primary.host }
             })

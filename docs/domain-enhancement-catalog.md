@@ -38,9 +38,13 @@ and D7 (inline subdomain availability) were **already present** in `ServiceDomai
 
 **Batch 4 (2026-08-03) — A5, B5, error handling, DI fix**:
 - **A5** — `DomainRoutingService.provisionTlsCertificate()` is the real TLS executor:
-  registers an SSL certificate record (LetsEncrypt default, `custom` supported, idempotent)
-  for the primary mapped domain via `TraefikService.addSSLCertificate`; wired into the
-  deployment workflow after route sync with a log line.
+  requests the certificate through fleet's ACME issuance pipeline (`reachability.provisionCertificate`,
+  system-actor door → DNS-01 issuance, certificate stored/assigned and written to Traefik's
+  certificate lane) or reuses an active uploaded/issued certificate for the host, then records its
+  metadata via `TraefikService.addSSLCertificate`; a `custom` provider refuses with
+  `custom_certificate_not_uploaded` until a certificate is uploaded, and an issuance that yields no
+  certificate fails rather than fabricating a row. Idempotent; wired into the deployment workflow
+  after route sync with a log line. Renewal is the fleet `CertificateIssuanceService` renewal sweep.
 - **B5** — preview → stable promotion: `DomainRoutingService.promotePreviewToStable()`
   creates a permanent `service_domain_mappings` row (subdomain = preview name on the
   primary project domain), re-syncs routes, marks the preview row inactive. Exposed via

@@ -892,6 +892,14 @@ export const issueCertificateContract = certificateRenewalAttemptOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const provisionCertificateContract = certificateRenewalAttemptOps
+    .create()
+    .path('/reachability/certificates/provision')
+    .input((b) => b.body(issueCertificateInputSchema))
+    .output(issueCertificateOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const listCertificateRenewalAttemptsContract =
     certificateRenewalAttemptOps
         .list()
@@ -928,6 +936,7 @@ export const reachabilityContract = {
     updateTlsSettings: updateTlsSettingsContract,
     checkCertificateReachability: checkCertificateReachabilityContract,
     issueCertificate: issueCertificateContract,
+    provisionCertificate: provisionCertificateContract,
     listCertificateRenewalAttempts: listCertificateRenewalAttemptsContract,
 }
 
