@@ -178,9 +178,11 @@ what a worker may read, are in [`KNOWLEDGE.md`](KNOWLEDGE.md).
 
 ## 11. Pilot
 
-Everything the owner says to the bot — "design X", "split it", "rebase #52", "status", "verify #52" — maps to a fixed
-procedure in [`BOT.md`](BOT.md). The bot never invents a workflow at runtime: an unmapped request is a question, and a
-feature becomes work only through an RFD.
+Everything the owner says to the bot — "design X", "split it", "dispatch epic #56", "rebase #52", "status", "verify
+#52" — maps to a fixed procedure in [`BOT.md`](BOT.md). "dispatch epic #<n>" runs
+`sh scripts/delivery/dispatch-epic.sh --epic <n> --dry-run`, then `--apply`: it dispatches the epic's `spec-ready`
+tickets (no `needs-you`/`blocked`) up to the 3-worker cap. The bot never invents a workflow at runtime: an unmapped
+request is a question, and a feature becomes work only through an RFD.
 
 ## 12. Consistency check
 
