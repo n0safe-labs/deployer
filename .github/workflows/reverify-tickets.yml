@@ -1,0 +1,64 @@
+# Weekly re-verification of `verified` tickets.
+#
+# `verified` is a claim about one merged commit. This workflow re-runs each
+# verified ticket's Verification commands once it has gone 30 days without an
+# update (at most 5 per run), and records the result on the ticket:
+#   failure -> `needs-you` + one comment naming the failing command and its
+#              first error line
+#   pass    -> one comment `re-verified <date>`, label stays
+#   no commands -> reported `skipped: no commands`
+#
+# Run scripts/delivery/reverify-tickets.sh --dry-run to see the candidates.
+name: reverify-tickets
+
+on:
+    schedule:
+        - cron: '0 5 * * 1'
+    workflow_dispatch:
+        inputs:
+            limit:
+                description: Maximum verified tickets to re-check in this run (default 5)
+                type: string
+                required: false
+
+permissions:
+    contents: read
+    issues: write
+
+concurrency:
+    group: reverify-tickets
+    cancel-in-progress: false
+
+jobs:
+    reverify:
+        name: Re-verify verified tickets older than 30 days
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+            - name: Source / Checkout
+              uses: actions/checkout@v4
+              with:
+                  fetch-depth: 1
+                  persist-credentials: false
+
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - name: Install
+              env:
+                  NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+              run: bun install --frozen-lockfile
+
+            - name: Re-verify
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  LIMIT: ${{ inputs.limit }}
+              run: |
+                  set -eu
+                  if [ -n "${LIMIT:-}" ]; then
+                      sh scripts/delivery/reverify-tickets.sh --limit "$LIMIT"
+                  else
+                      sh scripts/delivery/reverify-tickets.sh
+                  fi
