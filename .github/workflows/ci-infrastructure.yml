@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@369756d5b9723ed26902bb5c2608fe46fc88bcf9
+    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@744189db8b137d31b72c49e46ce2a90cfd7e8679
     with:
       profile: linux-2cpu
     secrets:
@@ -48,18 +48,14 @@ jobs:
   compose:
     name: Compose and scripts
     needs: route
-    runs-on: ${{ needs.route.outputs.primary_runner }}
+    runs-on: ${{ needs.route.outputs.selected_runner }}
     timeout-minutes: 15
-    continue-on-error: true
-    outputs:
-      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
-      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: Infrastructure / Validate Compose and scripts
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
+        uses: n0safe-labs/.github/actions/run-ci-command@744189db8b137d31b72c49e46ce2a90cfd7e8679
         with:
-          runner-kind: ${{ needs.route.outputs.primary_kind }}
+          runner-kind: ${{ needs.route.outputs.selected_kind }}
           command: |
             ci_group "Compose / Production stack" docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all config -q
             ci_group "Compose / Services development stack" docker compose -f infra/docker/compose/docker-compose.services.dev.yml --profile all config -q
@@ -81,73 +77,3 @@ jobs:
           packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
-        continue-on-error: true
-
-  runner_finalize:
-    name: Runner / Startup fallback and final status
-    needs: [route, terraform, compose]
-    if: ${{ !cancelled() && needs.route.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Fallback / Compose and scripts on GitHub-hosted
-        id: fallback_compose
-        if: ${{ needs.compose.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
-        with:
-          runner-kind: ${{ needs.route.outputs.fallback_kind }}
-          command: |
-            ci_group "Compose / Production stack" docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all config -q
-            ci_group "Compose / Services development stack" docker compose -f infra/docker/compose/docker-compose.services.dev.yml --profile all config -q
-            ci_group "Quality / ShellCheck" docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
-              -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
-              scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
-              scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
-              scripts/__tests__/phase1-scripts.test.sh \
-              scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
-            ci_group "Tests / Phase-1 script self-test" bash scripts/__tests__/phase1-scripts.test.sh
-            ci_group "Tests / Compose start order" bash scripts/__tests__/compose-start-order.test.sh
-            ci_group "Quality / GitHub Actions workflow lint" docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.10 \
-              -color .github/workflows/ci.yml .github/workflows/ci-verification.yml \
-              .github/workflows/ci-build.yml .github/workflows/ci-infrastructure.yml \
-              .github/workflows/ci-security.yml .github/workflows/ci-e2e.yml \
-              .github/workflows-disabled/deploy.yml.disabled
-          working-directory: .
-          fetch-depth: 1
-          packages-token: ${{ secrets.PACKAGES_TOKEN }}
-          turbo-token: ${{ secrets.TURBO_TOKEN }}
-          turbo-team: ${{ secrets.TURBO_TEAM }}
-        continue-on-error: true
-      - name: Result / Validate Compose and scripts
-        env:
-          COMPOSE_STARTED: ${{ needs.compose.outputs.execution_started || 'false' }}
-          COMPOSE_RESULT: ${{ needs.compose.outputs.execution_result || 'unknown' }}
-          COMPOSE_FALLBACK: ${{ steps.fallback_compose.outputs.result || 'not-run' }}
-          FALLBACK_KIND: ${{ needs.route.outputs.fallback_kind }}
-        run: |
-          set -euo pipefail
-          if [ "$COMPOSE_STARTED" = "true" ] && [ "$COMPOSE_RESULT" = "success" ]; then
-            {
-              echo "## Runner selection"
-              echo "- **Result:** passed on the primary provider (${{ needs.route.outputs.primary_kind }})"
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if [ "$COMPOSE_STARTED" != "true" ] && [ "$COMPOSE_FALLBACK" = "success" ]; then
-            echo "::warning title=Runner startup fallback::Blacksmith did not start the Compose job; it passed on $FALLBACK_KIND."
-            {
-              echo "## ⚠️ Runner startup fallback"
-              echo "- **Task:** Infrastructure Compose and scripts"
-              echo "- **Primary:** Blacksmith did not start the job"
-              echo "- **Actual execution:** $FALLBACK_KIND"
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "::error::Infrastructure / Compose and scripts did not complete successfully"
-          {
-            echo "## ❌ Infrastructure execution failed"
-            echo "- Primary started: $COMPOSE_STARTED"
-            echo "- Primary result: $COMPOSE_RESULT"
-            echo "- Fallback result: $COMPOSE_FALLBACK"
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 1
