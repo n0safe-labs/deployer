@@ -1,13 +1,7 @@
-# Deployer CI: domain-level reusable workflow blocks.
-# Each block keeps its real CI jobs visible in the Actions graph. Blacksmith
-# startup/fallback/result mechanics are nested inside each runner-backed job:
-# a job that never reached a runner (Blacksmith paused, spend limit, capacity)
-# leaves `execution_started` empty, and that domain's finalize job re-runs the
-# same commands on GitHub-hosted in the same commit.
-#
-# Boundary: a job that is provisioned but never picks up work stays queued, and
-# no workflow can time out a queue it is not running in. Blacksmith's spend-limit
-# block fails the job at setup, which is the case covered here.
+# Deployer CI: one organization-level runner decision per workflow run.
+# The route job calls the n0safe CI control plane exactly once.
+# Provider-backed reusable workflows receive the same immutable decision.
+# There are no duplicate execution jobs on a second provider.
 name: ci
 
 on:
@@ -28,6 +22,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  route:
+    name: Runner / Select one healthy organization provider
+    permissions:
+      contents: read
+      id-token: write
+    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@744189db8b137d31b72c49e46ce2a90cfd7e8679
+    with:
+      profile: linux-2cpu
+    secrets:
+      CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
+      CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
+
   # Public org packages are free to download; private ones count against 500 MB
   # of storage and 1 GB/month of transfer, then bill. This job asserts the
   # visibility of every package bun.lock pulls and names any that drifted back.
@@ -76,60 +82,63 @@ jobs:
 
   verification:
     name: Verification
+    needs: route
     permissions:
       contents: read
       packages: read
-      id-token: write
     uses: ./.github/workflows/ci-verification.yml
+    with:
+      selected_runner: ${{ needs.route.outputs.selected_runner }}
+      selected_kind: ${{ needs.route.outputs.selected_kind }}
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-      CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
-      CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
 
   build:
     name: Build
-    needs: verification
+    needs: [route, verification]
     permissions:
       contents: read
       packages: read
-      id-token: write
     uses: ./.github/workflows/ci-build.yml
+    with:
+      selected_runner: ${{ needs.route.outputs.selected_runner }}
+      selected_kind: ${{ needs.route.outputs.selected_kind }}
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-      CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
-      CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
 
   infrastructure:
     name: Infrastructure
+    needs: route
     permissions:
       contents: read
       packages: read
-      id-token: write
     uses: ./.github/workflows/ci-infrastructure.yml
+    with:
+      selected_runner: ${{ needs.route.outputs.selected_runner }}
+      selected_kind: ${{ needs.route.outputs.selected_kind }}
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-      CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
-      CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
 
   security:
     name: Security
+    needs: route
     permissions:
       contents: read
       packages: read
-      id-token: write
     uses: ./.github/workflows/ci-security.yml
+    with:
+      selected_runner: ${{ needs.route.outputs.selected_runner }}
+      selected_kind: ${{ needs.route.outputs.selected_kind }}
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-      CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
-      CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
 
   e2e:
     name: E2E
