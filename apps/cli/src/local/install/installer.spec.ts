@@ -183,7 +183,6 @@ function makeInstaller(
     const dataPath = join(root, 'state')
     const compose = options.compose ?? fakeCompose()
     const env = {
-        ...process.env,
         DEPLOYER_INSTALL_POLL_MS: '1',
         DEPLOYER_INSTALL_WAIT_MS: '500',
         DEPLOYER_DASHBOARD_WAIT_MS: '500',
@@ -670,7 +669,40 @@ describe('installer steps', () => {
     })
 })
 
+/**
+ * Every environment key `install-preflight.ts` reads, set explicitly so the
+ * spec never inherits the runner's environment. A new env read in the service
+ * fails the guard test below until it is listed here.
+ */
+const PREFLIGHT_ENV = {
+    HOSTNAME: '',
+    DEPLOYER_SETUP_HOST: '',
+    DEPLOYER_PUBLIC_HOST: '',
+    DEPLOYER_SETUP_URL: '',
+    DEPLOYER_PREFIX: '',
+} satisfies NodeJS.ProcessEnv
+
 describe('install preflight', () => {
+    it('explicitly sets every environment key the preflight reads', () => {
+        const source = readFileSync(
+            new URL('./install-preflight.ts', import.meta.url),
+            'utf8'
+        )
+        const keys = new Set(
+            [...source.matchAll(/\benv\.([A-Z][A-Z0-9_]*)/g)].map(
+                (match) => match[1] ?? ''
+            )
+        )
+        expect(keys.size).toBeGreaterThan(0)
+        for (const key of keys) {
+            if (!Object.hasOwn(PREFLIGHT_ENV, key)) {
+                throw new Error(
+                    `installer.spec.ts does not set ${key}, which install-preflight.ts reads`
+                )
+            }
+        }
+    })
+
     function preflightFor(options: {
         readonly env?: NodeJS.ProcessEnv
         readonly platform?: NodeJS.Platform
@@ -701,7 +733,7 @@ describe('install preflight', () => {
                 }),
         }
         const service = new InstallPreflight.live({
-            env: { ...process.env, ...options.env },
+            env: { ...PREFLIGHT_ENV, ...options.env },
             productRoot: root,
             dataPath: join(root, 'state'),
             docker,
@@ -776,7 +808,14 @@ describe('install preflight', () => {
             forced.checks.find((check) => check.id === 'already-installed')
                 ?.outcome
         ).toBe('ok')
-        expect(forced.ready).toBe(true)
+        // The host-fact rows read the runner's real disk/memory/kernel;
+        // --force only lifts the installed refusal, so ready follows them.
+        const hostFactsFailed = forced.checks.some(
+            (check) =>
+                ['disk', 'memory', 'wireguard'].includes(check.id) &&
+                check.outcome === 'failed'
+        )
+        expect(forced.ready).toBe(!hostFactsFailed)
     })
 
     it('reports a stranger holding port 80 through the shared ports check', async () => {
