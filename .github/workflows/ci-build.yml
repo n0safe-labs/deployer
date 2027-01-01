@@ -100,9 +100,31 @@ jobs:
           BUILD_STARTED: ${{ needs.build.outputs.execution_started || 'false' }}
           BUILD_RESULT: ${{ needs.build.outputs.execution_result || 'unknown' }}
           BUILD_FALLBACK: ${{ steps.fallback_build.outputs.result || 'not-run' }}
+          FALLBACK_KIND: ${{ needs.route.outputs.fallback_kind }}
         run: |
           set -euo pipefail
-          if [ "$BUILD_STARTED" = "true" ] && [ "$BUILD_RESULT" = "success" ]; then exit 0; fi
-          if [ "$BUILD_STARTED" != "true" ] && [ "$BUILD_FALLBACK" = "success" ]; then exit 0; fi
+          if [ "$BUILD_STARTED" = "true" ] && [ "$BUILD_RESULT" = "success" ]; then
+            {
+              echo "## Runner selection"
+              echo "- **Result:** passed on the primary provider (${{ needs.route.outputs.primary_kind }})"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$BUILD_STARTED" != "true" ] && [ "$BUILD_FALLBACK" = "success" ]; then
+            echo "::warning title=Runner startup fallback::Blacksmith did not start the Build job; it passed on $FALLBACK_KIND."
+            {
+              echo "## ⚠️ Runner startup fallback"
+              echo "- **Task:** Applications and documentation"
+              echo "- **Primary:** Blacksmith did not start the job"
+              echo "- **Actual execution:** $FALLBACK_KIND"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo "::error::Build / Applications and documentation did not complete successfully"
+          {
+            echo "## ❌ Build execution failed"
+            echo "- Primary started: $BUILD_STARTED"
+            echo "- Primary result: $BUILD_RESULT"
+            echo "- Fallback result: $BUILD_FALLBACK"
+          } >> "$GITHUB_STEP_SUMMARY"
           exit 1
