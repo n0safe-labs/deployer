@@ -91,7 +91,7 @@ Then:
   the verdict with `gh pr edit <n> --add-label needs-review|needs-work|needs-you`, post one comment with the findings, then
   arm the per-PR watch so conflicts, red CI and later comments each get their own run:
 
-      orca automations watch-pr n0safe-labs/deployer#<n> --bot 'Deployer Warden' --for 24h \
+      orca automations watch-pr n0safe-labs/deployer#<n> --bot 'Completebot' --for 24h \
         --prompt "$(tail -n +3 docs/delivery/procedures/pr-watch.md)" --json
 
   Never approve, never request changes, never merge.

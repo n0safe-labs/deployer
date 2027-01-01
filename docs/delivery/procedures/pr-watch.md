@@ -6,7 +6,7 @@ the repo.
 
 `deployer: spec dispatch` arms it right after it reviews the PR it just opened:
 
-    orca automations watch-pr n0safe-labs/deployer#<n> --bot 'Deployer Warden' --for 24h \
+    orca automations watch-pr n0safe-labs/deployer#<n> --bot 'Completebot' --for 24h \
       --prompt "$(cat docs/delivery/procedures/pr-watch.md | tail -n +3)" --json
 
 A watch is one shot: it fires on the first of `ci_finished`, `pr_conflicted`, `pr_merged`, `pr_closed`, `review`,
