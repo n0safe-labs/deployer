@@ -145,7 +145,7 @@ jobs:
 
   release:
     name: Runner / Release organization reservation
-    needs: [route]
+    needs: [route, verification, build, infrastructure, security, e2e]
     if: always()
     permissions:
       contents: read
