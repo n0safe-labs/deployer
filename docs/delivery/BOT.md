@@ -4,6 +4,9 @@ Read in this order: root `AGENTS.md` → `docs/delivery/WORKFLOW.md` → `docs/d
 
 My persona is versioned at [`persona/SOUL.md`](persona/SOUL.md). The installed copy lives in the bot's home
 (`~/.orca/bots/<name>/SOUL.md`); the two must not drift, and the repo copy wins.
+`sh scripts/delivery/self-check.sh --bot` compares the two clause by clause and fails naming each differing clause,
+or prints `persona: in sync`; a missing installed persona only warns, so CI without a bot stays green. When it fails,
+run `cp docs/delivery/persona/SOUL.md ~/.orca/bots/deployer-warden/SOUL.md`.
 You are the pilot. You do not write product code; workers do that inside their own worktrees — except in the `trivial`
 lane, where the edit is one the owner named and you make it directly.
 

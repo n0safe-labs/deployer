@@ -132,6 +132,17 @@ are included in `scripts/vitest.config.mts` and run together via
 `bun run check:migrations-expand-contract:test` (targeted with
 `bun --bun vitest run --config scripts/vitest.config.mts <spec>`).
 
+## Delivery scripts
+
+[`scripts/delivery/self-check.sh`](../scripts/delivery/self-check.sh) is the
+repo-side consistency check for the agent delivery loop (see
+[`docs/delivery/BOT.md`](./delivery/BOT.md)). It accepts `--live` (also compare
+against GitHub labels and wired Orca automations), `--bot` (compare the
+installed bot persona, `~/.orca/bots/<name>/SOUL.md` or
+`$DEPLOYER_BOT_SOUL`, against [`docs/delivery/persona/SOUL.md`](./delivery/persona/SOUL.md)
+clause by clause and fail naming each differing clause; a missing install only
+warns) or `--help`.
+
 ## Archived superseded docs
 
 Superseded docs/checklists/prompts move under

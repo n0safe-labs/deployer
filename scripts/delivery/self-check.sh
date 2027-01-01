@@ -7,20 +7,30 @@
 #   docs/delivery/templates/*   the bodies the bot files via `gh --body-file`
 #   docs/delivery/automations/* the eight automations, wired by name
 #   docs/delivery/WORKFLOW.md   the normative tables
+#   docs/delivery/persona/SOUL.md  the bot persona (with --bot)
 #
-# Usage: scripts/delivery/self-check.sh [--live]
-#   --live also compares against GitHub labels and the wired Orca automations.
+# Usage: scripts/delivery/self-check.sh [--live | --bot | --help]
+#   --live  also compares against GitHub labels and the wired Orca automations.
+#   --bot   also checks the installed bot persona against docs/delivery/persona/SOUL.md
+#           (override the install path with DEPLOYER_BOT_SOUL).
+#   --help  print this usage.
 set -eu
 
 live=''
+bot=''
 case ${1:-} in
-    --live | '') ;;
+    --live) live=1 ;;
+    --bot) bot=1 ;;
+    --help | -h)
+        sed -n '3,16s/^# \{0,1\}//p' "$0"
+        exit 0
+        ;;
+    '') ;;
     *)
-        echo "usage: $0 [--live]" >&2
+        echo "usage: $0 [--live | --bot | --help]" >&2
         exit 2
         ;;
 esac
-[ "${1:-}" = '--live' ] && live=1
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root"
@@ -134,6 +144,54 @@ for a in d.get("result", {}).get("automations", []):
             name=$(sed -n '1s/^# //p' "$file")
             printf '%s\n' "$orca_names" | grep -qx "$name" && ok || bad "--live: automation '$name' is not wired in Orca"
         done
+    fi
+fi
+
+# 5. Optional: the installed bot persona agrees with the repo copy, clause by clause.
+if [ -n "$bot" ]; then
+    repo_persona=docs/delivery/persona/SOUL.md
+    installed=${DEPLOYER_BOT_SOUL:-$HOME/.orca/bots/deployer-warden/SOUL.md}
+    if [ ! -f "$installed" ]; then
+        checks=$((checks + 1))
+        echo "WARN: no installed persona at $installed (compare with $repo_persona, copy it manually); skipping persona check" >&2
+    elif [ ! -f "$repo_persona" ]; then
+        bad "missing $repo_persona"
+    else
+        drift=$(python3 - "$repo_persona" "$installed" <<'PY'
+import sys
+
+def clauses(path):
+    out, name, buf = [], "(preamble)", []
+    for line in open(path, encoding="utf-8").read().splitlines():
+        if line.startswith("## "):
+            out.append((name, "\n".join(buf).strip()))
+            name, buf = line[3:].strip(), []
+        else:
+            buf.append(line)
+    out.append((name, "\n".join(buf).strip()))
+    return dict(out)
+
+repo, inst = clauses(sys.argv[1]), clauses(sys.argv[2])
+for name in list(repo) + [n for n in inst if n not in repo]:
+    a, b = repo.get(name), inst.get(name)
+    if a != b:
+        state = "missing from installed" if a is None else "missing from repo" if b is None else "differs"
+        print(f"{name}: {state} ({sys.argv[1]} vs {sys.argv[2]})")
+PY
+)
+        if [ -n "$drift" ]; then
+            while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                checks=$((checks + 1))
+                fail=$((fail + 1))
+                echo "FAIL: persona clause $line; install with: cp $repo_persona $installed" >&2
+            done <<EOF
+$drift
+EOF
+        else
+            ok
+            echo "persona: in sync"
+        fi
     fi
 fi
 
