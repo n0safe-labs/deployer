@@ -30,7 +30,9 @@ jobs:
     uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@66c2f5f3b1f4b194aa86ba0b65b99e6b85280139
     with:
       profile: linux-2cpu
-      required_jobs: '5'
+      # Conservative single workflow-slot reservation. The live ROCK Pi
+      # concurrency ceiling is configured per provider; raise both together.
+      required_jobs: '1'
     secrets:
       CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
       CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
