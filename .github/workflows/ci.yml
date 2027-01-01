@@ -27,9 +27,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@744189db8b137d31b72c49e46ce2a90cfd7e8679
+    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@66c2f5f3b1f4b194aa86ba0b65b99e6b85280139
     with:
       profile: linux-2cpu
+      required_jobs: '5'
     secrets:
       CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
       CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
@@ -139,6 +140,20 @@ jobs:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+
+  release:
+    name: Runner / Release organization reservation
+    needs: [route]
+    if: always()
+    permissions:
+      contents: read
+      id-token: write
+    uses: n0safe-labs/.github/.github/workflows/ci-router-release.yml@66c2f5f3b1f4b194aa86ba0b65b99e6b85280139
+    with:
+      lease_id: ${{ needs.route.outputs.lease_id }}
+    secrets:
+      CI_ROUTER_CF_ACCESS_CLIENT_ID: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_ID }}
+      CI_ROUTER_CF_ACCESS_CLIENT_SECRET: ${{ secrets.CI_ROUTER_CF_ACCESS_CLIENT_SECRET }}
 
   e2e:
     name: E2E

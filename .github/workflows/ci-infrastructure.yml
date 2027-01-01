@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: Infrastructure / Validate Compose and scripts
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@744189db8b137d31b72c49e46ce2a90cfd7e8679
+        uses: n0safe-labs/.github/actions/run-ci-command@66c2f5f3b1f4b194aa86ba0b65b99e6b85280139
         with:
           runner-kind: ${{ inputs.selected_kind }}
           command: |
