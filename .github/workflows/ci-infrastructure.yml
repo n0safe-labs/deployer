@@ -86,8 +86,8 @@ jobs:
   runner_finalize:
     name: Runner / Startup fallback and final status
     needs: [route, terraform, compose]
-    if: ${{ !cancelled() }}
-    runs-on: ${{ needs.route.outputs.fallback_runner }}
+    if: ${{ !cancelled() && needs.route.result == 'success' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Fallback / Compose and scripts on GitHub-hosted
