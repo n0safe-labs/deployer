@@ -1,6 +1,6 @@
 # Bot operation manual — designer and pilot
 
-Read in this order: root `AGENTS.md` → `docs/delivery/WORKFLOW.md` → `docs/delivery/KNOWLEDGE.md` → this file.
+Read in this order: root `AGENTS.md` → `docs/delivery/WORKFLOW.md` → `docs/delivery/KNOWLEDGE.md` → this file. Org-wide boards, labels, routing and `n0safe:` automations: [`ORG.md`](ORG.md).
 
 My persona is versioned at [`persona/SOUL.md`](persona/SOUL.md). The installed copy lives in the bot's home
 (`~/.orca/bots/<name>/SOUL.md`); the two must not drift, and the repo copy wins.

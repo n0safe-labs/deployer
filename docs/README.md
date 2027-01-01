@@ -10,7 +10,7 @@ published pages summarise.
 | Source-linked catalogue | [`feature-catalogue.md`](./feature-catalogue.md) (generated) |
 | Architecture | [`architecture/README.md`](./architecture/README.md) |
 | Runbooks | [`runbooks/`](./runbooks/) |
-| Delivery | [`delivery/WORKFLOW.md`](./delivery/WORKFLOW.md) — label state machine, [pilot manual](./delivery/BOT.md), [knowledge protocol](./delivery/KNOWLEDGE.md), [lanes](./delivery/LANES.md), [bot persona](./delivery/persona/SOUL.md), seven automation prompts (`delivery/automations/`) and `scripts/delivery/{self-check,sync-labels,wire-automations}.sh` |
+| Delivery | [`delivery/WORKFLOW.md`](./delivery/WORKFLOW.md) — label state machine, [org-wide loop](./delivery/ORG.md), [pilot manual](./delivery/BOT.md), [knowledge protocol](./delivery/KNOWLEDGE.md), [lanes](./delivery/LANES.md), [bot persona](./delivery/persona/SOUL.md), seven automation prompts (`delivery/automations/`) and `scripts/delivery/{self-check,sync-labels,wire-automations}.sh` |
 | QA / audits | [`qa/`](./qa/) |
 | Feature status | [`feature-status/`](./feature-status/) |
 | Model-defined API | [`model-defined-api/`](./model-defined-api/) |
