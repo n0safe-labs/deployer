@@ -70,8 +70,8 @@ jobs:
   runner_finalize:
     name: Runner / Startup fallback and advisory result
     needs: [route, secrets, audit]
-    if: ${{ !cancelled() }}
-    runs-on: ${{ needs.route.outputs.fallback_runner }}
+    if: ${{ !cancelled() && needs.route.result == 'success' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Fallback / Dependency audit on GitHub-hosted
