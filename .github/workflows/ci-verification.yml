@@ -249,9 +249,28 @@ jobs:
           FAILED=0
           check_task() {
             local label="$1" started="$2" result="$3" fallback="$4"
-            if [ "$started" = "true" ] && [ "$result" = "success" ]; then echo "$label: passed on $PRIMARY_KIND"; return 0; fi
-            if [ "$started" != "true" ] && [ "$fallback" = "success" ]; then echo "$label: passed on $FALLBACK_KIND fallback"; return 0; fi
-            echo "::error::$label did not complete successfully (Blacksmith started=$started result=$result; fallback=$fallback)"
+            if [ "$started" = "true" ] && [ "$result" = "success" ]; then
+              echo "$label: passed on $PRIMARY_KIND"
+              echo "- **$label:** passed on $PRIMARY_KIND" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+            if [ "$started" != "true" ] && [ "$fallback" = "success" ]; then
+              echo "::warning title=Runner startup fallback::$label did not start on the primary provider; it passed on $FALLBACK_KIND."
+              {
+                echo "## ⚠️ Runner startup fallback"
+                echo "- **Task:** $label"
+                echo "- **Primary:** did not start"
+                echo "- **Actual execution:** $FALLBACK_KIND"
+              } >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+            echo "::error::$label did not complete successfully (primary started=$started result=$result; fallback=$fallback)"
+            {
+              echo "## ❌ $label failed"
+              echo "- Primary started: $started"
+              echo "- Primary result: $result"
+              echo "- Fallback result: $fallback"
+            } >> "$GITHUB_STEP_SUMMARY"
             FAILED=1
           }
           check_task "Static checks" "$CHECKS_STARTED" "$CHECKS_RESULT" "$CHECKS_FALLBACK" || true
