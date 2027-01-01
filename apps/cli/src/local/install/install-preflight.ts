@@ -204,6 +204,17 @@ export type InstallPreflightReport = {
     readonly force: boolean
 }
 
+/**
+ * The host facts only the machine can answer (kernel module, memory, free
+ * disk). Injected so a caller — a spec above all — can pin them instead of
+ * grading whichever host the process happens to run on.
+ */
+export type InstallPreflightHostFacts = {
+    readonly wireguardModule?: boolean | null
+    readonly memoryTotalMb?: number | null
+    readonly diskFreeGb?: number | null
+}
+
 export type InstallPreflightOptions = {
     readonly env: NodeJS.ProcessEnv
     readonly productRoot: string
@@ -211,6 +222,8 @@ export type InstallPreflightOptions = {
     /** The engine and process runner are wired by the module (or faked in a spec). */
     readonly docker: Pick<DockerEngineShape, 'info' | 'containers'>
     readonly runner: CommandRunnerShape
+    /** Overrides for the facts read from this host; absent means read the host. */
+    readonly hostFacts?: InstallPreflightHostFacts
     readonly platform?: NodeJS.Platform
     readonly arch?: string
     readonly now?: () => Date
@@ -425,7 +438,7 @@ class InstallPreflightImpl implements InstallPreflightShape {
                     : null
 
             const now = this.now()
-            const probe = setupPreflightProbeFrom({
+            const observed = setupPreflightProbeFrom({
                 dockerVersion:
                     typeof dockerInfo?.ServerVersion === 'string'
                         ? dockerInfo.ServerVersion
@@ -437,6 +450,15 @@ class InstallPreflightImpl implements InstallPreflightShape {
                 now,
                 selfContainerId: this.options.env.HOSTNAME,
             })
+            const hostFacts = this.options.hostFacts
+            const probe = {
+                ...observed,
+                wireguardModule:
+                    hostFacts?.wireguardModule ?? observed.wireguardModule,
+                memoryTotalMb:
+                    hostFacts?.memoryTotalMb ?? observed.memoryTotalMb,
+                diskFreeGb: hostFacts?.diskFreeGb ?? observed.diskFreeGb,
+            }
             const shared = runSetupPreflight(probe)
             const checks: InstallPreflightCheck[] = shared.checks.map(
                 (check: SetupPreflightCheck) => ({

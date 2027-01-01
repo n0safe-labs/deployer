@@ -29,6 +29,7 @@ import { InstallerService, installSetupWaitMs } from './installer.service'
 
 import type {
     CommandRunnerShape,
+    InstallPreflightHostFacts,
     InstallPreflightReport,
 } from './install-preflight'
 import type { InstallInput, InstallReport } from './installer.service'
@@ -679,6 +680,7 @@ describe('install preflight', () => {
         readonly containers?: readonly Record<string, unknown>[] | null
         readonly runner?: CommandRunnerShape
         readonly dnsLookup?: (host: string) => Promise<readonly string[]>
+        readonly hostFacts?: InstallPreflightHostFacts
     }) {
         const root = temporaryDirectory()
         const docker = {
@@ -708,6 +710,15 @@ describe('install preflight', () => {
             runner,
             platform: options.platform ?? 'linux',
             arch: options.arch ?? 'x64',
+            // The kernel module, memory and free disk are the runner's facts,
+            // not this suite's subject: pin them so `ready` answers the same on
+            // every host (a Linux runner without WireGuard loaded is `failed`).
+            hostFacts: {
+                wireguardModule: true,
+                memoryTotalMb: 8_192,
+                diskFreeGb: 100,
+                ...options.hostFacts,
+            },
             ...(options.dnsLookup === undefined
                 ? {}
                 : { dnsLookup: options.dnsLookup }),
@@ -726,6 +737,19 @@ describe('install preflight', () => {
         expect(report.ready).toBe(false)
         expect(
             report.checks.find((check) => check.id === 'arch')?.outcome
+        ).toBe('failed')
+    })
+
+    it('is not ready on a host that does not expose the WireGuard module', async () => {
+        const { service } = preflightFor({
+            hostFacts: { wireguardModule: false },
+        })
+        const report = await Effect.runPromise(
+            service.run({ force: true, projectName: 'nextjs-nestjs' })
+        )
+        expect(report.ready).toBe(false)
+        expect(
+            report.checks.find((check) => check.id === 'wireguard')?.outcome
         ).toBe('failed')
     })
 

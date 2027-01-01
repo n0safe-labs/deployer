@@ -1,309 +1,219 @@
-import { Injectable } from '@nestjs/common'
-import { Effect } from 'effect'
-import z from 'zod/v4'
-
-import type { ServiceList } from '@deployer/bff-contracts'
+import { Context, Effect, Schema } from 'effect'
 
 import {
-    Command,
-    Option,
-    SubCommand,
-} from '../../../runtime/command/effect-command'
+    argument,
+    defaultOption,
+    defineCommand,
+    defineCommandGroup,
+    optionalOption,
+    requiredOption,
+    schemaDecoder,
+} from '../../../runtime/command/typed-command'
 import { CommandUsageError } from '../../../runtime/output-errors/errors'
-import { CliCommand, globalOptions } from '../../cli-command'
 
 import { ServicesCommandService } from './services.service'
 
-import type { BffClient } from '../../../client/bff-client'
-import type { CredentialStore } from '../../../client/credential-store'
-import type { CommandError } from '../../../runtime/command/effect-command'
-import type { CommandResult } from '../../../runtime/output-errors/cli-output'
+import type { CliCommandGroup } from '../../../runtime/command/typed-command'
 
-const listInput = z.object({
-    args: z.array(z.string()).max(0),
-    options: globalOptions.extend({
-        project: z.string().min(1).optional(),
-        limit: z.coerce.number().int().min(1).max(100).default(20),
-        offset: z.coerce.number().int().min(0).default(0),
-    }),
-})
+const string = schemaDecoder(Schema.String)
+const nonNegativeInteger = schemaDecoder(
+    Schema.NumberFromString.pipe(
+        Schema.decodeTo(Schema.Int),
+        Schema.check(Schema.isGreaterThanOrEqualTo(0))
+    )
+)
+const pageSize = schemaDecoder(
+    Schema.NumberFromString.pipe(
+        Schema.decodeTo(Schema.Int),
+        Schema.check(
+            Schema.isGreaterThanOrEqualTo(1),
+            Schema.isLessThanOrEqualTo(100)
+        )
+    )
+)
+const servicePort = schemaDecoder(
+    Schema.NumberFromString.pipe(
+        Schema.decodeTo(Schema.Int),
+        Schema.check(
+            Schema.isGreaterThanOrEqualTo(1),
+            Schema.isLessThanOrEqualTo(65535)
+        )
+    )
+)
+const serviceKind = schemaDecoder(
+    Schema.Literals(['application', 'worker', 'database'])
+)
+const serviceSource = schemaDecoder(Schema.Literals(['git', 'image']))
 
-const redeployInput = z.object({
-    args: z.array(z.string()).length(1),
-    options: globalOptions.extend({
-        environment: z.string().min(1).max(128).optional(),
-    }),
-})
-
-const createInput = z.object({
-    args: z.array(z.string()).length(1),
-    options: globalOptions.extend({
-        group: z.string().trim().min(1),
-        source: z.enum(['git', 'image']).default('image'),
-        repository: z.string().trim().min(1).max(500).optional(),
-        image: z.string().trim().min(1).max(500).optional(),
-        branch: z.string().trim().min(1).max(200).optional(),
-        port: z.coerce.number().int().min(1).max(65535).optional(),
-        kind: z
-            .enum(['application', 'worker', 'database'])
-            .default('application'),
-    }),
-})
-
-@SubCommand({
-    name: 'list',
-    description: 'List services, optionally narrowed to one project',
-})
-@Injectable()
-export class ServicesListCommand extends CliCommand<
-    ServicesCommandService | BffClient | CredentialStore
-> {
-    execute(
-        args: string[],
-        options: Record<string, unknown>
-    ): Effect.Effect<
-        CommandResult<ServiceList>,
-        CommandError,
-        ServicesCommandService | BffClient | CredentialStore
-    > {
-        return Effect.gen(function* () {
-            const parsed = listInput.safeParse({ args, options })
-            if (!parsed.success) {
-                return yield* new CommandUsageError(parsed.error.issues)
-            }
-            const service = yield* ServicesCommandService
-            return yield* service.list({
-                ...(parsed.data.options.project === undefined
-                    ? {}
-                    : { projectId: parsed.data.options.project }),
-                limit: parsed.data.options.limit,
-                offset: parsed.data.options.offset,
-            })
-        }).pipe(Effect.withSpan('cli.services.list.command'))
-    }
-
-    @Option({
-        flags: '--project <id>',
-        description: 'Only services of this project',
-    })
-    parseProject(value: string): string {
-        return value
-    }
-
-    @Option({
-        flags: '--limit <count>',
-        description: 'Page size (1-100, default 20)',
-    })
-    parseLimit(value: string): string {
-        return value
-    }
-
-    @Option({
-        flags: '--offset <count>',
-        description: 'Rows to skip (default 0)',
-    })
-    parseOffset(value: string): string {
-        return value
-    }
-}
-
-@SubCommand({
-    name: 'create',
-    description: 'Create a service in a group',
-})
-@Injectable()
-export class ServicesCreateCommand extends CliCommand<
-    ServicesCommandService | BffClient | CredentialStore
-> {
-    execute(
-        args: string[],
-        options: Record<string, unknown>
-    ): Effect.Effect<
-        CommandResult<{ readonly id: string; readonly name: string }>,
-        CommandError,
-        ServicesCommandService | BffClient | CredentialStore
-    > {
-        return Effect.gen(function* () {
-            const parsed = createInput.safeParse({ args, options })
-            if (!parsed.success) {
-                return yield* new CommandUsageError(parsed.error.issues)
-            }
-            const [name] = parsed.data.args
-            if (name === undefined) {
-                return yield* new CommandUsageError([
-                    { path: ['args'], message: 'a service name is required' },
-                ])
-            }
-            if (
-                parsed.data.options.source === 'git' &&
-                parsed.data.options.repository === undefined
-            ) {
-                return yield* new CommandUsageError([
-                    {
-                        path: ['options', 'repository'],
-                        message: '--repository is required for a git service',
-                    },
-                ])
-            }
-            if (
-                parsed.data.options.source === 'image' &&
-                parsed.data.options.image === undefined
-            ) {
-                return yield* new CommandUsageError([
-                    {
-                        path: ['options', 'image'],
-                        message: '--image is required for an image service',
-                    },
-                ])
-            }
-            const service = yield* ServicesCommandService
-            return yield* service.create({
-                name,
-                groupId: parsed.data.options.group,
-                source: parsed.data.options.source,
-                ...(parsed.data.options.repository === undefined
-                    ? {}
-                    : { repositoryUrl: parsed.data.options.repository }),
-                ...(parsed.data.options.image === undefined
-                    ? {}
-                    : { image: parsed.data.options.image }),
-                ...(parsed.data.options.branch === undefined
-                    ? {}
-                    : { branch: parsed.data.options.branch }),
-                ...(parsed.data.options.port === undefined
-                    ? {}
-                    : { port: parsed.data.options.port }),
-                kind: parsed.data.options.kind,
-            })
-        }).pipe(Effect.withSpan('cli.services.create.command'))
-    }
-
-    @Option({
-        flags: '--group <id>',
-        description: 'Group (project) the service lives in',
-    })
-    parseGroup(value: string): string {
-        return value
-    }
-
-    @Option({
-        flags: '--source <source>',
-        description: 'git | image (default image)',
-    })
-    parseSource(value: string): string {
-        return value
-    }
-
-    @Option({
-        flags: '--repository <url>',
-        description: 'Git repository URL (git services)',
-    })
-    parseRepository(value: string): string {
-        return value
-    }
-
-    @Option({
-        flags: '--image <image>',
-        description: 'Container image reference (image services)',
-    })
-    parseImage(value: string): string {
-        return value
-    }
-
-    @Option({
-        flags: '--branch <name>',
-        description: 'Git branch (git services)',
-    })
-    parseBranch(value: string): string {
-        return value
-    }
-
-    @Option({
-        flags: '--port <port>',
-        description: 'Container port',
-    })
-    parsePort(value: string): string {
-        return value
-    }
-
-    @Option({
-        flags: '--kind <kind>',
-        description: 'application | worker | database',
-    })
-    parseKind(value: string): string {
-        return value
-    }
-}
-
-@SubCommand({
-    name: 'redeploy',
-    description: 'Start a new release of one service',
-})
-@Injectable()
-export class ServicesRedeployCommand extends CliCommand<
-    ServicesCommandService | BffClient | CredentialStore
-> {
-    execute(
-        args: string[],
-        options: Record<string, unknown>
-    ): Effect.Effect<
-        CommandResult<{
-            readonly releaseId: string
-            readonly status: string
-            readonly message: string
-        }>,
-        CommandError,
-        ServicesCommandService | BffClient | CredentialStore
-    > {
-        return Effect.gen(function* () {
-            const parsed = redeployInput.safeParse({ args, options })
-            if (!parsed.success) {
-                return yield* new CommandUsageError(parsed.error.issues)
-            }
-            const [serviceId] = parsed.data.args
-            if (serviceId === undefined) {
-                return yield* new CommandUsageError([
-                    { path: ['args'], message: 'a service id is required' },
-                ])
-            }
-            const service = yield* ServicesCommandService
-            return yield* service.redeploy({
-                serviceId,
-                ...(parsed.data.options.environment === undefined
-                    ? {}
-                    : { environment: parsed.data.options.environment }),
-            })
-        }).pipe(Effect.withSpan('cli.services.redeploy.command'))
-    }
-
-    @Option({
-        flags: '--environment <name>',
-        description: 'Release into this environment (name, slug or id)',
-    })
-    parseEnvironment(value: string): string {
-        return value
-    }
-}
-
-@Command({
+const servicesCommandTree = defineCommandGroup({
     name: 'services',
-    description: 'List and create services, and redeploy one',
-    subCommands: [
-        ServicesListCommand,
-        ServicesCreateCommand,
-        ServicesRedeployCommand,
+    description: 'Manage application services',
+    commands: [
+        defineCommand({
+            name: 'list',
+            description: 'List services, optionally narrowed to one project',
+            args: [] as const,
+            options: {
+                project: optionalOption(
+                    '--project <id>',
+                    'Only services of this project',
+                    string
+                ),
+                limit: defaultOption(
+                    '--limit <count>',
+                    'Page size (1-100, default 20)',
+                    pageSize,
+                    20
+                ),
+                offset: defaultOption(
+                    '--offset <count>',
+                    'Rows to skip (default 0)',
+                    nonNegativeInteger,
+                    0
+                ),
+            },
+            execute: ({ options }) =>
+                Effect.gen(function* () {
+                    const service = yield* ServicesCommandService
+                    return yield* service.list({
+                        ...(options.project === undefined
+                            ? {}
+                            : { projectId: options.project }),
+                        limit: options.limit,
+                        offset: options.offset,
+                    })
+                }),
+        }),
+        defineCommand({
+            name: 'create',
+            description: 'Create a service in a group',
+            args: [argument('name', 'Service name', string)] as const,
+            options: {
+                group: requiredOption(
+                    '--group <id>',
+                    'Group (project) the service lives in',
+                    string
+                ),
+                source: defaultOption(
+                    '--source <source>',
+                    'git | image (default image)',
+                    serviceSource,
+                    'image'
+                ),
+                repository: optionalOption(
+                    '--repository <url>',
+                    'Git repository URL (git services)',
+                    string
+                ),
+                image: optionalOption(
+                    '--image <image>',
+                    'Container image reference (image services)',
+                    string
+                ),
+                branch: optionalOption(
+                    '--branch <name>',
+                    'Git branch (git services)',
+                    string
+                ),
+                port: optionalOption(
+                    '--port <port>',
+                    'Container port',
+                    servicePort
+                ),
+                kind: defaultOption(
+                    '--kind <kind>',
+                    'application | worker | database',
+                    serviceKind,
+                    'application'
+                ),
+            },
+            execute: ({ args, options }) =>
+                Effect.gen(function* () {
+                    const [name] = args
+                    if (
+                        options.source === 'git' &&
+                        options.repository === undefined
+                    ) {
+                        return yield* new CommandUsageError([
+                            {
+                                path: ['options', 'repository'],
+                                message:
+                                    '--repository is required for a git service',
+                            },
+                        ])
+                    }
+                    if (
+                        options.source === 'image' &&
+                        options.image === undefined
+                    ) {
+                        return yield* new CommandUsageError([
+                            {
+                                path: ['options', 'image'],
+                                message:
+                                    '--image is required for an image service',
+                            },
+                        ])
+                    }
+
+                    const service = yield* ServicesCommandService
+                    return yield* service.create({
+                        name,
+                        groupId: options.group,
+                        source: options.source,
+                        ...(options.repository === undefined
+                            ? {}
+                            : { repositoryUrl: options.repository }),
+                        ...(options.image === undefined
+                            ? {}
+                            : { image: options.image }),
+                        ...(options.branch === undefined
+                            ? {}
+                            : { branch: options.branch }),
+                        ...(options.port === undefined
+                            ? {}
+                            : { port: options.port }),
+                        kind: options.kind,
+                    })
+                }),
+        }),
+        defineCommand({
+            name: 'redeploy',
+            description: 'Start a new release of one service',
+            args: [argument('serviceId', 'Service id', string)] as const,
+            options: {
+                environment: optionalOption(
+                    '--environment <name>',
+                    'Release into this environment (name, slug or id)',
+                    string
+                ),
+            },
+            execute: ({ args, options }) =>
+                Effect.gen(function* () {
+                    const [serviceId] = args
+                    const service = yield* ServicesCommandService
+                    return yield* service.redeploy({
+                        serviceId,
+                        ...(options.environment === undefined
+                            ? {}
+                            : { environment: options.environment }),
+                    })
+                }),
+        }),
     ],
 })
-@Injectable()
-export class ServicesCommand extends CliCommand {
-    execute(): Effect.Effect<CommandResult<never>, CommandUsageError> {
-        return Effect.fail(
-            new CommandUsageError([
-                {
-                    path: ['command'],
-                    message: 'choose `services list` or `services redeploy`',
-                },
-            ])
-        )
-    }
+
+export type ServicesCommandsShape = {
+    readonly definition: CliCommandGroup
+}
+
+class ServicesCommandsImpl implements ServicesCommandsShape {
+    readonly definition = servicesCommandTree
+}
+
+/** The typed command tree is exposed as a regular Effect service. */
+export class ServicesCommands extends Context.Service<
+    ServicesCommands,
+    ServicesCommandsShape
+>()('cli/commands/ServicesCommands') {
+    static readonly live = ServicesCommandsImpl
 }

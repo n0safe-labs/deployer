@@ -49,3 +49,33 @@ on a `cli-vX.Y.Z` tag after the install smoke test passes. It requires Bun 1.4+
 at runtime.
 
 See `apps/doc/content/docs/guides/cli.mdx` for the full walkthrough.
+
+## Typed Effect command definitions
+
+New command groups are regular Effect services. The service exposes a declarative
+command tree from its `static live` implementation; each child command declares
+its positional arguments, flags, Effect Schema decoders and an Effect handler.
+Argument and option types are inferred directly from those declarations, and
+handlers obtain domain services with `yield* ServiceTag`.
+
+```ts
+export class ServicesCommands extends Context.Service<
+    ServicesCommands,
+    ServicesCommandsShape
+>()('cli/commands/ServicesCommands') {
+    static readonly live = ServicesCommandsImpl
+}
+```
+
+A command definition uses `defineCommand`, `argument`,
+`requiredOption`, `optionalOption` and `defaultOption`. For example,
+`services create <name> --group <id> --source image --image <ref>` gets a
+typed `{ args, options }` input without decorators, constructor injection,
+manual `Record<string, unknown>` casts or a second validation schema. The
+Commander adapter only parses the terminal syntax; Effect Schema decoding and
+the handler stay in the Effect failure and requirements channels.
+
+The `services` group is the first migrated reference implementation.
+Other groups still use the previous nest-commander adapter and will move to
+the same service-backed descriptor API incrementally, without changing their
+command syntax or service implementations.
