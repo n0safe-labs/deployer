@@ -57,7 +57,7 @@
         "express": "catalog:api:nest",
         "reflect-metadata": "catalog:api:nest",
         "rxjs": "catalog:api:nest",
-        "systeminformation": "^5.33.32",
+        "systeminformation": "^6.0.4",
         "yaml": "catalog:utils",
         "zod": "catalog:utils",
         "@deployer/orchestrator": "*",
