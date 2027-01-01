@@ -15,10 +15,12 @@ on:
 permissions:
   contents: read
   packages: read
-  id-token: write
 jobs:
   route:
     name: Runner / Select organization provider
+    permissions:
+      contents: read
+      id-token: write
     uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@8399377119d11b92c07bed650a41d3fb24c83aa0
     with:
       profile: linux-2cpu
