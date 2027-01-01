@@ -1768,6 +1768,26 @@
         "vitest": "catalog:testing",
       },
     },
+    "packages/extensions": {
+      "name": "@deployer/extensions",
+      "version": "1.0.0",
+      "dependencies": {
+        "zod": "catalog:utils",
+      },
+      "devDependencies": {
+        "@deployer/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/pkg-build": "^1.0.3",
+        "@types/bun": "catalog:build",
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "rimraf": "catalog:build",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
+      },
+    },
     "packages/mesh/client": {
       "name": "@deployer/mesh-client",
       "version": "0.0.0",
@@ -2990,6 +3010,8 @@
     "@deployer/events": ["@deployer/events@workspace:packages/events"],
 
     "@deployer/example-nest-runtime": ["@deployer/example-nest-runtime@workspace:apps/examples/nest-runtime"],
+
+    "@deployer/extensions": ["@deployer/extensions@workspace:packages/extensions"],
 
     "@deployer/fleet-contracts": ["@deployer/fleet-contracts@workspace:packages/contracts/fleet"],
 
