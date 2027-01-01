@@ -1,0 +1,42 @@
+{
+    "name": "@deployer/doctor",
+    "version": "1.0.0",
+    "description": "Repository doctor CLI for NestJS, web, docs, contracts and CI checks.",
+    "private": true,
+    "type": "module",
+    "bin": {
+        "doctor": "./src/main.ts"
+    },
+    "scripts": {
+        "start": "turbo run build --filter=@deployer/nest-effect && bun --bun src/main.ts",
+        "test": "bun --bun vitest run --config vitest.config.mts",
+        "test:watch": "bun --bun vitest --config vitest.config.mts",
+        "type-check": "bun check --no-script",
+        "lint": "bun lint --no-script --type-aware",
+        "lint:fix": "bun lint --no-script --fix --type-aware",
+        "lint:fix+": "bun lint --no-script --fix-suggestions --type-aware",
+        "format": "bun fmt .",
+        "format:check": "bun fmt --check ."
+    },
+    "dependencies": {
+        "@nestjs/common": "catalog:api:nest",
+        "@nestjs/core": "catalog:api:nest",
+        "effect": "catalog:effect",
+        "nest-commander": "catalog:api:nest",
+        "reflect-metadata": "catalog:api:nest",
+        "rxjs": "catalog:api:nest",
+        "typescript-api": "npm:typescript@6.0.3"
+    },
+    "devDependencies": {
+        "@n0safe-labs/config-eslint": "^0.1.0",
+        "@n0safe-labs/config-prettier": "^1.0.0",
+        "@n0safe-labs/config-typescript": "^0.1.0",
+        "@n0safe-labs/config-vitest": "^1.0.0",
+        "@types/bun": "catalog:build",
+        "@types/node": "catalog:build",
+        "eslint": "catalog:linting",
+        "typescript": "catalog:build",
+        "vitest": "catalog:testing",
+        "@deployer/config-eslint": "^0.1.0"
+    }
+}

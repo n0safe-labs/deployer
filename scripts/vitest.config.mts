@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 
 /**
  * The root guard scripts are outside the app/package test projects, so their
- * specs get their own tiny project. Run with `bun run check:dashboard-polling:test`.
+ * specs get their own tiny project. Run with `bun run check:guards:test`.
  */
 export default defineConfig(
     createBaseConfig({
