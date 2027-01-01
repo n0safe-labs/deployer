@@ -94,15 +94,35 @@ jobs:
           AUDIT_STARTED: ${{ needs.audit.outputs.execution_started || 'false' }}
           AUDIT_RESULT: ${{ needs.audit.outputs.execution_result || 'unknown' }}
           AUDIT_FALLBACK: ${{ steps.fallback_audit.outputs.result || 'not-run' }}
+          FALLBACK_KIND: ${{ needs.route.outputs.fallback_kind }}
+          PRIMARY_KIND: ${{ needs.route.outputs.primary_kind }}
         run: |
           set -euo pipefail
           if [ "$AUDIT_STARTED" = "true" ] && [ "$AUDIT_RESULT" = "success" ]; then
-            echo "Dependency audit completed successfully."
+            echo "Dependency audit completed successfully on $PRIMARY_KIND."
+            {
+              echo "## Dependency audit"
+              echo "- **Result:** passed on $PRIMARY_KIND"
+            } >> "$GITHUB_STEP_SUMMARY"
           elif [ "$AUDIT_STARTED" != "true" ] && [ "$AUDIT_FALLBACK" = "success" ]; then
-            echo "Dependency audit completed on GitHub-hosted fallback."
+            echo "::warning title=Runner startup fallback::Blacksmith did not start the dependency audit; it passed on $FALLBACK_KIND."
+            {
+              echo "## ⚠️ Runner startup fallback"
+              echo "- **Task:** Dependency audit"
+              echo "- **Primary:** Blacksmith did not start the job"
+              echo "- **Actual execution:** $FALLBACK_KIND"
+              echo "- **Policy:** Advisory audit; does not block CI"
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::Advisory dependency audit did not complete successfully."
             echo "Blacksmith: started=$AUDIT_STARTED result=$AUDIT_RESULT"
             echo "GitHub fallback: result=$AUDIT_FALLBACK"
+            {
+              echo "## ⚠️ Advisory dependency audit incomplete"
+              echo "- Primary started: $AUDIT_STARTED"
+              echo "- Primary result: $AUDIT_RESULT"
+              echo "- Fallback result: $AUDIT_FALLBACK"
+              echo "- **Policy:** Advisory audit; does not block CI"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "Advisory audit does not block CI."
