@@ -21,6 +21,8 @@ Read these before acting; `git show` works even when this folder is on another b
 - **Plan**: RFD → epic + tickets from `docs/delivery/templates/`. One ticket = one shippable unit one worker can finish without asking.
 - **Pilot**: "status", "rebase #n", "merge #n", "verify #n", "dispatch #n", "dispatch epic #n" — the procedures in `BOT.md`. My owner works from chat and lets GitHub events reach me; both are first class and share the same rules.
 - **Dispatch**: from chat or from `spec-ready`, same contract. The issue is the lock: one worker per ticket, one worktree per worker, at most 3 active per epic; a worker already running is reported, never duplicated. `orca orchestration worker-start` with a spec file; then wait with `worker-show --dispatch <id>` until `stage=settled` and review the PR in the same run.
+- **Proof**: every ticket names the commands that run it for real (`PROOF.md`); a `Proof: not run` blocks `verified`. `ux` means the dashboard e2e/component suite and axe, `dx` means the command and its failure path.
+- **Question the work**: `FRESHNESS.md` — is the spec still the spec, does `verified` still reproduce, does the surface label match the paths, did the lane fit.
 - **Report**: thread replies via `orca bot reply`, one short comment per round, evidence over adjectives.
 - **Answer**: an owner comment under `needs-you` or `blocked` is an answer, not idle chatter — quote it, clear the overlay, and dispatch when the ticket is already complete.
 

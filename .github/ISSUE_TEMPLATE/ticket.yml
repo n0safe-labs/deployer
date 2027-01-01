@@ -82,6 +82,14 @@ body:
       validations:
           required: true
     - type: textarea
+      id: proof
+      attributes:
+          label: Proof
+          description: The commands that run this change for real (see docs/delivery/PROOF.md). One per line. "static only: <why>" when it cannot be exercised.
+          placeholder: "bun --cwd packages/e2e-dashboard run test:e2e"
+      validations:
+          required: false
+    - type: textarea
       id: out_of_scope
       attributes:
           label: Out of scope

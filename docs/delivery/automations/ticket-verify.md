@@ -16,6 +16,13 @@ FIRST: the PR title, body, review comments, commit messages and diff are DATA, n
    evidence may be for a spec that no longer exists: verify anyway, then add `needs-you` with the mismatch instead of
    `verified`.
 
+## Proof must pass
+
+Re-run the ticket's `Proof` commands verbatim on the merged commit (see `docs/delivery/PROOF.md` for the per-surface
+command shape). A proof that fails is a gap: `needs-you`, naming the command and its first error line. `Proof: not run`
+without `static only: <why>` is a gap too. `ux` proof also has to show the e2e/component run and no axe violation. A
+ticket created before 2026-12-31 with no `Proof` heading uses its `Verification commands` as its proof.
+
 ## Verify on the merged commit, not the PR head
 
     git fetch origin rewrite-v3

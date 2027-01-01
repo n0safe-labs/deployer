@@ -8,11 +8,11 @@ this a feature or a typo fix?" — they read the label.
 
 | lane | label | when | needs an RFD | needs a ticket | who does it | gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| **feature / bug / refactor** | `ticket` + `spec-ready` (owner) | new behaviour, a defect with a reproduction, a module move | yes | yes | worker + review + verify | all three gates by surface |
+| **feature / bug / refactor** | `ticket` + `spec-ready` (owner) | new behaviour, a defect with a reproduction, a module move | yes | yes | worker + review + verify | gates by surface + proof |
 | **docs-only** | `ticket`, `dx` | a sentence is wrong, a page is missing, a command changed but no code does | no: `RFD path` is `none: docs` | yes, nine headings | worker, review, verify | `dx` gate only |
 | **chore** | `ticket`, `dx` | dependency bump, config, CI or script tweak, cleanup with no behaviour change | no: `RFD path` is `none: chore` | yes, nine headings | worker, review, verify | `dx` gate only |
 | **question** | none | "how does X work", "why is this failing" | no | no | answer in chat | none |
-| **trivial** | none | typo, one-line fix the owner asked for explicitly, a rename inside one file | no | no | the bot does it directly on a branch and opens a PR the owner merges | review is the owner's read |
+| **trivial** | `trivial` (PR) | typo, one-line fix the owner asked for explicitly, a rename inside one file | no | no | the bot does it directly on a branch and opens a PR the owner merges | review is the owner's read |
 
 ## Inference, in order
 

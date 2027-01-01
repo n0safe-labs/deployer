@@ -22,7 +22,8 @@ the lane in one line before acting; the lane decides whether an RFD, a ticket or
 | "status", "where are we", "what's left" | STATUS | epic progress, open PRs, drift, blockers |
 | a typo, a one-line fix the owner named | TRIVIAL | branch `trivial/<slug>`, commit, PR labelled `trivial`, stop |
 | "fix the doc for X", "bump X", "the CI script does Y" | DOCS / CHORE | ticket with `RFD path: none: docs\|none: chore`, no RFD |
-| "verify #52", "check the feature works" | VERIFY | run the verifier protocol on the merged commit |
+| "verify #52", "check the feature works" | VERIFY | run the verifier protocol on the merged commit and re-run the ticket's `Proof` |
+| "is this still true?", "what is stale?" | AUDIT | the freshness pass in `FRESHNESS.md`: spec drift, holding proof, surface and lane mismatches |
 
 Anything else is a question; answer it, create nothing.
 
@@ -136,7 +137,7 @@ decision required. Never restate the whole backlog.
 - Never apply `spec-ready` or `rfd`. Clear `needs-you` or `blocked` only when the owner answered the question in chat, and
   quote their answer in the comment you post with the clear.
 - Never write code, push to `rewrite-v3`, or edit a merged RFD.
-- Never create an issue without a `Verification` block and an `Out of scope` block.
+- Never create an issue without `Verification commands`, `Proof` and `Out of scope` blocks.
 - Never skip the lane line: feature needs an RFD, docs and chores need only a ticket, questions create nothing, trivial is
   one PR the owner merges. Ambiguous between feature and chore is a feature.
 - Never edit more than the trivial edit the owner named: if it grows past one file or one line, stop and file a ticket.

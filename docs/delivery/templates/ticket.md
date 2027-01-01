@@ -40,6 +40,12 @@ Exact, copy-paste, run from the repo root. No prose, no "manually verify".
 
 One of `ux`, `dx`, `backend`, `infra`, `reorg`. Determines the gate the reviewer and verifier apply.
 
+### Proof
+
+The commands that run the change for real, one per line (see `docs/delivery/PROOF.md`): the e2e or component suite for
+`ux`, the exact command and failure path for `dx`, the handler test for `backend`. `static only: <why>` when the change
+cannot be exercised.
+
 ### Out of scope
 
 What this ticket deliberately does not do. Empty only when the boundary is genuinely obvious.
