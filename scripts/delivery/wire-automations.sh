@@ -15,7 +15,7 @@ set -eu
 
 usage() { echo "usage: $0 [-n] [-b bot-name]" >&2; }
 
-bot='Deployer Warden'
+bot='Completebot'
 dry=''
 while [ $# -gt 0 ]; do
     case $1 in
