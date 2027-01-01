@@ -3,10 +3,14 @@
 > **Date:** 2026-12-13. **Scope:** the first working slice of the Runtime API:
 > contract, NestJS Unix transport, TypeScript SDK, and an SDK-less example.
 >
-> This is **not** the production app door. It is the reusable foundation the
-> app door will mount. The five P0 security findings in
-> [06-security-and-tenancy](./06-security-and-tenancy.md) still block wiring it
-> into the node agent and handing tokens to workloads.
+> This is the reusable foundation the app door mounts. The app door is wired
+> into the node agent (`RuntimeTransportModule`) and remains **opt-in**
+> (`NODE_AGENT_RUNTIME_ENABLED=true`): the five P0 security findings in
+> [06-security-and-tenancy](./06-security-and-tenancy.md) still say no-go for
+> the app socket (P0-3, P0-4, P0-5 remain open), so the door is not enabled by
+> default. The workload-token verifier checks HS256 against the platform secret
+> ring and the node-local credential projection synced over the admin socket
+> (the retired registry-file verifier is gone).
 
 ## What was built
 
@@ -91,9 +95,9 @@ that moved its last consumer — no shims remain:
    `run` loop member). `Layer.effect` + finalizer (installed Effect v4 has no
    `Layer.scoped`). Five fake-port unit tests cover bind failure paths
    (live-socket refusal, permission failure cleanup), typed auth rejection,
-   and fixed-clock timestamps without real sockets. The Nest binding is
-   intentionally **not** created yet: it belongs in the node-agent app and
-   needs the workload-token verifier, which is unbuilt.
+   and fixed-clock timestamps without real sockets. The Nest binding lives in
+   the node-agent app (`RuntimeTransportModule`) beside the workload-token
+   verifier.
 
 Validation notes: `packages/schema/tsconfig.json` now extends `base.json`
 with ES2022 target/lib (mirroring only the lib settings, not Nest).
@@ -108,8 +112,9 @@ Repo guards passing: `check:contract-errors` (1,587 procedures),
 
 ## Integration milestone (same day, after the foundation slice)
 
-The app door is now wired into the node agent, **disabled by default**, and the
-bounded door-security fixes that must precede any exposure are in:
+The app door is wired into the node agent, **disabled by default** (explicit
+opt-in with `NODE_AGENT_RUNTIME_ENABLED=true`), and the bounded door-security
+fixes that must precede any exposure are in:
 
 - **P0-1 (bounded):** `node.state`/`node.settings`/`roster.setting` removed from
   the service-door allowlist; new redacted `node.statePublic`
@@ -123,10 +128,12 @@ bounded door-security fixes that must precede any exposure are in:
 - **App door:** `RuntimeTransportModule` binding in the node agent (own
   `effectHostProvider()`, `useClass` tag providers, `serviceLifecycle`),
   `RuntimeService` over the mesh directory, declarative controller with
-  discovery-scope enforcement, and a workload-token verifier against an
-  interim SHA-256 registry file (`NODE_AGENT_RUNTIME_TOKENS_FILE`). Enable
-  with `NODE_AGENT_RUNTIME_ENABLED=true` + tokens file; otherwise a no-op
-  disabled transport binds nothing.
+  discovery-scope enforcement, and a workload-token verifier that checks the
+  HS256 signature against the node's platform secret ring and the
+  credential against the node-local projection synced from the runtime over
+  the admin socket (retired registry-file verifier). Opt-in: enable with
+  `NODE_AGENT_RUNTIME_ENABLED=true`; otherwise a no-op disabled transport
+  binds nothing.
 - **Example:** `apps/examples/nest-runtime` demonstrates the same binding in
   a standalone Nest app (7 e2e tests against the real SDK).
 
@@ -141,20 +148,17 @@ only provisioned into `fleet`, so migrated full-state/settings consumers in
 orchestrator/runtime/bff degrade gracefully (null fallbacks;
 `ClusterSettings.write` unavailable) until mounts widen. P0-3 (local DB
 mount), P0-4 (manifest bind validation) and P0-5 (access gate enforcement)
-remain open, as do deploy-time token minting, workload volume/env injection,
-and the remaining domain contracts (config/flags/logs/processes/jobs).
+remain open, as do the remaining domain contracts
+(config/flags/logs/processes/jobs).
 
 ## What is intentionally not done
 
-- **Deploy-time token minting + workload injection.** The verifier reads an
-  interim registry file; minting at container create and volume/env injection
-  into workloads are the next milestone. The door stays disabled by default
-  until then.
 - **Domain features beyond identity/discovery.** Config, flags, logs,
   metrics, jobs, schedules, processes and storage are contract/catalogue
   items, not implemented procedures yet.
 - **Security P0-3/P0-4/P0-5.** Unchanged (see 06). Do not expose this socket
-  to workloads beyond the disabled-by-default door until they are fixed.
+  to workloads beyond the disabled-by-default door until they are fixed; the
+  door stays opt-in (`NODE_AGENT_RUNTIME_ENABLED=true`).
 - **Publishing.** Both new packages are `private` at `0.0.0`. The TS SDK is
   consumed as a workspace dependency until the release workflow is set up.
 - **Docs site.** The published `apps/doc/content/docs/runtime/**` pages are not
@@ -165,11 +169,9 @@ and the remaining domain contracts (config/flags/logs/processes/jobs).
 ## Next step
 
 1. Widen admin-socket mounts to the migrated consumers; fix P0-3/P0-4/P0-5.
-2. Mint per-workload tokens at deploy (runtime runner), inject socket
-   volume/env into workloads, replace the registry-file verifier input.
-3. Deploy `examples/runtime-raw-protocol` and the TS SDK sample against a
+2. Deploy `examples/runtime-raw-protocol` and the TS SDK sample against a
    real node; exercise the raw `curl` path in CI.
-4. Add config/flags/logs contracts and their owning-service app procedures.
+3. Add config/flags/logs contracts and their owning-service app procedures.
 
 ## Commands
 
