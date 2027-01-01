@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@1224f0a784ffd49ee18b37c7c47f1e674a13b353
+    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@369756d5b9723ed26902bb5c2608fe46fc88bcf9
     with:
       profile: linux-2cpu
     secrets:
