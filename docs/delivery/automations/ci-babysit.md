@@ -34,7 +34,28 @@ never treat a `fail` block as real without the run's conclusion.
 - Cancelled, timed out, or a runner/infrastructure failure with no code error: report and stop. Do not rerun blindly.
 - Failure in a test that touches the PR's own diff: fixable, continue.
 - Failure on `rewrite-v3` itself, unrelated to this PR: report which commit broke it and stop. Do not fix someone else's branch.
-- The commit already has your earlier fix attempt for the same check: stop, apply `needs-you`, name what is still failing. One attempt per commit.
+- The commit already has your earlier fix attempt for the same check: stop, apply `needs-you`, name what is still failing. Keep the one fix attempt per commit rule: never a second push for the same check on the same commit.
+- Never rerun a workflow on your own, and never treat a flaky check as fixed by a rerun: reruns are a person's act.
+- The same check failed earlier with the same first real error on a different commit or a re-run of an unchanged diff: the check is flaky — open or update one ticket as below instead of fixing.
+
+## A flaky check becomes a ticket
+
+One comment via `orca bot reply` on the PR first:
+
+    CI babysit: <check> looks flaky (<first real error>); evidence: <old run id> vs <new run id>
+
+Then search before creating, using the exact check name:
+
+    gh issue list --repo n0safe-labs/deployer --state all --search 'ci: <check> is flaky' --json number,title,state,url
+
+- No existing ticket → open exactly one titled `ci: <check> is flaky — <first real error>` with `--label ticket,dx`, body from `docs/delivery/templates/ticket.md` quoting both run ids and the first real error, and attach it as a sub-issue of the parent epic: the `Parent epic` line of the ticket the PR closes (`gh pr view <n> --json body`, `Closes #<k>`), or `#62` when the PR closes no ticket:
+
+      child=$(gh api repos/n0safe-labs/deployer/issues/<new> --jq .id)
+      gh api --method POST repos/n0safe-labs/deployer/issues/<epic>/sub_issues -F sub_issue_id="$child"
+
+  Apply no other label: `spec-ready` stays the owner's.
+- A ticket for the same check and the same first real error already exists → add one comment to that ticket with the new run id, sha and PR number, and open no new ticket. A different first real error on the same check is a different flake; open its own ticket.
+- Report the ticket number and URL in the PR comment.
 
 ## Fix
 
