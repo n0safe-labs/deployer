@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@369756d5b9723ed26902bb5c2608fe46fc88bcf9
+    uses: n0safe-labs/.github/.github/workflows/ci-router-select.yml@744189db8b137d31b72c49e46ce2a90cfd7e8679
     with:
       profile: linux-2cpu
     secrets:
@@ -45,18 +45,15 @@ jobs:
   audit:
     name: Dependency audit
     needs: route
-    runs-on: ${{ needs.route.outputs.primary_runner }}
+    runs-on: ${{ needs.route.outputs.selected_runner }}
     timeout-minutes: 10
     continue-on-error: true
-    outputs:
-      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
-      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: Security / Run dependency audit
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
+        uses: n0safe-labs/.github/actions/run-ci-command@744189db8b137d31b72c49e46ce2a90cfd7e8679
         with:
-          runner-kind: ${{ needs.route.outputs.primary_kind }}
+          runner-kind: ${{ needs.route.outputs.selected_kind }}
           command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
           working-directory: .
           fetch-depth: 1
@@ -65,64 +62,3 @@ jobs:
           packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
-        continue-on-error: true
-
-  runner_finalize:
-    name: Runner / Startup fallback and advisory result
-    needs: [route, secrets, audit]
-    if: ${{ !cancelled() && needs.route.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Fallback / Dependency audit on GitHub-hosted
-        id: fallback_audit
-        if: ${{ needs.audit.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
-        with:
-          runner-kind: ${{ needs.route.outputs.fallback_kind }}
-          command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
-          working-directory: .
-          fetch-depth: 1
-          bun-version: '1.4.4'
-          bun-install: false
-          packages-token: ${{ secrets.PACKAGES_TOKEN }}
-          turbo-token: ${{ secrets.TURBO_TOKEN }}
-          turbo-team: ${{ secrets.TURBO_TEAM }}
-        continue-on-error: true
-      - name: Result / Preserve advisory audit behavior
-        env:
-          AUDIT_STARTED: ${{ needs.audit.outputs.execution_started || 'false' }}
-          AUDIT_RESULT: ${{ needs.audit.outputs.execution_result || 'unknown' }}
-          AUDIT_FALLBACK: ${{ steps.fallback_audit.outputs.result || 'not-run' }}
-          FALLBACK_KIND: ${{ needs.route.outputs.fallback_kind }}
-          PRIMARY_KIND: ${{ needs.route.outputs.primary_kind }}
-        run: |
-          set -euo pipefail
-          if [ "$AUDIT_STARTED" = "true" ] && [ "$AUDIT_RESULT" = "success" ]; then
-            echo "Dependency audit completed successfully on $PRIMARY_KIND."
-            {
-              echo "## Dependency audit"
-              echo "- **Result:** passed on $PRIMARY_KIND"
-            } >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$AUDIT_STARTED" != "true" ] && [ "$AUDIT_FALLBACK" = "success" ]; then
-            echo "::warning title=Runner startup fallback::Blacksmith did not start the dependency audit; it passed on $FALLBACK_KIND."
-            {
-              echo "## ⚠️ Runner startup fallback"
-              echo "- **Task:** Dependency audit"
-              echo "- **Primary:** Blacksmith did not start the job"
-              echo "- **Actual execution:** $FALLBACK_KIND"
-              echo "- **Policy:** Advisory audit; does not block CI"
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::Advisory dependency audit did not complete successfully."
-            echo "Blacksmith: started=$AUDIT_STARTED result=$AUDIT_RESULT"
-            echo "GitHub fallback: result=$AUDIT_FALLBACK"
-            {
-              echo "## ⚠️ Advisory dependency audit incomplete"
-              echo "- Primary started: $AUDIT_STARTED"
-              echo "- Primary result: $AUDIT_RESULT"
-              echo "- Fallback result: $AUDIT_FALLBACK"
-              echo "- **Policy:** Advisory audit; does not block CI"
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "Advisory audit does not block CI."
