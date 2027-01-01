@@ -66,8 +66,8 @@ jobs:
   runner_finalize:
     name: Runner / Startup fallback and final status
     needs: [route, build]
-    if: ${{ !cancelled() }}
-    runs-on: ${{ needs.route.outputs.fallback_runner }}
+    if: ${{ !cancelled() && needs.route.result == 'success' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - name: Fallback / Applications and documentation on GitHub-hosted
